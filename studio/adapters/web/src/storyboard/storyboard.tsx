@@ -252,6 +252,15 @@ export function Storyboard({ project }: StudioLayoutProps) {
     } else {
       select(clips[joinAt - 1]!.id)
     }
+    // Something else chosen, in the preview or among the sounds: the panel has nothing left to show.
+    return useSelectionStore.subscribe(({ selectedItemIds, selectedTransitionId }) => {
+      const { transitions } = useTimelineStore.getState()
+      const gone = join && !transitions.some(({ id }) => id === join.id)
+      const held = selectedTransitionId
+        ? transitions.some(({ id, rightClipId }) => id === selectedTransitionId && rightClipId === joinId)
+        : selectedItemIds.length === 1 && selectedItemIds[0] === clips[joinAt - 1]?.id
+      if (!gone && !held) openTool(null)
+    })
   }, [tool, joinId, joinAt, join?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const usable = (entry: StoryTool, item: TimelineItem | null) => {
@@ -266,7 +275,7 @@ export function Storyboard({ project }: StudioLayoutProps) {
   const shown: StoryTool | null = !tool || !usable(tool, clip) ? null : other && CLIP_TOOLS.has(tool) ? 'item' : tool
   const heading = other && shown === 'item'
     ? text(other.type === 'text' ? 'storyTitle' : other.type === 'audio' ? 'storySound' : 'storyOverlay')
-    : shown && text(TITLES[shown])
+    : shown && text(shown === 'trim' && clip && clip.type !== 'video' ? 'storyLength' : TITLES[shown])
 
   const posters = useMediaPosterUrls(useMemo(() => (clip?.mediaId ? [clip.mediaId] : []), [clip?.mediaId]))
   const inside = useInside(clip, clip ? linked[clip.id] : undefined)
@@ -621,7 +630,8 @@ export function Storyboard({ project }: StudioLayoutProps) {
           onDropMedia={dropMedia}
           menu={menu}
         />
-        <div className="fl-story-sounds">
+        {/* From left to right in every language, as the clips above. */}
+        <div className="fl-story-sounds" dir="ltr">
           <div className="fl-story-music" role="group" aria-label={text('storyMusic')}>
             {music.map((item) => (
               <button

@@ -179,7 +179,7 @@ While only the textual search model is needed for instant text queries, loading 
 
 ## Studio render worker {#studio-render-worker}
 
-By default the local `frameleaf-machine-learning` container also hosts Frameleaf Studio's render worker. On startup the server writes enrollment credentials to the shared `studio-worker` volume (mounted read-write on `frameleaf-server` and read-only on `frameleaf-machine-learning`), accepted only across the container network. The worker uses the container GPU when available or falls back to CPU. A graphics card is not required: effects, transitions and HDR films are drawn on the processor too, only slower.
+By default the local `frameleaf-machine-learning` container also hosts Frameleaf Studio's render worker. On startup the server writes enrollment credentials to the shared `studio-worker` volume (mounted read-write on `frameleaf-server` and read-only on `frameleaf-machine-learning`), accepted only across the container network. The worker uses the container GPU when available or falls back to the CPU, where effects, looks, transitions and HDR films come out the same but take longer. A graphics card is not required. If a worker cannot draw effects at all, it refuses such a project with a reason instead of leaving them out. Clips its browser cannot decode, such as HEVC from a phone, are converted to H.264 on the worker's own disk for the length of the export.
 
 Update the two containers together. When the machine-learning container has a different version from the server, **Settings → Computers & background work** says so beside the worker. If the container is from before Frameleaf 1.4.14 and has no graphics card, Studio does not export a film with effects or transitions, as that container cannot draw them.
 

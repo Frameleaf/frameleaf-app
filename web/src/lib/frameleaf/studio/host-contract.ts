@@ -28,6 +28,7 @@
  */
 import type { StudioSourceResolutionRequestDto, StudioSourceResolutionDto } from '@frameleaf/sdk';
 import type { StudioRenderCandidateDto } from '@frameleaf/sdk';
+import type { AdvancedString } from './advanced-strings';
 import type { BinString } from './bin-strings';
 import type { CaptionLanguageEngineString } from './caption-language-strings';
 import type { StudioCaptionTranslationRequest, StudioCaptionTranslationResult } from './caption-languages';
@@ -447,6 +448,7 @@ export interface StudioHostContext {
 }
 
 export type StudioAdapterString =
+  | AdvancedString
   | 'previewTitle'
   | 'previewShow'
   | 'previewHide'

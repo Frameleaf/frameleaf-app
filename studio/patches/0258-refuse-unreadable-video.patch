@@ -1,0 +1,121 @@
+diff --git a/src/headless/main.ts b/src/headless/main.ts
+--- a/src/headless/main.ts
++++ b/src/headless/main.ts
+@@ -60,6 +60,7 @@
+ } from '@/features/export/deps/timeline-compositions'
+ import { editProject } from './edit'
+ import { seedMediaLibrary } from './seed-media'
++import { assertReadableVideos } from './readable-videos'
+ import { renderCompositionSignalFrame } from './signal-frame'
+ import {
+   buildMediaMetadataMap,
+@@ -457,6 +458,14 @@
+   const metadata = (project as { metadata?: { fonts?: unknown } } | null | undefined)?.metadata
+   return metadata?.fonts
+ }
++
++const everyItem = (
++  tracks: readonly TimelineTrack[],
++  compositions: readonly { items: TimelineItem[] }[],
++): TimelineItem[] => [
++  ...tracks.flatMap((track) => track.items),
++  ...compositions.flatMap((composition) => composition.items),
++]
+ 
+ function registerMediaUrls(media: HeadlessMediaSource[] | undefined): void {
+   if (!media?.length) return
+@@ -690,6 +699,10 @@
+   // Resolve top-level media (mediaId -> seeded blob URL). Export never uses proxies.
+   composition.tracks = await resolveMediaUrls(composition.tracks, { useProxy: false })
+ 
++  if (input.strict && settings.mode !== 'audio') {
++    await assertReadableVideos(everyItem(composition.tracks, compositions), input.media)
++  }
++
+   // Silent-failure guard: items with audio present but zero audible segments in
+   // the final mix is almost always an authoring/engine bug, not intent. (In
+   // audio-only mode renderAudioOnly additionally throws on an empty mix.)
+@@ -1095,6 +1108,9 @@
+   input.signal?.throwIfAborted()
+   await assertGpuForComposition(composition, view.compositions)
+   composition.tracks = await resolveMediaUrls(composition.tracks, { useProxy: false })
++  if (input.strict) {
++    await assertReadableVideos(everyItem(composition.tracks, view.compositions), input.media)
++  }
+   input.signal?.throwIfAborted()
+   const signal = await renderCompositionSignalFrame(
+     composition,
+diff --git a/src/headless/readable-videos.test.ts b/src/headless/readable-videos.test.ts
+new file mode 100644
+--- /dev/null
++++ b/src/headless/readable-videos.test.ts
+@@ -0,0 +1,32 @@
++import { describe, expect, it, vi } from 'vite-plus/test'
++import type { TimelineItem } from '@/types/timeline'
++import { assertReadableVideos } from './readable-videos'
++
++const opened = vi.hoisted(() => [] as string[])
++vi.mock('@/features/export/utils/canvas-video-extractor', () => ({
++  VideoFrameExtractor: class {
++    constructor(private src: string) {}
++    async init() {
++      opened.push(this.src)
++      return this.src !== 'hevc'
++    }
++    dispose() {}
++  },
++}))
++
++const clip = (type: string, mediaId: string) => ({ type, mediaId }) as unknown as TimelineItem
++
++describe('FL-2511 videos the browser cannot read', () => {
++  it('refuses them, opens each file once, and leaves other clips alone', async () => {
++    const media = [
++      { mediaId: 'good', url: 'h264' },
++      { mediaId: 'bad', url: 'hevc' },
++    ]
++    await assertReadableVideos([clip('video', 'good'), clip('audio', 'bad')], media)
++    await assertReadableVideos([clip('video', 'good')], media)
++    expect(opened).toEqual(['h264'])
++    await expect(
++      assertReadableVideos([clip('video', 'good'), clip('video', 'bad')], media),
++    ).rejects.toThrow('UNREADABLE_MEDIA: the video bad')
++  })
++})
+diff --git a/src/headless/readable-videos.ts b/src/headless/readable-videos.ts
+new file mode 100644
+--- /dev/null
++++ b/src/headless/readable-videos.ts
+@@ -0,0 +1,32 @@
++import type { TimelineItem } from '@/types/timeline'
++import { VideoFrameExtractor } from '@/features/export/utils/canvas-video-extractor'
++
++/** Asked once per file: the page of one render draws many frames from it. */
++const readable = new Map<string, Promise<boolean>>()
++
++async function opens(url: string): Promise<boolean> {
++  const extractor = new VideoFrameExtractor(url, 'readable', { logFrameFailuresAsDebug: true })
++  try {
++    return await extractor.init()
++  } finally {
++    extractor.dispose()
++  }
++}
++
++/**
++ * Refuse a render whose video cannot be read here (no decoder, a damaged or missing file). The canvas
++ * draws such a clip as nothing, so the film would come out black and look finished.
++ */
++export async function assertReadableVideos(
++  items: readonly TimelineItem[],
++  media: readonly { mediaId: string; url: string }[] | undefined,
++): Promise<void> {
++  const used = new Set(items.flatMap((item) => (item.type === 'video' ? [item.mediaId] : [])))
++  for (const { mediaId, url } of media ?? []) {
++    if (!used.has(mediaId)) continue
++    if (!readable.has(url)) readable.set(url, opens(url))
++    if (!(await readable.get(url))) {
++      throw new Error(`UNREADABLE_MEDIA: the video ${mediaId} cannot be read`)
++    }
++  }
++}

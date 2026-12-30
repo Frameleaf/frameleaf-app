@@ -117,7 +117,6 @@ export const STORYBOARD_STRINGS = {
   proSplitBlocked: { host: 'frameleaf_story_split_all_blocked' },
   proDelete: { host: 'frameleaf_story_delete_gap' },
   proDeleteClose: { host: 'frameleaf_story_delete_close' },
-  proTrackLocked: { host: 'frameleaf_story_track_locked' },
   proNothing: { host: 'frameleaf_story_tool_nothing' },
   proDeleteBlocked: { host: 'frameleaf_story_delete_blocked' },
   proCloseBlocked: { host: 'frameleaf_story_close_blocked' },

@@ -106,13 +106,15 @@ export const NO_TRUST_VOLUME =
 /** How long to wait for an enrolment before explaining what can prevent it. */
 export const ENROLMENT_HINT_MS = 5 * 60_000;
 
-export async function admit({ client, trust, conformance, engineDigest, memoryBytes, signal }) {
+export async function admit({ client, trust, conformance, engineDigest, engineSource, memoryBytes, signal }) {
   return client.post(
     '/api/render-workers/admission',
     {
       workerId: trust.workerId,
       enrolmentSecret: trust.enrolmentSecret,
       engineDigest,
+      // FL-2511: the patched source, so the server can tell a container that needs updating.
+      engineSource,
       conformanceReportedAt: conformance.reportedAt.toISOString(),
       softwareRenderer: conformance.softwareRenderer,
       gpuMemoryBytes: String(memoryBytes),
@@ -249,6 +251,7 @@ export async function main(signal, report = () => {}) {
         trust: current,
         conformance,
         engineDigest: build.upstreamCommit,
+        engineSource: build.sourceSha256,
         memoryBytes,
         signal,
       });

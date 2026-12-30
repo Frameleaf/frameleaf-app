@@ -164,7 +164,33 @@ export function compositionSourcesFor(sourceSha256) {
     // another layout of the editor leaves the classic timeline and media heights alone, no composition or raster producer.
     sourceSha256 === 'cc4f82f385db70a6247f4cba092286db656672688e4deac1ee0d592857110eab' ||
     // FL-2496: a sound review started with nothing selected waits while a clip is selected, no composition or raster producer.
-    sourceSha256 === '9435d1154feef9a2eb47ba63b09213e3167d2a08f4684332afbfe374b41d256a'
+    sourceSha256 === '9435d1154feef9a2eb47ba63b09213e3167d2a08f4684332afbfe374b41d256a' ||
+    // FL-2511 mono and stereo sound mix as stereo, no composition or raster producer.
+    sourceSha256 === 'caf494e2439ede86b19cb32c8d8ade0f8e7187a8aff4d6477ca3e96f1319b373' ||
+    // FL-2511 deleting on a locked track is refused with a reason, no composition or raster producer.
+    sourceSha256 === '55fc29ff903559181e3b82a90f333262114611026c47d25e274f6982eef628a4' ||
+    // FL-2511 a voice mix looks up its media like an export, no composition or raster producer.
+    sourceSha256 === 'fc982bfb0724589d01907494b1448b8e5b35983468562de7fed55b484fd28290' ||
+    // FL-2511 fonts are never fetched from another server, no composition or raster producer.
+    sourceSha256 === '42c63505bad5ed77a0eb069aa755a12b1ed1b6f8928375a96775b5ba9752e5dd' ||
+    // FL-2511 a drawn mask lasts as long as its clip, and says what it is, no composition or raster producer.
+    sourceSha256 === '7cfcfed74fa637001a5218a5118f05978c387ba4e0b8aa04dcabde7ca03169dc' ||
+    // FL-2511 a take has the person's own time, and a second press never discards it, no composition or raster producer.
+    sourceSha256 === '4d11353d615e2f0cfc5fd07e23b0227bf38a09222170a6f02f2ff5d709e233bf' ||
+    // FL-2511 photos keep their picture on the timeline of a reopened project, no composition or raster producer.
+    sourceSha256 === 'e70a7a2f278517d012ac030150313c9f940c6ace816041be75badfee10fcd5c7' ||
+    // the meters' own words can be translated, no composition or raster producer.
+    sourceSha256 === '64dae1cb5a46b4860c0ccad7791008f0ec19a017f35e38f2b540b48d7144a9c8' ||
+    // a video that cannot be read is refused, not drawn black, no composition or raster producer.
+    sourceSha256 === '1af12f24f6479d14979bfa838a3601b3b753dfee2dff6a0f401ea171d6f887ac' ||
+    // clip.delete of the published protocol keeps its rule, no composition or raster producer.
+    sourceSha256 === '7e6c7884fd75f96836cbe0c25b84d0ed8f04b18ae4368db92ede1871184ad6e4' ||
+    // an HDR frame opens its media first, as every other export does, no composition or raster producer.
+    sourceSha256 === 'fbbd7ac875241260406f25fcd889f44474c9c961a4cb1d2bf9e13e653f54eb22' ||
+    // only a video the film shows can stop it, no composition or raster producer.
+    sourceSha256 === '58b3995d5ee5546c321cf90660d9c89608e65a610690942dcd251873e699f410' ||
+    // the strict entry's tests have a decoder, no composition or raster producer.
+    sourceSha256 === '7d05ffeb04b44a77117e9b2ee60c8ef94dd0df7f73739b95bfb29213b84ebd21'
   )
     return {
       ...COMPOSITION_SOURCES,

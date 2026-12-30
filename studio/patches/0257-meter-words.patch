@@ -1,0 +1,70 @@
+diff --git a/src/features/editor/components/audio-meter-panel.tsx b/src/features/editor/components/audio-meter-panel.tsx
+--- a/src/features/editor/components/audio-meter-panel.tsx
++++ b/src/features/editor/components/audio-meter-panel.tsx
+@@ -510,7 +510,7 @@
+   const maxLevel = Math.max(estimate.left, estimate.right)
+   const meterStatus = getAudioMeterStatus(estimate, isMeterActive)
+   const statusLabel =
+-    isAudioSkimMeterActive && estimate === skimFallbackEstimate ? 'Skim' : meterStatus.label
++    isAudioSkimMeterActive && estimate === skimFallbackEstimate ? 'Skim' : isMeterActive ? meterStatus.label : t('editor.audioMeters.idle')
+   const scanFallbackPercent = meterStatus.scanning ? 18 : 0
+ 
+   // ---------------------------------------------------------------------------
+@@ -1158,7 +1158,7 @@
+         <div className="flex-1 px-2 py-3 min-h-0">
+           <div className="flex h-full min-h-0 flex-col rounded-md border border-border/50 bg-black/30 px-2 py-3 shadow-[inset_0_1px_4px_rgba(0,0,0,0.4)]">
+             <div className="mb-3 text-center text-[10px] uppercase tracking-[0.22em] text-muted-foreground font-mono">
+-              Master
++              {t('editor.audioMeters.master')}
+             </div>
+ 
+             <div className="flex min-h-0 flex-1 items-stretch gap-3">
+diff --git a/src/features/editor/components/audio-mixer-view.tsx b/src/features/editor/components/audio-mixer-view.tsx
+--- a/src/features/editor/components/audio-mixer-view.tsx
++++ b/src/features/editor/components/audio-mixer-view.tsx
+@@ -435,6 +435,7 @@
+     onEqToggle?.(track.id)
+   }, [onEqToggle, track.id])
+ 
++  const { t } = useTranslation()
+   const meterStatus = getAudioMeterStatus(level, isPlaying)
+   const fallbackPercent = meterStatus.scanning ? 18 : 0
+   const leftPercent = isPlaying
+@@ -576,7 +577,7 @@
+           className="w-full shrink-0 text-center text-[8px] leading-tight text-muted-foreground"
+           aria-label={`${track.name} meter status`}
+         >
+-          <div>{meterStatus.label}</div>
++          <div>{isPlaying ? meterStatus.label : t('editor.audioMeters.idle')}</div>
+           {meterStatus.reason && <div>{meterStatus.reason}</div>}
+         </div>
+         {/* dB readout — color-coded */}
+@@ -750,6 +751,7 @@
+   }, [applyBusDragValue, onVolumeChange])
+ 
+   // Smooth the bus meter with CSS transitions rather than rAF
++  const { t } = useTranslation()
+   const meterStatus = getAudioMeterStatus(masterEstimate, isPlaying)
+   const fallbackPercent = meterStatus.scanning ? 18 : 0
+   const leftPercent = isPlaying
+@@ -914,7 +916,7 @@
+           className="w-full shrink-0 text-center text-[8px] leading-tight text-muted-foreground"
+           aria-label="Bus meter status"
+         >
+-          <div>{meterStatus.label}</div>
++          <div>{isPlaying ? meterStatus.label : t('editor.audioMeters.idle')}</div>
+           {meterStatus.reason && <div>{meterStatus.reason}</div>}
+         </div>
+         {/* dB readout */}
+diff --git a/src/i18n/locales/partials/en/editor.json b/src/i18n/locales/partials/en/editor.json
+--- a/src/i18n/locales/partials/en/editor.json
++++ b/src/i18n/locales/partials/en/editor.json
+@@ -742,6 +742,8 @@
+       "projectBundle": "Studio Project Bundle"
+     },
+     "audioMeters": {
++      "master": "Master",
++      "idle": "Idle",
+       "meters": "Meters",
+       "mixer": "Mixer",
+       "floatMixer": "Float Mixer",

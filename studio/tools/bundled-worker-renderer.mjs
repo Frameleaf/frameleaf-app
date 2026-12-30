@@ -15,7 +15,7 @@ import {
   probeMedia,
 } from './bundled-worker-formats.mjs';
 import { loadAdmissionFonts, registerClaimFonts, requireGraphFonts } from './bundled-worker-fonts.mjs';
-import { BundledRefusal, avDrift } from './bundled-worker-recipe.mjs';
+import { BundledRefusal, EFFECTS_NEED_GPU, UNREADABLE_VIDEO, avDrift } from './bundled-worker-recipe.mjs';
 
 const defaultEngine = fileURLToPath(new URL('../engine/', import.meta.url));
 
@@ -90,6 +90,55 @@ export const isSoftwareAdapter = (adapter) =>
     `${adapter.vendor ?? ''} ${adapter.architecture ?? ''} ${adapter.device ?? ''} ${adapter.description ?? ''}`,
   );
 
+/**
+ * FL-2511: Chromium's flags for a machine without a graphics card. Under the engine's own flags
+ * (`--use-angle=vulkan`) SwiftShader draws, but a WebGPU canvas read back into a 2D canvas comes back
+ * empty, so a transition exported as black. These are the flags the render spec's goldens are drawn
+ * with (studio/spec/README.md), where every effect and transition matches a graphics card.
+ */
+export const softwareLaunchArgs = (args) => [
+  ...args.filter((arg) => !/^--(?:use-angle|use-vulkan)=|^--ignore-gpu-blocklist$/.test(arg)),
+  '--use-angle=swiftshader',
+  '--use-vulkan=swiftshader',
+  '--disable-accelerated-2d-canvas',
+];
+
+/** 8-bit and 10-bit HEVC, as phones record it. Runs in the page. */
+const decodesHevcHere = async () => {
+  try {
+    const found = await Promise.all(
+      ['hvc1.1.6.L150.B0', 'hvc1.2.4.L150.B0'].map((codec) => VideoDecoder.isConfigSupported({ codec })),
+    );
+    return found.every((answer) => answer.supported);
+  } catch {
+    return false;
+  }
+};
+
+/** Runs in the page: does a picture drawn by WebGPU arrive in a 2D canvas, as the engine needs? */
+export const probeGpuPicture = async () => {
+  try {
+    const adapter = await navigator.gpu?.requestAdapter();
+    const device = await adapter?.requestDevice();
+    if (!device) return false;
+    const drawn = new OffscreenCanvas(16, 16);
+    const context = drawn.getContext('webgpu');
+    context.configure({ device, format: 'rgba8unorm', alphaMode: 'premultiplied' });
+    const encoder = device.createCommandEncoder();
+    const view = context.getCurrentTexture().createView();
+    const clearValue = { r: 0, g: 1, b: 0, a: 1 };
+    encoder.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue }] }).end();
+    device.queue.submit([encoder.finish()]);
+    const read = new OffscreenCanvas(16, 16).getContext('2d');
+    read.drawImage(drawn, 0, 0);
+    const [red, green, , alpha] = read.getImageData(8, 8, 1, 1).data;
+    device.destroy();
+    return red < 8 && green > 247 && alpha > 247;
+  } catch {
+    return false;
+  }
+};
+
 export async function createEngineRenderer({
   engineDir = defaultEngine,
   chromiumPath = process.env.FRAMELEAF_STUDIO_CHROMIUM,
@@ -98,6 +147,8 @@ export async function createEngineRenderer({
   ffprobe = 'ffprobe',
   ffmpeg = 'ffmpeg',
   log = () => {},
+  // Far longer than any one picture or the closing of a film takes; the engine reports each picture.
+  stallMs = 60 * 60_000,
   signal,
 } = {}) {
   signal?.throwIfAborted();
@@ -113,7 +164,8 @@ export async function createEngineRenderer({
   const { createHarnessServer } = await import(pathToFileURL(path.join(engineDir, 'headless/server.mjs')).href);
   const { chromeLaunchArgs } = await import(pathToFileURL(path.join(engineDir, 'headless/lib/cli.mjs')).href);
   const { renderJob } = await import(pathToFileURL(path.join(engineDir, 'headless/lib/render-core.mjs')).href);
-  const launchArgs = chromeLaunchArgs();
+  const hardwareArgs = chromeLaunchArgs();
+  let launchArgs = hardwareArgs;
   if (native && launchArgs.some((arg) => /^--(?:no-sandbox|disable-[^=]*sandbox)(?:=|$)/.test(arg))) {
     throw new Error('Native Studio requires Chromium sandboxing');
   }
@@ -123,7 +175,7 @@ export async function createEngineRenderer({
     browserGuard || chromiumPath || (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
 
   /** Open a browser on a harness that serves exactly `files` (media id -> path). */
-  const open = async (files, signal) => {
+  const open = async (files, signal, args = launchArgs) => {
     signal?.throwIfAborted();
     // The harness has no credentials of its own and anything on this loopback can reach it, so a
     // file is served only under a random name that exists for this session, never its asset id.
@@ -141,7 +193,7 @@ export async function createEngineRenderer({
       signal?.throwIfAborted();
       browser = await chromium.launch({
         headless: true,
-        args: launchArgs,
+        args,
         ...(executablePath && { executablePath }),
         ...(native && { chromiumSandbox: true }),
         env: {
@@ -178,6 +230,8 @@ export async function createEngineRenderer({
         page,
         mediaUrl,
         adapter,
+        drawsEffects: await page.evaluate(probeGpuPicture),
+        decodesHevc: await page.evaluate(decodesHevcHere),
         close: async () => {
           signal?.removeEventListener('abort', abort);
           await closeBrowser();
@@ -204,7 +258,17 @@ export async function createEngineRenderer({
     try {
       const fonts = native ? await loadAdmissionFonts(admissionFontDir, signal) : [];
       await writeFile(tone, toneWav());
-      session = await open(new Map([['tone', tone]]), signal);
+      const files = new Map([['tone', tone]]);
+      // From the graphics card each time: one bad check must not leave it unused until a restart.
+      let args = hardwareArgs;
+      session = await open(files, signal, args);
+      if (!session.drawsEffects && !process.env.FREECUT_CHROME_ARGS_REPLACE) {
+        log('WebGPU pictures come back empty here; drawing on the processor instead');
+        await session.close();
+        args = softwareLaunchArgs(hardwareArgs);
+        session = await open(files, signal, args);
+      }
+      launchArgs = args;
       await registerClaimFonts(session.page, fonts);
       signal?.throwIfAborted();
       const fps = 30;
@@ -314,6 +378,8 @@ export async function createEngineRenderer({
       return {
         reportedAt: new Date(),
         softwareRenderer,
+        drawsEffects: session.drawsEffects,
+        decodesHevc: session.decodesHevc,
         codecs: matrix?.codecs ?? [],
         formats: matrix?.formats ?? [],
         writers: matrix?.writers ?? {},
@@ -328,6 +394,8 @@ export async function createEngineRenderer({
   };
 
   let softwareRenderer = true;
+  let drawsEffects = false;
+  let decodesHevc = false;
   let writers = {};
   const encoders = [
     ...listedNames(
@@ -343,6 +411,14 @@ export async function createEngineRenderer({
     get softwareRenderer() {
       return softwareRenderer;
     },
+    /** FL-2511: whether this browser decodes HEVC; without it the executor hands the page an H.264 copy. */
+    get decodesHevc() {
+      return decodesHevc;
+    },
+    /** Whether the last admission check saw a WebGPU picture arrive: effects, transitions and blend modes need it. */
+    get drawsEffects() {
+      return drawsEffects;
+    },
     /** Format id -> encoder, for the formats the last admission check wrote and read back. */
     get writers() {
       return writers;
@@ -350,7 +426,7 @@ export async function createEngineRenderer({
     encoders,
     async conformance({ signal } = {}) {
       const result = await conformance(signal);
-      softwareRenderer = result.softwareRenderer;
+      ({ softwareRenderer, drawsEffects, decodesHevc } = result);
       writers = result.writers;
       return result;
     },
@@ -359,10 +435,18 @@ export async function createEngineRenderer({
       signal?.throwIfAborted();
       requireGraphFonts(project, fonts);
       const session = await open(files, signal);
+      let movedAt = Date.now();
+      let stalled = false;
+      const watch = setInterval(() => {
+        if (Date.now() - movedAt < stallMs) return;
+        stalled = true;
+        void session.page.close().catch(() => {});
+      }, Math.min(stallMs, 60_000));
       try {
         await registerClaimFonts(session.page, fonts);
         signal?.throwIfAborted();
         await session.page.exposeBinding('__freecutProgress', (_source, progress) => {
+          movedAt = Date.now();
           const value = Number(progress?.progress);
           if (Number.isFinite(value))
             onProgress?.(Math.max(0, Math.min(1, value / 100)), {
@@ -389,8 +473,9 @@ export async function createEngineRenderer({
           },
           {
             onWarn: () => {},
-            softwareGpu: isSoftwareAdapter(session.adapter),
-            downloadTimeoutMs: 6 * 60 * 60_000,
+            softwareGpu: !session.drawsEffects,
+            // No limit on a film that moves: the lease and the server's own limit end one that must stop.
+            downloadTimeoutMs: 0,
           },
         );
         if (summary.ok === false)
@@ -422,16 +507,16 @@ export async function createEngineRenderer({
         }
       } catch (error) {
         if (signal?.aborted) throw signal.reason;
+        if (stalled) throw new Error('The Studio engine stopped making progress');
         if (error?.code === 'HARDWARE_GPU_REQUIRED') {
-          throw new BundledRefusal(
-            'effects_need_gpu',
-            'This project uses effects, and the bundled Studio worker has no GPU. Give the machine-learning container a GPU, or remove the effects.',
-          );
+          throw new BundledRefusal('effects_need_gpu', EFFECTS_NEED_GPU);
         }
+        if (/UNREADABLE_MEDIA/.test(String(error?.message))) throw new BundledRefusal('unsupported_resource', UNREADABLE_VIDEO);
         if (error?.code === 'MISSING_MEDIA')
           throw new BundledRefusal('missing_media', 'A clip reads media this export was not granted.');
         throw error;
       } finally {
+        clearInterval(watch);
         await session.close();
       }
     },
@@ -499,6 +584,7 @@ export async function createEngineRenderer({
                 'HDR export renders on the GPU float route, which this worker could not open.',
               );
             }
+            if (/UNREADABLE_MEDIA/.test(message)) throw new BundledRefusal('unsupported_resource', UNREADABLE_VIDEO);
             if (/MISSING_MEDIA/.test(message))
               throw new BundledRefusal('missing_media', 'A clip reads media this export was not granted.');
             throw error;

@@ -37,6 +37,7 @@ import { changeAppLanguage, i18n, i18nReady } from '@/i18n'
 import { applyHostEngineStrings, spellAmerican } from './host-engine-strings'
 import { registerStabiliseHost } from './shims/stabilise-service'
 import './editor.css'
+import { addTitleFonts } from './title-fonts'
 import { routeTree } from '@/routeTree.gen'
 import { ErrorBoundary } from '@/app/error-boundary'
 import { RouteErrorScreen } from '@/app/route-error'
@@ -1068,6 +1069,8 @@ function watchHistory(state: Session) {
   state.unsubscribe.push(useTimelineCommandStore.subscribe(report), saveHistorySteps())
 }
 
+addTitleFonts()
+
 let generatedRevoked = false
 
 async function mount(context: StudioHostContext): Promise<void> {
@@ -1075,7 +1078,7 @@ async function mount(context: StudioHostContext): Promise<void> {
   applyNumberLocale(context)
   applyStudioMode(context)
   applyStoryboard(context)
-  setRestoreOpen(context.restoreOpen === true)
+  setRestoreOpen(context.restoreOpen === true, context.assets)
   await i18nReady
   await changeAppLanguage(context.auth.locale).catch(() => undefined)
   applyHostEngineStrings(i18n, context.strings)
@@ -1196,7 +1199,7 @@ async function update(context: StudioHostContext): Promise<void> {
   // The mode is the store's, not the session's: a switch made while the editor mounts still counts.
   applyStudioMode(context)
   applyStoryboard(context)
-  setRestoreOpen(context.restoreOpen === true)
+  setRestoreOpen(context.restoreOpen === true, context.assets)
   applyNumberLocale(context)
   const state = session
   if (!state || state.disposed) return

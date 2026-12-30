@@ -1,0 +1,34 @@
+diff --git a/src/features/export/utils/canvas-audio-track-absence.test.ts b/src/features/export/utils/canvas-audio-track-absence.test.ts
+--- a/src/features/export/utils/canvas-audio-track-absence.test.ts
++++ b/src/features/export/utils/canvas-audio-track-absence.test.ts
+@@ -25,6 +25,14 @@
+   renderAudioOnly: renderBoundary,
+   renderSingleFrame: renderBoundary,
+ }))
++
++/** Node has no video decoder. The entry asks whether a video can be read; no picture is decoded here. */
++class H264Decoder {
++  static isConfigSupported = async (config: VideoDecoderConfig) => ({
++    config,
++    supported: config.codec.startsWith('avc1'),
++  })
++}
+ 
+ const directory = mkdtempSync(join(tmpdir(), 'studio-silent-video-'))
+ const silent = 'blob:silent-export-fixture'
+@@ -183,6 +191,7 @@
+ it('passes the actual strict headless render entry for a real trackless MP4', async () => {
+   vi.stubGlobal('window', globalThis)
+   vi.stubGlobal('__freecutSupportedCodecsOverride', ['avc'])
++  vi.stubGlobal('VideoDecoder', H264Decoder)
+   const stop = new Error('encoder boundary reached')
+   renderBoundary.mockRejectedValueOnce(stop)
+   try {
+@@ -224,6 +233,7 @@
+ it('keeps the strict missing-mix refusal for an audible video whose clip is muted', async () => {
+   vi.stubGlobal('window', globalThis)
+   vi.stubGlobal('__freecutSupportedCodecsOverride', ['avc'])
++  vi.stubGlobal('VideoDecoder', H264Decoder)
+   renderBoundary.mockClear()
+   try {
+     await import('@/headless/main')

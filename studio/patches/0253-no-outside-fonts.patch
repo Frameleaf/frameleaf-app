@@ -1,0 +1,132 @@
+diff --git a/src/shared/typography/font-loader.ts b/src/shared/typography/font-loader.ts
+--- a/src/shared/typography/font-loader.ts
++++ b/src/shared/typography/font-loader.ts
+@@ -2,7 +2,7 @@
+ /**
+  * Native font loading utilities to replace @legacy-video/google-fonts
+  *
+- * Uses the CSS Font Loading API and Google Fonts CSS API.
++ * Uses the CSS Font Loading API.
+  */
+ 
+ import { DEFAULT_TEXT_FONT_FAMILY, FONT_CATALOG, type FontCatalogEntry } from './font-catalog'
+@@ -23,11 +23,9 @@
+ const loadedFontFamilies = new Map<string, string>()
+ const loadingPromises = new Map<string, Promise<string>>()
+ 
+-// Google Fonts configuration
+ interface FontConfig {
+   family: string
+   weights: readonly number[]
+-  display?: 'auto' | 'block' | 'swap' | 'fallback' | 'optional'
+ }
+ 
+ const FONT_CONFIGS = new Map<string, FontConfig>()
+@@ -44,7 +42,6 @@
+   return {
+     family,
+     weights: normalizeWeights(weights),
+-    display: 'swap',
+   }
+ }
+ 
+@@ -81,18 +78,9 @@
+ registerFontCatalog(FONT_CATALOG)
+ 
+ /**
+- * Build Google Fonts URL for a font
++ * Load a font the page itself carries. Frameleaf never fetches one from another server (FL-2511).
+  */
+-function buildGoogleFontsUrl(config: FontConfig): string {
+-  const family = config.family.replace(/ /g, '+')
+-  const weightsQuery = config.weights.length > 0 ? `:wght@${config.weights.join(';')}` : ''
+-  return `https://fonts.googleapis.com/css2?family=${family}${weightsQuery}&display=${config.display ?? 'swap'}`
+-}
+-
+-/**
+- * Load a font from Google Fonts
+- */
+-async function loadGoogleFont(fontName: string): Promise<string> {
++async function loadPageFont(fontName: string): Promise<string> {
+   // Frameleaf (FL-1562): a family kept with the project is read from its import, never fetched.
+   if (isProjectFontFamily(fontName)) {
+     await loadProjectFontFamily(fontName)
+@@ -119,24 +107,6 @@
+ 
+   const loadPromise = (async () => {
+     try {
+-      // Check if link already exists
+-      const existingLink = document.querySelector(`link[data-font="${fontName}"]`)
+-      if (!existingLink) {
+-        // Create link element for Google Fonts
+-        const link = document.createElement('link')
+-        link.rel = 'stylesheet'
+-        link.href = buildGoogleFontsUrl(config)
+-        link.crossOrigin = 'anonymous'
+-        link.setAttribute('data-font', fontName)
+-        document.head.appendChild(link)
+-
+-        // Wait for stylesheet to load
+-        await new Promise<void>((resolve, reject) => {
+-          link.onload = () => resolve()
+-          link.onerror = () => reject(new Error(`Failed to load font: ${fontName}`))
+-        })
+-      }
+-
+       // Wait for font to be ready using Font Loading API
+       if (document.fonts) {
+         await document.fonts.ready
+@@ -168,7 +138,7 @@
+ }
+ 
+ /**
+- * Load a Google Font for use in compositions.
++ * Load a font for use in compositions.
+  * This should be called before rendering text that uses the font.
+  *
+  * @param fontName - The font name (e.g., 'Inter', 'Roboto')
+@@ -176,7 +146,7 @@
+  */
+ export function loadFont(fontName: string): string {
+   if (isProjectFontFamily(fontName)) {
+-    void loadGoogleFont(fontName)
++    void loadPageFont(fontName)
+     return `"${fontName}", sans-serif`
+   }
+     requireResource('font:' + fontName)
+@@ -187,7 +157,7 @@
+   }
+ 
+   // Start loading in background (fire and forget for sync API compatibility)
+-  void loadGoogleFont(fontName)
++  void loadPageFont(fontName)
+ 
+   // Return immediately with font-family string
+   // The font will be available when it finishes loading
+@@ -209,7 +179,7 @@
+ 
+   const uniqueFonts = [...new Set(fontNames.map((name) => name.trim() || DEFAULT_TEXT_FONT_FAMILY))]
+ 
+-  await Promise.all(uniqueFonts.map((fontName) => loadGoogleFont(fontName)))
++  await Promise.all(uniqueFonts.map((fontName) => loadPageFont(fontName)))
+ 
+   await Promise.all(
+     uniqueFonts.flatMap((fontName) => {
+diff --git a/src/shared/typography/project-fonts.test.ts b/src/shared/typography/project-fonts.test.ts
+--- a/src/shared/typography/project-fonts.test.ts
++++ b/src/shared/typography/project-fonts.test.ts
+@@ -151,6 +151,14 @@
+       expect(isProjectFontFamily('Brand Sans')).toBe(false)
+     })
+ 
++    it('FL-2511 loads an admitted family from the page itself, never from another server', async () => {
++      expect(loadFont('Inter')).toBe('"Inter", sans-serif')
++      const ready = ensureFontsLoaded(['Inter'], [700])
++      expect(document.querySelectorAll('link')).toHaveLength(0)
++      await ready
++      expect(fonts.load).toHaveBeenCalledWith('700 16px "Inter"', 'BESbswy')
++    })
++
+     it('never asks the resource admission or the network catalogue for a project family', async () => {
+       setProjectFonts([face(REGULAR, 400, 'normal', 'Not In Any Catalogue')])
+       expect(loadFont('Not In Any Catalogue')).toBe('"Not In Any Catalogue", sans-serif')

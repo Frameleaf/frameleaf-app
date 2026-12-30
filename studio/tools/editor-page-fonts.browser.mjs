@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(new URL('../engine/package.json', import.meta.url))('playwright');
 const root = fileURLToPath(new URL('../../web/static/studio-engine/', import.meta.url));
 const origin = 'http://studio.test';
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
 
 const browser = await chromium.launch({ headless: true });
 try {
@@ -30,6 +30,7 @@ try {
     );
   });
   await page.goto(`${origin}/studio-engine/editor.html`, { waitUntil: 'load' });
+  const early = fontAnswers.map(([url]) => url).filter((url) => url.endsWith('.ttf'));
   const faces = await page.evaluate(async () => {
     const declared = [...document.fonts];
     await Promise.allSettled(declared.map((face) => face.load()));
@@ -37,8 +38,14 @@ try {
   });
   for (const [url, type] of fontAnswers) if (!url.startsWith('data:')) assert.match(type ?? '', /^font\//, `${url} is not served as a font`);
   assert.deepEqual(faces.filter((face) => face.status !== 'loaded'), []);
-  const inter = faces.filter((face) => face.family.replaceAll('"', '') === 'Inter').map((face) => face.weight);
-  assert.deepEqual([...new Set(inter)].sort(), ['400', '500', '600']);
+  const weights = (family) =>
+    [...new Set(faces.filter((face) => face.family.replaceAll('"', '') === family).map((face) => face.weight))].sort();
+  assert.deepEqual(weights('Frameleaf Inter'), ['400', '500', '600']);
+  // FL-2511: the title fonts a render draws with, none of them fetched before a title uses it.
+  assert.deepEqual(early, []);
+  for (const family of ['Inter', 'Inter Tight', 'Playfair Display', 'Space Grotesk'])
+    assert.deepEqual(weights(family), ['400', '500', '600', '700'], family);
+  for (const family of ['Anton', 'Bebas Neue']) assert.deepEqual(weights(family), ['400'], family);
   console.log(`Editor page fonts: ${faces.length} loaded`);
 } finally {
   await browser.close();

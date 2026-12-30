@@ -320,7 +320,7 @@ export async function probeMedia(file, ffprobe = 'ffprobe', { signal } = {}) {
       '-v',
       'error',
       '-show_entries',
-      'stream=index,codec_type,codec_name,width,height,channels,sample_rate,duration,pix_fmt,profile:stream_tags=DURATION,language:stream_disposition=default:format=format_name,duration',
+      'stream=index,codec_type,codec_name,width,height,channels,sample_rate,sample_fmt,bit_rate,duration,pix_fmt,profile:stream_tags=DURATION,language:stream_disposition=default:format=format_name,start_time,duration',
       '-of',
       'json',
       file,
@@ -391,13 +391,80 @@ export const formatMismatch = (format, probed, expect = {}) => {
   return null;
 };
 
-/** Run ffmpeg, killing it on abort or after `timeoutMs`. */
-export async function runFfmpeg(args, { ffmpeg = 'ffmpeg', signal, timeoutMs = 6 * 60 * 60_000 } = {}) {
+/** Run ffmpeg, killing it on abort (the lease ends one that must stop) or after `timeoutMs`, if given. */
+export async function runFfmpeg(args, { ffmpeg = 'ffmpeg', signal, timeoutMs = 0 } = {}) {
   await execFileClosed(ffmpeg, args, {
     signal,
     timeout: timeoutMs,
     maxBuffer: 4 * 1024 * 1024,
   });
+}
+
+/** What the engine reads in every Chromium: its own decoders, and the ProRes one it brings. */
+const ENGINE_VIDEO_CODECS = new Set(['h264', 'vp8', 'vp9', 'av1', 'prores']);
+/** And the containers it opens (Mediabunny's `ALL_FORMATS`), as ffprobe names them. AVI is not one. MPEG-TS
+ * is, but its time never starts at zero and the engine counts from there. */
+const ENGINE_CONTAINERS = /^(mov|mp4|matroska|webm)(,|$)/;
+/** Sound a QuickTime file can carry as it is. The rest becomes PCM there, which loses nothing. */
+const MOV_AUDIO = /^(aac|mp3|ac3|eac3|alac|pcm_(?!bluray|dvd)\w+)$/;
+
+/**
+ * FL-2511: the video itself, or a copy in H.264 when Chromium cannot decode it (HEVC, which phones record;
+ * MPEG-4; Motion JPEG) or the engine cannot open its container. The engine draws such a clip as black and
+ * says nothing. Every picture keeps its time, its depth and its colours; the sound is copied, or kept as PCM.
+ * A file whose time starts later is moved to zero, picture and sound together, as the server's playback copy
+ * is: that copy is what the editor showed.
+ */
+export async function readableVideo(file, { probe = (path, options) => probeMedia(path, 'ffprobe', options), decodesHevc = false, ffmpeg, signal } = {}) {
+  const { streams, format } = await probe(file, { signal }).catch((error) => {
+    if (signal?.aborted) throw error;
+    // Nothing to convert from; the engine refuses it by name (`UNREADABLE_MEDIA`).
+    return { streams: [] };
+  });
+  const video = streams.find((stream) => stream.codec_type === 'video');
+  if (!video) return file;
+  const decodes = ENGINE_VIDEO_CODECS.has(video.codec_name) || (decodesHevc && video.codec_name === 'hevc');
+  const container = format?.format_name ?? 'mov';
+  const startsLate = Number(format?.start_time) > 0;
+  // A QuickTime or MP4 file with such a gap plays as it is in the editor, gap and all.
+  const late = startsLate && container.startsWith('matroska') && video.codec_name === 'h264';
+  if (decodes && ENGINE_CONTAINERS.test(container) && !late) return file;
+  // The engine reads one sound track: the default one, then the one with the highest bitrate. Only that one
+  // comes along, so another cannot fail the clip. ffprobe gives a sample format only for a track ffmpeg can
+  // decode, which the spatial sound of an iPhone (APAC, beside an ordinary AAC track) is not.
+  const byUse = (a, b) =>
+    (b.disposition?.default ?? 0) - (a.disposition?.default ?? 0) ||
+    MOV_AUDIO.test(b.codec_name) - MOV_AUDIO.test(a.codec_name) ||
+    (Number(b.bit_rate) || 0) - (Number(a.bit_rate) || 0);
+  const [sound] = streams.filter((stream) => stream.codec_type === 'audio' && stream.sample_fmt).sort(byUse);
+  const copy = `${file}-h264.mov`;
+  const convert = (picture) =>
+    runFfmpeg(
+      // prettier-ignore
+      [
+        // Without -copyts ffmpeg moves the earliest start to zero. Sound that begins just before zero must not move the picture.
+        '-nostdin', '-v', 'error', '-y', '-xerror', ...(startsLate ? [] : ['-copyts']), '-i', file,
+        '-map', `0:${video.index ?? 'v:0'}`, '-map', sound ? `0:${sound.index}` : '0:a?', ...picture,
+        '-c:a', !sound || MOV_AUDIO.test(sound.codec_name) ? 'copy' : 'pcm_s24le', copy,
+      ],
+      { ffmpeg, signal },
+    );
+  if (video.codec_name === 'h264' && (late || container === 'mpegts')) {
+    try {
+      await convert(['-c:v', 'copy']);
+      return copy;
+    } catch (error) {
+      // A camcorder's pictures without a time of their own cannot be copied; they are encoded below.
+      if (signal?.aborted) throw error;
+    }
+  }
+  // prettier-ignore
+  await convert([
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-bf', '0', '-g', '30',
+    '-pix_fmt', /1[0246](le|be)$/.test(video.pix_fmt ?? '') ? 'yuv420p10le' : 'yuv420p',
+    '-fps_mode', 'passthrough', '-enc_time_base:v', 'demux',
+  ]);
+  return copy;
 }
 
 /** Names in `ffmpeg -encoders` / `-muxers` output. */

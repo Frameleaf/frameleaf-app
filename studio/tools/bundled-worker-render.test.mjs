@@ -209,7 +209,7 @@ async function decodeFrames(file) {
 describe('bundled worker goldens (engine-free)', () => {
   it('the bundled worker plans the golden project without refusing it', () => {
     const { claim } = goldenClaim();
-    const recipe = bundledRecipe(claim, { softwareRenderer: true, writers: { 'mp4-h264': 'engine' } });
+    const recipe = bundledRecipe(claim, { drawsEffects: true, writers: { 'mp4-h264': 'engine' } });
     assert.deepEqual(recipe.bounds, { inPoint: 0, outPoint: FRAMES });
     assert.deepEqual(recipe.settings.resolution, { width: WIDTH, height: HEIGHT });
     assert.equal(recipe.pass, 'engine');

@@ -1144,7 +1144,72 @@
       "path": "patches/0249-sound-review-waits.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "b4a78cffc3c22f0a62fd57dc21a70f43e9360f1ec95bfa4ca4d5cfb4268e27c4"
+    },
+    {
+      "path": "patches/0250-mono-with-stereo.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "496543c5ee3509836e946252277ad90b83feb18f94461d83b5c68e0ae587243e"
+    },
+    {
+      "path": "patches/0251-locked-track-refuses-delete.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "f76ee5995bd5e4d9a39595dadb29bb3d587e25e3a047e248ab35151060f01503"
+    },
+    {
+      "path": "patches/0252-voice-mix-media.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "9c43fae632f1b5a2fd076ed4d80b7c912359ff66cefedd69bc0359819266cc7a"
+    },
+    {
+      "path": "patches/0253-no-outside-fonts.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "56ffd1891c45b5701f7965f474855aa0b226741c09250055ce47a80765242429"
+    },
+    {
+      "path": "patches/0254-drawn-mask-span.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "42dfda32a62a01a1b0da9db27904cf8ee361bdadb6d96b2d4abe22990ee7b3b3"
+    },
+    {
+      "path": "patches/0255-recording-name-and-discard.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "b4394f37d6a4c7b4516d4212ee23c9722a47e53d9c3254466e63fa7c423dd575"
+    },
+    {
+      "path": "patches/0256-photo-strip.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "0104315aa8dacb2b6e9e3ef8c55cd00f05fee7e7d5ea3532b429c3e29a18affe"
+    },
+    {
+      "path": "patches/0257-meter-words.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "6dd51470c241278db125561cb661b55af17d0599507c362a4e4382259cb9a58d"
+    },
+    {
+      "path": "patches/0258-refuse-unreadable-video.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "cd4b9ebb63d9bae3d9a991b941726fa90665c9470a4369df87e47562a66062af"
+    },
+    {
+      "path": "patches/0259-protocol-delete.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "aae4ff80e4ba1a96e06d58c08ea48d641d2a7afb814b7e88c2a62a2dfb7f00c9"
+    },
+    {
+      "path": "patches/0260-hdr-frame-preload.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "a7513544a68d445f35450b7885f390ec3328c7e842d2479090cbd21ee09f1eb9"
+    },
+    {
+      "path": "patches/0261-only-shown-videos.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "6b38543fe5debf501f4b3d72bab7c3f4bf88539ded22374e805ea4a68e00b11f"
+    },
+    {
+      "path": "patches/0262-readable-video-in-node.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "88b7adc21417c95588f5bca2251a88e4d3ed172824ab21e2098276324ea624e8"
     }
   ],
-  "sourceSha256": "9435d1154feef9a2eb47ba63b09213e3167d2a08f4684332afbfe374b41d256a"
+  "sourceSha256": "7d05ffeb04b44a77117e9b2ee60c8ef94dd0df7f73739b95bfb29213b84ebd21"
 }

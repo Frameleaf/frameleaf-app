@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { REFRAME_PROFILE } from './bundled-worker-reframe.mjs';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,6 +22,7 @@ import {
   listedNames,
   probeExportMatrix,
   probeMedia,
+  readableVideo,
   runFfmpeg,
   streamSeconds,
 } from './bundled-worker-formats.mjs';
@@ -136,6 +137,93 @@ describe('bundled worker formats: every combination, encoded and probed', () => 
     assert.equal(streamSeconds({ tags: { DURATION: '00:00:04.021000000' } }), 4.021);
     assert.equal(streamSeconds({ duration: '2.5' }), 2.5);
     assert.equal(streamSeconds({}), null);
+  });
+
+  it('FL-2511 converts what the engine cannot open, whatever its sound', { skip: !encoders.has('libx265') && 'this ffmpeg has no HEVC' }, async () => {
+    const make = async (name, ...codecs) => {
+      const file = path.join(folder, name);
+      await execFileAsync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=64x64:r=30:d=0.5', '-f', 'lavfi', '-i', 'sine=d=0.5:r=48000', ...codecs, file]);
+      const read = await readableVideo(file);
+      const times = async (of) =>
+        (await execFileAsync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', of])).stdout
+          .split('\n').map(Number).sort((a, b) => a - b).map((time) => time.toFixed(3));
+      // Opus sound starts before zero; that must not move the pictures.
+      if (!name.endsWith('.avi')) assert.deepEqual(await times(read), await times(file));
+      const { streams, format } = await probeMedia(read);
+      return [read === file, format.format_name.split(',')[0], ...streams.map((stream) => stream.codec_name)];
+    };
+    const h265 = ['-c:v', 'libx265', '-x265-params', 'log-level=error'];
+    assert.deepEqual(await make('opus.mkv', ...h265, '-c:a', 'libopus'), [false, 'mov', 'h264', 'pcm_s24le']);
+    assert.deepEqual(await make('flac.mkv', ...h265, '-c:a', 'flac'), [false, 'mov', 'h264', 'pcm_s24le']);
+    assert.deepEqual(await make('aac.mp4', ...h265, '-c:a', 'aac'), [false, 'mov', 'h264', 'aac']);
+    assert.deepEqual(await make('old.avi', '-c:v', 'libx264', '-c:a', 'mp3'), [false, 'mov', 'h264', 'mp3']);
+    assert.deepEqual(await make('plain.mkv', '-c:v', 'libx264', '-c:a', 'libopus'), [true, 'matroska', 'h264', 'opus']);
+  });
+
+  it('FL-2511 starts a clip at its first picture, as the editor does', { skip: !encoders.has('libx265') && 'this ffmpeg has no HEVC' }, async () => {
+    const h265 = ['-c:v', 'libx265', '-x265-params', 'log-level=error', '-c:a', 'aac'];
+    const h264 = ['-c:v', 'libx264', '-c:a', 'aac'];
+    const packets = async (file, kind) => {
+      // prettier-ignore
+      const { stdout } = await execFileAsync('ffprobe', ['-v', 'error', '-select_streams', kind, '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file]);
+      return stdout.split('\n').map(Number.parseFloat).filter(Number.isFinite).sort((a, b) => a - b);
+    };
+    for (const [name, picture, ...args] of [
+      ['phone.ts', 'encoded', ...h265],
+      ['hour.ts', 'encoded', ...h265, '-output_ts_offset', '3600'],
+      ['disc.mpg', 'encoded', '-c:v', 'mpeg2video', '-c:a', 'mp2'],
+      ['disc.vob', 'encoded', '-c:v', 'mpeg2video', '-c:a', 'pcm_dvd'],
+      ['camcorder.ts', 'copied', ...h264],
+      ['camcorder.mts', 'copied', ...h264, '-f', 'mpegts', '-mpegts_m2ts_mode', '1'],
+      ['late.mkv', 'copied', ...h264, '-output_ts_offset', '1.5'],
+      ['late.mov', 'encoded', ...h265, '-output_ts_offset', '1.5'],
+    ]) {
+      const file = path.join(folder, name);
+      // prettier-ignore
+      await execFileAsync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=64x64:r=30:d=1', '-f', 'lavfi', '-i', 'sine=d=1:r=48000', ...args, file]);
+      const read = await readableVideo(file);
+      const [before, after, sound, soundAfter] = [await packets(file, 'v'), await packets(read, 'v'), await packets(file, 'a'), await packets(read, 'a')];
+      assert.ok(before[0] > 0.4, `${name} starts late`);
+      assert.ok(after[0] >= 0 && after[0] < 0.04, `${name} starts at ${after[0]}`);
+      // The picture and the sound move together.
+      assert.ok(Math.abs(after[0] - soundAfter[0] - (before[0] - sound[0])) < 0.002, `${name} keeps its sound in time`);
+      assert.equal(after.length, 30, name);
+      const size = async (of) => (await execFileAsync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=has_b_frames', '-of', 'csv=p=0', of])).stdout.trim();
+      if (picture === 'copied') assert.notEqual(Number.parseInt(await size(read)), 0, `${name} is not encoded again`);
+    }
+  });
+
+  it('FL-2511 keeps the sound the film uses, whatever other sound track is in the file', { skip: !encoders.has('libx265') && 'this ffmpeg has no HEVC' }, async () => {
+    // The second track as an iPhone 16 writes its spatial sound: a sample entry ffmpeg has no decoder for.
+    const make = async (name, unknown, ...dispositions) => {
+      const file = path.join(folder, name);
+      // prettier-ignore
+      await execFileAsync('ffmpeg', [
+        '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=64x64:r=30:d=0.5', '-f', 'lavfi', '-i', 'sine=d=0.5:r=48000', '-f', 'lavfi', '-i', 'anoisesrc=d=0.5:r=48000',
+        '-map', '0', '-map', '1', '-map', '2', '-c:v', 'libx265', '-x265-params', 'log-level=error', '-c:a', 'aac', '-b:a:0', '64k', '-b:a:1', '256k', '-ac:a:1', '2',
+        ...dispositions.flatMap((value, index) => [`-disposition:a:${index}`, value]), file,
+      ]);
+      const bytes = await readFile(file);
+      let at = 0;
+      for (let track = 0; track <= 2; track++) {
+        at = bytes.indexOf('stsd', at + 1);
+        if (!unknown.includes(track)) continue;
+        bytes.write('apac', at + 16, 'latin1');
+        bytes.write('dapa', bytes.indexOf('esds', at), 'latin1');
+      }
+      await writeFile(file, bytes);
+      const read = await readableVideo(file);
+      assert.notEqual(read, file);
+      return (await probeMedia(read)).streams.map((stream) => `${stream.codec_name} ${stream.channels ?? ''}`.trim());
+    };
+    assert.deepEqual(await make('spatial.mp4', [2], 'default', '0'), ['h264', 'aac 1']);
+    // Marked as a default too, and with the higher bitrate.
+    assert.deepEqual(await make('both.mp4', [2], 'default', 'default'), ['h264', 'aac 1']);
+    assert.deepEqual(await make('first.mp4', [1], 'default', '0'), ['h264', 'aac 2']);
+    // Two ordinary tracks: the one the engine takes from the original.
+    assert.deepEqual(await make('two.mp4', [], '0', 'default'), ['h264', 'aac 2']);
+    // Nothing ffmpeg can decode: the engine judges the sound, the pictures are still readable.
+    assert.equal((await make('only.mp4', [1, 2], 'default', '0'))[0], 'h264');
   });
 
   it('names the container a file really is', () => {
@@ -425,17 +513,17 @@ describe('bundled worker executor: formats, sound and captions', () => {
   it('refuses captions that no longer match their seal, and a track the container cannot carry', () => {
     const claim = claimFor('mkv-h264', { subtitleMode: 'sidecar' });
     claim.settings.subtitleSeal = { expectedSrtSha256: 'f'.repeat(64), sizeInBytes: '1' };
-    assert.throws(() => bundledRecipe(claim, { softwareRenderer: false }), { code: 'captions_changed' });
+    assert.throws(() => bundledRecipe(claim, { drawsEffects: true }), { code: 'captions_changed' });
     const embedded = claimFor('webm-vp9', { subtitleMode: 'embedded' });
     embedded.settings.embeddedSubtitleSeal = { container: 'mp4', codec: 'mov_text', source: sealOf(embedded.snapshot.studio.graph).seal };
-    assert.throws(() => bundledRecipe(embedded, { softwareRenderer: false }), (error) => error instanceof BundledRefusal && error.code === 'subtitles_unsupported' && /WEBM/.test(error.message));
+    assert.throws(() => bundledRecipe(embedded, { drawsEffects: true }), (error) => error instanceof BundledRefusal && error.code === 'subtitles_unsupported' && /WEBM/.test(error.message));
     const sound = claimFor('audio-mp3', { subtitleMode: 'burn' });
-    assert.throws(() => bundledRecipe(sound, { softwareRenderer: false }), { code: 'subtitles_unsupported' });
+    assert.throws(() => bundledRecipe(sound, { drawsEffects: true }), { code: 'subtitles_unsupported' });
   });
 
   it('refuses a format its admission check did not verify', () => {
     const claim = claimFor('mp4-hevc');
-    assert.throws(() => bundledRecipe(claim, { softwareRenderer: false, writers: { 'mp4-h264': 'copy' } }), {
+    assert.throws(() => bundledRecipe(claim, { drawsEffects: true, writers: { 'mp4-h264': 'copy' } }), {
       code: 'unsupported_format',
     });
   });

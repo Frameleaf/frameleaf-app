@@ -11,7 +11,7 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { prepareClaimFonts } from './bundled-worker-fonts.mjs';
 import { VERIFY_TIMEOUT_MS, holdLease } from './bundled-worker-client.mjs';
-import { audioPlan, encodeArgs, runFfmpeg } from './bundled-worker-formats.mjs';
+import { audioPlan, encodeArgs, readableVideo, runFfmpeg } from './bundled-worker-formats.mjs';
 import { writeHdrMaster } from './bundled-worker-hdr.mjs';
 import { BundledRefusal, bundledRecipe, outputMismatch } from './bundled-worker-recipe.mjs';
 
@@ -33,7 +33,7 @@ const sha256File = async (file) => {
 /**
  * @param claim the server's claim
  * @param context.client a worker client with the session (`createWorkerClient`)
- * @param context.renderer `{ softwareRenderer, render({ project, media, settings, bounds, outputPath, signal, onProgress }) }`
+ * @param context.renderer `{ drawsEffects, render({ project, media, settings, bounds, outputPath, signal, onProgress }) }`
  * @param context.probe `(file) => Promise<{ streams, format }>` (`probeMedia`)
  * @param context.ffmpeg the ffmpeg binary for second-pass formats (default `ffmpeg`)
  * @param context.workRoot where private per-claim directories are made
@@ -65,7 +65,7 @@ export async function executeBundledClaim(claim, context) {
     folder = await mkdtemp(path.join(workRoot, 'claim-'));
     await lease.beat();
     const recipe = bundledRecipe(claim, {
-      softwareRenderer: renderer.softwareRenderer,
+      drawsEffects: renderer.drawsEffects,
       writers: renderer.writers,
     });
     const resumable = claim.checkpoints?.find(
@@ -220,7 +220,18 @@ async function settleFailure(claim, client, { failure, cancelled, reason, log })
 
 /** Read the claim's inputs, render with the engine and check the encoded file. Returns its path. */
 async function renderClaim(claim, recipe, context) {
-  const { client, renderer, probe, folder, lease, post, maxInputBytes, onBytes, ffmpeg = 'ffmpeg' } = context;
+  const {
+    client,
+    renderer,
+    probe,
+    folder,
+    lease,
+    post,
+    maxInputBytes,
+    onBytes,
+    ffmpeg = 'ffmpeg',
+    log = () => {},
+  } = context;
   const inputs = path.join(folder, 'inputs');
   await mkdir(inputs, { mode: 0o700 });
   const files = new Map();
@@ -272,6 +283,20 @@ async function renderClaim(claim, recipe, context) {
     processedUnits: 0,
     totalUnits: frameTotal,
   });
+  for (const id of recipe.videoIds) {
+    const file = files.get(id);
+    let read = file;
+    try {
+      read = await readableVideo(file, { probe, ffmpeg, decodesHevc: renderer.decodesHevc, signal: lease.signal });
+    } catch (error) {
+      if (lease.signal?.aborted || diskFull(error)) throw error;
+      // The engine refuses the original by name if the film shows it; a clip it never shows is no reason to.
+      log(`Export ${claim.operationId}: a video could not be converted`);
+    }
+    if (read === file) continue;
+    files.set(id, read);
+    await rm(file, { force: true });
+  }
   let reported = 0;
   let reportedStage = 'preparing';
   let lastReportedAt = Date.now();

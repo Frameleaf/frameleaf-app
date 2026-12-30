@@ -6,6 +6,7 @@
  * understand, the host sends its translation in `context.strings`, and this writes it over the
  * engine's key in the engine's current language, after each language change.
  */
+import { ADVANCED_STRINGS, type AdvancedString } from '@frameleaf/host/advanced-strings'
 import { american } from '@frameleaf/host/american-words'
 import type { StudioHostContext } from '@frameleaf/host/host-contract'
 import {
@@ -45,6 +46,7 @@ import {
 type EngineI18n = {
   readonly language?: string
   readonly resolvedLanguage?: string
+  getResource: (language: string, namespace: string, key: string) => unknown
   addResource: (language: string, namespace: string, key: string, value: string) => unknown
   getResourceBundle: (language: string, namespace: string) => unknown
 }
@@ -102,6 +104,9 @@ export const HOST_ENGINE_STRINGS = {
   ) as Record<DialogString, string>),
 } as const
 
+/** What the editor said before the page's words took its place, to say it again in the next language. */
+const before = new Map<string, unknown>()
+
 export function applyHostEngineStrings(i18n: EngineI18n, strings: StudioHostContext['strings']): void {
   const language = i18n.resolvedLanguage ?? i18n.language
   if (!language || !strings) return
@@ -111,7 +116,37 @@ export function applyHostEngineStrings(i18n: EngineI18n, strings: StudioHostCont
     const value = strings[name]
     if (value) i18n.addResource(language, 'translation', key, value)
   }
+  for (const [name, keys] of Object.entries(ADVANCED_STRINGS) as Array<[AdvancedString, readonly string[]]>) {
+    const value = strings[name]
+    for (const key of keys) {
+      const place = `${language}:${key}`
+      if (!value) {
+        // A language the editor lacks is written over its English, which must come back (FL-2511).
+        const text = before.get(place)
+        if (typeof text === 'string') i18n.addResource(language, 'translation', key, text)
+        before.delete(place)
+        continue
+      }
+      // The editor's own word in the person's language stays (FL-2511).
+      if (language !== 'en' && i18n.getResource(language, 'translation', key) !== undefined) continue
+      if (!before.has(place)) before.set(place, i18n.getResource(language, 'translation', key))
+      i18n.addResource(language, 'translation', key, value)
+    }
+  }
 }
+
+/** Everyday has no timeline, so 2.0 says these without one (FL-2511). */
+const PLAIN: Record<string, string> = {
+  'Stop and add the take to the timeline': 'Stop and keep the recording',
+  'Mute timeline while recording': 'Mute the film while recording',
+  'Use headphones so timeline audio is not captured by the mic.':
+    'Use headphones so the microphone does not pick up the film.',
+  'Click to apply to the selected cut, or drag a transition onto any valid cut in the timeline.':
+    'Click a transition to use it on the chosen cut. In Advanced you can also drag it onto any cut.',
+  'Drag a transition onto a valid cut. Click-to-apply is unavailable here: {{reason}}.':
+    'This cut has no room for a transition. Trim the clips on both sides a little, then try again.',
+}
+const inTwo = (text: string) => PLAIN[text] ?? american(text)
 
 const british = new Map<string, string>()
 
@@ -121,16 +156,16 @@ export function spellAmerican(i18n: EngineI18n, on: boolean): void {
   const walk = (texts: object, path: string) => {
     for (const [key, text] of Object.entries(texts)) {
       if (text && typeof text === 'object') walk(text, `${path}${key}.`)
-      else if (typeof text === 'string' && american(text) !== text) {
+      else if (typeof text === 'string' && inTwo(text) !== text) {
         british.set(path + key, text)
-        put(path + key, american(text))
+        put(path + key, inTwo(text))
       }
     }
   }
   if (on) return walk((i18n.getResourceBundle('en', 'translation') as object | undefined) ?? {}, '')
   for (const [path, text] of british) {
     // The page may have sent another text since.
-    if (i18n.getResource('en', 'translation', path) === american(text)) put(path, text)
+    if (i18n.getResource('en', 'translation', path) === inTwo(text)) put(path, text)
   }
   british.clear()
 }

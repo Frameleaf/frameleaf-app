@@ -182,13 +182,13 @@ describe('HDR master recipe', () => {
   const writers = signalRenderer().writers;
 
   it('turns HDR10 and HLG claims into an HDR pass at the project size, with sound from the engine', () => {
-    const pq = bundledRecipe(hdrClaim('pq'), { softwareRenderer: false, writers });
+    const pq = bundledRecipe(hdrClaim('pq'), { drawsEffects: true, writers });
     assert.equal(pq.pass, 'hdr');
     assert.deepEqual(pq.hdr, { transfer: 'pq', mastering: { maxNits: 1000, minNits: 0.005 }, cadence: '30/1' });
     assert.deepEqual(pq.dimensions, { width: W, height: H });
     assert.equal(pq.encoder, 'libx265');
     assert.equal(pq.target.codec, 'hevc');
-    const hlg = bundledRecipe(hdrClaim('hlg'), { softwareRenderer: false, writers });
+    const hlg = bundledRecipe(hdrClaim('hlg'), { drawsEffects: true, writers });
     assert.deepEqual(hlg.hdr, { transfer: 'hlg', mastering: null, cadence: '30/1' });
     assert.notEqual(pq.configDigest, hlg.configDigest);
   });
@@ -225,7 +225,7 @@ describe('HDR master recipe', () => {
       const claim = hdrClaim(transfer);
       change(claim);
       assert.throws(
-        () => bundledRecipe(claim, { softwareRenderer: false, writers: writerMap }),
+        () => bundledRecipe(claim, { drawsEffects: true, writers: writerMap }),
         (error) => error instanceof BundledRefusal && error.code === code && message.test(error.message),
       );
     });
