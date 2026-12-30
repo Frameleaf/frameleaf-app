@@ -12,7 +12,7 @@
 // `<format>+<transfer>` evidence tokens next to the colour precision the server gates on.
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rename, rm, stat } from 'node:fs/promises';
+import { mkdtemp, open, rename, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -146,11 +146,64 @@ export function lumaGrid(rgb48, width, height, stride = 4) {
 /** Frame indices whose decoded picture is compared: the first, the middle and the last. */
 export const sampledFrames = (count) => [...new Set([0, Math.floor((count - 1) / 2), count - 1])];
 
+/** Stands for a light that is not measured yet: far above PQ's 10,000 cd/m², so no film can have it. */
+const PENDING_LIGHT = Object.freeze({ maxCll: 0xb5c3, maxFall: 0xa96e });
+
+/** The content light level message of HEVC with the length before it, in an MP4's header and at each key frame. */
+const lightMessage = ({ maxCll, maxFall }) => {
+  const bytes = Buffer.from([0x00, 0x09, 0x4e, 0x01, 0x90, 0x04, 0, 0, 0, 0, 0x80]);
+  bytes.writeUInt16BE(maxCll, 6);
+  bytes.writeUInt16BE(maxFall, 8);
+  return bytes;
+};
+
+/**
+ * Put the measured light where the encoder wrote `PENDING_LIGHT`: once in the file's header and once at each
+ * key frame. Nothing else in the file depends on it. False, with the file untouched, when a copy is missing or
+ * when the values need the extra byte HEVC puts after two zero ones, which would move everything behind it.
+ */
+export async function writeLight(file, light, { keyFrames, signal }) {
+  const message = lightMessage(light);
+  if (/^(..)*0000(00|01|02|03)/.test(message.toString('hex', 5))) return false;
+  const pending = lightMessage(PENDING_LIGHT);
+  const handle = await open(file, 'r+');
+  try {
+    const found = [];
+    const chunk = Buffer.alloc(4 * 1024 * 1024);
+    for (let start = 0; ; ) {
+      signal?.throwIfAborted();
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, start);
+      const bytes = chunk.subarray(0, bytesRead);
+      for (let at = bytes.indexOf(pending); at !== -1; at = bytes.indexOf(pending, at + 1)) found.push(start + at);
+      if (bytesRead < pending.length) break;
+      // The next part begins early enough to hold a message that this one cut in two.
+      start += bytesRead - pending.length + 1;
+    }
+    if (found.length !== keyFrames + 1) return false;
+    for (const at of found) await handle.write(message, 0, message.length, at);
+    return true;
+  } finally {
+    await handle.close();
+  }
+}
+
+const countKeyFrames = async (ffprobe, file, signal) =>
+  (
+    await collect(
+      ffprobe,
+      ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=flags', '-of', 'csv=p=0', file],
+      { signal },
+    )
+  )
+    .toString('utf8')
+    .split('\n')
+    .filter((flags) => flags.startsWith('K')).length;
+
 /**
  * Stream rgb48le frames into an HEVC Main10 master at `output` (written only here; the caller
  * publishes it). `frames` is an async iterable of `{ width, height, rgb48 }`. `light` is the PQ
- * static metadata to write (measured beforehand); the light of what is written is measured again
- * and returned with the luma grids of the sampled frames for the decode-back check.
+ * static metadata to write; without it the file says `PENDING_LIGHT` until `writeLight`. The light of
+ * what is written is measured and returned with the luma grids of the sampled frames for the decode-back check.
  */
 export async function streamHdrMaster({
   ffmpeg = 'ffmpeg',
@@ -170,13 +223,13 @@ export async function streamHdrMaster({
   stallMs = STALL_MS,
 }) {
   if (!HDR_TRANSFERS.includes(transfer)) throw new Error(`Unsupported HDR transfer ${transfer}`);
-  if (transfer === 'pq') validateMastering(light, mastering);
+  if (transfer === 'pq') validateMastering(light ?? { maxCll: 0, maxFall: 0 }, mastering);
   const args = encoderArgs({
     width,
     height,
     fps,
     transfer,
-    light,
+    light: light ?? PENDING_LIGHT,
     mastering,
     output,
     audio,
@@ -493,9 +546,10 @@ export async function verifyHdrMaster({
 
 /**
  * Render-to-master for one export: stream the engine's frames into a private file, decode it back,
- * and only then move it to `output`. PQ needs MaxCLL/MaxFALL before the first frame is encoded, so
- * a PQ master renders twice: a measuring pass, then the encoding pass, whose measured light must be
- * identical (the engine is deterministic; a difference means the written metadata would be wrong).
+ * and only then move it to `output`. PQ names MaxCLL/MaxFALL, which are known after the last frame: they
+ * are measured while encoding and written into the file (`writeLight`). A file that cannot take them is
+ * encoded again with them, and the second pass must measure the same light (the engine is deterministic;
+ * a difference means the written metadata would be wrong).
  *
  * `renderFrames()` returns a fresh async iterable of `{ width, height, rgb48 }` for the whole range.
  */
@@ -516,27 +570,9 @@ export async function writeHdrMaster({
   /** Admission fixtures only: isolate the colour conversion from compression loss. */
   lossless = false,
 }) {
-  let light = null;
-  const passes = transfer === 'pq' ? 2 : 1;
-  if (transfer === 'pq') {
-    const meter = createLightMeter();
-    let measured = 0;
-    for await (const frame of renderFrames()) {
-      signal?.throwIfAborted();
-      meter.add(frame.rgb48, frame.width, frame.height);
-      measured++;
-      onProgress?.(measured / (frameCount * passes), {
-        phase: 'rendering',
-        currentFrame: measured,
-        totalFrames: frameCount * passes,
-      });
-    }
-    if (measured !== frameCount) throw new Error(`Rendered ${measured} HDR frames, expected ${frameCount}`);
-    light = meter.result();
-  }
   const partial = `${output}.${randomUUID()}.partial.mp4`;
-  try {
-    const written = await streamHdrMaster({
+  const encode = (light, pass) =>
+    streamHdrMaster({
       ffmpeg,
       frames: renderFrames(),
       frameCount,
@@ -551,14 +587,24 @@ export async function writeHdrMaster({
       output: partial,
       signal,
       onFrame: (count) =>
-        onProgress?.((count + (passes - 1) * frameCount) / (frameCount * passes), {
+        onProgress?.((count + (pass - 1) * frameCount) / (frameCount * pass), {
           phase: 'rendering',
-          currentFrame: count + (passes - 1) * frameCount,
-          totalFrames: frameCount * passes,
+          currentFrame: count + (pass - 1) * frameCount,
+          totalFrames: frameCount * pass,
         }),
     });
-    if (light && (written.light.maxCll !== light.maxCll || written.light.maxFall !== light.maxFall)) {
-      throw new Error('The engine rendered different light on the encoding pass; the HDR10 metadata would be wrong');
+  try {
+    let written = await encode(null, 1);
+    const { light } = written;
+    if (light) {
+      validateMastering(light, mastering);
+      const keyFrames = await countKeyFrames(ffprobe, partial, signal);
+      if (!(await writeLight(partial, light, { keyFrames, signal }))) {
+        written = await encode(light, 2);
+        if (written.light.maxCll !== light.maxCll || written.light.maxFall !== light.maxFall) {
+          throw new Error('The engine rendered different light on the encoding pass; the HDR10 metadata would be wrong');
+        }
+      }
     }
     const verified = await verifyHdrMaster({
       ffmpeg,

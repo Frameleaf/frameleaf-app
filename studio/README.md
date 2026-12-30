@@ -840,8 +840,8 @@ Patch 0032 adds the float route and the explicit output conversion (FL-97, FL-10
   `mp4-hevc-main10` as an HDR10 master (`hdr10` colour, or PQ sources kept) or an HLG
   master (HLG sources kept). `tools/bundled-worker-hdr.mjs` streams the engine's
   `renderFrameSignal` frames into the `hdr-master.mjs` encoder one at a time. A PQ master
-  renders twice: the first pass measures MaxCLL/MaxFALL, and the encoding pass must
-  measure the same light. Before upload the file is decoded back. Every frame must be
+  measures MaxCLL/MaxFALL while it encodes and writes them into the finished file. Only a file
+  that cannot take them in place renders a second time, and must measure the same light. Before upload the file is decoded back. Every frame must be
   ten-bit 4:2:0 BT.2020 NCL limited range with the promised transfer, and the sampled
   frames' luma must match the render. At admission the worker proves each transfer on its
   own ffmpeg: a lossless patch fixture within the two-code limit, then a ten-bit ramp
