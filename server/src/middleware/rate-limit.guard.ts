@@ -199,6 +199,20 @@ export const RATE_LIMITS = Object.freeze({
     limit: 30,
     windowSeconds: 10 * MINUTE,
   },
+  /** FL-2383: `POST auth/phone-code`, making a single-use phone sign-in code on Ready. */
+  phoneSignInCode: {
+    bucket: 'phone-sign-in-code',
+    limit: 20,
+    windowSeconds: 10 * MINUTE,
+    principal: 'credential',
+    principalLimit: 10,
+  },
+  /** FL-2383: `POST auth/phone-code/redeem`, trading a single-use phone sign-in code for a session. */
+  phoneSignInCodeRedeem: {
+    bucket: 'phone-sign-in-code-redeem',
+    limit: 15,
+    windowSeconds: 10 * MINUTE,
+  },
   /** FL-803: connected apps' authorization (the redirect, the Allow page's check and Allow/Deny). */
   oauthAppAuthorize: {
     bucket: 'oauth-app-authorize',

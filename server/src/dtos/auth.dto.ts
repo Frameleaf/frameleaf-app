@@ -367,6 +367,30 @@ const OAuthCheckResponseSchema = z
   })
   .meta({ id: 'OAuthCheckResponseDto' });
 
+const PhoneSignInCodeResponseSchema = z
+  .object({
+    code: z.string().describe('Single-use sign-in code for the Frameleaf phone app, valid for 10 minutes'),
+    expiresAt: z.string().describe('ISO timestamp when the code stops working'),
+    expiresInSeconds: z.number().int().positive().describe('Seconds from issuance until the code stops working'),
+    serverUrl: z
+      .string()
+      .nullable()
+      .describe('Address of this server included in the phone app link, or null when the server knows none'),
+    url: z
+      .string()
+      .nullable()
+      .describe('Full https://frameleaf.app/get#server=…&code=… link to open or scan on the phone, or null'),
+  })
+  .meta({ id: 'PhoneSignInCodeResponseDto' });
+
+const PhoneSignInCodeRedeemSchema = z
+  .object({
+    code: z.string().min(1).max(256).describe('The single-use phone sign-in code from setup or Settings'),
+    rememberMe: z.boolean().optional().describe('Keep the session across browser restarts (default: true)'),
+    capabilities: capabilitiesField,
+  })
+  .meta({ id: 'PhoneSignInCodeRedeemDto' });
+
 // ============================================================================
 // DTO Classes & Mappers
 // ============================================================================
@@ -398,6 +422,8 @@ export class OAuthConfigDto extends createZodDto(OAuthConfigSchema) {}
 export class OAuthAuthorizeResponseDto extends createZodDto(OAuthAuthorizeResponseSchema) {}
 export class OAuthBackchannelLogoutDto extends createZodDto(OAuthBackchannelLogoutSchema) {}
 export class AuthStatusResponseDto extends createZodDto(AuthStatusResponseSchema) {}
+export class PhoneSignInCodeResponseDto extends createZodDto(PhoneSignInCodeResponseSchema) {}
+export class PhoneSignInCodeRedeemDto extends createZodDto(PhoneSignInCodeRedeemSchema) {}
 
 export function mapLoginResponse(entity: UserAdmin, accessToken: string): LoginResponseDto {
   const onboarding = entity.metadata.find(

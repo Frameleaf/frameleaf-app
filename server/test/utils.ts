@@ -84,6 +84,7 @@ import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
 import { PersonResetRepository } from 'src/repositories/person-reset.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
+import { PhoneSignInCodeRepository } from 'src/repositories/phone-sign-in-code.repository.js';
 import { PhysicalFileTrashRepository } from 'src/repositories/physical-file-trash.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
@@ -180,6 +181,7 @@ export type ServiceOverrides = {
   mediaHealth: MediaHealthRepository;
   foundFile: FoundFileRepository;
   passkey: PasskeyRepository;
+  phoneSignInCode: PhoneSignInCodeRepository;
   speech: SpeechRepository;
   oauthApp: OAuthAppRepository;
   lockedFile: LockedFileRepository;
@@ -610,6 +612,7 @@ export const getMocks = (): ServiceMocks => {
     mediaHealth: automock(MediaHealthRepository, { args: [databaseStub], strict: false }),
     foundFile: automock(FoundFileRepository, { args: [databaseStub], strict: false }),
     passkey: automock(PasskeyRepository, { args: [databaseStub], strict: false }),
+    phoneSignInCode: automock(PhoneSignInCodeRepository, { args: [databaseStub], strict: false }),
     speech: automock(SpeechRepository, { args: [databaseStub], strict: false }),
     oauthApp: automock(OAuthAppRepository, { args: [databaseStub], strict: false }),
     lockedFile: automock(LockedFileRepository, { args: [databaseStub], strict: false }),
@@ -701,6 +704,10 @@ const wirePropertyDependencies = (
       }
       case PasskeyRepository: {
         Object.assign(sut, { [key]: mocks.passkey });
+        break;
+      }
+      case PhoneSignInCodeRepository: {
+        Object.assign(sut, { [key]: mocks.phoneSignInCode });
         break;
       }
       case SpeechRepository: {

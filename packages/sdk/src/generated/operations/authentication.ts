@@ -55,6 +55,8 @@ import type {
   PasswordLinkCheckDto,
   PasswordLinkCheckResponseDto,
   PasswordLinkRedeemDto,
+  PhoneSignInCodeRedeemDto,
+  PhoneSignInCodeResponseDto,
   PinCodeChangeDto,
   PinCodeResetDto,
   PinCodeSetupDto,
@@ -283,6 +285,33 @@ export function checkPasswordLink({
     ...opts,
     method: "POST",
     body: passwordLinkCheckDto,
+  })));
+}
+
+/** Create a one-time phone app sign-in code */
+export function createPhoneSignInCode(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: PhoneSignInCodeResponseDto;
+  }>("/auth/phone-code", {
+    ...opts,
+    method: "POST",
+  }));
+}
+
+/** Sign in with a one-time phone app code */
+export function redeemPhoneSignInCode({
+  phoneSignInCodeRedeemDto,
+}: {
+  phoneSignInCodeRedeemDto: PhoneSignInCodeRedeemDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: LoginResponseDto;
+  }>("/auth/phone-code/redeem", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: phoneSignInCodeRedeemDto,
   })));
 }
 

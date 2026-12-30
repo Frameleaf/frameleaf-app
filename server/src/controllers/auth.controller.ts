@@ -14,6 +14,8 @@ import {
   PasswordLinkCheckDto,
   PasswordLinkCheckResponseDto,
   PasswordLinkRedeemDto,
+  PhoneSignInCodeRedeemDto,
+  PhoneSignInCodeResponseDto,
   PinCodeChangeDto,
   PinCodeResetDto,
   PinCodeSetupDto,
@@ -39,6 +41,7 @@ import {
 import { RATE_LIMITS, RateLimited } from 'src/middleware/rate-limit.guard.js';
 import { AuthService, type LoginDetails } from 'src/services/auth.service.js';
 import { PasskeyService } from 'src/services/passkey.service.js';
+import { PhoneSignInCodeService } from 'src/services/phone-sign-in-code.service.js';
 import { passkeyDetails } from 'src/utils/passkey.js';
 import { respondWithCookie, respondWithoutCookie } from 'src/utils/response.js';
 
@@ -57,6 +60,7 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly passkeyService: PasskeyService,
+    private readonly phoneSignInCodeService: PhoneSignInCodeService,
   ) {}
 
   // =========================================================================
@@ -400,5 +404,53 @@ export class AuthController {
   })
   lockAuthSession(@Auth() auth: AuthDto): Promise<void> {
     return this.authService.lockSession(auth);
+  }
+
+  // =========================================================================
+  // Phone App One-Time Sign-In Code (FL-2383)
+  // =========================================================================
+
+  @Post('phone-code')
+  @Authenticated({ permission: false, sessionOnly: true })
+  @RateLimited(RATE_LIMITS.phoneSignInCode)
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    operationId: 'createPhoneSignInCode',
+    summary: 'Create a one-time phone app sign-in code',
+    description:
+      'Signed in with a session (never a key), from the home network or one of this server’s own addresses. Makes a single-use code valid for 10 minutes that installs the Frameleaf phone app and signs it in to this account. Only the SHA-256 hash is stored.',
+    history: new HistoryBuilder().added('v3.5.0').beta('v3.5.0'),
+  })
+  createPhoneSignInCode(
+    @Req() request: Request,
+    @Auth() auth: AuthDto,
+    @GetLoginDetails() loginDetails: LoginDetails,
+  ): Promise<PhoneSignInCodeResponseDto> {
+    return this.phoneSignInCodeService.createCode(auth, loginDetails, request.headers);
+  }
+
+  @Post('phone-code/redeem')
+  @Authenticated({ public: true })
+  @RateLimited(RATE_LIMITS.phoneSignInCodeRedeem)
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    operationId: 'redeemPhoneSignInCode',
+    summary: 'Sign in with a one-time phone app code',
+    description:
+      'Public: the single-use code is the proof. Accepted from the home network or one of this server’s own addresses. Trades the code for a new session and consumes it on the first attempt.',
+    history: new HistoryBuilder().added('v3.5.0').beta('v3.5.0'),
+  })
+  async redeemPhoneSignInCode(
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+    @Body() payload: PhoneSignInCodeRedeemDto,
+    @GetLoginDetails() loginDetails: LoginDetails,
+  ): Promise<LoginResponseDto> {
+    const loginResponse = await this.phoneSignInCodeService.redeemCode(payload, loginDetails, request.headers);
+    return respondWithCookie(response, loginResponse, {
+      isSecure: loginDetails.isSecure,
+      rememberMe: payload.rememberMe,
+      values: buildSessionCookies(loginResponse.accessToken),
+    });
   }
 }

@@ -11899,6 +11899,28 @@ export type PasswordLinkCheckResponseDto = {
   name: string;
 };
 
+export type PhoneSignInCodeResponseDto = {
+  /** Single-use sign-in code for the Frameleaf phone app, valid for 10 minutes */
+  code: string;
+  /** ISO timestamp when the code stops working */
+  expiresAt: string;
+  /** Seconds from issuance until the code stops working */
+  expiresInSeconds: number;
+  /** Address of this server included in the phone app link, or null when the server knows none */
+  serverUrl: string | null;
+  /** Full https://frameleaf.app/get#server=…&code=… link to open or scan on the phone, or null */
+  url: string | null;
+};
+
+export type PhoneSignInCodeRedeemDto = {
+  /** What this client can do; "verification" means it can answer verification_required; "password_change" means it can ask for the new password an administrator required, and without it such a password sign-in is refused with 403 password_change_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session. */
+  capabilities?: string[];
+  /** The single-use phone sign-in code from setup or Settings */
+  code: string;
+  /** Keep the session across browser restarts (default: true) */
+  rememberMe?: boolean;
+};
+
 export type PinCodeChangeDto = {
   /** New PIN code (6 digits) */
   newPinCode: string;

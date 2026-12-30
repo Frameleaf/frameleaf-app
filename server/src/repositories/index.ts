@@ -133,6 +133,7 @@ import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
 import { PersonResetRepository } from 'src/repositories/person-reset.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { PetRepository } from 'src/repositories/pet.repository.js';
+import { PhoneSignInCodeRepository } from 'src/repositories/phone-sign-in-code.repository.js';
 import { PhotoLocationsRepository } from 'src/repositories/photo-locations.repository.js';
 import { PhotoSourceRepository } from 'src/repositories/photo-source.repository.js';
 import { PhotoToolsRepository } from 'src/repositories/photo-tools.repository.js';
@@ -329,6 +330,7 @@ export const repositories = [
   PartnerRepository,
   PasskeyRepository,
   PersonRepository,
+  PhoneSignInCodeRepository,
   PersonResetRepository,
   PetRepository,
   PhotoLocationsRepository,

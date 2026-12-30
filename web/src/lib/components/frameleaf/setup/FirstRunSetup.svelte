@@ -2384,6 +2384,11 @@
                     </p>
                   {/if}
                 </section>
+                {#if signedIn}
+                  {#await import('$lib/components/frameleaf/setup/SetupPhoneCode.svelte') then { default: SetupPhoneCode }}
+                    <SetupPhoneCode />
+                  {/await}
+                {/if}
                 {#if invites.length > 0}
                   <section class="frs-invites" aria-labelledby="frs-invites-heading">
                     <h2 id="frs-invites-heading">{$headingName($t('frameleaf_setup_invites_title'))}</h2>

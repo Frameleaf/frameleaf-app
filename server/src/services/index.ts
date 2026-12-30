@@ -174,6 +174,7 @@ import { PersonResetService } from 'src/services/person-reset.service.js';
 import { PersonService } from 'src/services/person.service.js';
 import { PetRecognitionService } from 'src/services/pet-recognition.service.js';
 import { PetService } from 'src/services/pet.service.js';
+import { PhoneSignInCodeService } from 'src/services/phone-sign-in-code.service.js';
 import { PhotoLocationsService } from 'src/services/photo-locations.service.js';
 import { PhotoSourceCatalogService } from 'src/services/photo-source-catalog.service.js';
 import { PhotoSourceService } from 'src/services/photo-source.service.js';
@@ -287,6 +288,7 @@ const authAndAccountServices = [
   LegacyContactService,
   OAuthAppService,
   PasskeyService,
+  PhoneSignInCodeService,
   SessionService,
   SignInSecurityService,
   UserAdminService,
