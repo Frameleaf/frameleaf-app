@@ -264,7 +264,7 @@ The result is full-range non-linear BT.2020 R′G′B′ in [0, 1] with straight
 
 - the float GPU compositor is unavailable;
 - an item's blend mode is anything other than normal;
-- a stack holds an enabled effect outside the 24 of C4 (and the project LUT files);
+- a stack holds an enabled effect outside the registered GPU effects (all 57 registered effects and the two project LUT files render in HDR since FL-1648: linear/grade-direct or via the extended sRGB bridge);
 - a transition would be drawn through an 8-bit texture (every transition has an HDR route since FL-1556: T5, T7 and T8 of `README.md`);
 - an item cannot be drawn on the float route. This includes an HDR video whose intermediate is missing, cannot be decoded, or has a layout H11 does not accept;
 - a layer mask cannot be rendered on the float route.
