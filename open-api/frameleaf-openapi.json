@@ -209120,6 +209120,15 @@
           "fileName": {
             "type": "string"
           },
+          "matchCheck": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StudioEditorImportMatchCheck"
+              }
+            ],
+            "description": "Frame-by-frame match against the uploaded movie of the original, and stand-ins placed (FL-1565)",
+            "nullable": true
+          },
           "media": {
             "$ref": "#/components/schemas/StudioEditorImportMediaTotals"
           },
@@ -209684,15 +209693,102 @@
         "type": "object"
       },
       "StudioEditorImportStep": {
-        "description": "What the job is doing: reading the file, finding media, building the project, checking it",
+        "description": "What the job is doing: reading the file, finding media, building the project, checking it, or comparing with the original movie",
         "enum": [
           "reading",
           "media",
           "building",
           "checking",
+          "comparing",
           "done"
         ],
         "type": "string"
+      },
+      "StudioEditorImportMatchCheck": {
+        "properties": {
+          "clips": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "close": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "low": {
+            "items": {
+              "$ref": "#/components/schemas/StudioEditorImportMatchLow"
+            },
+            "type": "array"
+          },
+          "movieName": {
+            "type": "string"
+          },
+          "standIns": {
+            "items": {
+              "$ref": "#/components/schemas/StudioEditorImportStandIn"
+            },
+            "type": "array"
+          },
+          "unavailable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "clips",
+          "close",
+          "low",
+          "movieName",
+          "standIns"
+        ],
+        "type": "object"
+      },
+      "StudioEditorImportMatchLow": {
+        "properties": {
+          "atSeconds": {
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "clip": {
+            "type": "string"
+          },
+          "reasonCode": {
+            "nullable": true,
+            "type": "string"
+          },
+          "score": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "atSeconds",
+          "clip",
+          "score"
+        ],
+        "type": "object"
+      },
+      "StudioEditorImportStandIn": {
+        "properties": {
+          "atSeconds": {
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "clip": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "atSeconds",
+          "clip",
+          "what"
+        ],
+        "type": "object"
       },
       "StudioEditorImportTimeline": {
         "properties": {

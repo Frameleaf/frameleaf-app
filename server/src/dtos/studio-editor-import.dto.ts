@@ -8,8 +8,10 @@ export const StudioEditorImportSourceSchema = z
   .meta({ id: 'StudioEditorImportSource' });
 
 export const StudioEditorImportStepSchema = z
-  .enum(['reading', 'media', 'building', 'checking', 'done'])
-  .describe('What the job is doing: reading the file, finding media, building the project, checking it')
+  .enum(['reading', 'media', 'building', 'checking', 'comparing', 'done'])
+  .describe(
+    'What the job is doing: reading the file, finding media, building the project, checking it, or comparing with the original movie',
+  )
   .meta({ id: 'StudioEditorImportStep' });
 
 export const StudioEditorImportMatchSchema = z
@@ -129,6 +131,34 @@ export const StudioEditorImportCheckSchema = z
   .meta({ id: 'StudioEditorImportCheckDto' });
 export type StudioEditorImportCheck = z.infer<typeof StudioEditorImportCheckSchema>;
 
+const MatchLowSchema = z
+  .object({
+    clip: z.string(),
+    atSeconds: z.number().min(0).meta({ format: 'double' }),
+    score: z.int().min(0).max(100),
+    reasonCode: z.string().nullable().optional(),
+  })
+  .meta({ id: 'StudioEditorImportMatchLow' });
+
+const StandInSchema = z
+  .object({
+    clip: z.string(),
+    atSeconds: z.number().min(0).meta({ format: 'double' }),
+    what: z.string(),
+  })
+  .meta({ id: 'StudioEditorImportStandIn' });
+
+export const StudioEditorImportMatchCheckSchema = z
+  .object({
+    movieName: z.string(),
+    clips: z.int().min(0),
+    close: z.int().min(0),
+    low: z.array(MatchLowSchema),
+    standIns: z.array(StandInSchema),
+    unavailable: z.boolean().optional(),
+  })
+  .meta({ id: 'StudioEditorImportMatchCheck' });
+
 export const StudioEditorImportBuildSchema = z
   .object({
     projectId: z.uuidv7(),
@@ -147,6 +177,9 @@ export const StudioEditorImportBuildSchema = z
         total: z.int().min(0),
       })
       .meta({ id: 'StudioEditorImportMediaTotals' }),
+    matchCheck: StudioEditorImportMatchCheckSchema.nullable()
+      .optional()
+      .describe('Frame-by-frame match against the uploaded movie of the original, and stand-ins placed (FL-1565)'),
   })
   .meta({ id: 'StudioEditorImportBuildDto' });
 export type StudioEditorImportBuild = z.infer<typeof StudioEditorImportBuildSchema>;

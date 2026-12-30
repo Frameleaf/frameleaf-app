@@ -33,6 +33,7 @@ import {
   Track,
   seconds,
 } from 'src/utils/studio-interchange/model.js';
+import { detectClosedEngine } from 'src/utils/studio-interchange/readers/common.js';
 import { MARKER_COLOURS, studioTransitionFor } from 'src/utils/studio-interchange/tables.js';
 
 /** What the library holds for a clip's media, as `GET /studio/assets/{id}/media-facts` gives it. */
@@ -64,8 +65,29 @@ export type InterchangeLossCode =
   | 'font-missing'
   | 'effect-dropped'
   | 'generator-dropped'
+  | 'closed-engine'
+  | 'stand-in'
   | 'marker-range'
   | 'grade-approximated';
+
+/** FL-1565: a clip computed by a closed engine that can receive a stand-in stretch from the original movie. */
+export type InterchangeStandInCandidate = {
+  itemId: string | null;
+  clip: string;
+  what: string;
+  from: number;
+  durationInFrames: number;
+  atSeconds: number;
+  durationSeconds: number;
+};
+
+/** FL-1565: a cut-out stretch of the original movie ready to place over a closed-engine clip. */
+export type InterchangeStandInPlacement = {
+  candidate: InterchangeStandInCandidate;
+  assetId: string;
+  width: number;
+  height: number;
+};
 
 /** One line of the import report and of the notes in the editor. */
 export type InterchangeLoss = {
@@ -121,6 +143,7 @@ type Context = {
   losses: InterchangeLoss[];
   compositions: unknown[];
   markers: unknown[];
+  standInCandidates: InterchangeStandInCandidate[];
 };
 
 type Built = {
@@ -541,6 +564,20 @@ const buildTracks = (context: Context, tracks: readonly Track[], offsetSeconds: 
         if (reference.kind === 'generator' && reference.generator === 'title') {
           placed = titleItem(context, child, base);
         } else if (reference.kind === 'generator') {
+          const closedEngine =
+            child.frameleaf?.closedEngine ??
+            detectClosedEngine({ name: child.name, generator: reference.name, effects: child.frameleaf?.effects });
+          if (track.kind === 'video' && closedEngine) {
+            context.standInCandidates.push({
+              itemId: null,
+              clip: baseName(child.name || reference.name),
+              what: closedEngine,
+              from,
+              durationInFrames,
+              atSeconds: round3(from / context.fps),
+              durationSeconds: round3(durationInFrames / context.fps),
+            });
+          }
           lose(context, {
             code: 'generator-dropped',
             clip: child.name,
@@ -550,6 +587,26 @@ const buildTracks = (context: Context, tracks: readonly Track[], offsetSeconds: 
           });
         } else {
           placed = mediaItem(context, child, track, base);
+          if (track.kind === 'video') {
+            const closedEngine =
+              child.frameleaf?.closedEngine ??
+              detectClosedEngine({
+                name: child.name,
+                key: reference.kind === 'external' ? reference.key : undefined,
+                effects: child.frameleaf?.effects,
+              });
+            if (closedEngine) {
+              context.standInCandidates.push({
+                itemId: placed.id,
+                clip: String(placed.label ?? baseName(child.name)),
+                what: closedEngine,
+                from,
+                durationInFrames,
+                atSeconds: round3(from / context.fps),
+                durationSeconds: round3(durationInFrames / context.fps),
+              });
+            }
+          }
         }
         if (placed) {
           items.push(placed);
@@ -782,6 +839,7 @@ export const mapInterchangeTimeline = (timeline: Timeline, options: InterchangeM
     losses,
     compositions: [],
     markers: [],
+    standInCandidates: [],
   };
   const built = buildTracks(context, timeline.tracks, 0);
   addMarkers(context, timeline.markers, 0);
@@ -799,5 +857,109 @@ export const mapInterchangeTimeline = (timeline: Timeline, options: InterchangeM
     compositions: context.compositions,
     timecode: sequenceTimecode(timeline, rate),
   });
-  return { graph, losses: losses.toSorted((a, b) => a.at - b.at) };
+  return {
+    graph,
+    losses: losses.toSorted((a, b) => a.at - b.at),
+    standInCandidates: context.standInCandidates,
+  };
+};
+
+/**
+ * FL-1565: place cut-out movie stand-ins on a top video track over each closed-engine clip,
+ * switching off the original clip underneath (opacity 0, muted) and updating the import notes.
+ */
+export const applyStandInsToGraph = (
+  graph: ReturnType<typeof studioProjectGraph>,
+  losses: readonly InterchangeLoss[],
+  placements: readonly InterchangeStandInPlacement[],
+  seed: string,
+): { graph: ReturnType<typeof studioProjectGraph>; losses: InterchangeLoss[] } => {
+  if (placements.length === 0) {
+    return { graph, losses: [...losses] };
+  }
+  const nextId = studioGraphIds(`${seed}:stand-ins`);
+  const standInTrackId = nextId();
+  const fps = graph.metadata.fps;
+  const canvas = { width: graph.metadata.width, height: graph.metadata.height };
+
+  const tracks = [
+    studioTrack(standInTrackId, 'Stand-ins', 'video', 0),
+    ...graph.timeline.tracks.map((track) => ({ ...track, order: track.order + 1 })),
+  ];
+
+  const switchedOffIds = new Set(placements.map((p) => p.candidate.itemId).filter((id): id is string => Boolean(id)));
+  const items: StudioGraphItem[] = graph.timeline.items.map((item) => {
+    if (!switchedOffIds.has(item.id)) {
+      return item;
+    }
+    const existingTransform = (item.transform as Record<string, unknown> | undefined) ?? fittedTransform(canvas, canvas.width, canvas.height);
+    return {
+      ...item,
+      muted: true,
+      transform: { ...existingTransform, opacity: 0 },
+    };
+  });
+
+  const replacedKeys = new Set<string>();
+  const standInLosses: InterchangeLoss[] = [];
+
+  for (const { candidate, assetId, width, height } of placements) {
+    const durationInFrames = Math.max(1, candidate.durationInFrames);
+    items.push({
+      id: nextId(),
+      trackId: standInTrackId,
+      from: candidate.from,
+      durationInFrames,
+      type: 'video',
+      label: candidate.clip,
+      mediaId: assetId,
+      originId: nextId(),
+      src: '',
+      sourceStart: 0,
+      sourceEnd: durationInFrames,
+      sourceDuration: durationInFrames,
+      sourceFps: fps,
+      trimStart: 0,
+      trimEnd: 0,
+      sourceWidth: width || canvas.width,
+      sourceHeight: height || canvas.height,
+      transform: fittedTransform(canvas, width || canvas.width, height || canvas.height),
+    });
+    replacedKeys.add(`${candidate.clip}:${candidate.from}`);
+    standInLosses.push({
+      code: 'stand-in',
+      clip: candidate.clip,
+      what: candidate.what,
+      became: 'The matching part of your movie stands in for it; the original clip is underneath, switched off.',
+      at: candidate.from,
+    });
+  }
+
+  const nextLosses = [
+    ...losses.filter((loss) => {
+      const key = `${loss.clip}:${loss.at}`;
+      if (!replacedKeys.has(key)) {
+        return true;
+      }
+      return (
+        loss.code !== 'effect-dropped' &&
+        loss.code !== 'generator-dropped' &&
+        loss.code !== 'closed-engine' &&
+        loss.code !== 'media-missing'
+      );
+    }),
+    ...standInLosses,
+  ].toSorted((a, b) => a.at - b.at);
+
+  return {
+    graph: {
+      ...graph,
+      timeline: {
+        ...graph.timeline,
+        tracks,
+        items,
+      },
+    },
+    losses: nextLosses,
+  };
 };

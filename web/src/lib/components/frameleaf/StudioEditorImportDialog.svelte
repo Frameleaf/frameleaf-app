@@ -22,6 +22,7 @@
     filesForMissingMedia,
     groupEditorImportNotes,
     sumEditorImportCounts,
+    sumEditorImportMatchCheck,
     sumEditorImportMedia,
     type EditorImportSource,
   } from '$lib/frameleaf/studio/editor-import';
@@ -78,7 +79,7 @@
     ['media', 'frameleaf_studio_editor_import_step_media'],
     ['progress', 'frameleaf_studio_editor_import_step_import'],
   ] as const;
-  const PHASES = ['reading', 'media', 'sending', 'building', 'checking'] as const;
+  const PHASES = ['reading', 'media', 'sending', 'building', 'checking', 'comparing'] as const;
   const RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
   const POLL_MS = 1500;
   const TERMINAL = new Set<string>([
@@ -126,7 +127,10 @@
   const plan = $derived(check ? editorImportMediaPlan(check.media, uses, sending) : null);
   const counts = $derived(sumEditorImportCounts(picked));
   const checkGroups = $derived(groupEditorImportNotes(picked.flatMap((timeline) => timeline.notes)));
-  const reportGroups = $derived(groupEditorImportNotes(builds.flatMap((build) => build.notes)));
+  const reportGroups = $derived(
+    groupEditorImportNotes(builds.flatMap((build) => build.notes).filter((note) => note.code !== 'stand-in')),
+  );
+  const matchCheck = $derived(sumEditorImportMatchCheck(builds));
   const albumName = $derived(
     picked[0]
       ? app
@@ -328,7 +332,7 @@
               total += value;
             }
             percent = 40 + Math.round((total / jobs.length) * 0.6);
-            phase = read.step === 'checking' ? 4 : 3;
+            phase = read.step === 'comparing' ? 5 : read.step === 'checking' ? 4 : 3;
           }),
         ),
       );
@@ -693,7 +697,7 @@
       </span>
       <ul class="phases">
         {#each PHASES as name, index (name)}
-          {#if name !== 'sending' || sending.size > 0 || movie}
+          {#if (name !== 'sending' || sending.size > 0 || movie) && (name !== 'comparing' || movie)}
             <li class:now={index === phase}>
               <Icon
                 icon={index < phase ? mdiCheckCircleOutline : index === phase ? mdiProgressClock : mdiCircleOutline}
@@ -758,6 +762,65 @@
           {@render groups(reportGroups.differently)}
           <h3>{tr('frameleaf_studio_editor_import_couldnt')}</h3>
           {@render groups(reportGroups.cant)}
+          {#if matchCheck}
+            <h3>{tr('frameleaf_studio_editor_import_match_title')}</h3>
+            {#if matchCheck.unavailable}
+              <p class="muted">{tr('frameleaf_studio_editor_import_match_unavailable')}</p>
+            {:else}
+              <ul class="counts">
+                <li>
+                  <Icon icon={mdiCheckCircleOutline} size="18" />
+                  <span>
+                    <span>
+                      <strong>
+                        {tr('frameleaf_studio_editor_import_match_summary', {
+                          close: matchCheck.close,
+                          clips: matchCheck.clips,
+                        })}
+                      </strong>
+                    </span>
+                    <small>{tr('frameleaf_studio_editor_import_match_compared_with', { movie: matchCheck.movieName })}</small>
+                  </span>
+                </li>
+              </ul>
+              {#if matchCheck.low.length > 0}
+                <ul class="rows match-low">
+                  {#each matchCheck.low as row, index (`${row.clip}-${row.atSeconds}-${index}`)}
+                    <li>
+                      <span class="row-text">
+                        <strong>
+                          {row.clip} <small class="muted">· {editorImportClock(row.atSeconds)}</small>
+                        </strong>
+                        {#if row.reasonCode}
+                          <small>{tr(`${editorImportNoteKey(row.reasonCode)}_reason`)}</small>
+                        {/if}
+                      </span>
+                      <span class="sure warn">
+                        {tr('frameleaf_studio_editor_import_match_score', { score: row.score })}
+                      </span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            {/if}
+            {#if matchCheck.standIns.length > 0}
+              <h3>{tr('frameleaf_studio_editor_import_stand_ins_title')}</h3>
+              <ul class="groups">
+                <li>
+                  <strong>
+                    {tr('frameleaf_studio_editor_import_stand_ins_heading')}
+                    <small>· {matchCheck.standIns.length}</small>
+                  </strong>
+                  <small>{tr('frameleaf_studio_editor_import_stand_ins_reason')}</small>
+                  <ul class="names">
+                    {#each matchCheck.standIns as item, index (`${item.clip}-${item.atSeconds}-${index}`)}
+                      <li>{item.clip} ({item.what})</li>
+                    {/each}
+                  </ul>
+                </li>
+              </ul>
+            {/if}
+          {/if}
         </section>
       </div>
       <p class="muted small">{tr('frameleaf_studio_editor_import_report_footer')}</p>

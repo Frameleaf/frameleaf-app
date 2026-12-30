@@ -69,4 +69,56 @@ describe('importing a project from another editor', () => {
     expect(screen.getByText('frameleaf_studio_editor_import_pick_intro')).toBeInTheDocument();
     expect(screen.queryByText('frameleaf_studio_editor_import_projects')).toBeNull();
   });
+
+  it('shows match check scores and stand-ins on the report step', async () => {
+    sdkMock.getStudioEditorImport
+      .mockResolvedValueOnce(checked('Summer in the Rockies') as never)
+      .mockResolvedValueOnce({
+        id: 'build-1',
+        status: 'completed',
+        stage: 'build',
+        step: 'done',
+        progress: 100,
+        error: null,
+        check: null,
+        build: {
+          projectId: 'proj-1',
+          name: 'Summer in the Rockies',
+          source: 'finalcut',
+          fileName: 'Summer.fcpxml',
+          timeline: 0,
+          notes: [
+            {
+              code: 'stand-in',
+              clip: 'Intro logo',
+              what: 'After Effects composition',
+              became: 'The matching part of your movie stands in for it; the original clip is underneath, switched off.',
+              atSeconds: 41,
+            },
+          ],
+          notices: [],
+          media: { found: 2, matched: 0, added: 1, placeholders: 0, total: 3 },
+          matchCheck: {
+            movieName: 'Summer (export).mp4',
+            clips: 48,
+            close: 46,
+            low: [{ clip: 'Lake morning.mov', atSeconds: 2, score: 91, reasonCode: 'grade-approximated' }],
+            standIns: [{ clip: 'Intro logo', atSeconds: 41, what: 'After Effects composition' }],
+          },
+        },
+      } as never);
+    sdkMock.startStudioEditorImport.mockResolvedValue({
+      jobs: [{ id: 'build-1', timeline: 0, status: 'queued' }],
+    } as never);
+
+    render(StudioEditorImportDialog, { open: true, onBundle: vi.fn(), onOpenProject: vi.fn() });
+    await chooseProject('Summer.fcpxml');
+    await fireEvent.click(await screen.findByRole('button', { name: 'continue' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'frameleaf_studio_editor_import_start' }));
+
+    expect(await screen.findByText('frameleaf_studio_editor_import_match_title')).toBeInTheDocument();
+    expect(screen.getByText('Lake morning.mov')).toBeInTheDocument();
+    expect(screen.getByText('frameleaf_studio_editor_import_stand_ins_title')).toBeInTheDocument();
+    expect(screen.getByText('Intro logo (After Effects composition)')).toBeInTheDocument();
+  });
 });
