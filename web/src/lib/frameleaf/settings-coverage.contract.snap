@@ -1001,6 +1001,13 @@
   "machineLearning.studioAudio.translateCaptions": {
     "type": "boolean"
   },
+  "machineLearning.studioAudio.translateModel": {
+    "type": "string",
+    "enum": [
+      "m2m100-418m",
+      "translategemma-4b"
+    ]
+  },
   "machineLearning.studioAudio.voiceCleanup": {
     "type": "boolean"
   },

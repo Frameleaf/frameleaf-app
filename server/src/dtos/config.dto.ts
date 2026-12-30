@@ -364,7 +364,14 @@ const editingDefaults = {
 
 const petRecognitionDefaults = { enabled: false };
 const speechDefaults = { modelName: 'parakeet-auto' };
-const studioAudioDefaults = { translateCaptions: false, voiceCleanup: false, movieMusic: false };
+export const STUDIO_TRANSLATE_MODELS = ['m2m100-418m', 'translategemma-4b'] as const;
+export type StudioTranslateModel = (typeof STUDIO_TRANSLATE_MODELS)[number];
+const studioAudioDefaults = {
+  translateCaptions: false,
+  translateModel: 'm2m100-418m' as StudioTranslateModel,
+  voiceCleanup: false,
+  movieMusic: false,
+};
 const helpDefaults = { askEnabled: true };
 const icloudDefaults = { enabled: true };
 const sharedLinksDefaults = { defaultExpiryDays: null };
@@ -1171,7 +1178,11 @@ const AdminConfigSchemaWithVisibility = z
           .default(speechDefaults),
         studioAudio: z
           .object({
-            translateCaptions: configBool.describe('Enable M2M100 Studio caption translation'),
+            translateCaptions: configBool.describe('Enable Studio caption translation'),
+            translateModel: z
+              .enum(STUDIO_TRANSLATE_MODELS)
+              .default(studioAudioDefaults.translateModel)
+              .describe('Studio caption translation model (m2m100-418m default; translategemma-4b on GPU workers)'),
             voiceCleanup: configBool.describe('Enable DeepFilterNet3 Studio voice cleanup'),
             movieMusic: configBool.describe('Enable MusicGen background music for movies'),
           })

@@ -53,6 +53,25 @@ describe('MachineLearningRepository.translateCaptions', () => {
     expect(selection.record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
   });
 
+  it('forwards an optional higher-quality translation model name when configured', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(answer({ model: 'translategemma-4b', translations: ['Bonjour', '', 'Salut'] }));
+    vi.stubGlobal('fetch', fetch);
+
+    const result = await sut.translateCaptions(
+      selection,
+      { ...options, modelName: 'translategemma-4b' },
+      new AbortController().signal,
+    );
+
+    expect(result).toEqual({ model: 'translategemma-4b', translations: ['Bonjour', '', 'Salut'] });
+    const form = fetch.mock.calls[0][1].body as FormData;
+    expect(JSON.parse(form.get('entries') as string)).toEqual({
+      translate: { textual: { modelName: 'translategemma-4b', options: { source: 'en', target: 'fr' } } },
+    });
+  });
+
   it.each([404, 422, 501, 503])('treats %s as a worker that cannot translate', async (status) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer({ detail: 'no' }, status)));
     await expect(sut.translateCaptions(selection, options, new AbortController().signal)).rejects.toBeInstanceOf(

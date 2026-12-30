@@ -125,6 +125,14 @@ Bound prediction verifies current artifacts and preprocessing before and after i
 
 Changing the producer implementation changes preprocessing identity. The existing signed CPU runtime and catalogue remain pinned to their independently qualified fc1a632 bytes; this endpoint does not qualify a replacement runtime or authorize model scope. A freshly signed runtime/catalogue, producer-pair/index admission, explicit pool/LAN authority and automatic orchestration remain required. Never relabel existing unknown vectors or reindex on sign-in.
 
+## Epoch 46: the server's own AI after optional TranslateGemma 4B caption translation (FL-2377)
+
+Epoch 46 appends 19 processor profiles for runtime source `da0399e4` (`da0399e4b682b3bae6f29f01114abaa9c039ba63`): a twin of every smart-search request, as in epoch 44. `model-spaces.json` epoch 32 gives each of the eight models' twins a space. Nothing before them changes.
+
+Why: FL-2377 changed `main.py`, `models/assistant_planner.py` and `models/translate.py` to support optional TranslateGemma 4B caption translation on GPU workers via `llama-server`, so the preprocessing identity became `079825a8…`. None changes a search model's input or output.
+
+How: `machine-learning/scripts/recut_desktop_catalogue.py`. The nine reproduced their reference output (`ready-cpu`, macOS arm64, onnxruntime 1.31.0); the ten protocol 3 profiles are cloned. No desktop runtime has been built or factory-signed from `da0399e4`.
+
 ## Epoch 45: desktop runtime refresh (`efe40ba972`) and ObjectClear `object-removal` (FD-128)
 
 Epoch 45 appends 339 profiles for runtime source `efe40ba972` (`efe40ba9722bc39d1bb79ebc7764197e60c8e5cf`), preserving profiles 0..1056 unchanged:

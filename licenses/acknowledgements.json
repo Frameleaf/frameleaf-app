@@ -664,9 +664,29 @@
         "licenses/texts/apache-2.0.txt"
       ],
       "covers": [
-        "ml:translate:*"
+        "ml:translate:m2m100-418m",
+        "ml:translate:frameleaf-translate"
       ],
       "source": "fairseq repository LICENSE (MIT); model cards facebook/m2m100_418M (mit) and jncraton/m2m100_418M-ct2-int8 (mit); CTranslate2 (MIT) and sentencepiece (Apache-2.0) on PyPI; the model files are served from the Frameleaf organisation on Hugging Face (huggingface.co/frameleaf/m2m100-418m)"
+    },
+    {
+      "status": "looked-up",
+      "notice": "Optional higher-quality Studio caption translation on GPU workers (FL-2377): Google DeepMind's TranslateGemma 4B Instruct as the Q4_K_M GGUF conversion mradermacher/translategemma-4b-it-GGUF revision d37868f759d2f817a43d28dd80cf9f982ffa62fd (model.gguf SHA-256 81200d03e843d2ec1ece6eeafe7d13cb6e5211e1fcd336ade55790b683a08330), run by llama.cpp (MIT), served unchanged by the Frameleaf organisation on Hugging Face. Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms and the Gemma Prohibited Use Policy at ai.google.dev/gemma/prohibited_use_policy. Only caption text is sent; it runs on a GPU ML worker at home.",
+      "id": "translategemma-4b",
+      "group": "library-models",
+      "name": "TranslateGemma 4B Instruct translation for Studio captions (GGUF Q4_K_M)",
+      "author": "Google DeepMind; GGUF conversion by mradermacher",
+      "licence": "Gemma Terms of Use (weights); MIT (llama.cpp)",
+      "link": "https://huggingface.co/google/translategemma-4b-it",
+      "shipped": "downloaded",
+      "noticeFiles": [
+        "licenses/texts/gemma-terms.txt",
+        "licenses/texts/llama-cpp-mit.txt"
+      ],
+      "covers": [
+        "ml:translate:translategemma-4b"
+      ],
+      "source": "Hugging Face cards google/translategemma-4b-it (license: gemma) and mradermacher/translategemma-4b-it-GGUF (license: gemma); Gemma Terms of Use (https://gemma.ai/resources/terms/); llama.cpp (MIT); the model file is served from the Frameleaf organisation on Hugging Face (huggingface.co/frameleaf/translategemma-4b)"
     },
     {
       "status": "recorded",
@@ -1923,6 +1943,13 @@
       "source": "https://raw.githubusercontent.com/iconoven/iconoven-swift/main/LICENSE",
       "retrievedOn": "2026-11-26",
       "sha256": "3478f693d7ad620267d02f10efe093b4fa26038eafb5b03cc88dc7143d246bb2"
+    },
+    {
+      "file": "licenses/texts/gemma-terms.txt",
+      "title": "Gemma Terms of Use",
+      "source": "https://gemma.ai/resources/terms/",
+      "retrievedOn": "2026-12-30",
+      "sha256": "729ac646593fa31f684344255ad30dee5781d8d0911a00a562120446275e16d4"
     }
   ]
 }

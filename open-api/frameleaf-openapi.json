@@ -99657,8 +99657,17 @@
             "type": "boolean"
           },
           "translateCaptions": {
-            "description": "Enable M2M100 Studio caption translation",
+            "description": "Enable Studio caption translation",
             "type": "boolean"
+          },
+          "translateModel": {
+            "default": "m2m100-418m",
+            "description": "Studio caption translation model (m2m100-418m default; translategemma-4b on GPU workers)",
+            "enum": [
+              "m2m100-418m",
+              "translategemma-4b"
+            ],
+            "type": "string"
           },
           "voiceCleanup": {
             "description": "Enable DeepFilterNet3 Studio voice cleanup",

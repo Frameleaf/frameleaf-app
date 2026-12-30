@@ -21,6 +21,7 @@
   import Pill, { type KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
+  import Select from '$lib/components/frameleaf/settings/kit/Select.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import {
     benchmarkFor,
@@ -39,6 +40,7 @@
     CloudMlConnection,
     CloudMlModelGroup,
     CloudRouteMode,
+    TranslateModel,
     getCloudMlStatus,
     getHardwareCheck,
     getRenderWorkerCompatibility,
@@ -62,7 +64,12 @@
   const disabled = $derived(featureFlagsManager.value.configFile);
   const settingsDraft = getSystemConfigDraft();
   type SpeechDraft = { modelName: string };
-  type StudioAudioDraft = { translateCaptions: boolean; voiceCleanup: boolean; movieMusic: boolean };
+  type StudioAudioDraft = {
+    translateCaptions: boolean;
+    translateModel?: TranslateModel;
+    voiceCleanup: boolean;
+    movieMusic: boolean;
+  };
   const mlDraft = $derived(
     settingsDraft?.draft.machineLearning as
       | (NonNullable<typeof settingsDraft>['draft']['machineLearning'] & {
@@ -86,16 +93,45 @@
     }
   };
   const studioAudio = $derived(
-    mlDraft?.studioAudio ?? { translateCaptions: true, voiceCleanup: true, movieMusic: true },
+    mlDraft?.studioAudio ?? {
+      translateCaptions: true,
+      translateModel: TranslateModel.M2M100418M,
+      voiceCleanup: true,
+      movieMusic: true,
+    },
   );
-  const setStudioAudioField = (key: keyof StudioAudioDraft, value: boolean) => {
+  const translateModel = $derived<TranslateModel>(studioAudio.translateModel ?? TranslateModel.M2M100418M);
+  const setStudioAudioField = (key: 'translateCaptions' | 'voiceCleanup' | 'movieMusic', value: boolean) => {
     if (!mlDraft) {
       return;
     }
     if (!mlDraft.studioAudio) {
-      mlDraft.studioAudio = { translateCaptions: true, voiceCleanup: true, movieMusic: true, [key]: value };
+      mlDraft.studioAudio = {
+        translateCaptions: true,
+        translateModel: TranslateModel.M2M100418M,
+        voiceCleanup: true,
+        movieMusic: true,
+        [key]: value,
+      };
     } else {
       mlDraft.studioAudio[key] = value;
+    }
+  };
+  const setTranslateModel = (value: string) => {
+    if (!mlDraft) {
+      return;
+    }
+    const model: TranslateModel =
+      value === TranslateModel.Translategemma4B ? TranslateModel.Translategemma4B : TranslateModel.M2M100418M;
+    if (!mlDraft.studioAudio) {
+      mlDraft.studioAudio = {
+        translateCaptions: true,
+        translateModel: model,
+        voiceCleanup: true,
+        movieMusic: true,
+      };
+    } else {
+      mlDraft.studioAudio.translateModel = model;
     }
   };
 
@@ -147,6 +183,18 @@
   const benchmark = $derived(benchmarkFor(hardware));
   const desktopFleet = $derived(desktopFleetFromHardware(hardware));
   const primaryDesktop = $derived(desktopFleet[0] ?? null);
+  const hasGpuWorker = $derived(
+    Boolean(workerGpu(worker, 'studio')) ||
+      desktopFleet.some((device) => device.vramGb > 0 || (device.unifiedMemory && (device.totalMemoryGb ?? 0) > 0)),
+  );
+  const translateModelOptions = $derived([
+    { value: TranslateModel.M2M100418M, label: $t('frameleaf_editing_studio_translate_model_m2m100') },
+    {
+      value: TranslateModel.Translategemma4B,
+      label: $t('frameleaf_editing_studio_translate_model_translategemma'),
+      disabled: !hasGpuWorker && translateModel !== TranslateModel.Translategemma4B,
+    },
+  ]);
   const cloudSetUp = $derived(
     cloudStatus?.connection === CloudMlConnection.Ready && cloudStatus.enabled && !cloudConsentNeeded(cloudStatus),
   );
@@ -259,6 +307,24 @@
           onChange={(value) => setStudioAudioField('translateCaptions', value)}
         />
       </Row>
+      {#if studioAudio.translateCaptions}
+        <Row
+          label={$t('frameleaf_editing_studio_translate_model')}
+          help={$t(
+            hasGpuWorker
+              ? 'frameleaf_editing_studio_translate_model_help'
+              : 'frameleaf_editing_studio_translate_model_gpu_required',
+          )}
+        >
+          <Select
+            label={$t('frameleaf_editing_studio_translate_model')}
+            value={translateModel}
+            options={translateModelOptions}
+            {disabled}
+            onChange={setTranslateModel}
+          />
+        </Row>
+      {/if}
       <Row label={$t('frameleaf_editing_studio_cleanup')} help={$t('frameleaf_editing_studio_cleanup_help')}>
         <Switch
           label={$t('frameleaf_editing_studio_cleanup')}

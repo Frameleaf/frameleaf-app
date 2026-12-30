@@ -8,8 +8,14 @@ import { StudioCaptionTranslationCreateDto } from 'src/dtos/studio-caption-trans
 import { MlProcessingSource, MlWorkload } from 'src/enum.js';
 import { TranslationUnavailableError } from 'src/repositories/machine-learning.repository.js';
 import { StudioCaptionTranslationService } from 'src/services/studio-caption-translation.service.js';
+import { readConfig } from 'src/utils/config.js';
 import { selectMlDestination } from 'src/utils/ml-destination.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
+
+vi.mock('src/utils/config.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('src/utils/config.js')>()),
+  readConfig: vi.fn(),
+}));
 
 vi.mock('src/utils/ml-destination.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('src/utils/ml-destination.js')>()),
@@ -154,6 +160,64 @@ describe(StudioCaptionTranslationService.name, () => {
     const { sut, studio } = setup();
     await expect(sut.translate(authStub.adminSharedLink, projectId, request)).rejects.toBeInstanceOf(NotFoundException);
     expect(studio.requireOwnedProject).not.toHaveBeenCalled();
+  });
+
+  it('uses TranslateGemma 4B when configured and falls back to M2M100 when no GPU worker can run it', async () => {
+    vi.mocked(readConfig).mockResolvedValue({
+      machineLearning: { studioAudio: { translateCaptions: true, translateModel: 'translategemma-4b' } },
+    } as never);
+    const { studio, machineLearning, mlDestinations } = setup();
+    const sut = new StudioCaptionTranslationService(
+      { setContext: vi.fn(), warn: vi.fn(), log: vi.fn() } as never,
+      studio as never,
+      machineLearning as never,
+      mlDestinations as never,
+      {} as never,
+      {} as never,
+    );
+
+    // Local CPU worker refuses TranslateGemma 4B; home GPU worker accepts it.
+    machineLearning.translateCaptions
+      .mockRejectedValueOnce(new TranslationUnavailableError('no gpu'))
+      .mockResolvedValueOnce({ model: 'translategemma-4b', translations: ['Bonjour', '', 'À bientôt'] });
+
+    await expect(sut.translate(owner, projectId, request)).resolves.toEqual({
+      source: 'en',
+      target: 'fr',
+      lines: ['Bonjour', '', 'À bientôt'],
+      model: 'translategemma-4b',
+      destinationId: lan,
+    });
+    expect(machineLearning.translateCaptions).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ destinationId: local }),
+      { source: 'en', target: 'fr', lines: request.lines, modelName: 'translategemma-4b' },
+      expect.any(AbortSignal),
+    );
+    expect(machineLearning.translateCaptions).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ destinationId: lan }),
+      { source: 'en', target: 'fr', lines: request.lines, modelName: 'translategemma-4b' },
+      expect.any(AbortSignal),
+    );
+
+    // If neither worker can run TranslateGemma 4B, fall back cleanly to M2M100 418M.
+    machineLearning.translateCaptions.mockReset();
+    machineLearning.translateCaptions
+      .mockRejectedValueOnce(new TranslationUnavailableError('no gpu'))
+      .mockRejectedValueOnce(new TranslationUnavailableError('no gpu'))
+      .mockResolvedValueOnce({ model: 'm2m100-418m', translations: ['Bonjour', '', 'À bientôt'] });
+
+    await expect(sut.translate(owner, projectId, request)).resolves.toMatchObject({
+      model: 'm2m100-418m',
+      destinationId: local,
+    });
+    expect(machineLearning.translateCaptions).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({ destinationId: local }),
+      { source: 'en', target: 'fr', lines: request.lines },
+      expect.any(AbortSignal),
+    );
   });
 });
 

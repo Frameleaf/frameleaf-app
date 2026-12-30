@@ -1724,7 +1724,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
   async translateCaptions(
     selection: MlSelection,
-    options: { source: string; target: string; lines: readonly string[] },
+    options: { source: string; target: string; lines: readonly string[]; modelName?: string },
     signal: AbortSignal,
   ): Promise<{ model: string; translations: string[] }> {
     if (selection.endpoint.cloud) {
@@ -1733,6 +1733,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
 
     const started = Date.now();
     let bytesReceived = 0;
+    const requestedModel = options.modelName?.trim() || undefined;
 
     if (selection.desktopTask) {
       const payload = JSON.stringify({ source: options.source, target: options.target, lines: options.lines });
@@ -1740,7 +1741,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       try {
         const raw = await selection.desktopTask({
           workload: 'speech-translate',
-          modelName: 'm2m100-418m',
+          modelName: requestedModel ?? 'm2m100-418m',
           input: { text: payload },
           runtimeOptions: { language: options.source, targetLanguage: options.target },
           priority: 10,
@@ -1768,12 +1769,13 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         outcome,
       });
 
+    const workerModelName = requestedModel && requestedModel !== 'm2m100-418m' ? requestedModel : TRANSLATE_MODEL_NAME;
     const form = new FormData();
     form.append(
       'entries',
       JSON.stringify({
         translate: {
-          textual: { modelName: TRANSLATE_MODEL_NAME, options: { source: options.source, target: options.target } },
+          textual: { modelName: workerModelName, options: { source: options.source, target: options.target } },
         },
       }),
     );

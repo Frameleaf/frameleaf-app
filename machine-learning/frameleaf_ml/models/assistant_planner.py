@@ -564,6 +564,16 @@ class LlamaServer:
         with self.opener.open(request, timeout=timeout) as response:
             return str(json.load(response)["choices"][0]["message"]["content"] or "")
 
+    def complete(self, body: dict[str, Any], timeout: float = LLAMA_REQUEST_SECONDS) -> str:
+        """The model's answer to one raw completion request (used by TranslateGemma)."""
+        request = urllib.request.Request(
+            f"{self.url}/completion",
+            json.dumps(body).encode(),
+            {"Content-Type": "application/json", "Authorization": f"Bearer {self.key}"},
+        )
+        with self.opener.open(request, timeout=timeout) as response:
+            return str(json.load(response).get("content") or "")
+
 
 def _openvino_devices() -> list[str]:
     try:
