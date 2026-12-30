@@ -930,7 +930,7 @@ export const serverHardwareSummary = (
   const cpu = server?.cpuModel?.trim() || '';
   const memGb =
     typeof server?.memoryGb === 'number' && Number.isFinite(server.memoryGb) && server.memoryGb > 0
-      ? `${Number.isInteger(server.memoryGb) ? server.memoryGb : Math.round(server.memoryGb * 10) / 10} GB`
+      ? `${Number.isSafeInteger(server.memoryGb) ? server.memoryGb : Math.round(server.memoryGb * 10) / 10} GB`
       : '';
   return [cpu, memGb].filter(Boolean).join(' · ');
 };
