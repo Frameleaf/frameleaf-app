@@ -827,7 +827,7 @@ Patches 0266 and 0267 (FL-2511):
   a graphics card Chromium wrote full range, which some televisions ignore. The picture is converted on every
   machine, also where Chromium would write limited range by itself: the first encoded chunk tells which it is, but
   a graphics card's own encoder and a driver reset in the middle of a film could not be tested. The direct copy of
-  a single clip, trimmed at most (`tryPacketRemuxComposition`), keeps the file's own range and its label.
+  a single clip, shortened at its end at most (`tryPacketRemuxComposition`), keeps the file's own range and its label.
 
 Patch 0032 adds the float route and the explicit output conversion (FL-97, FL-107).
 
