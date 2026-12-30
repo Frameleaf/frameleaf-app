@@ -396,6 +396,10 @@ export class TimelineMonth {
     if (source.versionCount === undefined && target.versionCount !== undefined) {
       delete target.versionCount;
     }
+    // The timeline's own answer says which photos a Locked rule hides: one it no longer names is hidden no more.
+    if (source.hiddenByRules === undefined && target.hiddenByRules !== undefined) {
+      delete target.hiddenByRules;
+    }
   }
 
   /**

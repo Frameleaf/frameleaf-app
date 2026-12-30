@@ -80,6 +80,7 @@
     cellOptions?: CellGridOptions;
     /** The tile layout; by default the session's (Timeline, Browse or Work), as `AssetGrid` has it. */
     layout?: TileLayout;
+    look2?: boolean;
     caption?: Snippet<[TimelineAsset]>;
     offlineFor?: (asset: TimelineAsset) => boolean;
     /** Rendered above the grid. */
@@ -120,6 +121,7 @@
     onOrderStep,
     cellOptions,
     layout,
+    look2 = false,
     caption,
     offlineFor,
     header,
@@ -303,6 +305,7 @@
       onContextMenu={noSelectionBar || selectionMode ? undefined : (asset, event) => void openTileMenu(asset, event)}
       {cellOptions}
       {layout}
+      {look2}
       {caption}
       {offlineFor}
       header={sectionHeader ? indexedHeader : section.header}

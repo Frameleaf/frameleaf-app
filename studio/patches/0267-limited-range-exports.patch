@@ -1,0 +1,147 @@
+diff --git a/src/features/export/utils/canvas-render-orchestrator.ts b/src/features/export/utils/canvas-render-orchestrator.ts
+--- a/src/features/export/utils/canvas-render-orchestrator.ts
++++ b/src/features/export/utils/canvas-render-orchestrator.ts
+@@ -19,6 +19,7 @@
+   getMimeType,
+   validateOutputFormat,
+ } from './client-renderer'
++import { EXPORT_COLOR_SPACE, toLimitedRangeI420 } from './limited-range-picture'
+ import { createMediabunnyInputSource } from '@/infrastructure/browser/mediabunny-input-source'
+ import { createLogger } from '@/shared/logging/logger'
+ import { ensureAudioEncoderSupport } from '@/shared/media/audio-encoder-support'
+@@ -837,7 +838,22 @@
+       // VideoSampleSource does NOT close samples (unlike CanvasSource) — the
+       // loop closes each sample to release the VideoFrame's GPU memory.
+       captureSample: (frame) =>
+-        new VideoSample(outputCanvas, { timestamp: frame / fps, duration: 1 / fps }),
++        // Frameleaf (FL-2511): BT.709 in limited range, not the canvas: see `toLimitedRangeI420`.
++        new VideoSample(
++          toLimitedRangeI420(
++            outputCtx.getImageData(0, 0, exportWidth, exportHeight).data,
++            exportWidth,
++            exportHeight,
++          ),
++          {
++            format: 'I420',
++            codedWidth: exportWidth,
++            codedHeight: exportHeight,
++            colorSpace: EXPORT_COLOR_SPACE,
++            timestamp: frame / fps,
++            duration: 1 / fps,
++          },
++        ),
+       encodeSample: (sample, keyFrame) =>
+         keyFrame ? videoSource.add(sample, { keyFrame: true }) : videoSource.add(sample),
+       onAbort: () => output.cancel(),
+diff --git a/src/features/export/utils/limited-range-picture.test.ts b/src/features/export/utils/limited-range-picture.test.ts
+new file mode 100644
+--- /dev/null
++++ b/src/features/export/utils/limited-range-picture.test.ts
+@@ -0,0 +1,32 @@
++import { describe, expect, it } from 'vite-plus/test'
++import { toLimitedRangeI420 } from './limited-range-picture'
++
++const flat = (r: number, g: number, b: number) =>
++  toLimitedRangeI420(new Uint8ClampedArray(Array(4).fill([r, g, b, 255]).flat()), 2, 2)
++
++describe('the picture of an exported film (FL-2511)', () => {
++  it.each([
++    ['black', 0, 0, 0, [16, 128, 128]],
++    ['white', 255, 255, 255, [235, 128, 128]],
++    ['red', 255, 0, 0, [63, 102, 240]],
++    ['green', 0, 255, 0, [173, 42, 26]],
++    ['blue', 0, 0, 255, [32, 240, 118]],
++  ])('writes %s as BT.709 limited range does', (_, r, g, b, [y, u, v]) => {
++    expect([...flat(r, g, b)]).toEqual([y, y, y, y, u, v])
++  })
++
++  it('gives a grey no colour, at any brightness', () => {
++    for (let level = 0; level < 256; level++) {
++      const [y, , , , u, v] = flat(level, level, level)
++      expect([y, u, v]).toEqual([Math.round(16 + (level * 219) / 255), 128, 128])
++    }
++  })
++
++  it('keeps each pixel its light and gives four of them one colour', () => {
++    // Red and blue beside each other, over two rows.
++    const rgba = new Uint8ClampedArray([
++      255, 0, 0, 255, 0, 0, 255, 255, 255, 0, 0, 255, 0, 0, 255, 255,
++    ])
++    expect([...toLimitedRangeI420(rgba, 2, 2)]).toEqual([63, 32, 63, 32, 171, 179])
++  })
++})
+diff --git a/src/features/export/utils/limited-range-picture.ts b/src/features/export/utils/limited-range-picture.ts
+new file mode 100644
+--- /dev/null
++++ b/src/features/export/utils/limited-range-picture.ts
+@@ -0,0 +1,70 @@
++/**
++ * Frameleaf (FL-2511): what an exported film holds is BT.709 in limited range, as every player expects.
++ * Given the canvas itself, the browser's encoder writes full range, and a television that ignores that label
++ * shows crushed shadows and burnt highlights.
++ */
++export const EXPORT_COLOR_SPACE = {
++  primaries: 'bt709',
++  transfer: 'bt709',
++  matrix: 'bt709',
++  fullRange: false,
++} as const satisfies VideoColorSpaceInit
++
++// BT.709 luma weights and the limited-range steps, in 16-bit fixed point. Each chroma row adds up to exactly
++// zero, so a grey has no colour at all.
++const ONE = 65_536
++const step = (weight: number, range: number) => Math.round((weight * range * ONE) / 255)
++const Y_R = step(0.2126, 219)
++const Y_B = step(0.0722, 219)
++const Y_G = step(1, 219) - Y_R - Y_B
++const U_R = step(-0.2126 / 1.8556, 224)
++const U_B = step(0.5, 224)
++const U_G = -U_R - U_B
++const V_R = step(0.5, 224)
++const V_B = step(-0.0722 / 1.5748, 224)
++const V_G = -V_R - V_B
++const HALF = ONE / 2
++/** Four pixels share one colour sample. */
++const HALF_OF_FOUR = ONE * 2
++
++/** An opaque RGBA picture as I420. The size is even, as every encoder here needs it. */
++export function toLimitedRangeI420(
++  rgba: Uint8ClampedArray,
++  width: number,
++  height: number,
++): Uint8Array<ArrayBuffer> {
++  const luma = width * height
++  const picture = new Uint8Array((luma * 3) / 2)
++  const row = width * 4
++  let u = luma
++  let v = luma + luma / 4
++  for (let y = 0; y < height; y += 2) {
++    for (let x = 0; x < width; x += 2) {
++      const a = y * row + x * 4
++      const c = a + row
++      const at = y * width + x
++      const r0 = rgba[a]!,
++        g0 = rgba[a + 1]!,
++        b0 = rgba[a + 2]!
++      const r1 = rgba[a + 4]!,
++        g1 = rgba[a + 5]!,
++        b1 = rgba[a + 6]!
++      const r2 = rgba[c]!,
++        g2 = rgba[c + 1]!,
++        b2 = rgba[c + 2]!
++      const r3 = rgba[c + 4]!,
++        g3 = rgba[c + 5]!,
++        b3 = rgba[c + 6]!
++      picture[at] = 16 + ((Y_R * r0 + Y_G * g0 + Y_B * b0 + HALF) >> 16)
++      picture[at + 1] = 16 + ((Y_R * r1 + Y_G * g1 + Y_B * b1 + HALF) >> 16)
++      picture[at + width] = 16 + ((Y_R * r2 + Y_G * g2 + Y_B * b2 + HALF) >> 16)
++      picture[at + width + 1] = 16 + ((Y_R * r3 + Y_G * g3 + Y_B * b3 + HALF) >> 16)
++      const r = r0 + r1 + r2 + r3
++      const g = g0 + g1 + g2 + g3
++      const b = b0 + b1 + b2 + b3
++      picture[u++] = 128 + ((U_R * r + U_G * g + U_B * b + HALF_OF_FOUR) >> 18)
++      picture[v++] = 128 + ((V_R * r + V_G * g + V_B * b + HALF_OF_FOUR) >> 18)
++    }
++  }
++  return picture
++}

@@ -2,6 +2,7 @@ import { SearchMatchKind, SearchMatchStatus, type SearchMatchKindResultDto } fro
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { emptyDiscoveryQuery, type DiscoveryQuery } from '$lib/components/discovery/query';
+import { libraryGridPreferences } from '$lib/frameleaf/library-grid-preferences.svelte';
 import SearchHead from './SearchHead.svelte';
 
 const kinds = (shows: SearchMatchStatus): SearchMatchKindResultDto[] => [
@@ -45,6 +46,16 @@ describe('SearchHead (FL-2484)', () => {
     show({ words: false, kinds: [] });
     expect(screen.queryByRole('group', { name: 'frameleaf_search2_found_in' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('search-meaning-off')).not.toBeInTheDocument();
+  });
+
+  it('keeps the photo size and the list in View', async () => {
+    const onLayout = vi.fn();
+    show({ onLayout });
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_library_view' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_library_view_size_large' }));
+    expect(libraryGridPreferences.thumbnailSize).toBe(260);
+    await fireEvent.click(screen.getByRole('button', { name: 'list' }));
+    expect(onLayout).toHaveBeenCalledWith('list');
   });
 
   it('offers no saving where a search cannot be saved', () => {

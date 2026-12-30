@@ -815,6 +815,16 @@ changed rows, URL lookalikes, voice precedence and revision pinning;
 `tools/resource-admission.browser.mjs` checks every entrypoint's refusal path under an
 all-blocked substitute policy.
 
+Patches 0266 and 0267 (FL-2511):
+
+- **Times from zero.** `mediabunny` resolves to `src/infrastructure/browser/mediabunny.ts` in the engine's and the
+  adapter's Vite configuration, so every reader counts an MPEG-TS file from its first picture or sound, as the
+  server's playback copy does. It wraps one internal method of the pinned Mediabunny; `late-start.test.ts` reads
+  real files through it and fails when an upgrade moves that method. Other files keep their times, because the
+  browser's own video element plays those on the file's clock.
+- **Limited range.** An ordinary export hands the encoder BT.709 limited-range I420 instead of the canvas. Without
+  a graphics card Chromium wrote full range, which some televisions ignore.
+
 Patch 0032 adds the float route and the explicit output conversion (FL-97, FL-107).
 
 - **Float route.** HDR projects, and any delivery request, render each item through
@@ -840,8 +850,8 @@ Patch 0032 adds the float route and the explicit output conversion (FL-97, FL-10
   `mp4-hevc-main10` as an HDR10 master (`hdr10` colour, or PQ sources kept) or an HLG
   master (HLG sources kept). `tools/bundled-worker-hdr.mjs` streams the engine's
   `renderFrameSignal` frames into the `hdr-master.mjs` encoder one at a time. A PQ master
-  renders twice: the first pass measures MaxCLL/MaxFALL, and the encoding pass must
-  measure the same light. Before upload the file is decoded back. Every frame must be
+  measures MaxCLL/MaxFALL while it encodes and writes them into the finished file. Only a file
+  that cannot take them in place renders a second time, and must measure the same light. Before upload the file is decoded back. Every frame must be
   ten-bit 4:2:0 BT.2020 NCL limited range with the promised transfer, and the sampled
   frames' luma must match the render. At admission the worker proves each transfer on its
   own ffmpeg: a lossless patch fixture within the two-code limit, then a ten-bit ramp

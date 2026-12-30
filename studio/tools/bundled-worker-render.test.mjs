@@ -182,7 +182,7 @@ async function decodeFrames(file) {
   const video = streams.find((stream) => stream.codec_type === 'video');
   assert.ok(video, 'the export has a picture');
   // probeMedia does not ask for the colour fields; read them, and refuse a stream that does not
-  // declare them rather than guess (the engine tags its H.264 as BT.709, full range).
+  // declare them rather than guess. FL-2511: every player expects BT.709 in limited range.
   const { stdout: colour } = await execFileAsync('ffprobe', [
     '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_space,color_range', '-of', 'json', file,
   ]);
@@ -191,7 +191,7 @@ async function decodeFrames(file) {
   const matrix = matrices[declared.color_space];
   assert.ok(matrix, `the export declares no supported colour matrix: ${JSON.stringify(declared)}`);
   const range = declared.color_range;
-  assert.ok(range === 'pc' || range === 'tv', `the export declares no colour range: ${JSON.stringify(declared)}`);
+  assert.equal(range, 'tv', `the export is not in limited range: ${JSON.stringify(declared)}`);
   const { stdout } = await execFileAsync(
     'ffmpeg',
     [

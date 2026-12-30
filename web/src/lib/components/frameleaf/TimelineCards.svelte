@@ -425,7 +425,8 @@
   .is-year .fl-tl-card-caption {
     inset: 0 0 auto;
     padding: var(--fl-space-5) var(--fl-space-6) var(--fl-space-16);
-    background: linear-gradient(rgb(0 0 0 / 55%), transparent);
+    /* Dark to the end of the small line, then fading: over bright leaves the places could not be read. */
+    background: linear-gradient(rgb(0 0 0 / 60%), rgb(0 0 0 / 48%) 62%, transparent);
   }
   .fl-tl-card-title {
     font-size: 22px;

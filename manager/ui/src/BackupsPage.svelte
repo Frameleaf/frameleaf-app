@@ -113,7 +113,7 @@
   .bk-warn > :global(svg) { color: var(--amber) !important; }
   .bk-actions { display: flex; gap: 8px; align-items: center; }
   .bk-delete { padding-inline: 10px; }
-  .bk-delete-space { width: 35px; flex-shrink: 0; }
+  .bk-delete-space { width: 47px; flex-shrink: 0; }
   .bk-delete:hover:not(:disabled) { color: var(--red); }
   .card-footer { padding: 14px 20px; border-top: 1px solid var(--border); }
   @media (max-width: 640px) {

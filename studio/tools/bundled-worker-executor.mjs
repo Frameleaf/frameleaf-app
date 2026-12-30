@@ -282,7 +282,7 @@ async function renderClaim(claim, recipe, context) {
   }
 
   const fonts = await prepareClaimFonts(claim, downloaded, lease.signal);
-  let frameTotal = recipe.frames * (recipe.pass === 'hdr' && recipe.hdr.transfer === 'pq' ? 2 : 1);
+  let frameTotal = recipe.frames;
   await post('/progress', {
     status: 'preparing',
     stage: 'preparing',
