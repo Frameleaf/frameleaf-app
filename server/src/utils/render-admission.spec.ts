@@ -782,6 +782,24 @@ describe('evaluateRenderOutput (FL-42)', () => {
       expect(evaluateRenderOutput([bundled], hlg)).toEqual({ supported: true });
     });
 
+    it('writes HDR10 only in the formats a session named as HDR masters (FL-2511)', () => {
+      // The bundled worker as it reports itself: ProRes and AV1 encoders too, but no HDR picture in them.
+      const cpu = {
+        ...bundled,
+        codecs: [...bundled.codecs, 'prores_ks', 'libsvtav1'],
+        formats: [...bundled.formats, 'mp4-h264', 'mov', 'mov-prores-422', 'webm', 'webm-av1-sdr'],
+      };
+      expect(evaluateRenderOutput([cpu], { ...pq, transfer: undefined })).toEqual({ supported: true });
+      for (const format of ['prores-422-hq', 'webm-av1', 'mp4-h264', 'mp4-hevc']) {
+        const refused = { supported: false, refusal: RenderOutputRefusal.IncompatibleColor };
+        expect(evaluateRenderOutput([cpu], { ...pq, format, transfer: undefined }), format).toEqual(refused);
+        expect(evaluateRenderOutput([cpu], { ...pq, color: 'preserve', format }), format).toEqual(refused);
+      }
+      // A session that names no master is taken at its colour precision, as before.
+      const silent = { ...cpu, formats: cpu.formats.filter((format) => !format.includes('+')) };
+      expect(evaluateRenderOutput([silent], { ...pq, format: 'prores-422-hq' })).toEqual({ supported: true });
+    });
+
     it('refuses HLG without the exact HLG master evidence, even at ten bits', () => {
       const pqOnly = { ...bundled, formats: bundled.formats.filter((format) => !format.endsWith('+hlg')) };
       expect(evaluateRenderOutput([pqOnly], hlg)).toEqual({

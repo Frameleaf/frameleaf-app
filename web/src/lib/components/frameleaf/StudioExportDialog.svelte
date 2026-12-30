@@ -39,12 +39,12 @@
    *
    * Exports render on this server or another computer on the home network, never on Frameleaf Cloud
    * (FL-159 §2.7). Each format, colour and resolution is judged against what the qualified render
-   * workers verified (FL-42, `studio.render` evidence, `studioRenderChoices`). Format and colour
-   * remain selectable at the minimum resolution so a supported tuple is reachable when several
-   * defaults must change; submission still requires the full chosen combination to be supported.
+   * workers verified (FL-42, `studio.render` evidence, `studioRenderChoices`). A format, colour or
+   * preset can be chosen when some combination with it works; choosing it moves the others along to
+   * one that does, and says so (FL-2511). Submission still requires the full combination.
    * The time, size and cost rows are not shown, because nothing on the server measures them for a Studio export yet and the prototype's figures are simulated.
    */
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { t } from '$lib/frameleaf/american';
   import { look } from '$lib/frameleaf/look.svelte';
   import {
@@ -92,11 +92,13 @@
   import { locale } from '$lib/stores/preferences.store';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import type { StudioRenderEvidence } from '$lib/frameleaf/studio/host-contract';
-  import { isBeyondOutdatedWorker } from '$lib/frameleaf/studio/outdated-worker';
+  import { isBeyondOutdatedWorker, isSlowHdr } from '$lib/frameleaf/studio/outdated-worker';
   import {
     STUDIO_AUDIO_FORMATS,
+    STUDIO_SHORT_SIDES,
     STUDIO_STILL_FORMATS,
     evaluateStudioRender,
+    makesHdrVideo,
     studioRenderChoices,
     studioRenderRefusalKey,
     type StudioRenderRefusal,
@@ -417,23 +419,17 @@
    * FL-2117: the sizes worth offering first, largest first: the project's own size (the smallest one
    * that holds its short side) and below. Anything larger makes a bigger file without more detail.
    */
-  const SHORT_SIDES: Partial<Record<StudioExportResolution, number>> = {
-    [StudioExportResolution.$2160P]: 2160,
-    [StudioExportResolution.$1440P]: 1440,
-    [StudioExportResolution.$1080P]: 1080,
-    [StudioExportResolution.$720P]: 720,
-  };
   const fittingSizes = $derived.by(() => {
     const sizes = videoResolutions.map(({ value }) => value);
     const shortSide = projectSize ? Math.min(projectSize.width, projectSize.height) : NaN;
-    const own = sizes.findLastIndex((size) => SHORT_SIDES[size]! >= shortSide);
+    const own = sizes.findLastIndex((size) => STUDIO_SHORT_SIDES[size]! >= shortSide);
     return own === -1 ? sizes : sizes.slice(own);
   });
   const presetResolution = (preset: (typeof presets)[number]) =>
     fittingSizes.includes(preset.resolution) ? preset.resolution : fittingSizes[0];
 
   /** FL-674: the export's picture, which decides whether a 10-bit format is an HDR master or SDR. */
-  const picture = $derived({ hdrPicture });
+  const picture = $derived({ hdrPicture, projectSize });
 
   /**
    * FL-674: where an opening starts. HEVC Main10 at the project's size when the render
@@ -444,7 +440,7 @@
   const startingChoice = (): { format: StudioExportFormat; resolution: StudioExportResolution } => {
     const fallback = { format: StudioExportFormat.Mp4HevcMain10, resolution: untrack(() => fittingSizes[0]) };
     const evidence = untrack(() => renderEvidence);
-    const keepsHdr = untrack(() => hdrPicture);
+    const kept = untrack(() => picture);
     for (const { value: candidate } of [...videoFormats, ...moreVideoFormats]) {
       for (const size of untrack(() => fittingSizes)) {
         const supported = evaluateStudioRender(evidence, MediaOperationDestination.Local, {
@@ -453,7 +449,7 @@
           resolution: size,
           quality: StudioExportQuality.High,
           subtitleMode: StudioExportSubtitleMode.Burn,
-          hdrPicture: keepsHdr,
+          ...kept,
         }).supported;
         if (supported) {
           return { format: candidate, resolution: size };
@@ -466,6 +462,102 @@
   /** The person picked a format, resolution, preset or shape in this opening. */
   let chosen = $state(false);
 
+  /**
+   * FL-2511: no choice is a dead end. A format, colour or preset is offered when some combination with it
+   * works, and picking it moves the other choices to the first one that does: what is chosen now, then the
+   * source's own colour before HDR10, at the size chosen before the project's own.
+   */
+  type Combination = { format: StudioExportFormat; color: StudioExportColor; resolution: StudioExportResolution };
+  const findCombination = (
+    formats: readonly StudioExportFormat[],
+    colorOrder: readonly StudioExportColor[],
+    size: StudioExportResolution,
+  ): Combination | null => {
+    const sizes = [size, ...fittingSizes, ...videoResolutions.map(({ value }) => value)];
+    for (const format of formats) {
+      for (const color of colorOrder) {
+        for (const resolution of sizes) {
+          const combination = { format, color, resolution };
+          if (
+            resolution !== StudioExportResolution.Original &&
+            evaluateStudioRender(renderEvidence, destination, {
+              ...combination,
+              ...picture,
+              ...(reshaped && { shape }),
+            }).supported
+          ) {
+            return combination;
+          }
+        }
+      }
+    }
+    return null;
+  };
+  const isVideo = (value: StudioExportFormat) =>
+    !STUDIO_STILL_FORMATS.includes(value) && !STUDIO_AUDIO_FORMATS.includes(value);
+  const allVideoFormats = [...videoFormats, ...moreVideoFormats].map(({ value }) => value);
+  /** The size to keep if it can be: the one before sound alone was tried, which has none of its own. */
+  const wantedSize = () => sizeBeforeAudio ?? resolution;
+  const forFormat = (value: StudioExportFormat) =>
+    findCombination([value], [color, StudioExportColor.Preserve, StudioExportColor.Hdr10], wantedSize());
+  const forColor = (value: StudioExportColor) => findCombination([format, ...allVideoFormats], [value], wantedSize());
+  const forPreset = (preset: (typeof presets)[number]) =>
+    findCombination([preset.format], [StudioExportColor.Preserve, StudioExportColor.Hdr10], presetResolution(preset));
+
+  /** What changed along with the last pick, shown beside the control that was used. */
+  let adjusted = $state<{ at: 'format' | 'color'; changes: string } | null>(null);
+  const formatLabel = (value: StudioExportFormat): Translations =>
+    formatGroups.flatMap((group) => group.items).find((item) => item.value === value)?.label ?? 'unknown';
+  const apply = (next: Combination, at: 'format' | 'color', before: Partial<Combination>) => {
+    chosen = true;
+    sizeBeforeAudio = null;
+    ({ format, color, resolution } = next);
+    // A caption file or track goes with standard colour only.
+    const captions =
+      subtitleMode !== StudioExportSubtitleMode.Burn &&
+      subtitleMode !== StudioExportSubtitleMode.Off &&
+      !verdict.supported;
+    if (captions) {
+      subtitleMode = StudioExportSubtitleMode.Burn;
+    }
+    const line = (name: Translations, value: Translations) => `${$t(name)}: ${$t(value)}`;
+    const changes = [
+      ...(before.format && before.format !== format
+        ? [line('frameleaf_studio_export_format', formatLabel(format))]
+        : []),
+      ...(before.color && before.color !== color
+        ? [line('frameleaf_studio_export_color', colors.find((item) => item.value === color)!.label)]
+        : []),
+      ...(before.resolution && before.resolution !== resolution
+        ? [
+            line(
+              'frameleaf_studio_export_resolution',
+              videoResolutions.find((item) => item.value === resolution)!.label,
+            ),
+          ]
+        : []),
+      ...(captions ? [line('frameleaf_studio_export_subtitles', 'frameleaf_studio_export_subtitles_burn')] : []),
+    ];
+    adjusted = changes.length > 0 ? { at, changes: changes.join(' · ') } : null;
+  };
+  const pickFormat = (value: StudioExportFormat) => {
+    chosen = true;
+    adjusted = null;
+    if (!isVideo(value)) {
+      format = value;
+      return;
+    }
+    const wasVideo = isVideo(format);
+    const size = wantedSize();
+    apply(
+      forFormat(value) ?? { format: value, color, resolution: size },
+      'format',
+      wasVideo ? { color, resolution: size } : { color },
+    );
+  };
+  const pickColor = (value: StudioExportColor) =>
+    apply(forColor(value) ?? { format, color: value, resolution }, 'color', { format, resolution });
+
   // Fresh openings use supported defaults; a pending batch must retain its identical reviewed payload.
   $effect(() => {
     if (!open || untrack(() => retryPending)) {
@@ -473,6 +565,8 @@
     }
 
     chosen = false;
+    adjusted = null;
+    pressed = false;
     const start = startingChoice();
     sizeBeforeAudio = null;
     format = start.format;
@@ -679,14 +773,63 @@
       ...(reshaped && { shape }),
     }),
   );
-  const availableChoices = $derived(
-    studioRenderChoices(renderEvidence, destination, {
+  /** Why nothing with this colour works: too little memory for the project's own size, or the colour itself. */
+  const refusedColor = (value: StudioExportColor, candidates = allVideoFormats): StudioRenderRefusal => {
+    const refusals = new Set(
+      candidates.map((candidate) => {
+        const result = evaluateStudioRender(renderEvidence, destination, {
+          format: candidate,
+          color: value,
+          resolution: fittingSizes[0],
+          ...picture,
+        });
+        return result.supported ? null : result.refusal;
+      }),
+    );
+    return (
+      (['no-qualified-worker', 'hdr-size', 'insufficient-memory', 'incompatible-color'] as const).find((refusal) =>
+        refusals.has(refusal),
+      ) ?? 'codec-unavailable'
+    );
+  };
+  /** Each format and colour, judged by the best combination it can be part of (FL-2511). */
+  const availableChoices = $derived.by(() => {
+    // Stills and sound alone have one size and the source's colour, which the shared rule fills in.
+    const fixed = studioRenderChoices(renderEvidence, destination, {
       format,
       color: StudioExportColor.Preserve,
-      resolution: StudioExportResolution.$720P,
+      resolution: hdrPicture ? fittingSizes[0] : StudioExportResolution.$720P,
       ...picture,
-    }),
-  );
+    });
+    return {
+      formats: fixed.formats.map((entry) => {
+        if (entry.verdict.supported || !isVideo(entry.value)) {
+          return entry;
+        }
+        if (forFormat(entry.value)) {
+          return { ...entry, verdict: { supported: true } as const };
+        }
+        // Not in the source's colour, and not in HDR10 either: name what stands in the way of HDR10.
+        const refusal =
+          entry.verdict.refusal === 'incompatible-color'
+            ? refusedColor(StudioExportColor.Hdr10, [entry.value])
+            : entry.verdict.refusal;
+        return {
+          ...entry,
+          verdict: {
+            supported: false,
+            refusal: refusal === 'incompatible-color' && !hdrPicture ? 'codec-unavailable' : refusal,
+          } as const,
+        };
+      }),
+      colors: colors.map(({ value }) => ({
+        value,
+        verdict: (photo || audioOnly || reshaped ? value === StudioExportColor.Preserve : forColor(value))
+          ? ({ supported: true } as const)
+          : ({ supported: false, refusal: refusedColor(value) } as const),
+      })),
+    };
+  });
   const outputSettings = $derived<StudioRenderSettings>({
     format,
     color,
@@ -745,11 +888,14 @@
       ? { inPoint, outPoint }
       : null;
   });
-  const outdatedWorker = $derived(
-    (multiDelivery ? selectedShapes.map((value) => deliverySettings(value)) : [outputSettings]).some((settings) =>
-      isBeyondOutdatedWorker(graph, renderEvidence, destination, settings),
-    ),
+  const deliveries = $derived(
+    multiDelivery ? selectedShapes.map((value) => deliverySettings(value)) : [outputSettings],
   );
+  const outdatedWorker = $derived(
+    deliveries.some((settings) => isBeyondOutdatedWorker(graph, renderEvidence, destination, settings)),
+  );
+  /** Said before Export is pressed, not found out hours later. */
+  const slowHdr = $derived(deliveries.some((settings) => isSlowHdr(renderEvidence, destination, settings)));
   const canExport = $derived(
     !busy &&
       !empty &&
@@ -757,10 +903,47 @@
       batchReady &&
       (multiDelivery || verdict.supported) &&
       (!reshaped || framingState === 'ready' || framingState === 'failed') &&
-      (!needsMastering || mastering !== null) &&
-      (rangeMode === 'all' || selectedRange !== null) &&
       (smoothFactor === null || !!smoothDestination),
   );
+  /** The person pressed Export with something left to fill in: it is marked from then on. */
+  let pressed = $state(false);
+  const usableNits = (value: unknown): value is number =>
+    typeof value === 'number' && value >= 0 && value <= 10_000 && Number(value.toFixed(4)) === value;
+  /** The fields that keep Export from starting, in the order they are on screen. */
+  const missing = $derived.by(() => {
+    const fields: ('in-point' | 'out-point' | 'mastering-max' | 'mastering-min')[] = [];
+    if (rangeMode === 'frames' && selectedRange === null) {
+      const start = typeof inPoint === 'number' && Number.isSafeInteger(inPoint) && inPoint >= 0;
+      fields.push(start ? 'out-point' : 'in-point');
+    }
+    if (!photo && !audioOnly && needsMastering && mastering === null) {
+      const min = usableNits(minNits);
+      if (!usableNits(maxNits) || min) {
+        fields.push('mastering-max');
+      }
+      if (!min) {
+        fields.push('mastering-min');
+      }
+    }
+    return fields;
+  });
+  /** Empty numbers are asked for once Export is pressed; numbers that can't be right are named at once. */
+  const masteringEmpty = $derived(typeof maxNits !== 'number' || typeof minNits !== 'number');
+  const isMarked = (field: (typeof missing)[number]) =>
+    missing.includes(field) && (pressed || !(field.startsWith('mastering') && masteringEmpty));
+  const rangeError = `${fieldId}-range-error`;
+  const masteringError = `${fieldId}-mastering-error`;
+  const showField = async (field: (typeof missing)[number]) => {
+    pressed = true;
+    advancedOpen = true;
+    await tick();
+    const input = document.querySelector<HTMLElement>(`#${CSS.escape(`${fieldId}-${field}`)}`);
+    input?.focus({ preventScroll: true });
+    // Both by the shortest way: anything more also moves the sheet itself, buttons and all.
+    const error = document.querySelector(`#${CSS.escape(field.startsWith('mastering') ? masteringError : rangeError)}`);
+    error?.scrollIntoView({ block: 'nearest' });
+    input?.scrollIntoView({ block: 'nearest' });
+  };
   const unsupported = (list: { value: string; verdict: StudioRenderVerdict }[], value: string) =>
     list.find((entry) => entry.value === value)?.verdict.supported === false;
   const isStill = (value: string) => (STUDIO_STILL_FORMATS as readonly string[]).includes(value);
@@ -773,9 +956,16 @@
    * A refusal in words. A colour refusal while keeping the source colour of a standard-colour or
    * mixed-HDR film says which, as the prototype does (`studio-delivery.mjs` unavailableReasons).
    */
-  const refusalText = (refusal: StudioRenderRefusal, forColor = color, forFormat: string = format) => {
+  const refusalText = (refusal: StudioRenderRefusal, forColor = color, forFormat: StudioExportFormat = format) => {
     if (refusal === 'incompatible-color' && forColor === StudioExportColor.Preserve && !hdrPicture) {
       return $t(mixedHdr ? 'frameleaf_studio_render_refusal_mixed_hdr' : 'frameleaf_studio_render_refusal_sdr_source');
+    }
+    if (forColor === StudioExportColor.DolbyVision && refusal !== 'no-qualified-worker') {
+      return $t('frameleaf_studio_export_dolby_note');
+    }
+    // An HDR video has one size, so a smaller one is no advice.
+    if (refusal === 'insufficient-memory' && makesHdrVideo({ format: forFormat, color: forColor, hdrPicture })) {
+      return $t('frameleaf_studio_render_refusal_hdr_memory');
     }
     if (isStill(forFormat)) {
       // FL-2117: "no still images" only when no still format can be written at all
@@ -789,6 +979,23 @@
     }
     return $t(studioRenderRefusalKey(refusal));
   };
+  /** Why a format cannot be part of any export. Too little memory, for a format that works in HDR only, is HDR's. */
+  const formatRefusal = (value: StudioExportFormat, refusal: StudioRenderRefusal) =>
+    refusalText(
+      refusal,
+      refusal === 'insufficient-memory' &&
+        isVideo(value) &&
+        !evaluateStudioRender(renderEvidence, destination, {
+          format: value,
+          color: StudioExportColor.Preserve,
+          resolution: StudioExportResolution.$720P,
+          ...picture,
+        }).supported &&
+        refusedColor(StudioExportColor.Hdr10, [value]) === refusal
+        ? StudioExportColor.Hdr10
+        : StudioExportColor.Preserve,
+      value,
+    );
   /**
    * "Not available for this export": every format and colour this export can't use, grouped by
    * reason, as visible text (an option's title isn't shown on touch or to most screen readers).
@@ -804,51 +1011,50 @@
     for (const entry of availableChoices.formats) {
       const item = formatNames.find((candidate) => candidate.value === entry.value);
       if (item && !entry.verdict.supported) {
-        add(refusalText(entry.verdict.refusal, StudioExportColor.Preserve, entry.value), $t(item.label));
+        add(formatRefusal(entry.value, entry.verdict.refusal), $t(item.label));
       }
     }
     for (const entry of availableChoices.colors) {
       const item = colors.find((candidate) => candidate.value === entry.value);
       if (item && !entry.verdict.supported) {
-        add(refusalText(entry.verdict.refusal, entry.value), $t(item.label));
+        add(refusalText(entry.verdict.refusal, entry.value, StudioExportFormat.Mp4HevcMain10), $t(item.label));
       }
     }
     return [...groups].map(([text, names]) => ({ text, names: names.join(', ') }));
   });
   /** Why a format is unavailable, shown on the disabled option so it is explained before any job. */
-  const refusalTitle = (list: { value: string; verdict: StudioRenderVerdict }[], value: string) => {
-    const verdict = list.find((entry) => entry.value === value)?.verdict;
-    return verdict && !verdict.supported ? refusalText(verdict.refusal, color, value) : undefined;
+  const refusalTitle = (value: StudioExportFormat) => {
+    const verdict = availableChoices.formats.find((entry) => entry.value === value)?.verdict;
+    return verdict && !verdict.supported ? formatRefusal(value, verdict.refusal) : undefined;
   };
+  /** Smaller sizes are off because the picture is HDR, whatever the format says. */
+  const hdrSizesOff = $derived(
+    choices.resolutions.some((entry) => !entry.verdict.supported && entry.verdict.refusal === 'hdr-size'),
+  );
 
-  const presetSupported = (preset: (typeof presets)[number]) =>
-    evaluateStudioRender(renderEvidence, destination, {
-      format: preset.format,
-      color: StudioExportColor.Preserve,
-      resolution: presetResolution(preset),
-      ...picture,
-    }).supported;
   const activePreset = $derived(
-    presets.find(
-      (preset) =>
+    presets.find((preset) => {
+      const wanted = forPreset(preset) ?? {
+        color: StudioExportColor.Preserve,
+        resolution: presetResolution(preset),
+      };
+      return (
         preset.format === format &&
-        presetResolution(preset) === resolution &&
         preset.quality === quality &&
-        color === StudioExportColor.Preserve,
-    )?.id ?? null,
+        wanted.color === color &&
+        wanted.resolution === resolution
+      );
+    })?.id ?? null,
   );
   const applyPreset = (preset: (typeof presets)[number]) => {
-    chosen = true;
-    sizeBeforeAudio = null;
-    format = preset.format;
-    color = StudioExportColor.Preserve;
-    resolution = presetResolution(preset);
     quality = preset.quality;
+    const wanted = { color: StudioExportColor.Preserve, resolution: presetResolution(preset) };
+    apply(forPreset(preset) ?? { format: preset.format, ...wanted }, 'format', wanted);
   };
 
   // Something under Advanced that stops the export must not stay folded away with its reason.
   $effect(() => {
-    if ((rangeMode === 'frames' && selectedRange === null) || (needsMastering && mastering === null)) {
+    if (missing.length > 0) {
       advancedOpen = true;
     }
   });
@@ -857,9 +1063,7 @@
   const summary = $derived(
     $t('frameleaf_studio_export_summary', {
       values: {
-        format: $t(
-          formatGroups.flatMap((group) => group.items).find((item) => item.value === format)?.label ?? 'unknown',
-        ),
+        format: $t(formatLabel(format)),
         resolution: audioOnly
           ? $t('frameleaf_studio_export_audio_group')
           : reshaped && shapedOutput
@@ -890,6 +1094,10 @@
   );
 
   const submit = () => {
+    if (canExport && missing.length > 0) {
+      void showField(missing[0]);
+      return;
+    }
     if (canExport) {
       onExport({
         format,
@@ -1056,7 +1264,7 @@
             type="button"
             role="radio"
             aria-checked={activePreset === preset.id}
-            disabled={!presetSupported(preset) || (reshaped && !shapeable(preset.format))}
+            disabled={!forPreset(preset) || (reshaped && !shapeable(preset.format))}
             onclick={() => applyPreset(preset)}
           >
             {$t(preset.label)}
@@ -1065,16 +1273,23 @@
       </div>
     </div>
 
+    {#snippet adjustedNote(at: 'format' | 'color')}
+      {#if adjusted?.at === at}
+        <p class="note wide adjusted" role="status" data-testid="studio-export-adjusted">
+          {$t('frameleaf_studio_export_adjusted', { values: { changes: adjusted.changes } })}
+        </p>
+      {/if}
+    {/snippet}
     <div class="grid">
       <label class="field wide" for="{fieldId}-format">
         <span>{$t('frameleaf_studio_export_format')}</span>
-        <select id="{fieldId}-format" bind:value={format} onchange={() => (chosen = true)}>
+        <select id="{fieldId}-format" bind:value={() => format, pickFormat}>
           {#each formatGroups as group (group.label)}
             <optgroup label={$t(group.label)}>
               {#each group.items as item (item.value)}
                 <option
                   value={item.value}
-                  title={refusalTitle(availableChoices.formats, item.value)}
+                  title={refusalTitle(item.value)}
                   disabled={unsupported(availableChoices.formats, item.value) ||
                     (reshaped && !shapeable(item.value)) ||
                     (outputIntent !== 'hdr' &&
@@ -1086,13 +1301,17 @@
           {/each}
         </select>
       </label>
+      {@render adjustedNote('format')}
       <label class="field" for="{fieldId}-resolution">
         <span>{$t('frameleaf_studio_export_resolution')}</span>
         <select
           id="{fieldId}-resolution"
           bind:value={resolution}
           disabled={photo || audioOnly}
-          onchange={() => (chosen = true)}
+          onchange={() => {
+            chosen = true;
+            adjusted = null;
+          }}
         >
           {#each resolutions as item (item.value)}
             <option value={item.value} disabled={unsupported(choices.resolutions, item.value)}
@@ -1111,6 +1330,9 @@
           {/each}
         </select>
       </label>
+      {#if hdrSizesOff}
+        <p class="note wide" data-testid="studio-export-hdr-size">{$t('frameleaf_studio_render_refusal_hdr_size')}</p>
+      {/if}
       {#if !photo && !audioOnly}
         <label class="field" for="{fieldId}-subtitles">
           <span>{$t('frameleaf_studio_export_subtitles')}</span>
@@ -1160,7 +1382,7 @@
         <div class="grid">
           <label class="field" for="{fieldId}-color">
             <span>{$t('frameleaf_studio_export_color')}</span>
-            <select id="{fieldId}-color" bind:value={color} disabled={photo || audioOnly || reshaped}>
+            <select id="{fieldId}-color" bind:value={() => color, pickColor} disabled={photo || audioOnly || reshaped}>
               {#each colors as item (item.value)}
                 <option value={item.value} disabled={unsupported(availableChoices.colors, item.value)}
                   >{$t(item.label)}</option
@@ -1186,18 +1408,37 @@
           {#if rangeMode === 'frames'}
             <label class="field" for="{fieldId}-in-point">
               <span>{$t('frameleaf_studio_export_range_start')}</span>
-              <input id="{fieldId}-in-point" type="number" min="0" step="1" bind:value={inPoint} />
+              <input
+                id="{fieldId}-in-point"
+                type="number"
+                aria-invalid={isMarked('in-point')}
+                aria-describedby={isMarked('in-point') ? rangeError : undefined}
+                min="0"
+                step="1"
+                bind:value={inPoint}
+              />
             </label>
             {#if !photo}
               <label class="field" for="{fieldId}-out-point">
                 <span>{$t('frameleaf_studio_export_range_end')}</span>
-                <input id="{fieldId}-out-point" type="number" min="1" step="1" bind:value={outPoint} />
+                <input
+                  id="{fieldId}-out-point"
+                  type="number"
+                  aria-invalid={isMarked('out-point')}
+                  aria-describedby={isMarked('out-point') ? rangeError : undefined}
+                  min="1"
+                  step="1"
+                  bind:value={outPoint}
+                />
               </label>
             {/if}
           {/if}
         </div>
+        {@render adjustedNote('color')}
         {#if rangeMode === 'frames' && selectedRange === null}
-          <p class="note warning" role="status">{$t('frameleaf_studio_export_range_invalid')}</p>
+          <p class="note error" role="status" id={rangeError}>
+            {$t('frameleaf_studio_export_range_invalid')}
+          </p>
         {/if}
 
         {#if !photo && !audioOnly && !reshaped && color === StudioExportColor.Preserve}
@@ -1210,11 +1451,16 @@
           <fieldset class="smooth">
             <legend>{$t('frameleaf_studio_export_mastering_title')}</legend>
             <p class="note">{$t('frameleaf_studio_export_mastering_hint')}</p>
+            <p class="note" id="{fieldId}-mastering-usual">
+              {$t('frameleaf_studio_export_mastering_usual', { values: { max: '1000', min: '0.005' } })}
+            </p>
             <div class="grid">
               <label class="field" for="{fieldId}-mastering-max">
                 <span>{$t('frameleaf_studio_export_mastering_max')}</span>
                 <input
                   id="{fieldId}-mastering-max"
+                  aria-invalid={isMarked('mastering-max')}
+                  aria-describedby="{fieldId}-mastering-usual{isMarked('mastering-max') ? ` ${masteringError}` : ''}"
                   type="number"
                   min="0"
                   max="10000"
@@ -1227,6 +1473,8 @@
                 <span>{$t('frameleaf_studio_export_mastering_min')}</span>
                 <input
                   id="{fieldId}-mastering-min"
+                  aria-invalid={isMarked('mastering-min')}
+                  aria-describedby="{fieldId}-mastering-usual{isMarked('mastering-min') ? ` ${masteringError}` : ''}"
                   type="number"
                   min="0"
                   max="10000"
@@ -1236,43 +1484,21 @@
                 />
               </label>
             </div>
-            {#if mastering === null}
-              <p class="note warning" role="status">{$t('frameleaf_studio_export_mastering_invalid')}</p>
+            {#if isMarked('mastering-max') || isMarked('mastering-min')}
+              <p class="note error" role="status" id={masteringError}>
+                <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+                {$t(
+                  masteringEmpty
+                    ? 'frameleaf_studio_export_mastering_missing'
+                    : 'frameleaf_studio_export_mastering_invalid',
+                )}
+              </p>
             {/if}
           </fieldset>
         {/if}
       </div>
     </details>
 
-    {#if color === StudioExportColor.DolbyVision}
-      <p class="note warning">
-        <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
-        {$t('frameleaf_studio_export_dolby_note')}
-      </p>
-    {/if}
-
-    {#if empty}
-      <p class="note warning" role="status" data-testid="studio-export-empty">
-        <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
-        {$t('frameleaf_studio_export_empty')}
-      </p>
-    {/if}
-    {#if outdatedWorker}
-      <p class="note warning" role="status" data-testid="studio-export-outdated-worker">
-        <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
-        {$t(
-          authManager.authenticated && authManager.user.isAdmin
-            ? 'frameleaf_studio_export_outdated_worker_admin'
-            : 'frameleaf_studio_export_outdated_worker',
-        )}
-      </p>
-    {/if}
-    {#if !verdict.supported}
-      <p class="note warning" role="status">
-        <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
-        {refusalText(verdict.refusal)}
-      </p>
-    {/if}
     <p class="note">{$t('frameleaf_studio_export_on_network')}</p>
 
     <!-- FL-162: Smooth motion is its own job on the exported video; the export itself renders at home. -->
@@ -1357,33 +1583,62 @@
       <span class="sr-only">{$t('frameleaf_studio_export_summary_label')}:</span>
       {multiDelivery ? batchSummary : summary}
     </p>
-    <footer>
-      {#if batchBlocker && !busy}
-        <p class="note blocker" role="status" data-testid="studio-export-blocker">{batchBlocker}</p>
-      {/if}
-      {#if onSendBack}
-        <!-- FL-1566: another editor's file, from the same place as a movie. -->
-        <Button
-          disabled={busy}
-          onclick={() => {
-            open = false;
-            onSendBack();
-          }}
-        >
-          <Icon icon={mdiFileExportOutline} size="16" aria-hidden={true} />
-          {$t('frameleaf_studio_send_back_action')}
-        </Button>
-        <span class="spacer"></span>
-      {/if}
-      <Button onclick={() => (open = false)}>{$t('cancel')}</Button>
-      <Button variant="primary" disabled={!canExport} onclick={submit}>
-        <Icon icon={mdiExportVariant} size="16" aria-hidden={true} />
-        {failedResults.length > 0 && retryPending
-          ? $t('frameleaf_studio_export_retry', { values: { shapes: joinShapeNames(failedResults) } })
-          : $t('frameleaf_studio_export_start')}
-      </Button>
-    </footer>
   </div>
+  {#snippet actions()}
+    <!-- Why Export is off stays beside it, however long the form is (FL-2511). -->
+    {#if empty}
+      <p class="note warning reason" role="status" data-testid="studio-export-empty">
+        <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+        {$t('frameleaf_studio_export_empty')}
+      </p>
+    {/if}
+    {#if outdatedWorker}
+      <p class="note warning reason" role="status" data-testid="studio-export-outdated-worker">
+        <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+        {$t(
+          authManager.authenticated && authManager.user.isAdmin
+            ? 'frameleaf_studio_export_outdated_worker_admin'
+            : 'frameleaf_studio_export_outdated_worker',
+        )}
+      </p>
+    {/if}
+    {#if !verdict.supported}
+      <p class="note warning reason" role="status">
+        <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+        {refusalText(verdict.refusal)}
+      </p>
+    {/if}
+    {#if slowHdr}
+      <p class="note warning reason" role="status" data-testid="studio-export-slow-hdr">
+        <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+        {$t('frameleaf_studio_export_slow_hdr')}
+      </p>
+    {/if}
+    {#if batchBlocker && !busy}
+      <p class="note blocker" role="status" data-testid="studio-export-blocker">{batchBlocker}</p>
+    {/if}
+    {#if onSendBack}
+      <!-- FL-1566: another editor's file, from the same place as a movie. -->
+      <Button
+        disabled={busy}
+        onclick={() => {
+          open = false;
+          onSendBack();
+        }}
+      >
+        <Icon icon={mdiFileExportOutline} size="16" aria-hidden={true} />
+        {$t('frameleaf_studio_send_back_action')}
+      </Button>
+      <span class="spacer"></span>
+    {/if}
+    <Button onclick={() => (open = false)}>{$t('cancel')}</Button>
+    <Button variant="primary" disabled={!canExport} onclick={submit}>
+      <Icon icon={mdiExportVariant} size="16" aria-hidden={true} />
+      {failedResults.length > 0 && retryPending
+        ? $t('frameleaf_studio_export_retry', { values: { shapes: joinShapeNames(failedResults) } })
+        : $t('frameleaf_studio_export_start')}
+    </Button>
+  {/snippet}
 </Dialog>
 
 <style>
@@ -1407,7 +1662,7 @@
     color: var(--fl-muted);
   }
   /* The names of the formats are long: on a line of their own they are not cut off (FL-2511). */
-  .field.wide {
+  .grid > .wide {
     grid-column: 1 / -1;
   }
   .field select,
@@ -1431,6 +1686,19 @@
   }
   .note.warning {
     color: var(--fl-warning);
+  }
+  .note.error {
+    color: var(--fl-danger);
+  }
+  .note.adjusted {
+    color: var(--fl-text);
+  }
+  .field input[aria-invalid='true'] {
+    border-color: var(--fl-danger);
+  }
+  /* Which of the two is being asked for now. */
+  .field input[aria-invalid='true']:focus {
+    box-shadow: 0 0 0 2px var(--fl-danger);
   }
   /* studio-upgrades.css `.flu-export-shape`, `.flu-shapes`, `.flu-shape` */
   /* studio-delivery.css `.flx-unavailable` (FL-1116 UI audit). */
@@ -1679,13 +1947,11 @@
     color: var(--fl-text);
     box-shadow: var(--fl-shadow-1);
   }
-  footer {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0.5rem;
+  /* In the dialog's own footer, which stays in view: a reason has a line of its own above the buttons. */
+  .reason {
+    flex: 1 1 100%;
   }
-  footer .spacer {
+  .spacer {
     flex: 1;
   }
   @media (max-width: 520px) {
