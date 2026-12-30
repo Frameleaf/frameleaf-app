@@ -2,11 +2,13 @@ import { z } from 'zod';
 import type { NativeRecoveryRecord } from './native-recovery.js';
 
 /**
- * The capability this Manager declares (FD-58): it restores a backup taken by an earlier
- * companion package, for a package the controller's bootstrap names in `crossPackageRestore`.
- * With no declaration, which is every Desktop today (it declares no upgrade path until a second
- * Postgres build is pinned), every backup from another package is refused before any operation
- * exists, as before.
+ * The capability this Manager declares (FD-58 / FL-1611): cross-package restore admission when a
+ * controller's bootstrap explicitly names earlier packages in `crossPackageRestore`.
+ *
+ * Owner decision A4 (FL-1611 / FD-58): after a local library carries forward to a newer companion
+ * package, Desktop requires the user to take a fresh backup; earlier-package backups do not become
+ * restorable in Manager after the move (Desktop leaves `crossPackageRestore` unset, so backups from
+ * another package stay refused before any restore operation is created).
  */
 export const NATIVE_CROSS_PACKAGE_RESTORE = 'cross-package-restore';
 

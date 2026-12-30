@@ -35,8 +35,8 @@ const parsedCatalogue = parseDesktopModelCatalogue(rawJson);
 const raw = (): unknown => rawJson;
 it('preserves every prior binding and selects the qualified precision-corrected CPU profiles', () => {
   const catalogue = parsedCatalogue;
-  expect(catalogue.epoch).toBe(44);
-  expect(catalogue.profiles).toHaveLength(1057);
+  expect(catalogue.epoch).toBe(45);
+  expect(catalogue.profiles).toHaveLength(1396);
   expect(
     createHash('sha256')
       .update(canonicalJson(catalogue.profiles.slice(0, 27)))
@@ -56,7 +56,7 @@ it('preserves every prior binding and selects the qualified precision-corrected 
 });
 it('validates the approved default model and preserves exact config, source and provider identity', () => {
   const catalogue = parsedCatalogue;
-  expect(catalogue.profiles).toHaveLength(1057);
+  expect(catalogue.profiles).toHaveLength(1396);
   for (const profile of catalogue.profiles) {
     if (profile.workload !== 'clip') continue;
     expect(profile.embeddingDimensions).toBe(CLIP_MODEL_INFO[profile.modelName].dimSize);
@@ -539,7 +539,7 @@ it('preserves all CPU profiles while admitting only the proved CoreML CLIP sourc
 it('selects current-main CoreML profiles with distinct preprocessing while preserving prior bindings', () => {
   const catalogue = parsedCatalogue;
   expect(catalogue.epoch).toBeGreaterThanOrEqual(9);
-  expect(catalogue.profiles).toHaveLength(1057);
+  expect(catalogue.profiles).toHaveLength(1396);
   expect(
     createHash('sha256')
       .update(canonicalJson(catalogue.profiles.slice(0, 24)))
@@ -570,8 +570,8 @@ it('selects current-main CoreML profiles with distinct preprocessing while prese
 
 it('selects exact current CPU and CoreML profiles while preserving all historical bindings', () => {
   const catalogue = parsedCatalogue;
-  expect(catalogue.epoch).toBe(44);
-  expect(catalogue.profiles).toHaveLength(1057);
+  expect(catalogue.epoch).toBe(45);
+  expect(catalogue.profiles).toHaveLength(1396);
   expect(
     createHash('sha256')
       .update(canonicalJson(catalogue.profiles.slice(0, 32)))
@@ -607,8 +607,8 @@ it('selects exact current CPU and CoreML profiles while preserving all historica
 
 it('epoch 12 adds CUDA and OpenVINO twins of the current CPU profiles and keeps every prior binding', () => {
   const catalogue = parsedCatalogue;
-  expect(catalogue.epoch).toBe(44);
-  expect(catalogue.profiles).toHaveLength(1057);
+  expect(catalogue.epoch).toBe(45);
+  expect(catalogue.profiles).toHaveLength(1396);
   expect(
     createHash('sha256')
       .update(canonicalJson(catalogue.profiles.slice(0, 42)))
@@ -633,8 +633,8 @@ it('epoch 12 adds CUDA and OpenVINO twins of the current CPU profiles and keeps 
 
 it('epoch 13 qualifies every selectable model the desktop runtimes can run and keeps every prior binding', () => {
   const catalogue = parsedCatalogue;
-  expect(catalogue.epoch).toBe(44);
-  expect(catalogue.profiles).toHaveLength(1057);
+  expect(catalogue.epoch).toBe(45);
+  expect(catalogue.profiles).toHaveLength(1396);
   expect(
     createHash('sha256')
       .update(canonicalJson(catalogue.profiles.slice(0, 42)))
@@ -693,8 +693,8 @@ it('epoch 13 qualifies every selectable model the desktop runtimes can run and k
 
 it('epoch 14 appended a twin of every f2c451a6 profile; epoch 16 names the runtime source that works on every provider', () => {
   const catalogue = parsedCatalogue;
-  expect(catalogue.epoch).toBe(44);
-  expect(catalogue.profiles).toHaveLength(1057);
+  expect(catalogue.epoch).toBe(45);
+  expect(catalogue.profiles).toHaveLength(1396);
   expect(
     createHash('sha256')
       .update(canonicalJson(catalogue.profiles.slice(0, 102)))
@@ -821,7 +821,7 @@ describe('FD-31 description profiles', () => {
 
 it('epoch 22 appends a twin of every b3905b4a and 35ba35dd profile for the source that compares only output-deciding files', () => {
   const catalogue = parsedCatalogue;
-  expect(catalogue.epoch).toBe(44);
+  expect(catalogue.epoch).toBe(45);
   const before = catalogue.profiles.slice(0, 215);
   const originals = before.filter((profile) => DECISIVE_SOURCES.has(profile.runtimeSourceRevision));
   const twins = catalogue.profiles.slice(215, 292);
@@ -855,7 +855,7 @@ it('epoch 22 appends a twin of every b3905b4a and 35ba35dd profile for the sourc
 
 it('epoch 29 appends direct-mode twins of every eab83324 and 8f59d32a profile', () => {
   const catalogue = parsedCatalogue;
-  expect(catalogue.epoch).toBe(44);
+  expect(catalogue.epoch).toBe(45);
   const originals = catalogue.profiles.slice(215, 292);
   const twins = catalogue.profiles.slice(346, 423);
   expect(originals).toHaveLength(77);
@@ -896,7 +896,7 @@ it('epoch 29 appends direct-mode twins of every eab83324 and 8f59d32a profile', 
 
 it('epoch 31 appends concurrent CoreML twins of every da044eba26 profile and deduplicates shared fixtures', () => {
   const catalogue = parsedCatalogue;
-  expect(catalogue.epoch).toBe(44);
+  expect(catalogue.epoch).toBe(45);
   const originals = catalogue.profiles.slice(346, 406);
   const twins = catalogue.profiles.slice(432, 492);
   expect(originals).toHaveLength(60);
@@ -944,8 +944,8 @@ it('epoch 31 appends concurrent CoreML twins of every da044eba26 profile and ded
 
 it('epoch 32 appends protocolVersion 3 profiles across all 24 workloads without altering profiles 0..491', () => {
   const catalogue = parsedCatalogue;
-  expect(catalogue.epoch).toBe(44);
-  expect(catalogue.profiles).toHaveLength(1057);
+  expect(catalogue.epoch).toBe(45);
+  expect(catalogue.profiles).toHaveLength(1396);
   const appended = catalogue.profiles.slice(492, 829);
   expect(appended).toHaveLength(337);
   const v3Profiles = appended.filter((p) => p.spec.protocolVersion === 3);
@@ -953,6 +953,33 @@ it('epoch 32 appends protocolVersion 3 profiles across all 24 workloads without 
   expect(v3Profiles.filter((p) => p.spec.provider === 'MIGraphXExecutionProvider')).toHaveLength(23);
   const workloads = new Set(v3Profiles.map((p) => p.workload));
   expect(workloads.size).toBe(24);
+});
+
+it('epoch 45 appends efe40ba972 full-matrix profiles plus ProGpu object-removal (objectclear) without altering profiles 0..1056', () => {
+  const catalogue = parsedCatalogue;
+  expect(catalogue.epoch).toBe(45);
+  expect(catalogue.profiles).toHaveLength(1396);
+  const appended = catalogue.profiles.slice(1057);
+  expect(appended).toHaveLength(339);
+  const source = 'efe40ba9722bc39d1bb79ebc7764197e60c8e5cf';
+  for (const profile of appended) {
+    expect(profile.runtimeSourceRevision).toBe(source);
+  }
+  const objectRemoval = appended.filter((p) => p.workload === 'object-removal');
+  expect(objectRemoval).toHaveLength(2);
+  expect(objectRemoval.map((p) => [p.modelName, p.spec.provider, p.spec.engine, p.spec.protocolVersion])).toEqual([
+    ['objectclear', 'ProGpuCuda', 'pro-gpu', 3],
+    ['objectclear', 'ProGpuMps', 'pro-gpu', 3],
+  ]);
+  for (const profile of objectRemoval) {
+    expect(profile.modelSnapshotRevision).toBe('759aeb0888c2700d725add70e7e2640f91d299b6');
+    expect(profile.spec.models).toHaveLength(1);
+    expect(profile.spec.models[0].task).toBe('inpaint');
+    expect(profile.spec.models[0].type).toBe('visual');
+  }
+  const v3Workloads = new Set(appended.filter((p) => p.spec.protocolVersion === 3).map((p) => p.workload));
+  expect(v3Workloads.size).toBe(25);
+  expect(v3Workloads.has('object-removal')).toBe(true);
 });
 
 it('FL-2189: indexes the released catalogue by model key once, keeping every profile', () => {
