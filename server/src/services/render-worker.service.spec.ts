@@ -20,6 +20,7 @@ import {
   RenderWorkerRefusalReason,
   RenderWorkerStatus,
 } from 'src/enum.js';
+import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { MediaOperation, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import {
   RenderWorker,
@@ -879,6 +880,103 @@ describe(RenderWorkerService.name, () => {
           expect(input.url).not.toContain('/library/');
         }
         expect(mocks.access.asset.checkOwnerAccess).not.toHaveBeenCalled();
+      });
+
+      describe('downloading long after the claim (FL-2511)', () => {
+        const minute = 60_000;
+        const jwt = new CryptoRepository();
+        const at = (minutes: number) => vi.setSystemTime(Date.now() + minutes * minute);
+        let current: MediaOperation | undefined;
+        let read: (session?: string, id?: string) => ReturnType<RenderWorkerService['readInput']>;
+
+        beforeEach(async () => {
+          vi.useFakeTimers({ toFake: ['Date'] });
+          // the real tokens, so that their own expiry counts
+          studioResources.issueReadGrants.mockImplementation((_, { ttlSeconds }) => [
+            {
+              key: 'library-asset:clip-1',
+              kind: StudioResourceKind.LibraryAsset,
+              id: 'clip-1',
+              path: '/library/owner-a/clip-1.mov',
+              token: jwt.signJwt({ id: 'clip-1' }, 'secret', { expiresIn: ttlSeconds }),
+            },
+          ]);
+          studioResources.verifyReadGrant.mockImplementation((token) => {
+            try {
+              jwt.verifyJwt(token, 'secret');
+            } catch {
+              return Promise.resolve({ valid: false, reason: 'expired', detail: '' });
+            }
+            const grant = { scope: 'render', projectId: 'project-1', revision: 7, id: 'clip-1' };
+            return Promise.resolve({
+              valid: true,
+              grant: { ...grant, key: 'library-asset:clip-1' },
+              path: '/library/owner-a/clip-1.mov',
+            });
+          });
+          vi.mocked(workers.getClaimedByWorker).mockImplementation((id, workerId) =>
+            Promise.resolve(current?.id === id && current.claimedBy === workerId ? (current as never) : undefined),
+          );
+          const claim = await sut.claim(SESSION_A, {} as never);
+          current = studioOperationStub({
+            id: claim!.operationId,
+            status: MediaOperationStatus.Preparing,
+            claimToken: claim!.claimToken,
+            claimedBy: workerA.id,
+          });
+          read = (session = SESSION_A, id = claim!.operationId) =>
+            sut.readInput(session, id, claim!.inputs[0].url.split('/').at(-1)!);
+        });
+        afterEach(() => {
+          vi.useRealTimers();
+        });
+
+        it('works for as long as the claim is held', async () => {
+          await expect(read()).resolves.toMatchObject({ path: '/library/owner-a/clip-1.mov' });
+          at(11);
+          await expect(read()).resolves.toMatchObject({ path: '/library/owner-a/clip-1.mov' });
+        });
+
+        it('ends with the lease or the operation, and with the session', async () => {
+          const held = current;
+          current = undefined;
+          await expect(read()).rejects.toBeInstanceOf(NotFoundException);
+          current = held;
+          at(61);
+          await expect(read()).rejects.toBeInstanceOf(UnauthorizedException);
+        });
+
+        it.each(['cancelRequestedAt', 'pauseRequestedAt'] as const)(
+          'ends at %s, without telling the worker that its export failed',
+          async (requested) => {
+            current = { ...current!, [requested]: new Date() };
+            await expect(read()).rejects.toBeInstanceOf(ServiceUnavailableException);
+            expect(studioResources.verifyReadGrant).not.toHaveBeenCalled();
+          },
+        );
+
+        it('ends when the claim is lost or taken over while the file is being read', async () => {
+          const verify = studioResources.verifyReadGrant.getMockImplementation() as (token: string) => unknown;
+          const held = current!;
+          for (const next of [undefined, { ...held, claimToken: 'claim-2' }]) {
+            current = held;
+            studioResources.verifyReadGrant.mockImplementation((token) => {
+              current = next;
+              return verify(token);
+            });
+            await expect(read()).rejects.toBeInstanceOf(NotFoundException);
+          }
+        });
+
+        it('is refused to another worker, for another operation and under a later claim', async () => {
+          at(11);
+          await expect(read(SESSION_B)).rejects.toBeInstanceOf(NotFoundException);
+          const held = current!;
+          current = { ...held, id: '0195e2a0-0000-7000-8000-000000000009' };
+          await expect(read(SESSION_A, current.id)).rejects.toBeInstanceOf(ForbiddenException);
+          current = { ...held, claimToken: 'claim-2' };
+          await expect(read()).rejects.toBeInstanceOf(ForbiddenException);
+        });
       });
 
       it('hands a font family out as its entry plus one input per file, with ids and checksums but no path', async () => {

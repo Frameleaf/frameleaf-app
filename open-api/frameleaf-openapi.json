@@ -69032,7 +69032,7 @@
     },
     "/render-workers/operations/{id}/inputs/{grant}": {
       "get": {
-        "description": "Streams one input under a grant issued with the claim. The grant is bound to this operation, this claim and this session, and owner access is re-checked on every read.",
+        "description": "Streams one input under a grant issued with the claim. The grant is bound to this operation, this claim and this session, lasts while the lease does, and owner access is re-checked on every read. Answers 503 while the file is not ready, or once the owner asked to pause or cancel: heartbeat, then ask again.",
         "operationId": "readRenderOperationInput",
         "parameters": [
           {
@@ -195537,6 +195537,7 @@
             "type": "string"
           },
           "expiresAt": {
+            "description": "The end of the worker session. The URL stops working earlier, with the claim or its lease",
             "format": "date-time",
             "type": "string"
           },
@@ -195553,7 +195554,7 @@
             "type": "string"
           },
           "url": {
-            "description": "Relative URL, valid for this claim only and only until expiresAt",
+            "description": "Relative URL, valid for this claim only, while its lease lasts",
             "type": "string"
           }
         },

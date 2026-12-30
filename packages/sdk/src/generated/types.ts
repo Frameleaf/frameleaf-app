@@ -25254,6 +25254,7 @@ export type RenderWorkerClaimDto = {
 export type RenderWorkerInputGrantDto = {
   /** Digest the manifest was resolved against, when known */
   checksum: string | null;
+  /** The end of the worker session. The URL stops working earlier, with the claim or its lease */
   expiresAt: string;
   /** Resource key, or `source` for a single-asset workload */
   inputId: string;
@@ -25261,7 +25262,7 @@ export type RenderWorkerInputGrantDto = {
   kind: string;
   /** Asset or resource id. Never a path */
   resourceId: string;
-  /** Relative URL, valid for this claim only and only until expiresAt */
+  /** Relative URL, valid for this claim only, while its lease lasts */
   url: string;
 };
 

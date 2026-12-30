@@ -537,7 +537,7 @@ export class RenderWorkerController {
   @Endpoint({
     summary: 'Read an operation input',
     description:
-      'Streams one input under a grant issued with the claim. The grant is bound to this operation, this claim and this session, and owner access is re-checked on every read.',
+      'Streams one input under a grant issued with the claim. The grant is bound to this operation, this claim and this session, lasts while the lease does, and owner access is re-checked on every read. Answers 503 while the file is not ready, or once the owner asked to pause or cancel: heartbeat, then ask again.',
     history: history(),
   })
   async readRenderOperationInput(

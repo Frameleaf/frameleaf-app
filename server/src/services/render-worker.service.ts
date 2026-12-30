@@ -118,7 +118,6 @@ import {
   AuthorizedManifest,
   DESTINATION_HEALTH_PROVIDER,
   DestinationHealth,
-  INPUT_GRANT_TTL_MS,
   LocalDestinationHealthProvider,
   RenderLimits,
   evaluateClaimAdmission,
@@ -941,7 +940,7 @@ export class RenderWorkerService {
         }
         const checkpoints = await this.operations.getCheckpoints(operation.id);
         const manifest = resolved.studio
-          ? this.studioInputs(operation, resolved.studio, worker.id, claimed.claimedAt)
+          ? this.studioInputs(operation, resolved.studio, { worker, session }, claimed.claimedAt)
           : resolved.manifest;
         // Locked and sensitive sources are rendered like any other: the owner submitted this job. A
         // computer of another account never gets this far with a Locked one (`resolveManifest`).
@@ -1015,7 +1014,7 @@ export class RenderWorkerService {
           inputs: this.grantInputs(manifest, {
             claimToken: claimed.claimToken,
             sessionTokenHash: session.token,
-            now,
+            expiresAt: new Date(session.expiresAt),
           }),
           limits: {
             maxWallClockMs: effective.maxWallClockMs === null ? null : String(effective.maxWallClockMs),
@@ -1832,7 +1831,8 @@ export class RenderWorkerService {
   /**
    * Serve one input under a grant.
    *
-   * Every check must hold: the session is live; the operation is claimed by *this* worker; the
+   * Every check must hold: the session is live; the operation is claimed by *this* worker, whose lease has
+   * not run out, and its owner has not asked to stop it (a grant lasts as long as that, FL-2511); the
    * operation-scoped grant verifies against this operation, this claim and this session; and the
    * resource is still readable by the owner right now. For a Studio resource that last check is
    * FL-90's `verifyReadGrant`, run as the operation owner, which re-checks live access and the
@@ -1845,15 +1845,23 @@ export class RenderWorkerService {
   async readInput(sessionToken: string | undefined, operationId: string, grant: string): Promise<FileDownloadResponse> {
     const { worker, session } = await this.authenticate(sessionToken);
 
-    const operation = (await this.repository.getClaimedByWorker(operationId, worker.id)) as unknown as
-      MediaOperation | undefined;
-    if (!operation?.claimToken) {
-      throw new NotFoundException('Media operation not found');
-    }
+    const claimed = async () => {
+      const held = (await this.repository.getClaimedByWorker(operationId, worker.id)) as unknown as
+        MediaOperation | undefined;
+      if (!held?.claimToken) {
+        throw new NotFoundException('Media operation not found');
+      }
+      if (held.cancelRequestedAt || held.pauseRequestedAt) {
+        // Not a refusal the worker would report as a failed export: its next heartbeat tells it to stop.
+        throw new ServiceUnavailableException('The owner asked to stop this operation');
+      }
+      return { operation: held, claimToken: held.claimToken };
+    };
+    const { operation, claimToken } = await claimed();
 
     const decision = verifyInputGrant(grant, {
       operationId: operation.id,
-      binding: { claimToken: operation.claimToken, sessionTokenHash: session.token },
+      binding: { claimToken, sessionTokenHash: session.token },
       now: new Date(),
     });
     if (!decision.valid) {
@@ -1863,6 +1871,10 @@ export class RenderWorkerService {
     const path = decision.payload.token
       ? await this.studioInputPath(operation, { worker, session }, decision.payload)
       : await this.assetInputPath(operation, { worker, session }, decision.payload);
+    // Reading a long external file can take minutes, in which the claim may have been lost.
+    if ((await claimed()).claimToken !== claimToken) {
+      throw new NotFoundException('Media operation not found');
+    }
 
     return new FileDownloadResponse({
       path,
@@ -2044,16 +2056,19 @@ export class RenderWorkerService {
     };
   }
 
-  /** Turn FL-90's worker-bound read grants into the inputs a claim hands out. */
+  /**
+   * Turn FL-90's worker-bound read grants into the inputs a claim hands out. Like the address around them, they
+   * can last as long as the session: `readInput` ends them with the claim and its lease.
+   */
   private studioInputs(
     operation: MediaOperation,
     manifest: StudioAuthorizedManifest,
-    workerId: string,
+    { worker, session }: AuthenticatedRenderWorker,
     now: Date,
   ): AuthorizedManifest {
     const grants = this.studioResources.issueReadGrants(manifest, {
-      workerId,
-      ttlSeconds: Math.floor(INPUT_GRANT_TTL_MS / 1000),
+      workerId: worker.id,
+      ttlSeconds: Math.max(1, Math.ceil((new Date(session.expiresAt).getTime() - Date.now()) / 1000)),
       now,
       sourceEpochs: operation.snapshot.sourceEpochs as StudioAuthorizedManifest['sourceEpochs'],
     });
@@ -2243,10 +2258,8 @@ export class RenderWorkerService {
 
   private grantInputs(
     manifest: AuthorizedManifest,
-    binding: { claimToken: string; sessionTokenHash: Buffer; now: Date },
+    binding: { claimToken: string; sessionTokenHash: Buffer; expiresAt: Date },
   ): RenderWorkerClaimDto['inputs'] {
-    const expiresAt = binding.now.getTime() + INPUT_GRANT_TTL_MS;
-
     return manifest.inputs.map((input) => {
       const grant = signInputGrant(
         {
@@ -2254,7 +2267,7 @@ export class RenderWorkerService {
           inputId: input.inputId,
           resourceId: input.resourceId,
           token: input.token,
-          expiresAt,
+          expiresAt: binding.expiresAt.getTime(),
         },
         { claimToken: binding.claimToken, sessionTokenHash: binding.sessionTokenHash },
       );
@@ -2265,7 +2278,7 @@ export class RenderWorkerService {
         resourceId: input.resourceId,
         checksum: input.checksum,
         url: `/api/render-workers/operations/${manifest.operationId}/inputs/${grant}`,
-        expiresAt: new Date(expiresAt).toISOString(),
+        expiresAt: binding.expiresAt.toISOString(),
       };
     });
   }
