@@ -1591,6 +1591,20 @@ describe('the 2.0 Library (FL-2482)', () => {
     expect(screen.queryByRole('button', { name: 'frameleaf_library_more_actions' })).toBeNull();
   });
 
+  it.each([
+    ['a page with its own head', LibraryHeadFixture, 1100, false],
+    ['a page with its own head', LibraryHeadFixture, 1200, true],
+    ['any other page', LibraryView, 1100, true],
+  ])('puts Years, Months and Days in the row of %s at the right width (FL-2499)', async (_, page, width, inRow) => {
+    const room = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+    const library = await show(LookView.Advanced, {}, page as never);
+    await waitFor(() => expect(library).toHaveAttribute('data-layout', 'work'));
+    librarySession.setLayout('timeline');
+    const row = screen.getByTestId('frameleaf-results-toolbar');
+    await waitFor(() => expect(!!within(row).queryByRole('group', { name: 'frameleaf_library_grouping' })).toBe(inRow));
+    room.mockRestore();
+  });
+
   it('picks photos with Select, and Done puts it away', async () => {
     await show(LookView.Everyday);
     await fireEvent.click(screen.getByRole('button', { name: 'select' }));
