@@ -8036,6 +8036,8 @@ export type AssetResponseDto = {
   owner?: UserResponseDto;
   /** Owner user ID */
   ownerId: string;
+  /** True for your own Locked copy of a partner's item: it cannot be printed or added to a book or calendar. Only told to a session that has entered the PIN */
+  partnerLocked?: boolean;
   people?: PersonResponseDto[];
   /** Whether a video has a playback copy; omitted for photos and when file evidence was not loaded */
   playbackCopy?: boolean;
@@ -11957,6 +11959,8 @@ export type BestPhotoAssetResponseDto = {
   owner?: UserResponseDto;
   /** Owner user ID */
   ownerId: string;
+  /** True for your own Locked copy of a partner's item: it cannot be printed or added to a book or calendar. Only told to a session that has entered the PIN */
+  partnerLocked?: boolean;
   people?: PersonResponseDto[];
   /** Whether a video has a playback copy; omitted for photos and when file evidence was not loaded */
   playbackCopy?: boolean;

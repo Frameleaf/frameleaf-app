@@ -881,6 +881,76 @@ describe(PrintService.name, () => {
       expect(prints.updateProject).toHaveBeenCalled();
     });
 
+    it('refuses adding a partner’s Locked photo to a book or calendar, even after the PIN, while allowing own Locked photos (FL-2517)', async () => {
+      const PARTNER_LOCKED = '5b1c0d2e-0000-4000-8000-0000000000a3';
+      const OWN_LOCKED = '5b1c0d2e-0000-4000-8000-0000000000a4';
+      const openBook = {
+        sizeId: '28x21',
+        cover: 'hard',
+        pages: 24,
+        coverId: PHOTO,
+        title: 'Summer',
+        spreads: [spread('s1', [PHOTO], 'Day one')],
+      };
+      const openCalendar = {
+        year: 2027,
+        start: 0,
+        region: 'No holidays',
+        weekStart: 0,
+        sizeId: 'wall-a4',
+        months: Array.from({ length: 12 }, (_, month) => ({ month, year: 2027, photoId: PHOTO })),
+      };
+      prints.getAssetFacts.mockImplementation((ids) =>
+        Promise.resolve(
+          [
+            facts(),
+            facts({ id: PARTNER_LOCKED, locked: true, partnerCopy: true }),
+            facts({ id: OWN_LOCKED, locked: true, partnerCopy: false }),
+          ].filter(({ id }) => ids.includes(id)),
+        ),
+      );
+      prints.getHiddenFromSession.mockResolvedValue(new Set());
+
+      // Book: refuses partner's Locked photo even when unlocked (elevated)
+      prints.getProject.mockResolvedValue(stored({ kind: 'book', pages: openBook }));
+      await expect(
+        sut.updateProject(unlocked, ORDER, {
+          revision: 3,
+          title: 'Summer',
+          book: { ...openBook, coverId: PARTNER_LOCKED },
+        } as never),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prints.updateProject).not.toHaveBeenCalled();
+
+      // Calendar: refuses partner's Locked photo even when unlocked (elevated)
+      prints.getProject.mockResolvedValue(stored({ kind: 'calendar', productId: 'wall-a4', pages: openCalendar }));
+      await expect(
+        sut.updateProject(unlocked, ORDER, {
+          revision: 3,
+          title: '2027',
+          calendar: {
+            ...openCalendar,
+            months: openCalendar.months.map((entry, idx) =>
+              idx === 0 ? { ...entry, photoId: PARTNER_LOCKED } : entry,
+            ),
+          },
+        } as never),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prints.updateProject).not.toHaveBeenCalled();
+
+      // Book: allows the owner's own Locked photo after the PIN
+      prints.getProject.mockResolvedValue(stored({ kind: 'book', pages: openBook }));
+      prints.updateProject.mockResolvedValue(
+        stored({ kind: 'book', revision: 4, pages: { ...openBook, coverId: OWN_LOCKED } }),
+      );
+      await sut.updateProject(unlocked, ORDER, {
+        revision: 3,
+        title: 'Summer',
+        book: { ...openBook, coverId: OWN_LOCKED },
+      } as never);
+      expect(prints.updateProject).toHaveBeenCalledTimes(1);
+    });
+
     it.each([false, true])(
       'keeps no preview; made from an encrypted file (%s) it is made in memory',
       async (sealed) => {

@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { AssetVisibility } from 'src/enum.js';
 import { getLockedOwnerId } from 'src/utils/locked.js';
 
 export type SuppressionScope = 'owned' | 'visible';
@@ -104,6 +105,32 @@ export const markHiddenByRules = async (
   for (const asset of own) {
     if (hidden.has(asset.id)) {
       asset.hiddenByRules = true;
+    }
+  }
+};
+
+/**
+ * FL-2517: marks the viewer's own Locked copies of a partner's items (`partnerLocked`), which may not be
+ * printed or added to a book or calendar. Only told to a session that has entered the PIN.
+ */
+export const markPartnerLocked = async (
+  auth: AuthDto,
+  assets: { id: string; ownerId?: string; visibility?: AssetVisibility | string; partnerLocked?: boolean }[],
+  getPartnerCopyAssetIds: (ids: string[], ownerId: string) => Promise<Set<string>>,
+): Promise<void> => {
+  if (auth.sharedLink || !auth.session?.hasElevatedPermission) {
+    return;
+  }
+  const locked = assets.filter(
+    ({ ownerId, visibility }) => ownerId === auth.user.id && visibility === AssetVisibility.Locked,
+  );
+  if (locked.length === 0) {
+    return;
+  }
+  const copies = await getPartnerCopyAssetIds([...new Set(locked.map(({ id }) => id))], auth.user.id);
+  for (const asset of locked) {
+    if (copies.has(asset.id)) {
+      asset.partnerLocked = true;
     }
   }
 };

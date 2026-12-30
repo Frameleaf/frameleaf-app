@@ -61,6 +61,7 @@ import {
   getHiddenContentQueryOptions,
   isSuppressedWhileLocked,
   markHiddenByRules,
+  markPartnerLocked,
 } from 'src/utils/hidden-content.js';
 import {
   LockedKeyUnavailableError,
@@ -2318,12 +2319,14 @@ export class MemoryService extends BaseService {
     return memories;
   }
 
-  /** FL-2513: which of a memory's photos a link or a share may not carry (`hiddenByRules`). */
-  private markHiddenByRules(auth: AuthDto, memories: MemoryResponseDto[]) {
-    return markHiddenByRules(
-      auth,
-      memories.flatMap(({ assets }) => assets),
-      (ids, options) => this.assetRepository.getHiddenContentAssetIds(ids, options),
+  /** FL-2513, FL-2517: mark photos a link or share may not carry (`hiddenByRules`) and partner Locked copies (`partnerLocked`). */
+  private async markHiddenByRules(auth: AuthDto, memories: MemoryResponseDto[]) {
+    const assets = memories.flatMap(({ assets }) => assets);
+    await markHiddenByRules(auth, assets, (ids, options) =>
+      this.assetRepository.getHiddenContentAssetIds(ids, options),
+    );
+    await markPartnerLocked(auth, assets, (ids, ownerId) =>
+      this.partnerOriginRepository.getPartnerCopyAssetIds(ids, ownerId),
     );
   }
 
