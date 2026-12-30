@@ -1140,7 +1140,9 @@ describe('Studio export dialog', () => {
 
       await fireEvent.click(within(smoothGroup()).getAllByRole('radio')[1]);
       await waitFor(() =>
-        expect(screen.getByText('frameleaf_studio_export_smooth_motion_unavailable')).toBeInTheDocument(),
+        expect(screen.getByTestId('studio-export-smooth-blocker')).toHaveTextContent(
+          'frameleaf_studio_export_smooth_motion_unavailable',
+        ),
       );
       expect(exportButton()).toBeDisabled();
     });

@@ -23,7 +23,12 @@ import type { Translations } from 'svelte-i18n';
 import type { StudioRenderEvidence } from './host-contract';
 
 export type StudioRenderRefusal =
-  'no-qualified-worker' | 'insufficient-memory' | 'codec-unavailable' | 'incompatible-color' | 'hdr-size';
+  | 'no-qualified-worker'
+  | 'insufficient-memory'
+  | 'codec-unavailable'
+  | 'incompatible-color'
+  | 'hdr-size'
+  | 'hdr-project-size';
 
 export type StudioRenderSettings = {
   format: StudioExportFormat;
@@ -100,6 +105,7 @@ export const STUDIO_SHORT_SIDES: Partial<Record<StudioExportResolution, number>>
   [StudioExportResolution.$1080P]: 1080,
   [StudioExportResolution.$720P]: 720,
 };
+const LARGEST_SHORT_SIDE = Math.max(...Object.values(STUDIO_SHORT_SIDES));
 
 const isVideoFormat = (format: StudioExportFormat) =>
   !STUDIO_STILL_FORMATS.includes(format) && !STUDIO_AUDIO_FORMATS.includes(format);
@@ -182,6 +188,15 @@ export const evaluateStudioRender = (
     return { supported: false, refusal: 'codec-unavailable' };
   }
   const { projectSize } = settings;
+  if (
+    makesHdrVideo(settings) &&
+    projectSize &&
+    settings.resolution !== StudioExportResolution.Original &&
+    Math.min(projectSize.width, projectSize.height) > LARGEST_SHORT_SIDE
+  ) {
+    // Not one size is large enough, so a larger one is no advice.
+    return { supported: false, refusal: 'hdr-project-size' };
+  }
   if (
     makesHdrVideo(settings) &&
     projectSize &&
@@ -347,6 +362,9 @@ export const studioRenderRefusalKey = (refusal: StudioRenderRefusal): Translatio
     }
     case 'incompatible-color': {
       return 'frameleaf_studio_render_refusal_incompatible_color';
+    }
+    case 'hdr-project-size': {
+      return 'frameleaf_studio_render_refusal_hdr_project_size';
     }
     case 'hdr-size': {
       return 'frameleaf_studio_render_refusal_hdr_size';

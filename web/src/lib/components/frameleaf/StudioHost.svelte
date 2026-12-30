@@ -96,6 +96,7 @@
   import StudioRestorePanel, { type StudioRestoreFocus } from '$lib/components/frameleaf/StudioRestorePanel.svelte';
   import { type AssetRestorationResponseDto } from '@frameleaf/sdk';
   import { decodeRefusalMessageKey } from '$lib/frameleaf/decode-refusal';
+  import { exportNotTakenKey } from '$lib/frameleaf/activity-text';
   import {
     loadStudioEngine as defaultLoadStudioEngine,
     type StudioEngineResolution,
@@ -504,6 +505,10 @@
   });
 
   const exportPhase = $derived(exportJob ? studioExportJobPhase(exportJob) : null);
+  /** A queued export that may wait for good: the last computer that looked at it cannot make it. */
+  const exportNotTaken = $derived(
+    exportPhase === 'queued' ? exportNotTakenKey(exportJob?.lastAdmissionRefusalReason) : undefined,
+  );
   const exportPercent = $derived(exportJob ? studioExportPercent(exportJob) : 0);
   const exportPhaseKey = $derived(
     exportPhase === 'ready'
@@ -1052,8 +1057,13 @@
 
       {#if exportJob}
         <!-- The film being made: its progress, then the way to it. The percentage is not read out on every change. -->
-        <span class="fl-studio-job" data-phase={exportPhase} data-testid="studio-export-job">
-          <span class="sr-only" role="status">{$t(exportPhaseKey)}</span>
+        <span
+          class="fl-studio-job"
+          data-phase={exportPhase}
+          title={exportNotTaken && $t(exportNotTaken)}
+          data-testid="studio-export-job"
+        >
+          <span class="sr-only" role="status">{$t(exportNotTaken ?? exportPhaseKey)}</span>
           {#key exportPhase}
             <span class="fl-studio-job-label" aria-hidden="true" in:reveal>
               {#if exportPhase === 'ready'}
@@ -1062,6 +1072,9 @@
               {:else if exportPhase === 'failed'}
                 <Icon icon={mdiAlertCircleOutline} size={ICON_SIZE.sm} />
                 {$t('frameleaf_studio_export_job_failed')}
+              {:else if exportNotTaken}
+                <Icon icon={mdiAlertCircleOutline} size={ICON_SIZE.sm} />
+                {$t('frameleaf_studio_export_job_not_taken')}
               {:else if exportPhase === 'queued'}
                 <Spinner size="sm" decorative />
                 {$t('frameleaf_studio_export_job_queued')}

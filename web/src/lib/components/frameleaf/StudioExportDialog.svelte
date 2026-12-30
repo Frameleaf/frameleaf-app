@@ -505,22 +505,13 @@
     findCombination([preset.format], [StudioExportColor.Preserve, StudioExportColor.Hdr10], presetResolution(preset));
 
   /** What changed along with the last pick, shown beside the control that was used. */
-  let adjusted = $state<{ at: 'format' | 'color'; changes: string } | null>(null);
+  type AdjustedAt = 'format' | 'color' | 'shape';
+  let adjusted = $state<{ at: AdjustedAt; changes: string } | null>(null);
   const formatLabel = (value: StudioExportFormat): Translations =>
     formatGroups.flatMap((group) => group.items).find((item) => item.value === value)?.label ?? 'unknown';
-  const apply = (next: Combination, at: 'format' | 'color', before: Partial<Combination>) => {
-    chosen = true;
-    sizeBeforeAudio = null;
-    ({ format, color, resolution } = next);
-    // A caption file or track goes with standard colour only.
-    const captions =
-      subtitleMode !== StudioExportSubtitleMode.Burn &&
-      subtitleMode !== StudioExportSubtitleMode.Off &&
-      !verdict.supported;
-    if (captions) {
-      subtitleMode = StudioExportSubtitleMode.Burn;
-    }
-    const line = (name: Translations, value: Translations) => `${$t(name)}: ${$t(value)}`;
+  const line = (name: Translations, value: Translations) => `${$t(name)}: ${$t(value)}`;
+  /** Says what is no longer as it was `before`, apart from the pick itself; nothing when all of it stayed. */
+  const sayAdjusted = (at: AdjustedAt, before: Partial<Combination>, more: string[] = []) => {
     const changes = [
       ...(before.format && before.format !== format
         ? [line('frameleaf_studio_export_format', formatLabel(format))]
@@ -536,15 +527,43 @@
             ),
           ]
         : []),
-      ...(captions ? [line('frameleaf_studio_export_subtitles', 'frameleaf_studio_export_subtitles_burn')] : []),
+      ...more,
     ];
     adjusted = changes.length > 0 ? { at, changes: changes.join(' · ') } : null;
+  };
+  const apply = (next: Combination, at: AdjustedAt, before: Partial<Combination>) => {
+    chosen = true;
+    sizeBeforeAudio = null;
+    ({ format, color, resolution } = next);
+    // A caption file or track goes with standard colour only.
+    const captions =
+      subtitleMode !== StudioExportSubtitleMode.Burn &&
+      subtitleMode !== StudioExportSubtitleMode.Off &&
+      !verdict.supported;
+    if (captions) {
+      subtitleMode = StudioExportSubtitleMode.Burn;
+    }
+    sayAdjusted(
+      at,
+      before,
+      captions ? [line('frameleaf_studio_export_subtitles', 'frameleaf_studio_export_subtitles_burn')] : [],
+    );
   };
   const pickFormat = (value: StudioExportFormat) => {
     chosen = true;
     adjusted = null;
     if (!isVideo(value)) {
+      // A photo and sound alone take the source's colour and have no smooth motion (the effect above).
+      const before = color;
       format = value;
+      color = StudioExportColor.Preserve;
+      sayAdjusted(
+        'format',
+        { color: before },
+        smoothFactor === null
+          ? []
+          : [line('frameleaf_studio_export_smooth_motion', 'frameleaf_studio_export_smooth_motion_off')],
+      );
       return;
     }
     const wasVideo = isVideo(format);
@@ -654,6 +673,7 @@
     shapeNudges = { ...shapeNudges, [shape]: nudges };
     shape = value;
     nudges = shapeNudges[value] ?? {};
+    const before = { format, color };
     if (isReshaped(value)) {
       // Vertical and square films are for sharing: an SDR video format, the colour kept as it is.
       if (!shapeable(format)) {
@@ -662,6 +682,7 @@
       color = StudioExportColor.Preserve;
       declarePqMastering = false;
     }
+    sayAdjusted('shape', before);
   };
   // The framing is worked out once a shape is chosen, and kept for this opening of the dialog.
   $effect(() => {
@@ -787,9 +808,9 @@
       }),
     );
     return (
-      (['no-qualified-worker', 'hdr-size', 'insufficient-memory', 'incompatible-color'] as const).find((refusal) =>
-        refusals.has(refusal),
-      ) ?? 'codec-unavailable'
+      (
+        ['no-qualified-worker', 'hdr-project-size', 'hdr-size', 'insufficient-memory', 'incompatible-color'] as const
+      ).find((refusal) => refusals.has(refusal)) ?? 'codec-unavailable'
     );
   };
   /** Each format and colour, judged by the best combination it can be part of (FL-2511). */
@@ -1049,7 +1070,8 @@
   const applyPreset = (preset: (typeof presets)[number]) => {
     quality = preset.quality;
     const wanted = { color: StudioExportColor.Preserve, resolution: presetResolution(preset) };
-    apply(forPreset(preset) ?? { format: preset.format, ...wanted }, 'format', wanted);
+    // The preset names its own format and size; the colour is the one the person had.
+    apply(forPreset(preset) ?? { format: preset.format, ...wanted }, 'format', { ...wanted, color });
   };
 
   // Something under Advanced that stops the export must not stay folded away with its reason.
@@ -1273,7 +1295,7 @@
       </div>
     </div>
 
-    {#snippet adjustedNote(at: 'format' | 'color')}
+    {#snippet adjustedNote(at: AdjustedAt)}
       {#if adjusted?.at === at}
         <p class="note wide adjusted" role="status" data-testid="studio-export-adjusted">
           {$t('frameleaf_studio_export_adjusted', { values: { changes: adjusted.changes } })}
@@ -1548,7 +1570,7 @@
               {/if}
             </p>
           {:else if capabilitiesFailed}
-            <p class="note warning" role="status">{$t('frameleaf_studio_export_smooth_motion_unavailable')}</p>
+            <p class="note warning">{$t('frameleaf_studio_export_smooth_motion_unavailable')}</p>
           {:else}
             <p class="note" aria-busy="true">{$t('loading')}</p>
           {/if}
@@ -1612,6 +1634,22 @@
       <p class="note warning reason" role="status" data-testid="studio-export-slow-hdr">
         <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
         {$t('frameleaf_studio_export_slow_hdr')}
+      </p>
+    {/if}
+    {#if reshaped && (framingState === 'idle' || framingState === 'loading')}
+      <p class="note reason" role="status" data-testid="studio-export-framing-wait">
+        {$t('frameleaf_studio_reframe_loading')}
+      </p>
+    {/if}
+    {#if smoothFactor !== null && !smoothDestination}
+      {@const looked = interpolationDestinations !== null || capabilitiesFailed}
+      <p class="note reason" class:warning={looked} role="status" data-testid="studio-export-smooth-blocker">
+        {#if looked}
+          <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+          {$t('frameleaf_studio_export_smooth_motion_unavailable')}
+        {:else}
+          {$t('loading')}
+        {/if}
       </p>
     {/if}
     {#if batchBlocker && !busy}

@@ -9,6 +9,7 @@ import {
   CloudMlJobCostOutcome,
   type CloudMlJobActivityDto,
   type MediaOperationDto,
+  type RenderWorkerRefusalReason,
 } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
 import { bulkActionTitleKey } from '$lib/frameleaf/bulk-actions';
@@ -205,6 +206,8 @@ export type ActivityItem = {
    * project it created; both are looked up through the owner-scoped bundle routes when asked for.
    */
   studioBundle?: 'export' | 'import';
+  /** A queued Studio export: why the last computer that looked at it did not take it. */
+  notTaken?: RenderWorkerRefusalReason;
   /** A Studio export or preview (FL-104): the project it renders, so the row can open it in Studio. */
   projectId?: string;
   /** The server's measured estimate of the time left, in seconds, when it has one. */
@@ -624,6 +627,9 @@ export const fromMediaOperation = (operation: MediaOperationDto): ActivityItem =
     ...(status === MediaOperationStatus.Completed && studioBundleOf(operation.kind)),
     ...(operation.projectId && STUDIO_RENDER_KINDS.has(operation.kind) && { projectId: operation.projectId }),
     ...estimateOf(operation),
+    ...(operation.kind === MediaOperationKind.StudioExport &&
+      status === MediaOperationStatus.Queued &&
+      operation.lastAdmissionRefusalReason && { notTaken: operation.lastAdmissionRefusalReason }),
     ...(operation.kind === MediaOperationKind.StudioExport && {
       renderProgress: operation.renderProgress ?? {
         stage:
