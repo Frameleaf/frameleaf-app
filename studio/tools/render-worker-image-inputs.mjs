@@ -424,11 +424,16 @@ export async function createClaimImageInputs(
         views.flatMap((view) =>
           collectMediaIds({
             ...project,
-            timeline: { ...project.timeline, items: view.items },
+            timeline: {
+              ...project.timeline,
+              items: view.items,
+              transitions: view.transitions ?? [],
+            },
           }),
         ),
       ),
     ];
+    const transitions = views.flatMap((view) => view.transitions ?? []);
     assert.ok(
       extraction.references.every(
         (reference) =>
@@ -473,6 +478,15 @@ export async function createClaimImageInputs(
         const uses = new Set(
           items.filter((item) => item.mediaId === id).map((item) => item.type),
         );
+        if (
+          transitions.some(
+            (transition) =>
+              transition?.presentation === "gradientWipe" &&
+              transition?.properties?.mediaId === id,
+          )
+        ) {
+          uses.add("image");
+        }
         assert.equal(uses.size, 1, "MIXED_RESOURCE_USE_UNAVAILABLE");
         return {
           id,

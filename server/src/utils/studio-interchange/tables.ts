@@ -22,6 +22,7 @@ const COMMON_TRANSITIONS: Readonly<Record<string, string>> = {
   iris: 'iris',
   barndoor: 'barnDoor',
   clockwipe: 'clockWipe',
+  gradientwipe: 'gradientWipe',
 };
 
 const PREMIERE_TRANSITIONS: Readonly<Record<string, string>> = {

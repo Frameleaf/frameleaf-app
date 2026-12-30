@@ -429,8 +429,16 @@ folds back from the bottom-right corner). Each is a WebGPU shader with a Canvas 
 entry, a spec page (`spec/transitions/<id>.md`) and goldens, written with the new
 `render-goldens.browser.mjs --write --only=<ids>`, which renders and writes only the named ids' cases and
 keeps every other committed golden. HDR projects refuse them like every other transition (T5) until
-FL-1556. Push already existed (`slide`, labelled Push). A gradient wipe from an image, and transitions on
-text or at a clip edge with no neighbour, are follow-ups; start-at-cut and end-at-cut are `alignment` 0 and 1.
+FL-1556. Push already existed (`slide`, labelled Push). Transitions on text or at a clip edge with no
+neighbour are patch 0271 (FL-1617); start-at-cut and end-at-cut are `alignment` 0 and 1.
+
+Patch 0281 (FL-1616) adds Gradient Wipe (`gradientWipe`), a WebGPU transition (linear HDR route T5, with
+a Canvas 2D fallback) that binds a third texture (`@binding(4)`) for a project or library image whose
+Rec.601 brightness drives the wipe with a `softness` band (`0..1`, default `0.15`), falling back to a
+horizontal ramp when no image is chosen. `properties.mediaId` is admitted through the server resource
+closure, preview/export media loading and the bundled render worker (`collectMediaIds` and still-image
+use checks), exposed as an image picker in the transition panel, mapped in `studio-interchange`, and
+pinned by `studio/spec/transitions/gradientWipe.md` and 16 SDR/HDR goldens.
 
 Patch 0187 (FL-1563) lets markers be ranges with notes and clips carry markers. A project marker may
 have `durationInFrames` (a range) and `note`; save, bundle import, rate changes (the range keeps its end

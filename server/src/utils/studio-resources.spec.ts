@@ -209,6 +209,45 @@ describe(extractStudioResourceReferences.name, () => {
     ]);
   });
 
+  it('extracts gradientWipe transition mediaId and refuses external locators (FL-1616)', () => {
+    const valid = extractStudioResourceReferences({
+      id: 'main',
+      timeline: {
+        tracks: [],
+        items: [],
+        transitions: [
+          { id: 't1', presentation: 'gradientWipe', properties: { softness: 0.2, mediaId: assetId } },
+          { id: 't2', presentation: 'gradientWipe', properties: { softness: 0.15, mediaId: null } },
+        ],
+      },
+    });
+    expect(valid.violations).toEqual([]);
+    expect(valid.references).toContainEqual(
+      expect.objectContaining({
+        kind: StudioResourceKind.LibraryAsset,
+        id: assetId,
+        graphPath: '/timeline/transitions/0/properties',
+      }),
+    );
+
+    const external = extractStudioResourceReferences({
+      id: 'main',
+      timeline: {
+        tracks: [],
+        items: [],
+        transitions: [
+          { id: 't3', presentation: 'gradientWipe', properties: { mediaId: 'https://evil.test/matte.png' } },
+        ],
+      },
+    });
+    expect(external.violations).toContainEqual(
+      expect.objectContaining({
+        reason: StudioRefusalReason.ExternalLocator,
+        graphPath: '/timeline/transitions/0/properties',
+      }),
+    );
+  });
+
   it('id-less legacy graphs still refuse unbound nested placements', () => {
     const result = extractStudioResourceReferences({
       title: 'Captured cut',

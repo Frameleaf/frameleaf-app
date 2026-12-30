@@ -1025,6 +1025,8 @@ test('13.2.1: every catalogue parameter has a type, and a default its own type a
       const where = `${transition.id}.${parameter.name}`;
       if (parameter.type === 'number') {
         assert.ok(parameter.default >= parameter.min && parameter.default <= parameter.max, `${where}: default outside its range`);
+      } else if (parameter.type === 'image') {
+        assert.ok(parameter.default === null || (typeof parameter.default === 'string' && parameter.default.length > 0), where);
       } else {
         assert.equal(parameter.type, 'color', where);
         assert.equal(parameter.valueFormat, 'rgb-array', where);

@@ -436,6 +436,34 @@ describe('mapInterchangeTimeline', () => {
     expect(losses.map((loss) => loss.code)).toEqual(['generator-dropped']);
   });
 
+  it('maps Gradient Wipe to gradientWipe without an unmatched transition loss (FL-1616)', async () => {
+    const { graph, losses } = mapInterchangeTimeline(
+      timeline([
+        {
+          kind: 'video',
+          name: 'V1',
+          children: [
+            media(lake, 0, 2),
+            {
+              type: 'transition',
+              name: 'Gradient Wipe',
+              inOffset: { value: 10, rate: 25 },
+              outOffset: { value: 10, rate: 25 },
+            },
+            media(lake, 2, 2),
+          ],
+        },
+      ]),
+      options,
+    );
+    const { validate } = await loadProtocol();
+    expect(validate(schema, graph)).toEqual([]);
+    expect(losses).toEqual([]);
+    expect(graph.timeline.transitions).toEqual([
+      expect.objectContaining({ presentation: 'gradientWipe', durationInFrames: 20 }),
+    ]);
+  });
+
   it('gives the same graph for the same file', () => {
     expect(mapInterchangeTimeline(full(), options)).toEqual(mapInterchangeTimeline(full(), options));
   });

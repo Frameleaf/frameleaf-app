@@ -232,9 +232,14 @@ export function timelineViews(project) {
       "INVALID_GRAPH_RESOURCE",
     );
   return [
-    { items: project.timeline.items, metadata: project.metadata },
+    {
+      items: project.timeline.items,
+      transitions: project.timeline.transitions ?? [],
+      metadata: project.metadata,
+    },
     ...compositions.map((composition) => ({
       items: composition.items,
+      transitions: composition.transitions ?? [],
       metadata: composition,
     })),
   ];

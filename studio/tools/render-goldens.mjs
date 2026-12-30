@@ -26,6 +26,7 @@ export const LINEAR_HDR_EFFECTS = [
 export const LINEAR_HDR_TRANSITIONS = [
   'additiveDissolve', 'dissolve', 'fade', 'nonAdditiveDissolve', 'dipToColorDissolve', 'blurDissolve',
   'wipe', 'slide', 'iris', 'clockWipe', 'flip', 'pixelate', 'radialBlur', 'crossZoom', 'cubeSpin',
+  'gradientWipe',
 ];
 // These 10 GPU transitions run their page on the extended sRGB encoding of linear light (README T7).
 export const ENCODED_HDR_TRANSITIONS = [
@@ -48,7 +49,7 @@ export const GPU_TRANSITIONS = [
   'fade', 'wipe', 'slide', 'flip', 'clockWipe', 'iris', 'dissolve', 'additiveDissolve', 'blurDissolve',
   'dipToColorDissolve', 'nonAdditiveDissolve', 'smoothCut', 'sparkles', 'glitch', 'pixelate', 'chromatic',
   'radialBlur', 'liquidDistort', 'lensWarpZoom', 'lightLeakBurn', 'filmGateSlip', 'filmDissolve', 'crossZoom',
-  'cubeSpin', 'pagePeel',
+  'cubeSpin', 'pagePeel', 'gradientWipe',
 ];
 
 const q8 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255) / 255;
@@ -118,6 +119,23 @@ export function transitionInputs() {
     }
   }
   return { a, b };
+}
+
+/** Deterministic gradient matte image (48 x 27, opaque) for gradientWipe goldens (FL-1616). */
+export function gradientWipeInput() {
+  const { width: W, height: H } = TRANSITION_SIZE;
+  const out = [];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const dx = (x + 0.5) / W - 0.5;
+      const dy = (y + 0.5) / H - 0.5;
+      const radial = Math.min(1, Math.hypot(dx * 2, dy * 2));
+      const diag = ((x + 0.5) / W + (y + 0.5) / H) / 2;
+      const v = q8(0.6 * radial + 0.4 * diag);
+      out.push(v, v, v, 1);
+    }
+  }
+  return out;
 }
 
 /**
@@ -219,6 +237,11 @@ export const TRANSITION_EXTRA_CASES = {
     { name: 'blurStrength=3', properties: { blurStrength: 3 } },
     { name: 'blurStrength=3,samples=5', properties: { blurStrength: 3, samples: 5 } },
   ],
+  // FL-1616: gradient wipe driven by an image matte texture (plus hard edge at softness=0).
+  gradientWipe: [
+    { name: 'image-matte', properties: { softness: 0.2 }, gradientImage: true },
+    { name: 'softness=0', properties: { softness: 0 } },
+  ],
 };
 
 const COLOR_VARIANT = '#3366cc';
@@ -291,10 +314,24 @@ export function transitionCases(catalogue) {
       list.push({ name: `${tag(directions[0])}/p=0.5/${p.name}=${JSON.stringify(value)}`, direction: directions[0], progress: 0.5, properties: { [p.name]: value } });
     }
     for (const extra of TRANSITION_EXTRA_CASES[t.id] ?? []) {
-      list.push({ name: `${tag(directions[0])}/p=0.5/${extra.name}`, direction: directions[0], progress: 0.5, properties: extra.properties });
+      list.push({
+        name: `${tag(directions[0])}/p=0.5/${extra.name}`,
+        direction: directions[0],
+        progress: 0.5,
+        properties: extra.properties,
+        ...(extra.gradientImage ? { gradientImage: true } : {}),
+      });
     }
-    const shape = (entry, name, domain) => ({ name, id: t.id, route, ...(domain ? { domain } : {}),
-      direction: entry.direction, progress: entry.progress, properties: entry.properties });
+    const shape = (entry, name, domain) => ({
+      name,
+      id: t.id,
+      route,
+      ...(domain ? { domain } : {}),
+      direction: entry.direction,
+      progress: entry.progress,
+      properties: entry.properties,
+      ...(entry.gradientImage ? { gradientImage: true } : {}),
+    });
     for (const entry of list) cases.push(shape(entry, `${t.id}${entry.name}`));
     for (const entry of list) hdrCases.push(shape(entry, `${t.id}/hdr${entry.name}`, 'hdr'));
   }
