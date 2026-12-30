@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import { AssetResponseDto } from 'src/dtos/asset-response.dto.js';
 import { defaults } from 'src/dtos/config.dto.js';
-import { AssetType, AssetVisibility, Permission } from 'src/enum.js';
+import { AssetType, AssetVisibility, MlAdmissionRefusal, Permission } from 'src/enum.js';
 import { AssistantPlannerUnavailableError } from 'src/repositories/machine-learning.repository.js';
 import {
   ASSISTANT_PLANNER_TIMEOUT_MS,
@@ -11,7 +11,6 @@ import {
 } from 'src/services/assistant.service.js';
 import { CloudConnectionState, resolveCloudGateway } from 'src/utils/frameleaf-cloud-gateway.js';
 import { CLOUD_ASSISTANT_PLAN_DEFAULT_PRICE_USD, FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
-import { MlAdmissionRefusal } from 'src/enum.js';
 import { selectMlDestination } from 'src/utils/ml-destination.js';
 import { factory } from 'test/small.factory.js';
 
