@@ -2012,6 +2012,31 @@ describe(MediaOperationService.name, () => {
       await sut.dismiss(authStub.user1, operationStub().id);
 
       expect(repository.dismiss).toHaveBeenCalledWith(operationStub().id, authStub.user1.user.id);
+      expect(repository.dismiss).toHaveBeenCalledOnce();
+    });
+
+    it('names the render of a saved export, and clears both together (FL-2511)', async () => {
+      const publication = operationStub({
+        kind: MediaOperationKind.StudioExportPublish,
+        status: MediaOperationStatus.Completed,
+        snapshot: {
+          kind: 'studio-export-publish',
+          versionId: 'version',
+          renderOperationId: 'render',
+          projectId: 'project',
+          revision: 1,
+        },
+      });
+      vi.mocked(repository.getForOwner).mockResolvedValue(publication);
+      expect(mapOperation(publication).renderOperationId).toBe('render');
+      expect(mapOperation(operationStub()).renderOperationId).toBeNull();
+
+      await sut.dismiss(authStub.user1, publication.id);
+
+      expect(vi.mocked(repository.dismiss).mock.calls).toEqual([
+        [publication.id, authStub.user1.user.id],
+        ['render', authStub.user1.user.id],
+      ]);
     });
   });
 

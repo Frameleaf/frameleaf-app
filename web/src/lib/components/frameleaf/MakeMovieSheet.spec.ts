@@ -63,7 +63,7 @@ describe('MakeMovieSheet', () => {
     flags.smartSearch = true;
     sdkMock.getMlCapabilities.mockResolvedValue({
       workloads: [],
-      studio: { generationWorker: true },
+      studio: { generationWorker: true, renderWorker: true },
     } as never);
     sdkMock.getStudioMovieSongs.mockResolvedValue([
       { id: 'song-1', kind: 'audio', name: 'Home Again', durationSeconds: 214 },
@@ -106,6 +106,24 @@ describe('MakeMovieSheet', () => {
     expect(screen.getByText('Writing upbeat music for your movie…')).toBeInTheDocument();
     expect(screen.getByText(/appears in Activity/)).toBeInTheDocument();
   });
+
+  it.each([
+    [true, 0],
+    [false, 1],
+  ])(
+    'says before it is made that the film cannot be finished here: worker %s (FL-2511)',
+    async (renderWorker, notes) => {
+      sdkMock.getMlCapabilities.mockResolvedValue({
+        workloads: [],
+        studio: { generationWorker: true, renderWorker },
+      } as never);
+      render(MakeMovieSheet, { open: true, source: album });
+      await waitFor(() => expect(sdkMock.getMlCapabilities).toHaveBeenCalled());
+      await waitFor(() => expect(screen.queryAllByText(/can’t open or export it yet/)).toHaveLength(notes));
+      // Still worth making: it is kept as a project.
+      expect(screen.getByRole('button', { name: 'Make movie' })).toBeEnabled();
+    },
+  );
 
   it('makes a 5 minute movie that prefers outdoor shots (FL-2454)', async () => {
     render(MakeMovieSheet, { open: true, source: album });

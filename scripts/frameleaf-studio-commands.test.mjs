@@ -187,7 +187,7 @@ test('the web vocabulary parser reads the file this repository actually has', as
 
 test('the server mirror describes every command', async () => {
   const { document } = await generate(repository);
-  const mirror = buildServerMirror(document);
+  const mirror = buildServerMirror(document, 'f'.repeat(64));
 
   for (const command of document.commands) {
     assert.ok(mirror.includes(`'${command.id}': {`), `${command.id} missing from the server mirror`);

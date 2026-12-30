@@ -573,16 +573,13 @@ const snapshotNumber = (snapshot: Record<string, unknown>, key: string): number 
 /* Input grants                                                         */
 /* ------------------------------------------------------------------ */
 
-/** How long an input URL is good for. Long enough to open a stream, not long enough to keep. */
-export const INPUT_GRANT_TTL_MS = 10 * 60 * 1000;
-
 export type InputGrantPayload = {
   operationId: string;
   inputId: string;
   resourceId: string;
   /** FL-90's read grant for a Studio resource, verified again on redemption. Null for a plain asset. */
   token: string | null;
-  /** Milliseconds since the epoch. */
+  /** Milliseconds since the epoch: the worker session's end. The claim and its lease end the grant earlier. */
   expiresAt: number;
 };
 

@@ -36,6 +36,7 @@ import {
   mediaOperationPauseState,
   mediaOperationStage,
 } from '$lib/frameleaf/activity';
+import { activityDetailText, activityErrorText } from '$lib/frameleaf/activity-text';
 import type { BulkOperationRecord } from '$lib/frameleaf/library-session';
 import { UploadState } from '$lib/types';
 import en from '../../../../i18n/en.json';
@@ -505,6 +506,53 @@ describe('fromBulkOperation', () => {
   it('reports real progress against the frozen total', () => {
     expect(fromBulkOperation(bulk()).progress).toBe(25);
     expect(fromBulkOperation(bulk({ total: null })).progress).toBeNull();
+  });
+});
+
+describe('a Studio export in Activity (FL-2511)', () => {
+  const render = operation({
+    id: 'render-1',
+    status: MediaOperationStatus.Completed,
+    settings: { resolution: '1080p', format: 'mp4-h264' },
+  });
+  const saved = operation({
+    id: 'publish-1',
+    kind: MediaOperationKind.StudioExportPublish,
+    status: MediaOperationStatus.Completed,
+    resultAssetId: 'film-1',
+    renderOperationId: 'render-1',
+    settings: { resolution: '1080p', format: 'mp4-h264' },
+  });
+
+  it('is one row, the one that knows the film', () => {
+    const list = buildActivityList({ operations: [saved, render] });
+    expect(list).toHaveLength(1);
+    expect(list[0].id).toContain('publish-1');
+  });
+
+  it('says where the film was made, not only where it was saved', () => {
+    const lan = { ...render, destination: MediaOperationDestination.Lan };
+    const [elsewhere] = buildActivityList({ operations: [lan] });
+    expect(buildActivityList({ operations: [saved, lan] })[0].destinationKey).toBe(elsewhere.destinationKey);
+    expect(elsewhere.destinationKey).not.toBe('frameleaf_activity_destination_local');
+  });
+
+  it('says in the person’s language that the container could not draw the film', () => {
+    const say = (key: string) => (en as unknown as Record<string, string>)[key];
+    const error = { error: 'What the server said', errorCode: 'bundled_effects_need_gpu' };
+    expect(activityErrorText(error, say)).toBe(en.frameleaf_studio_export_effects_not_drawn);
+    expect(activityErrorText({ ...error, errorCode: 'bundled_no_audio' }, say)).toBe('What the server said');
+  });
+
+  it('is still listed while only the render exists', () => {
+    expect(buildActivityList({ operations: [render] })).toHaveLength(1);
+  });
+
+  it('names the format as the export dialog does and leaves other details alone', () => {
+    const say = (key: string) => (en as unknown as Record<string, string>)[key];
+    expect(activityDetailText('mp4-h264', say)).toBe(en.frameleaf_studio_export_format_h264);
+    expect(activityDetailText('1080p', say)).toBe('1080p');
+    expect(activityDetailText('constructor', say)).toBe('constructor');
   });
 });
 

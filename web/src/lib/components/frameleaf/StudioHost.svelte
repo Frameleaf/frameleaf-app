@@ -450,6 +450,10 @@
       (editorUp || (hasSavedProject && access !== null)),
   );
   const showState = $derived(!editorUp);
+  /** A worker needs no graphics card (FL-2511), so a missing render worker is not also called a GPU worker. */
+  const missingCapabilities = $derived(
+    host.missingCapabilities.filter((id) => id !== 'gpuWorker' || !host.missingCapabilities.includes('renderWorker')),
+  );
   /** The server lacks what Studio needs and this person can change that. */
   const setupOffered = $derived(host.phase === 'unavailable' && onOpenSettings !== undefined);
   const offline = $derived(saveStatus === 'offline' || (!online && editorUp));
@@ -1073,7 +1077,7 @@
         </span>
         {#if exportPhase === 'ready' && onOpenExport}
           <Button variant="quiet" onclick={onOpenExport}>{$t('frameleaf_studio_export_job_open')}</Button>
-        {:else if exportPhase !== 'ready' && onOpenActivity}
+        {:else if onOpenActivity}
           <Button variant="quiet" onclick={onOpenActivity}>{$t('frameleaf_studio_bundle_open_activity')}</Button>
         {/if}
       {/if}
@@ -1469,7 +1473,7 @@
             </Button>
           </div>
 
-          {#if host.phase === 'unavailable' && host.missingCapabilities.length > 0}
+          {#if host.phase === 'unavailable' && missingCapabilities.length > 0}
             <!--
               What the server is missing, in the words whoever runs it will look for. Folded away: the
               sentence above is the part a person at home can act on.
@@ -1477,7 +1481,7 @@
             <details class="fl-studio-admin">
               <summary>{$t('frameleaf_studio_missing_capabilities')}</summary>
               <ul aria-label={$t('frameleaf_studio_missing_capabilities')}>
-                {#each host.missingCapabilities as capability (capability)}
+                {#each missingCapabilities as capability (capability)}
                   <li>{$t(studioCapabilityLabelKey(capability))}</li>
                 {/each}
               </ul>

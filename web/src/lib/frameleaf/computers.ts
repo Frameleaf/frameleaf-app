@@ -260,8 +260,8 @@ export const notAnswering = (computers: readonly Computer[]) =>
   computers.filter((computer) => computer.place !== 'server' && computer.state === 'not-answering');
 
 /**
- * The one rule for Studio and restoration: each needs a computer with a graphics card that is
- * connected and has proved it can do the work. The server answers that question itself
+ * The one rule for Studio and restoration: each needs a computer that is connected and has proved it
+ * can do the work. An export runs on a processor too; restoration needs a graphics card. The server answers that question itself
  * (`render-workers/compatibility`); every page reads it here rather than guessing from other signs.
  */
 export type StudioWork = 'export' | 'restoration';

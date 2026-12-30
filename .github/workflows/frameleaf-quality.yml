@@ -121,6 +121,9 @@ jobs:
             open-api/frameleaf-openapi.json
             packages/sdk/src/generated
           if-no-files-found: error
+      # FL-2511: also stale when only the Studio engine changed: the server names the engine source it goes with
+      - name: Verify the generated Studio command contracts
+        run: node scripts/frameleaf-studio-commands.mjs
       - name: Verify OpenAPI and TypeScript client freshness
         run: |
           git diff --exit-code -- open-api/frameleaf-openapi.json packages/sdk/src/generated

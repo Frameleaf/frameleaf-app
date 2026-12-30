@@ -130,6 +130,7 @@ describe('bundled Studio worker admission (FL-408)', () => {
       .where('event', '=', RenderWorkerAuditEvent.Admitted)
       .executeTakeFirstOrThrow();
     expect(audit.detail).toMatchObject({ bundled: true, softwareRenderer: true });
+    expect(await sut.getLastAdmission(worker.id)).toMatchObject({ softwareRenderer: true, engineSource: null });
 
     const live = (await sut.listLiveSessions()).find((entry) => entry.worker.id === worker.id);
     if (!live) throw new Error('Expected a live session');
@@ -221,6 +222,32 @@ describe('bundled Studio worker claims (FL-408)', () => {
       operation: { id: operation.id, status: MediaOperationStatus.Preparing, claimedBy: worker.id, attempt: 1 },
       engineDigest: engine,
     });
+  });
+
+  it('lets a worker read inputs only while it holds a living claim (FL-2511)', async () => {
+    const { worker, session, token } = await admitted();
+    const other = await admitted();
+    const operation = await queueExport();
+    await sut.claimQueued(claimOptions(operation, worker.id, session.id, token));
+    const set = (values: { claimExpiresAt?: Date; status?: MediaOperationStatus }) =>
+      db.updateTable('media_operation').set(values).where('id', '=', operation.id).execute();
+    const readable = async (workerId = worker.id) => !!(await sut.getClaimedByWorker(operation.id, workerId));
+
+    await expect(readable()).resolves.toBe(true);
+    await expect(readable(other.worker.id)).resolves.toBe(false);
+    // the lease ran out, and the sweep that takes the job back has not come round yet
+    await set({ claimExpiresAt: new Date(Date.now() - 5000) });
+    await expect(readable()).resolves.toBe(false);
+    await set({ claimExpiresAt: new Date(Date.now() + 60_000) });
+    await expect(readable()).resolves.toBe(true);
+    for (const status of [
+      MediaOperationStatus.Completed,
+      MediaOperationStatus.Failed,
+      MediaOperationStatus.Cancelled,
+    ]) {
+      await set({ status });
+      await expect(readable()).resolves.toBe(false);
+    }
   });
 
   it('refuses a resolution beyond its working memory', async () => {

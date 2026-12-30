@@ -5119,6 +5119,8 @@ export type MediaOperationDto = {
   /** Percent complete, from counted work */
   progress: number;
   projectId: string | null;
+  /** On a `studio_export_publish` job: the render whose film it saves. One export is these two jobs, so show it once */
+  renderOperationId?: string | null;
   /** Studio export measurements from the current worker attempt; ETA covers rendering only */
   renderProgress?: {
     framesPerSecond: number | null;
@@ -5445,6 +5447,8 @@ export type RenderWorkerDto = {
   destination: MediaOperationDestination;
   /** Engine and patch digest the worker must keep reporting */
   engineDigest: string | null;
+  /** This server enrolled the worker, and it last started with other Studio code than this release has */
+  engineOutdated?: boolean;
   /** Administrator ceiling A in bytes; never a measurement */
   gpuMemoryBytes: string | null;
   gpuWorkingBudgetApproval?: {
@@ -18445,6 +18449,8 @@ export type MediaOperationDetailDto = {
   /** Percent complete, from counted work */
   progress: number;
   projectId: string | null;
+  /** On a `studio_export_publish` job: the render whose film it saves. One export is these two jobs, so show it once */
+  renderOperationId?: string | null;
   /** Studio export measurements from the current worker attempt; ETA covers rendering only */
   renderProgress?: {
     framesPerSecond: number | null;
@@ -18961,6 +18967,8 @@ export type StudioRenderCandidateDto = {
   hdr10: boolean;
   /** This session renders true 16:9 landscape delivery crops */
   landscapeReframe?: boolean;
+  /** This session draws without a graphics card, in a machine-learning container from before FL-2511, so it cannot draw effects and most transitions; updating that container fixes it */
+  limitedDrawing?: boolean;
   maxBitDepth: number;
   /** Output formats whose exact writer and container this session verified */
   outputFormats: StudioExportFormat[];
@@ -25148,6 +25156,8 @@ export type RenderWorkerAdmissionDto = {
   conformanceReportedAt: string;
   /** Digest of the engine and patches actually loaded */
   engineDigest: string;
+  /** SHA-256 of the adapted engine source with its patches; a worker older than this field sends none */
+  engineSource?: string;
   enrolmentSecret: string;
   /** Containers and versioned paired-output profiles the check verified writing */
   formats?: string[];
@@ -25248,6 +25258,7 @@ export type RenderWorkerClaimDto = {
 export type RenderWorkerInputGrantDto = {
   /** Digest the manifest was resolved against, when known */
   checksum: string | null;
+  /** The end of the worker session. The URL stops working earlier, with the claim or its lease */
   expiresAt: string;
   /** Resource key, or `source` for a single-asset workload */
   inputId: string;
@@ -25255,7 +25266,7 @@ export type RenderWorkerInputGrantDto = {
   kind: string;
   /** Asset or resource id. Never a path */
   resourceId: string;
-  /** Relative URL, valid for this claim only and only until expiresAt */
+  /** Relative URL, valid for this claim only, while its lease lasts */
   url: string;
 };
 
@@ -28575,6 +28586,8 @@ export type StudioExportBatchCreateDto = {
   expectedRevision: number;
   /** Client-chosen identifier; letters, digits, `_ . : -`, up to 128 characters */
   requestKey: string;
+  /** Your time zone, such as `America/Edmonton`: the finished film gets the date it has there. UTC when absent or unknown */
+  timeZone?: string;
   variants: StudioExportBatchVariantDto[];
 };
 
@@ -28662,6 +28675,8 @@ export type StudioExportCreateDto = {
   smoothMotion?: StudioExportSmoothMotionDto;
   /** Defaults to `burn` */
   subtitleMode?: StudioExportSubtitleMode;
+  /** Your time zone, such as `America/Edmonton`: the finished film gets the date it has there. UTC when absent or unknown */
+  timeZone?: string;
 };
 
 /** Delivery shape, including landscape 16:9 */

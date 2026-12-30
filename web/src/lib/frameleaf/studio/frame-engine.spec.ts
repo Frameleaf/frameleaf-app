@@ -327,6 +327,8 @@ describe('studio editor frame (FL-88)', () => {
     port.postMessage({ type: 'dirty', dirty: true });
     port.postMessage({ type: 'request-export', kind: 'video' });
     port.postMessage({ type: 'request-restore' });
+    port.postMessage({ type: 'request-restore', assetId: '0195e2a0-0000-7000-8000-000000000001' });
+    port.postMessage({ type: 'request-restore', assetId: '../elsewhere' });
     port.postMessage({ type: 'close-restore' });
     port.postMessage({ type: 'history', canUndo: true, canRedo: 'yes' });
     port.postMessage({ type: 'navigate', target: { kind: 'library' } });
@@ -371,7 +373,12 @@ describe('studio editor frame (FL-88)', () => {
     expect(host.setDirty).toHaveBeenCalledWith(true);
     // The editor's Export opens the host's export dialog; nothing renders inside the editor.
     expect(host.requestExport).toHaveBeenCalledWith('video');
-    expect(host.requestRestore).toHaveBeenCalledTimes(1);
+    // The chosen clip travels along (FL-2511); anything but a library id counts as none.
+    expect(vi.mocked(host.requestRestore!).mock.calls).toEqual([
+      [null],
+      ['0195e2a0-0000-7000-8000-000000000001'],
+      [null],
+    ]);
     expect(host.closeRestore).toHaveBeenCalledTimes(1);
     // Only a real true enables a button.
     expect(host.reportHistory).toHaveBeenCalledExactlyOnceWith({ canUndo: true, canRedo: false });
