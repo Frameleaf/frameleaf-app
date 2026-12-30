@@ -10,6 +10,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { type Mock } from 'vitest';
 import {
   MediaOperationCheckpointState,
   MediaOperationDestination,
@@ -212,7 +213,7 @@ describe(RenderWorkerService.name, () => {
   let workers: RenderWorkerRepository;
   let operations: MediaOperationRepository;
   let studioResources: {
-    resolveProjectResources: ReturnType<typeof vi.fn>;
+    resolveProjectResources: Mock<(actor: any, context: { contentChecksums?: { waitMs?: number } }) => Promise<any>>;
     issueReadGrants: ReturnType<typeof vi.fn>;
     verifyReadGrant: ReturnType<typeof vi.fn>;
     sourceEpochsMatch: ReturnType<typeof vi.fn>;
@@ -1187,7 +1188,7 @@ describe(RenderWorkerService.name, () => {
 
       it('hands out no job once the worker has stopped waiting (FL-2511)', async () => {
         const gone = new AbortController();
-        const answer = await (studioResources.resolveProjectResources as unknown as () => Promise<never>)();
+        const answer = await studioResources.resolveProjectResources(null, {});
         studioResources.resolveProjectResources.mockClear().mockImplementation(() => {
           gone.abort();
           return Promise.resolve(answer);

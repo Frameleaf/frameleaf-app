@@ -3092,6 +3092,19 @@ describe(StudioExportService.name, () => {
       expect(repository.cancel).not.toHaveBeenCalled();
     });
 
+    it('puts the film back into staging when an external file cannot be read after the move (FL-2511)', async () => {
+      resources.verifiedExternalPaths.mockRejectedValue(new StudioSourcesNotReadyError('could not be read'));
+
+      await sut.run(job());
+
+      const [[from, to], back] = storage.rename.mock.calls;
+      expect(from).toBe(staged);
+      expect(back).toEqual([to, from]);
+      expect(repository.publish).not.toHaveBeenCalled();
+      expect(operations.fail).toHaveBeenCalledOnce();
+      expect(repository.cancel).not.toHaveBeenCalled();
+    });
+
     it('keeps a result the owner asked to keep with its project out of the library (FL-194)', async () => {
       const generated = [
         {
