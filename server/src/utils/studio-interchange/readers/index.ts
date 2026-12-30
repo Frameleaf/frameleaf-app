@@ -7,6 +7,7 @@
 import type { InterchangeProject } from 'src/utils/studio-interchange/model.js';
 import { ZipByteSource, ZipEntry, readZipDirectory, readZipEntry } from 'src/utils/studio-bundle.js';
 import { readAaf } from 'src/utils/studio-interchange/readers/aaf.js';
+import { readAppleLibrary } from 'src/utils/studio-interchange/readers/apple-library.js';
 import { InterchangeReadError } from 'src/utils/studio-interchange/readers/common.js';
 import { readEdl } from 'src/utils/studio-interchange/readers/edl.js';
 import { readFcp7Xml } from 'src/utils/studio-interchange/readers/fcp7.js';
@@ -22,6 +23,8 @@ import { INTERCHANGE_ZIP_LIMITS, MAX_DOCUMENT_BYTES } from 'src/utils/studio-int
 export const INTERCHANGE_EXTENSIONS = [
   'fcpxml',
   'fcpxmld',
+  'fcpbundle',
+  'imovielibrary',
   'xml',
   'otio',
   'otioz',
@@ -132,6 +135,11 @@ export const readInterchangeFile = async (
     }
     case 'fcpxmld': {
       result = await readArchive(zip, 'fcpxml', (entry) => /(^|\/)Info\.fcpxml$/i.test(entry), readFcpxml);
+      break;
+    }
+    case 'fcpbundle':
+    case 'imovielibrary': {
+      result = { project: await readAppleLibrary(zip, { fileName: name }), carried: new Map() };
       break;
     }
     case 'otio': {

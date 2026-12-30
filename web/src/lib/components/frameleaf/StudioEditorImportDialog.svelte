@@ -21,6 +21,7 @@
     editorImportNoticeKey,
     filesForMissingMedia,
     groupEditorImportNotes,
+    packAppleLibraryArchive,
     sumEditorImportCounts,
     sumEditorImportMatchCheck,
     sumEditorImportMedia,
@@ -91,6 +92,7 @@
   let step = $state<Step>('pick');
   let busy = $state(false);
   let project = $state<File | null>(null);
+  let library = $state<{ name: string; files: File[]; size: number } | null>(null);
   let sidecars = $state<File[]>([]);
   let frameRate = $state(24);
   let checkId = $state<string | null>(null);
@@ -146,6 +148,7 @@
     busy = false;
     step = 'pick';
     project = null;
+    library = null;
     sidecars = [];
     check = null;
     checkId = null;
@@ -164,7 +167,12 @@
     if (choice.kind === 'bundle') {
       open = false;
       onBundle(choice.bundle);
+    } else if (choice.kind === 'library') {
+      project = null;
+      library = { name: choice.name, files: choice.files, size: choice.size };
+      sidecars = choice.sidecars;
     } else if (choice.kind === 'project') {
+      library = null;
       project = choice.project;
       sidecars = choice.sidecars;
     }
@@ -219,13 +227,14 @@
   };
 
   const startCheck = async () => {
-    if (!project || busy) {
+    if ((!project && !library) || busy) {
       return;
     }
     busy = true;
     const mine = opening;
     try {
-      const upload = await uploadStudioEditorImportFile({ studioBundleUploadCreateDto: { file: project } });
+      const fileToSend = library ? await packAppleLibraryArchive(library.name, library.files) : project!;
+      const upload = await uploadStudioEditorImportFile({ studioBundleUploadCreateDto: { file: fileToSend } });
       const sidecarIds: string[] = [];
       for (const file of sidecars) {
         sidecarIds.push((await uploadStudioEditorImportFile({ studioBundleUploadCreateDto: { file } })).id);
@@ -449,13 +458,15 @@
 
     {#if step === 'pick'}
       <p>{tr('frameleaf_studio_editor_import_pick_intro')}</p>
-      {#if project}
+      {#if project || library}
+        {@const chosenName = project?.name ?? library!.name}
+        {@const chosenSize = project?.size ?? library!.size}
         <div class="card">
           <Icon icon={mdiMovieOpenOutline} size="26" />
           <span>
-            <strong>{project.name}</strong>
+            <strong>{chosenName}</strong>
             <small>
-              {size(project.size)}{#if sidecars.length > 0}
+              {size(chosenSize)}{#if sidecars.length > 0}
                 · {tr('frameleaf_studio_editor_import_sidecars', { count: sidecars.length })}{/if}
             </small>
           </span>
@@ -493,6 +504,7 @@
           <li><strong>Premiere Pro</strong><span>{tr('frameleaf_studio_editor_import_accepts_premiere')}</span></li>
           <li><strong>DaVinci Resolve</strong><span>{tr('frameleaf_studio_editor_import_accepts_resolve')}</span></li>
           <li><strong>Final Cut Pro</strong><span>{tr('frameleaf_studio_editor_import_accepts_finalcut')}</span></li>
+          <li><strong>iMovie</strong><span>{tr('frameleaf_studio_editor_import_accepts_imovie')}</span></li>
           <li>
             <strong>{tr('frameleaf_studio_editor_import_accepts_other')}</strong>
             <span>{tr('frameleaf_studio_editor_import_accepts_other_detail')}</span>
@@ -873,7 +885,7 @@
   {#snippet actions()}
     {#if step === 'pick'}
       <Button onclick={close}>{$t('cancel')}</Button>
-      <Button variant="primary" disabled={!project || busy} onclick={startCheck}>
+      <Button variant="primary" disabled={(!project && !library) || busy} onclick={startCheck}>
         {busy ? tr('frameleaf_studio_editor_import_sending_file') : tr('frameleaf_studio_editor_import_check_button')}
       </Button>
     {:else if step === 'check'}

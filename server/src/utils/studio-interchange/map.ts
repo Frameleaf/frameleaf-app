@@ -229,6 +229,15 @@ const titleItem = (
     });
     font = DEFAULT_FONT;
   }
+  for (const effect of clip.frameleaf?.effects ?? []) {
+    lose(context, {
+      code: 'effect-dropped',
+      clip: clip.name,
+      what: effect.fromPlugin ? `${effect.name}, from a plug-in` : effect.name,
+      became: 'The clip comes over without it',
+      at: base.from,
+    });
+  }
   const text = title.text.trim() || clip.name;
   return {
     ...base,
@@ -239,6 +248,9 @@ const titleItem = (
     fontFamily: font,
     fontSize: title.size ?? Math.round(context.canvas.height * 0.085),
     textAlign: title.align ?? 'center',
+    ...(clip.frameleaf?.transform && {
+      transform: transformOf(context, clip, context.canvas.width, context.canvas.height),
+    }),
   } satisfies StudioGraphItem;
 };
 
