@@ -36,8 +36,8 @@ import {
   queueExecution,
 } from 'src/queue/context.js';
 import { workerMetrics } from 'src/repositories/metrics.repository.js';
-import { BaseService } from 'src/services/base.service.js';
 import { markHiddenByRules } from 'src/services/base/locked-assets.helper.js';
+import { BaseService } from 'src/services/base.service.js';
 import { hexOrBufferToBase64 } from 'src/utils/bytes.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
 import { deferForLockedKey } from 'src/utils/locked-read.js';
