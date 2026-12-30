@@ -455,7 +455,7 @@
   }
 }
 @media (min-width: 701px) {
-  .fl2-settings .fl2-set-nav > .fl2-set-find {
+  :root[data-look='2'] .fl2-settings .fl2-set-nav > .fl2-set-find {
     display: none;
   }
 }
