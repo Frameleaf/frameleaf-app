@@ -856,6 +856,8 @@ export enum SystemMetadataKey {
   FrameleafMlWallet = 'frameleaf-ml-wallet',
   /** Optional sealed Hugging Face token for accelerated model downloads. */
   ModelDownloadKey = 'model-download-key',
+  /** Sealed server-generated C2PA signing key pair and certificate chain (FL-913). */
+  ContentCredentialSigningKey = 'content-credential-signing-key',
   /** Cached per-studio Stripe onboarding state from Frameleaf Cloud. */
   ClientsPayments = 'clients-payments',
   /** Installed Frameleaf licence certificates and refresh metadata. */

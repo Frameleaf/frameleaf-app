@@ -6,6 +6,7 @@ import {
   HttpException,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
@@ -73,6 +74,9 @@ import { StudioProjectRepository } from 'src/repositories/studio-project.reposit
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { AssetRestorationService } from 'src/services/asset-restoration.service.js';
+import { ContentCredentialSigningService } from 'src/services/content-credential-signing.service.js';
+import type { SignContentCredentialResult } from 'src/utils/content-credential-signing.js';
+import { detectStudioAiFeatures } from 'src/utils/studio-ai-features.js';
 import { mapOperation } from 'src/services/media-operation.service.js';
 import { StudioProjectService } from 'src/services/studio-project.service.js';
 import {
@@ -302,6 +306,8 @@ export class StudioExportService {
     private restorations: AssetRestorationService,
     private mlDestinations: MlDestinationRepository,
     private events: EventRepository,
+    /** FL-913: signs Studio exports that use AI features with C2PA Content Credentials. */
+    @Optional() private contentCredentialSigningService?: ContentCredentialSigningService,
   ) {
     this.logger.setContext(StudioExportService.name);
   }
@@ -475,6 +481,8 @@ export class StudioExportService {
       ...(dto.mastering !== undefined && { mastering: structuredClone(dto.mastering) }),
       // FL-563: a derived export setting; the render worker reframes, the project is never edited.
       ...(reframe && { shape: reframe.shape, reframe }),
+      // FL-913: per-export toggle for C2PA Content Credentials (default on when AI features are used).
+      ...(dto.addContentCredentials !== undefined && { addContentCredentials: dto.addContentCredentials }),
     };
     if (isStudioPhotoFormat(dto.format)) {
       if (dto.subtitleMode !== undefined || (dto.audio !== undefined && dto.audio !== 'preserve'))
@@ -1579,13 +1587,14 @@ export class StudioExportService {
 
     // Current access, for the owner, as a background runner (it may read the owner's Locked media;
     // publication is what restricts the result accordingly).
+    const generatedResources = await this.projects.listGeneratedResources(project.id);
     const resolution = await this.resources.resolveProjectResources(owner, {
       projectId: project.id,
       ownerId: project.ownerId,
       revision: revision.revision,
       graph: (revision.envelope as { graph?: unknown }).graph,
       imports: await this.projects.listImportDeclarations(project.id),
-      generated: await this.projects.listGeneratedResources(project.id),
+      generated: generatedResources,
       destination: StudioDestination.Local,
       backgroundRunner: true,
       contentChecksums: {},
@@ -1749,6 +1758,60 @@ export class StudioExportService {
       }
     }
 
+    const originalFileName = studioExportFileName(`${project.name}${photo ? '_still' : ''}`, container.extension);
+    const aiFeatures = detectStudioAiFeatures({
+      graph: (revision.envelope as { graph?: unknown }).graph,
+      generated: generatedResources,
+      manifestEntries: resolution.manifest.entries,
+    });
+    const wantsCredentials =
+      aiFeatures.usedAi && (version.settings as { addContentCredentials?: boolean }).addContentCredentials !== false;
+    let contentCredentialSigning: PreparedPublication['contentCredentialSigning'];
+
+    if (wantsCredentials && this.contentCredentialSigningService && !pair) {
+      const signInputPath = current === finalPath ? finalPath : stagedPath;
+      const signedCandidate = join(staging, `signed-${randomUUID()}${container.extension}`);
+      this.storage.mkdirSync(staging);
+      const ingredients = resolution.manifest.entries
+        .filter((entry) => isLibraryEntry(entry))
+        .slice(0, 16)
+        .map((entry) => ({
+          title: entry.key,
+          relationship: 'componentOf' as const,
+          hashHex: entry.checksum ?? null,
+        }));
+      const signResult = await this.contentCredentialSigningService.signFile({
+        filePath: signInputPath,
+        outputPath: signedCandidate,
+        mimeType: contentType,
+        action: 'c2pa.edited',
+        digitalSourceType: 'compositeWithTrainedAlgorithmicMedia',
+        description: aiFeatures.description ?? 'Studio export with AI features',
+        softwareAgent: 'Frameleaf Studio',
+        title: originalFileName,
+        ingredients,
+      });
+      contentCredentialSigning = {
+        result: signResult,
+        description: aiFeatures.description ?? 'Studio export with AI features',
+      };
+      if (signResult.status === 'signed') {
+        const signedStat = await this.storage.stat(signedCandidate);
+        const signedChecksum = await this.crypto.hashFile(signedCandidate, 'sha256');
+        sanitized = { checksum: signedChecksum, sizeInBytes: Number(signedStat.size) };
+        if (current === finalPath) {
+          await this.storage.rename(signedCandidate, finalPath);
+        } else {
+          if (stagedPath !== version.outputPath) {
+            await this.storage.unlink(stagedPath).catch(() => {});
+          }
+          stagedPath = signedCandidate;
+        }
+      } else {
+        await this.storage.unlink(signedCandidate).catch(() => {});
+      }
+    }
+
     if (!pair && current !== finalPath) {
       this.storage.mkdirSync(dirname(finalPath));
       assertExecutionActive();
@@ -1764,6 +1827,7 @@ export class StudioExportService {
       versionId: version.id,
       pair,
       ...(sanitized && { sanitized }),
+      ...(contentCredentialSigning && { contentCredentialSigning }),
       stagedPath,
       finalPath,
       stagingFolder: staging,
@@ -1773,7 +1837,7 @@ export class StudioExportService {
       sources: recorded.filter((source) => isLibrarySource(source)),
       contentType,
       assetType: container.assetType,
-      originalFileName: studioExportFileName(`${project.name}${photo ? '_still' : ''}`, container.extension),
+      originalFileName,
     };
   }
 
@@ -2024,6 +2088,20 @@ export class StudioExportService {
   }
 
   private async afterPublished(published: StudioExportPublished, prepared: PreparedPublication): Promise<void> {
+    const resultAssetId = published.createdAssetId ?? published.version.resultAssetId;
+    if (resultAssetId && prepared.contentCredentialSigning && this.contentCredentialSigningService) {
+      await this.contentCredentialSigningService.recordSignedResult(
+        resultAssetId,
+        prepared.contentCredentialSigning.result,
+        {
+          title: prepared.originalFileName,
+          format: prepared.contentType,
+          claimGenerator: 'Frameleaf Studio',
+          description: prepared.contentCredentialSigning.description,
+          isAiEdited: true,
+        },
+      );
+    }
     if (published.reusedAssetId) {
       // The owner already had these bytes; the moved copy is referenced by nothing.
       await this.storage.unlink(prepared.finalPath).catch(() => {});
@@ -2605,6 +2683,7 @@ type PreparedPublication = {
   }[];
   files?: { paths: readonly string[]; move: () => Promise<void>; rollback: () => Promise<void> };
   sanitized?: { checksum: Buffer; sizeInBytes: number };
+  contentCredentialSigning?: { result: SignContentCredentialResult; description: string };
   versionId: string;
   stagedPath: string;
   finalPath: string;

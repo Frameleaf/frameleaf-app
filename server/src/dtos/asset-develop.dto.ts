@@ -828,6 +828,11 @@ const AssetDevelopFileQuerySchema = z
       .describe(
         'Explicit full-resolution still export. Overrides dynamicRange and requires download permission. Original downloads use the existing original endpoint; motion is never included in a still export.',
       ),
+    addContentCredentials: z
+      .preprocess((value) => (value === 'false' ? false : value === 'true' ? true : value), z.boolean().optional())
+      .describe(
+        'FL-913: whether to embed C2PA Content Credentials on AI still exports (defaults to true for AI outputs; pass false to omit).',
+      ),
   })
   .meta({ id: 'AssetDevelopFileQueryDto' });
 

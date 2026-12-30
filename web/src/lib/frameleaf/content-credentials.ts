@@ -1,14 +1,14 @@
 import type { AssetContentCredentialsDetailDto, AssetContentCredentialsSummaryDto } from '@frameleaf/sdk';
 import { formatDate, formatDateTime } from '$lib/frameleaf/date-format';
 
-export type ContentCredentialUiState = 'valid' | 'unknown' | 'tampered' | 'checking';
+export type ContentCredentialUiState = 'valid' | 'unknown' | 'tampered' | 'unsigned' | 'checking';
 
 export type AiBadgeInfo = {
   kind: 'generated' | 'edited';
   confirmed: boolean;
 };
 
-const VALIDATION_STATES = new Set<ContentCredentialUiState>(['valid', 'unknown', 'tampered']);
+const VALIDATION_STATES = new Set<ContentCredentialUiState>(['valid', 'unknown', 'tampered', 'unsigned']);
 
 /**
  * Derives AI badge state from either an asset's `contentCredentials` summary or a timeline bucket's
@@ -56,6 +56,9 @@ export const resolveCredentialUiState = (
   loading: boolean,
 ): ContentCredentialUiState => {
   if (detail) {
+    if (detail.validationErrors?.includes('frameleaf.signingFailed')) {
+      return 'unsigned';
+    }
     const candidate = detail.validationState as ContentCredentialUiState;
     if (VALIDATION_STATES.has(candidate)) {
       return candidate;
