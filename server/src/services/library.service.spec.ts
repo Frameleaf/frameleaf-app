@@ -351,10 +351,7 @@ function runLibraryServiceSpecs() {
       it('evicts stale on-demand previews older than 90 days and queues FileDelete (FL-2034)', async () => {
         const staleIds = [newUuid(), newUuid()];
         mocks.asset.findStaleOnDemandPreviews.mockResolvedValueOnce(staleIds);
-        mocks.asset.evictOnDemandPreviews.mockResolvedValueOnce([
-          '/thumbs/a_thumbnail.webp',
-          '/thumbs/a_preview.jpeg',
-        ]);
+        mocks.asset.evictOnDemandPreviews.mockResolvedValueOnce(['/thumbs/a_thumbnail.webp', '/thumbs/a_preview.jpeg']);
 
         await sut.onNightlyDatabaseCleanup();
 
