@@ -6,6 +6,7 @@ import {
   type PersonResponseDto,
 } from '@frameleaf/sdk';
 import {
+  mdiAccountChildOutline,
   mdiAccountGroupOutline,
   mdiAccountMultipleOutline,
   mdiAccountOutline,
@@ -293,6 +294,13 @@ export const USER_SETTINGS_AREAS: readonly {
     titleKey: 'frameleaf_access_profile_title',
     descriptionKey: 'frameleaf_access_profile_description',
     icon: mdiAccountOutline,
+  },
+  // FL-2515: guardians manage their own children's settings and password from their account.
+  {
+    key: 'children',
+    titleKey: 'frameleaf_children_title',
+    descriptionKey: 'frameleaf_children_description',
+    icon: mdiAccountChildOutline,
   },
   {
     key: 'user-usage-info',
@@ -661,7 +669,12 @@ const settingsHref = (base: string, key: string) => `${base}?isOpen=${encodeURIC
 const serverSettingsHref = (key: string) => commandCenterUrl(areaForSection(key), key);
 
 /** The server refuses these to a child account (FL-814), so its settings and its search leave them out. */
-const NOT_FOR_A_CHILD: ReadonlySet<string> = new Set(['shared-link-defaults', 'legacy-contact', 'frameleaf-account']);
+const NOT_FOR_A_CHILD: ReadonlySet<string> = new Set([
+  'shared-link-defaults',
+  'legacy-contact',
+  'frameleaf-account',
+  'children',
+]);
 
 /** The account's own settings pages, without those this account can't use. */
 export const offeredSettingsAreas = () =>

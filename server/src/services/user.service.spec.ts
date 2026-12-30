@@ -517,6 +517,147 @@ function suiteBlock_1() {
       expect(mocks.user.update).not.toHaveBeenCalled();
     });
 
+    it("lists the signed-in guardian's own children with username", async () => {
+      mocks.user.getChildrenOfGuardian.mockResolvedValue([
+        {
+          id: child.id,
+          name: child.name,
+          email: '',
+          username: 'sam',
+          avatarColor: child.avatarColor,
+          profileImagePath: child.profileImagePath,
+          profileChangedAt: child.profileChangedAt,
+        },
+      ]);
+
+      await expect(sut.getMyChildren(authStub.user1)).resolves.toEqual([
+        expect.objectContaining({
+          id: child.id,
+          name: child.name,
+          email: '',
+          username: 'sam',
+        }),
+      ]);
+      expect(mocks.user.getChildrenOfGuardian).toHaveBeenCalledWith(authStub.user1.user.id);
+    });
+
+    it('returns an empty list when the signed-in user is not a guardian', async () => {
+      const otherMember = { ...authStub.user1, user: { ...authStub.user1.user, id: 'other-member-id' } };
+      mocks.user.getChildrenOfGuardian.mockResolvedValue([]);
+
+      await expect(sut.getMyChildren(otherMember)).resolves.toEqual([]);
+      expect(mocks.user.getChildrenOfGuardian).toHaveBeenCalledWith(otherMember.user.id);
+    });
+
+    it("lets a non-admin guardian view their child's preferences without locked rules", async () => {
+      mocks.user.get.mockResolvedValue(child);
+      mocks.user.isGuardian.mockResolvedValue(true);
+      mocks.user.getMetadata.mockResolvedValue([
+        {
+          key: UserMetadataKey.Preferences,
+          value: {
+            memories: { enabled: false },
+            privacy: { suppression: { tagIds: ['secret-tag'], personIds: [], petIds: [] } },
+            savedSearches: [{ id: 's1', name: 'Private', query: { query: 'secret' } }],
+          },
+        },
+      ] as never);
+
+      const prefs = await sut.getChildPreferences(authStub.user1, child.id);
+
+      expect(mocks.user.isGuardian).toHaveBeenCalledWith(authStub.user1.user.id, child.id);
+      expect(prefs.memories.enabled).toBe(false);
+      expect(prefs.privacy.suppression.tagIds).toEqual([]);
+      expect(prefs.savedSearches).toEqual([]);
+      expect(prefs.lockedRulesRevealed).toBe(false);
+    });
+
+    it("refuses another household member viewing a child's preferences", async () => {
+      const otherMember = { ...authStub.user1, user: { ...authStub.user1.user, id: 'other-member-id' } };
+      mocks.user.get.mockResolvedValue(child);
+      mocks.user.isGuardian.mockResolvedValue(false);
+
+      await expect(sut.getChildPreferences(otherMember, child.id)).rejects.toThrow(
+        "Only a child account's guardian can view its settings",
+      );
+      expect(mocks.user.getMetadata).not.toHaveBeenCalled();
+    });
+
+    it("refuses an administrator who is not the child's guardian from using the guardian preferences route", async () => {
+      mocks.user.get.mockResolvedValue(child);
+      mocks.user.isGuardian.mockResolvedValue(false);
+
+      await expect(sut.getChildPreferences(authStub.admin, child.id)).rejects.toThrow(
+        "Only a child account's guardian can view its settings",
+      );
+      expect(mocks.user.getMetadata).not.toHaveBeenCalled();
+    });
+
+    it('refuses viewing child preferences for a non-child account or missing user', async () => {
+      const otherMember = { ...authStub.user1, user: { ...authStub.user1.user, id: 'other-member-id' } };
+      mocks.user.get.mockResolvedValue(userStub.user1);
+      mocks.user.isGuardian.mockResolvedValue(true);
+
+      await expect(sut.getChildPreferences(otherMember, userStub.user1.id)).rejects.toThrow(
+        "Only a child account's guardian can view its settings",
+      );
+
+      mocks.user.get.mockResolvedValue(undefined);
+      await expect(sut.getChildPreferences(otherMember, 'missing-id')).rejects.toThrow(
+        "Only a child account's guardian can view its settings",
+      );
+    });
+
+    it("lets a non-admin guardian update their child's preferences and notifies open sessions", async () => {
+      mocks.user.get.mockResolvedValue(child);
+      mocks.user.isGuardian.mockResolvedValue(true);
+      mocks.user.getMetadata.mockResolvedValue([]);
+
+      const updated = await sut.updateChildPreferences(authStub.user1, child.id, {
+        memories: { enabled: false },
+        cast: { adminDisabled: true },
+        privacy: { suppression: { tagIds: ['should-be-stripped'] } },
+      } as never);
+
+      expect(mocks.database.withUserPreferencesLock).toHaveBeenCalledWith(child.id, expect.any(Function));
+      expect(mocks.user.upsertMetadata).toHaveBeenCalledWith(
+        child.id,
+        expect.objectContaining({ key: UserMetadataKey.Preferences }),
+        undefined,
+      );
+      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_user_preferences_update', child.id);
+      expect(updated.memories.enabled).toBe(false);
+      expect(updated.cast.adminDisabled).toBe(true);
+      expect(updated.privacy.suppression.tagIds).toEqual([]);
+    });
+
+    it("refuses another household member or non-guardian admin updating a child's preferences", async () => {
+      const otherMember = { ...authStub.user1, user: { ...authStub.user1.user, id: 'other-member-id' } };
+      mocks.user.get.mockResolvedValue(child);
+      mocks.user.isGuardian.mockResolvedValue(false);
+
+      await expect(sut.updateChildPreferences(otherMember, child.id, { memories: { enabled: false } })).rejects.toThrow(
+        "Only a child account's guardian can change its settings",
+      );
+
+      await expect(
+        sut.updateChildPreferences(authStub.admin, child.id, { memories: { enabled: false } }),
+      ).rejects.toThrow("Only a child account's guardian can change its settings");
+
+      expect(mocks.user.upsertMetadata).not.toHaveBeenCalled();
+    });
+
+    it('refuses updating child preferences for a non-child account', async () => {
+      const otherMember = { ...authStub.user1, user: { ...authStub.user1.user, id: 'other-member-id' } };
+      mocks.user.get.mockResolvedValue(userStub.user1);
+      mocks.user.isGuardian.mockResolvedValue(true);
+
+      await expect(
+        sut.updateChildPreferences(otherMember, userStub.user1.id, { memories: { enabled: false } }),
+      ).rejects.toThrow("Only a child account's guardian can change its settings");
+      expect(mocks.user.upsertMetadata).not.toHaveBeenCalled();
+    });
+
     it('signs out every account whose access ended, deleting nothing', async () => {
       mocks.user.getAccessEnded.mockResolvedValue([{ id: 'guest-1', name: 'Guest' }]);
       mocks.session.invalidateAll.mockResolvedValue(['session-1', 'session-2']);

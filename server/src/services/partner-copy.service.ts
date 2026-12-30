@@ -436,9 +436,9 @@ export const recordAlbumContents = async (
 };
 
 /**
- * FL-774: an edit brought these items into a partnership's scope (added to a chosen album, a face named, a new date):
- * copy them to those partners. Partnerships that share Everything copied them already; an item already copied is
- * skipped by the copy itself.
+ * FL-774 / FL-2508: an edit or a move from Boards into the Library brought these items into a partnership's scope
+ * (whether the partnership shares Everything or chosen items): copy them to those partners that do not already have
+ * them.
  */
 export const queueScopedCopies = async ({ partnerOrigin, job }: BackfillRepositories, assetIds: string[]) => {
   const entries = await partnerOrigin.getScopedRecipients(assetIds);
@@ -1192,15 +1192,46 @@ export class PartnerCopyService extends BaseService {
     }
   }
 
-  /** FL-774: an edit can bring items into a partnership's scope. */
+  /** FL-774 / FL-2508 / FL-2516: an edit or Boards/Library move can bring items into a partnership or take them back. */
   @OnEvent({ name: 'AssetsChanged' })
   async onAssetsChanged({ assetIds }: ArgOf<'AssetsChanged'>) {
     await queueScopedCopies({ partnerOrigin: this.partnerOriginRepository, job: this.jobRepository }, assetIds);
+    await this.removePartnerCopiesForBoardsAssets(assetIds);
   }
 
   @OnEvent({ name: 'AssetChanged' })
   async onAssetChanged({ assetId }: ArgOf<'AssetChanged'>) {
     await queueScopedCopies({ partnerOrigin: this.partnerOriginRepository, job: this.jobRepository }, [assetId]);
+    await this.removePartnerCopiesForBoardsAssets([assetId]);
+  }
+
+  /**
+   * FL-2516: when an owner moves an item back to Boards (`LibraryScope.Design`), take away live following partner
+   * copies (and clear their origin rows so a later move back to the Library can send the item again).
+   */
+  private async removePartnerCopiesForBoardsAssets(assetIds: string[]): Promise<void> {
+    const copies = await this.partnerOriginRepository.getLivePartnerCopiesForBoardsSources(assetIds);
+    if (copies.length === 0) {
+      return;
+    }
+    const copyIds = copies.map(({ id }) => id);
+    await this.assetRepository.updateAll(copyIds, { deletedAt: new Date(), status: AssetStatus.Deleted });
+    const byPair = new Map<string, { ownerId: string; partnerSharedById: string; ids: string[] }>();
+    for (const { id, ownerId, partnerSharedById } of copies) {
+      const key = `${ownerId}:${partnerSharedById}`;
+      const group = byPair.get(key) ?? { ownerId, partnerSharedById, ids: [] };
+      group.ids.push(id);
+      byPair.set(key, group);
+    }
+    for (const { ownerId, partnerSharedById, ids } of byPair.values()) {
+      await this.partnerOriginRepository.clearPartnerAssetOrigins(ownerId, partnerSharedById, ids);
+    }
+    await this.jobRepository.queueAll(
+      copyIds.map((id) => ({ name: JobName.AssetDelete as const, data: { id, deleteOnDisk: true } })),
+    );
+    for (const { id, ownerId } of copies) {
+      this.websocketRepository.clientSend('on_asset_delete', ownerId, id);
+    }
   }
 
   /**

@@ -11,6 +11,7 @@ import {
   IntegrityFindingAssetsResponseDto,
   IntegrityGetReportDto,
   IntegrityOverviewResponseDto,
+  IntegrityRemakeMissingResponseDto,
   IntegrityReportClearResponseDto,
   IntegrityReportResponseDto,
   IntegrityReportSummaryResponseDto,
@@ -179,6 +180,19 @@ export class IntegrityAdminController {
   })
   clearIntegrityReports(@Param() params: IntegrityReportTypeParamDto): Promise<IntegrityReportClearResponseDto> {
     return this.integrityService.clearIntegrityReports(params.type);
+  }
+
+  @Post('missing/remake')
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ permission: Permission.Maintenance, admin: true })
+  @Endpoint({
+    summary: 'Make missing previews and playback copies again',
+    description:
+      'Queue preview generation and video playback transcoding for missing derived files, skipping every photo whose original is missing or damaged and every folder that cannot be reached.',
+    history: new HistoryBuilder().added('v3').alpha('v3'),
+  })
+  remakeMissingDerivedFiles(): Promise<IntegrityRemakeMissingResponseDto> {
+    return this.integrityService.remakeMissingDerivedFiles();
   }
 
   @Get('report/:type/csv')

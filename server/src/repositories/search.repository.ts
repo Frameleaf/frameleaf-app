@@ -181,6 +181,7 @@ export interface SearchTagOptions {
 
 export interface SearchAlbumOptions {
   albumIds?: string[];
+  withSpaceContent?: boolean;
 }
 
 export interface SearchOrderOptions {
@@ -235,6 +236,8 @@ export type AssetSearchScope = {
   viewingUserId?: string;
   lockedMotion?: LockedVisibilityOptions;
   sharedLink?: boolean;
+  /** FL-2038: enforce `asset.ownerId IN userIds` unconditionally, even on album-confined queries. */
+  ownerOnly?: boolean;
 };
 
 export type SmartSearchOptions = SearchDateOptions &

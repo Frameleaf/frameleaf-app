@@ -1,18 +1,5 @@
 import * as React from 'react';
-import {
-  Body,
-  Container,
-  Font,
-  Head,
-  Hr,
-  Html,
-  Img,
-  Preview,
-  Section,
-  Tailwind,
-  Text,
-  pixelBasedPreset,
-} from 'react-email';
+import { Body, Container, Head, Hr, Html, Img, Preview, Section, Tailwind, Text, pixelBasedPreset } from 'react-email';
 import { EmailLocaleContext } from 'src/emails/components/email-locale.js';
 import { FrameleafFooter } from 'src/emails/components/footer.template.js';
 import { getFrameleafEmailLogoUrl } from 'src/emails/components/frameleaf-logo.js';
@@ -36,16 +23,20 @@ const TAILWIND_THEME_CONFIG = {
         'frameleaf-footer': '#6A737D',
       },
       fontFamily: {
-        sans: ['Overpass', 'sans-serif'],
-        mono: ['Overpass Mono', 'monospace'],
+        sans: ['-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
+        mono: [
+          'ui-monospace',
+          'SFMono-Regular',
+          'Menlo',
+          'Monaco',
+          'Consolas',
+          'Liberation Mono',
+          'Courier New',
+          'monospace',
+        ],
       },
     },
   },
-};
-
-const OVERPASS_WEB_FONT = {
-  url: 'https://fonts.gstatic.com/s/overpass/v13/qFdH35WCmI96Ajtm81GrU9vyww.woff2',
-  format: 'woff2' as const,
 };
 
 const RTL_EMAIL_LOCALES = new Set(['ar', 'fa', 'ur']);
@@ -57,15 +48,7 @@ export const FrameleafLayout = ({ children, preview, baseUrl, showBranding = tru
   return (
     <Html lang={locale} dir={dir}>
       <Tailwind config={TAILWIND_THEME_CONFIG}>
-        <Head>
-          <Font
-            fontFamily="Overpass"
-            fallbackFontFamily="sans-serif"
-            webFont={OVERPASS_WEB_FONT}
-            fontWeight="100 900"
-            fontStyle="normal"
-          />
-        </Head>
+        <Head />
         <Preview>{preview}</Preview>
         <Body dir={dir} className="bg-[#F4F4f4] my-auto mx-auto px-2 font-sans text-base text-gray-800">
           <Container className="my-[40px] mx-auto max-w-[465px]">

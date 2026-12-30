@@ -412,6 +412,64 @@ export class IntegrityRepository {
     return folders.map((folder) => countsByFolder.get(folder) ?? 0);
   }
 
+  /**
+   * FL-2466: missing previews and playback copies from `integrity_report`, with their owning photo's path and
+   * whether the photo's original is missing or damaged in either checker.
+   */
+  async getRemakeableMissingFiles(): Promise<
+    Array<{
+      reportId: string;
+      fileAssetId: string;
+      filePath: string;
+      fileType: AssetFileType;
+      assetId: string;
+      originalPath: string;
+      originalTroubled: boolean;
+    }>
+  > {
+    const { rows } = await sql<{
+      reportId: string;
+      fileAssetId: string;
+      filePath: string;
+      fileType: AssetFileType;
+      assetId: string;
+      originalPath: string;
+      originalTroubled: boolean;
+    }>`
+      SELECT
+        r.id AS "reportId",
+        r."fileAssetId",
+        r.path AS "filePath",
+        f.type AS "fileType",
+        f."assetId",
+        a."originalPath",
+        (
+          a."isOffline" = true
+          OR EXISTS (
+            SELECT 1 FROM public.asset_health h
+            WHERE h."assetId" = a.id
+              AND h.category IN ('missing', 'corrupt')
+              AND h."resolvedAt" IS NULL
+          )
+          OR EXISTS (
+            SELECT 1 FROM public.integrity_report ir
+            WHERE ir."assetId" = a.id
+              AND ir.type IN (${IntegrityReport.MissingFile}, ${IntegrityReport.ChecksumFail})
+          )
+        ) AS "originalTroubled"
+      FROM public.integrity_report r
+      JOIN public.asset_file f ON f.id = r."fileAssetId"
+      JOIN public.asset a ON a.id = f."assetId"
+      WHERE r.type = ${IntegrityReport.MissingFile}
+        AND r."assetId" IS NULL
+        AND r."fileAssetId" IS NOT NULL
+        AND f.type IS DISTINCT FROM ${AssetFileType.Sidecar}
+        AND a."deletedAt" IS NULL
+        AND a.status = ${AssetStatus.Active}
+    `.execute(this.db);
+    return rows;
+  }
+
   /** Returns up to `limit` non-deleted asset IDs associated with open missing or damaged findings. */
   async getFindingAssetIds(kind: 'missing' | 'damaged', limit: number): Promise<string[]> {
     const reportType = kind === 'missing' ? IntegrityReport.MissingFile : IntegrityReport.ChecksumFail;

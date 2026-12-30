@@ -35,6 +35,7 @@ import type {
   IntegrityCheckRunsResponseDto,
   IntegrityFindingAssetsResponseDto,
   IntegrityOverviewResponseDto,
+  IntegrityRemakeMissingResponseDto,
   IntegrityReportClearResponseDto,
   IntegrityReportResponseDto,
   IntegrityReportSummaryResponseDto,
@@ -100,6 +101,21 @@ export function getFoundFile({
     data: FoundFileDetailResponseDto;
   }>(`/admin/found-files/files/${encodeURIComponent(id)}`, {
     ...opts,
+  }));
+}
+
+/** Add a found file that was left alone to the library */
+export function addFoundFileToLibrary({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: FoundFileDetailResponseDto;
+  }>(`/admin/found-files/files/${encodeURIComponent(id)}/add`, {
+    ...opts,
+    method: "POST",
   }));
 }
 
@@ -343,6 +359,17 @@ export function checkIntegrityOne({
     status: 200;
     data: IntegrityCheckOneResponseDto;
   }>(`/admin/integrity/assets/${encodeURIComponent(id)}/check`, {
+    ...opts,
+    method: "POST",
+  }));
+}
+
+/** Make missing previews and playback copies again */
+export function remakeMissingDerivedFiles(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: IntegrityRemakeMissingResponseDto;
+  }>("/admin/integrity/missing/remake", {
     ...opts,
     method: "POST",
   }));

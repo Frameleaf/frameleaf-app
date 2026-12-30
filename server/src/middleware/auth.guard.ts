@@ -209,6 +209,7 @@ export class AuthGuard implements CanActivate {
         sharedLinkUploadOnly: (options as { uploadOnlyLink?: true }).uploadOnlyLink === true,
         permission: options.permission,
         uri: request.path,
+        method: request.method,
         ...(connectEnabled && {
           connect: true,
           connectResource: `${oauthIssuer(request)}${CONNECT_PATH}`,
@@ -223,7 +224,7 @@ export class AuthGuard implements CanActivate {
 
     if (
       (options as { sessionOnly?: true }).sessionOnly &&
-      (!request.user.session || request.user.apiKey || request.user.oauthApp)
+      (!request.user.session || request.user.apiKey || request.user.oauthApp || request.user.desktopOfflineGrant)
     ) {
       throw new ForbiddenException('This route requires an interactive session');
     }

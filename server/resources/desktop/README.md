@@ -125,6 +125,15 @@ Bound prediction verifies current artifacts and preprocessing before and after i
 
 Changing the producer implementation changes preprocessing identity. The existing signed CPU runtime and catalogue remain pinned to their independently qualified fc1a632 bytes; this endpoint does not qualify a replacement runtime or authorize model scope. A freshly signed runtime/catalogue, producer-pair/index admission, explicit pool/LAN authority and automatic orchestration remain required. Never relabel existing unknown vectors or reindex on sign-in.
 
+## Epoch 45: desktop runtime refresh (`efe40ba972`) and ObjectClear `object-removal` (FD-128)
+
+Epoch 45 appends 339 profiles for runtime source `efe40ba972` (`efe40ba9722bc39d1bb79ebc7764197e60c8e5cf`), preserving profiles 0..1056 unchanged:
+
+- 337 full-matrix profiles (CPU, CoreML, CUDA, OpenVINO, DirectML, TensorRT-RTX, ROCm/MIGraphX, Metal, Vulkan, ProGpuCuda, ProGpuMps) recut from Epoch 32 under `efe40ba972`'s preprocessing identities (ONNX `2e8b604b…`, identical to Epoch 44 so every smart-search profile reuses its existing space in `model-spaces.json` epoch 31; Qwen GGUF `f1c7526c…`).
+- 2 new `object-removal` (`objectclear`) profiles on `ProGpuCuda` (8 GiB floor) and `ProGpuMps` (16 GiB floor) pinned to `frameleaf/objectclear@759aeb0888c2700d725add70e7e2640f91d299b6` (all 23 repository files verified by SHA-256 and byte size against Hugging Face, including the six fp16 safetensors pinned in `machine-learning/frameleaf_ml/models/object_clear.py`, plus `refs/main`).
+
+Earlier desktop runtimes (`64eae8b8b2` and prior) keep their 24 workloads and never see `object-removal`. Note: `ViT-B-16-SigLIP2__webli` (the new FL-2376 default for new servers) is not yet published on `huggingface.co/frameleaf`, so it has no Desktop catalogue profiles here until mirror publication and qualification complete.
+
 ## Epoch 44: the server's own AI after a waiting Remove lets go of its model (FL-2456)
 
 Epoch 44 appends 19 processor profiles for runtime source `4e54a324` (`4e54a3244556ca5036e40a6a0dc0c992f51b0326`): a twin of every smart-search request, as in epoch 43. `model-spaces.json` epoch 31 gives each of the eight models' twins a space. Nothing before them changes.

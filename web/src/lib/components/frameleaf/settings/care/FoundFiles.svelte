@@ -49,7 +49,9 @@
   import { locale } from '$lib/stores/preferences.store';
   import { downloadUrl } from '$lib/utils';
   import { getByteUnitString } from '$lib/utils/byte-units';
+  import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
+    addFoundFileToLibrary,
     deleteLeftoverFoundFiles,
     deleteSpareFoundFiles,
     FoundFileDecision,
@@ -60,6 +62,7 @@
     getIntegrityOverview,
     getLeftoverFoundFiles,
     IntegrityReport,
+    isHttpError,
     resolveFoundFiles,
     searchUsersAdmin,
     sortFoundFileAgain,
@@ -93,13 +96,14 @@
   const PAGE_SIZE = 60;
   /** How many of a group's pictures its strip shows. */
   const STRIP = 5;
-  type Tab = 'needs' | 'back' | 'added' | 'spare' | 'leftovers';
-  const TABS: Tab[] = ['needs', 'back', 'added', 'spare', 'leftovers'];
-  type Listed = 'back' | 'added' | 'spare';
+  type Tab = 'needs' | 'back' | 'added' | 'spare' | 'left' | 'leftovers';
+  const TABS: Tab[] = ['needs', 'back', 'added', 'spare', 'left', 'leftovers'];
+  type Listed = 'back' | 'added' | 'spare' | 'left';
   const OUTCOME: Record<Listed, FoundFileOutcome> = {
     back: FoundFileOutcome.Back,
     added: FoundFileOutcome.Added,
     spare: FoundFileOutcome.Spare,
+    left: FoundFileOutcome.Left,
   };
   type List = { items: FoundFileResponseDto[]; nextCursor: string | null };
   type LeftoverList = { items: FoundFileLeftoverResponseDto[]; nextCursor: string | null };
@@ -113,7 +117,7 @@
   const asked = page.url.searchParams.get('tab');
   let tab = $state<Tab>(TABS.find((value) => value === asked) ?? 'needs');
   let summary = $state<FoundFilesSummaryResponseDto>();
-  let lists = $state<Record<Listed, List>>({ back: none(), added: none(), spare: none() });
+  let lists = $state<Record<Listed, List>>({ back: none(), added: none(), spare: none(), left: none() });
   let leftoverList = $state<LeftoverList>(noneLeftovers());
   /** A group's files, by its key: the first few for its strip, all of them once "See all" was chosen. */
   let groupFiles = $state<Record<string, List>>({});
@@ -155,18 +159,19 @@
   const load = async () => {
     const run = ++loadRun;
     try {
-      const [counts, back, added, spare, leftoversPage] = await Promise.all([
+      const [counts, back, added, spare, left, leftoversPage] = await Promise.all([
         getFoundFilesSummary(),
         getFoundFiles({ outcome: FoundFileOutcome.Back, size: PAGE_SIZE }),
         getFoundFiles({ outcome: FoundFileOutcome.Added, size: PAGE_SIZE }),
         getFoundFiles({ outcome: FoundFileOutcome.Spare, size: PAGE_SIZE }),
+        getFoundFiles({ outcome: FoundFileOutcome.Left, size: PAGE_SIZE }),
         getLeftoverFoundFiles({ size: PAGE_SIZE }),
       ]);
       if (run !== loadRun) {
         return;
       }
       summary = counts;
-      lists = { back, added, spare };
+      lists = { back, added, spare, left };
       leftoverList = leftoversPage;
       const strips = await Promise.all(counts.groups.map((group) => filesOf(group, STRIP)));
       if (run !== loadRun) {
@@ -241,13 +246,47 @@
     }
   };
 
+  const sortTileAgain = async (file: FoundFileResponseDto) => {
+    working = true;
+    offer = null;
+    try {
+      const sorted = await sortFoundFileAgain({ id: file.id });
+      said = $t(sortedAgainWords(sorted.outcome), { values: { name: file.fileName } });
+    } catch (error) {
+      said =
+        (isHttpError(error) && (error.status === 400 || error.status === 409)
+          ? getServerErrorMessage(error)
+          : undefined) ?? $t('frameleaf_found_failed');
+    } finally {
+      working = false;
+      await load();
+    }
+  };
+  const addTileToLibrary = async (file: FoundFileResponseDto) => {
+    working = true;
+    offer = null;
+    try {
+      await addFoundFileToLibrary({ id: file.id });
+      said = $t('frameleaf_found_added_to_library', { values: { name: file.fileName } });
+    } catch (error) {
+      said =
+        (isHttpError(error) && (error.status === 400 || error.status === 409)
+          ? getServerErrorMessage(error)
+          : undefined) ?? $t('frameleaf_found_failed');
+    } finally {
+      working = false;
+      await load();
+    }
+  };
+
   const back = $derived(summary?.back ?? 0);
   const added = $derived(summary?.added ?? 0);
   const spare = $derived(summary?.spare ?? 0);
   const needs = $derived(summary?.needs ?? 0);
+  const left = $derived(summary?.left ?? 0);
   const leftovers = $derived(summary?.leftovers ?? 0);
   const photos = $derived(back + added);
-  const found = $derived(photos + spare + needs + leftovers + (summary?.left ?? 0));
+  const found = $derived(photos + spare + needs + left + leftovers);
   const tidied = $derived(summary?.tidied);
 
   const hero = $derived.by(() => {
@@ -298,6 +337,7 @@
     { value: 'back', label: $t('frameleaf_found_tab_back', { values: { count: back } }) },
     { value: 'added', label: $t('frameleaf_found_tab_added', { values: { count: added } }) },
     { value: 'spare', label: $t('frameleaf_found_tab_spare', { values: { count: spare } }) },
+    { value: 'left', label: $t('frameleaf_found_tab_left', { values: { count: left } }) },
     { value: 'leftovers', label: $t('frameleaf_found_tab_leftovers', { values: { count: leftovers } }) },
   ]);
   const SECTION: Record<Tab, { title: Translations; description: Translations }> = {
@@ -305,12 +345,13 @@
     back: { title: 'frameleaf_found_section_back', description: 'frameleaf_found_section_back_description' },
     added: { title: 'frameleaf_found_section_added', description: 'frameleaf_found_section_added_description' },
     spare: { title: 'frameleaf_found_section_spare', description: 'frameleaf_found_section_spare_description' },
+    left: { title: 'frameleaf_found_section_left', description: 'frameleaf_found_section_left_description' },
     leftovers: {
       title: 'frameleaf_found_section_leftovers',
       description: 'frameleaf_found_section_leftovers_description',
     },
   };
-  const totals = $derived<Record<Listed, number>>({ back, added, spare });
+  const totals = $derived<Record<Listed, number>>({ back, added, spare, left });
 
   const showMoreLeftovers = async () => {
     if (!leftoverList.nextCursor) {
@@ -556,7 +597,7 @@
   {/if}
 {/snippet}
 
-{#snippet grid(files: FoundFileResponseDto[])}
+{#snippet grid(files: FoundFileResponseDto[], isLeft = false)}
   <ul class="grid">
     {#each files as file (file.id)}
       <li>
@@ -567,9 +608,27 @@
           onclick={() => (openId = file.id)}
         >
           {@render picture(file)}
-          <strong>{file.fileName}</strong>
-          <small>{tileLine(file)}</small>
+          <span class="tile-when">{tileLine(file)}</span>
+          <small class="tile-filename" title={file.fileName}>{file.fileName}</small>
         </button>
+        {#if isLeft && file.viewable}
+          <span class="tile-actions">
+            <Button
+              disabled={working}
+              label={$t('frameleaf_found_sort_again_aria', { values: { name: file.fileName } })}
+              onclick={() => void sortTileAgain(file)}
+            >
+              {$t('frameleaf_found_again')}
+            </Button>
+            <Button
+              disabled={working}
+              label={$t('frameleaf_found_add_to_library_aria', { values: { name: file.fileName } })}
+              onclick={() => void addTileToLibrary(file)}
+            >
+              {$t('frameleaf_found_add_to_library')}
+            </Button>
+          </span>
+        {/if}
       </li>
     {/each}
   </ul>
@@ -747,21 +806,26 @@
         {#if list.items.length === 0}
           <div class="empty"><EmptyRow title={$t('frameleaf_found_empty')} /></div>
         {:else}
-          {@render grid(list.items)}
-          <div class="foot">
-            {#if list.nextCursor}
-              <Button disabled={working} onclick={() => void showMore(tab as Listed)}>
-                {$t('frameleaf_files_show_more', {
-                  values: { count: Math.max(totals[tab] - list.items.length, 0) },
-                })}
-              </Button>
-            {/if}
-            {#if tab === 'spare'}
-              <Button variant="danger" disabled={working} onclick={() => (asking = true)}>
-                {$t('frameleaf_found_spare_delete', { values: { count: spare } })}
-              </Button>
-            {/if}
-          </div>
+          {@render grid(list.items, tab === 'left')}
+          {#if tab === 'left'}
+            <p class="left-hint">{$t('frameleaf_found_left_hint')}</p>
+          {/if}
+          {#if list.nextCursor || tab === 'spare'}
+            <div class="foot">
+              {#if list.nextCursor}
+                <Button disabled={working} onclick={() => void showMore(tab as Listed)}>
+                  {$t('frameleaf_files_show_more', {
+                    values: { count: Math.max(totals[tab] - list.items.length, 0) },
+                  })}
+                </Button>
+              {/if}
+              {#if tab === 'spare'}
+                <Button variant="danger" disabled={working} onclick={() => (asking = true)}>
+                  {$t('frameleaf_found_spare_delete', { values: { count: spare } })}
+                </Button>
+              {/if}
+            </div>
+          {/if}
         {/if}
       {/if}
     </Section>
@@ -888,10 +952,10 @@
 </KitPage>
 
 <style>
-  /* care.css `.care-found-grid`: the photos first, as a grid of tiles. */
+  /* care.css `.care-found-grid`: the photos first, as a visual-led grid of tiles. */
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
     gap: var(--fl-space-4);
     margin: 0;
     padding: 0 0 var(--fl-space-4);
@@ -914,14 +978,26 @@
     outline: 2px solid var(--fl-accent);
     outline-offset: 3px;
   }
-  .tile strong {
-    overflow: hidden;
+  .tile-when {
     font-size: var(--fl-font-callout);
-    font-weight: 600;
+    font-weight: 500;
+  }
+  .tile-filename {
+    overflow: hidden;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    opacity: 0.75;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .tile small {
+  .tile-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-2);
+    margin-top: var(--fl-space-2);
+  }
+  .left-hint {
+    margin: 0 0 var(--fl-space-4);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
@@ -963,10 +1039,9 @@
     font-size: var(--fl-font-small);
     text-align: center;
   }
-  /* care.css `.care-found-groups`: one decision per group. */
+  /* Flat hairline-separated groups inside the section (no nested boxes-in-boxes). */
   .groups {
     display: grid;
-    gap: var(--fl-space-4);
     margin: 0;
     padding: 0 0 var(--fl-space-4);
     list-style: none;
@@ -975,9 +1050,8 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: var(--fl-space-4);
-    padding: var(--fl-space-4);
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-card);
+    padding: var(--fl-space-4) 0;
+    border-top: 1px solid var(--fl-border);
   }
   .group-icon {
     display: grid;

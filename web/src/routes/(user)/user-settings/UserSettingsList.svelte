@@ -11,6 +11,7 @@
   const SECTION_LOADERS: Record<string, SectionLoader> = {
     'app-settings': () => import('./AppSettings.svelte'),
     account: () => import('$lib/components/frameleaf/access/ProfileSection.svelte'),
+    children: () => import('$lib/components/frameleaf/settings/people/GuardianChildrenPage.svelte'),
     'user-usage-info': () => import('./UserUsageStatistic.svelte'),
     'connected-apps': () => import('$lib/components/frameleaf/access/ConnectedAppsSection.svelte'),
     'account-activity': () => import('$lib/components/frameleaf/settings/security/AccountActivity.svelte'),

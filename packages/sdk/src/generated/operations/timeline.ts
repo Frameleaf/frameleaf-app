@@ -29,7 +29,7 @@ import type {
 
 /** Get time bucket */
 export function getTimeBucket({
-  after, albumFolder, albumId, albumSections, assetType, bbox, before, bestPhotos, dateType, datesToCheck, filter, firstAssetId, imageEnrichment, isFavorite, isTrashed, key, lastAssetId, libraryScope, lockReason, membershipAlbumId, order, orderBy, personId, petId, slug, suppressedOnly, tagId, take, timeBucket, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked,
+  after, albumFolder, albumId, albumSections, assetType, bbox, before, bestPhotos, dateType, datesToCheck, filter, firstAssetId, imageEnrichment, isFavorite, isTrashed, key, lastAssetId, libraryScope, lockReason, membershipAlbumId, order, orderBy, personId, petId, slug, suppressedOnly, tagId, take, timeBucket, timeZone, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked,
 }: {
   after?: string;
   albumFolder?: string;
@@ -60,6 +60,7 @@ export function getTimeBucket({
   tagId?: string;
   take?: number;
   timeBucket: string;
+  timeZone?: string;
   userId?: string;
   visibility?: AssetVisibility;
   withChildTags?: boolean;
@@ -101,6 +102,7 @@ export function getTimeBucket({
       tagId,
       take,
       timeBucket,
+      timeZone,
       userId,
       visibility,
       withChildTags,
@@ -115,7 +117,7 @@ export function getTimeBucket({
 
 /** Get time buckets */
 export function getTimeBuckets({
-  albumFolder, albumId, albumSections, assetType, bbox, bestPhotos, dateType, datesToCheck, filter, imageEnrichment, isFavorite, isTrashed, key, libraryScope, locateAssetId, lockReason, order, orderBy, pageSize, personId, petId, slug, sort, suppressedOnly, tagId, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked,
+  albumFolder, albumId, albumSections, assetType, bbox, bestPhotos, dateType, datesToCheck, filter, imageEnrichment, isFavorite, isTrashed, key, libraryScope, locateAssetId, lockReason, order, orderBy, pageSize, personId, petId, slug, sort, suppressedOnly, tagId, timeZone, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked,
 }: {
   albumFolder?: string;
   albumId?: string;
@@ -142,6 +144,7 @@ export function getTimeBuckets({
   sort?: "filename" | "rating" | "quality" | "custom";
   suppressedOnly?: boolean;
   tagId?: string;
+  timeZone?: string;
   userId?: string;
   visibility?: AssetVisibility;
   withChildTags?: boolean;
@@ -179,6 +182,7 @@ export function getTimeBuckets({
       sort,
       suppressedOnly,
       tagId,
+      timeZone,
       userId,
       visibility,
       withChildTags,
@@ -193,7 +197,7 @@ export function getTimeBuckets({
 
 /** Get the dates to check */
 export function getTimelineDatesToCheck({
-  albumFolder, albumId, albumSections, assetType, bbox, bestPhotos, dateType, filter, imageEnrichment, isFavorite, isTrashed, key, libraryScope, lockReason, order, orderBy, pageSize, personId, petId, slug, suppressedOnly, tagId, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked,
+  albumFolder, albumId, albumSections, assetType, bbox, bestPhotos, dateType, filter, imageEnrichment, isFavorite, isTrashed, key, libraryScope, lockReason, order, orderBy, pageSize, personId, petId, slug, suppressedOnly, tagId, timeZone, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked,
 }: {
   albumFolder?: string;
   albumId?: string;
@@ -217,6 +221,7 @@ export function getTimelineDatesToCheck({
   slug?: string;
   suppressedOnly?: boolean;
   tagId?: string;
+  timeZone?: string;
   userId?: string;
   visibility?: AssetVisibility;
   withChildTags?: boolean;
@@ -251,6 +256,7 @@ export function getTimelineDatesToCheck({
       slug,
       suppressedOnly,
       tagId,
+      timeZone,
       userId,
       visibility,
       withChildTags,
@@ -265,7 +271,7 @@ export function getTimelineDatesToCheck({
 
 /** Get timeline highlights */
 export function getTimelineHighlights({
-  albumFolder, albumId, albumSections, assetType, bbox, bestPhotos, dateType, datesToCheck, filter, grouping, highlightCount, imageEnrichment, isFavorite, isTrashed, key, libraryScope, lockReason, order, orderBy, personId, petId, slug, suppressedOnly, tagId, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked,
+  albumFolder, albumId, albumSections, assetType, bbox, bestPhotos, dateType, datesToCheck, filter, grouping, highlightCount, imageEnrichment, isFavorite, isTrashed, key, libraryScope, lockReason, order, orderBy, personId, petId, slug, suppressedOnly, tagId, timeZone, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked,
 }: {
   albumFolder?: string;
   albumId?: string;
@@ -291,6 +297,7 @@ export function getTimelineHighlights({
   slug?: string;
   suppressedOnly?: boolean;
   tagId?: string;
+  timeZone?: string;
   userId?: string;
   visibility?: AssetVisibility;
   withChildTags?: boolean;
@@ -327,6 +334,7 @@ export function getTimelineHighlights({
       slug,
       suppressedOnly,
       tagId,
+      timeZone,
       userId,
       visibility,
       withChildTags,
@@ -341,7 +349,7 @@ export function getTimelineHighlights({
 
 /** Get the timeline in a flat order */
 export function getTimelineOrdered({
-  after, albumFolder, albumId, albumSections, assetType, bbox, before, bestPhotos, dateType, datesToCheck, filter, imageEnrichment, isFavorite, isTrashed, key, libraryScope, lockReason, order, orderBy, personId, petId, skip, slug, sort, suppressedOnly, tagId, take, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked,
+  after, albumFolder, albumId, albumSections, assetType, bbox, before, bestPhotos, dateType, datesToCheck, filter, imageEnrichment, isFavorite, isTrashed, key, libraryScope, lockReason, order, orderBy, personId, petId, skip, slug, sort, suppressedOnly, tagId, take, timeZone, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked,
 }: {
   after?: string;
   albumFolder?: string;
@@ -370,6 +378,7 @@ export function getTimelineOrdered({
   suppressedOnly?: boolean;
   tagId?: string;
   take?: number;
+  timeZone?: string;
   userId?: string;
   visibility?: AssetVisibility;
   withChildTags?: boolean;
@@ -409,6 +418,7 @@ export function getTimelineOrdered({
       suppressedOnly,
       tagId,
       take,
+      timeZone,
       userId,
       visibility,
       withChildTags,

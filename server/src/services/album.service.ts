@@ -465,6 +465,9 @@ export class AlbumService extends BaseService {
 
   async getAll(auth: AuthDto, query: GetAlbumsDto, options?: { excludeLocked?: boolean }): Promise<AlbumResponseDto[]> {
     const { assetId, suppressedOnly, ...filters } = query;
+    if (auth.desktopOfflineGrant && assetId) {
+      throw new ForbiddenException('Offline grants cannot query albums by asset');
+    }
     const viewerId = auth.user.id;
     const readOpts = this.nsfwOptions(auth, suppressedOnly);
 
@@ -482,6 +485,14 @@ export class AlbumService extends BaseService {
           ...filters,
           ...options,
           ...(auth.oauthApp ? { excludeLocked: true } : {}),
+          ...(auth.desktopOfflineGrant
+            ? {
+                isOwned: true,
+                excludeLocked: true,
+                kind: AlbumKind.Album,
+                sharedOnly: false,
+              }
+            : {}),
           ...(hiddenIds.size > 0 ? { excludeIds: [...hiddenIds] } : {}),
         });
 
@@ -490,6 +501,9 @@ export class AlbumService extends BaseService {
     }
     if (auth.oauthApp) {
       rows = rows.filter((row) => !row.isLocked);
+    }
+    if (auth.desktopOfflineGrant) {
+      rows = rows.filter((row) => !row.isLocked && row.kind === AlbumKind.Album);
     }
 
     const rowIds = rows.map((row) => row.id);
@@ -930,7 +944,10 @@ export class AlbumService extends BaseService {
 
     const readOpts = this.nsfwOptions(auth, dto.suppressedOnly);
     const record = await this.findOrFail(id, auth, { withAssets: false });
-    if (auth.oauthApp && record.isLocked) {
+    if ((auth.oauthApp || auth.desktopOfflineGrant) && record.isLocked) {
+      throw new BadRequestException('Album not found');
+    }
+    if (auth.desktopOfflineGrant && record.kind !== AlbumKind.Album) {
       throw new BadRequestException('Album not found');
     }
 

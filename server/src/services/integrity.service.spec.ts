@@ -1389,4 +1389,72 @@ function runIntegrityServiceSpecs() {
       expect(mocks.storage.unlink).not.toHaveBeenCalled();
     });
   });
+
+  describe('remakeMissingDerivedFiles (FL-2466)', () => {
+    it('queues thumbnail and video conversion jobs and skips troubled originals and unreachable folders', async () => {
+      mocks.library.getAll.mockResolvedValue([{ name: 'External', importPaths: ['/mnt/offline'] }] as never);
+      mocks.storage.stat.mockImplementation((target: string) => {
+        if (target === '/mnt/offline') {
+          return Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+        }
+        return Promise.resolve({} as never);
+      });
+      mocks.integrityReport.getRemakeableMissingFiles.mockResolvedValue([
+        {
+          reportId: 'r-thumb-1',
+          fileAssetId: 'f-1',
+          filePath: '/data/thumbs/u/a1/thumb.webp',
+          fileType: 'thumbnail' as never,
+          assetId: 'asset-ok-1',
+          originalPath: '/data/library/u/ok1.jpg',
+          originalTroubled: false,
+        },
+        {
+          reportId: 'r-preview-1',
+          fileAssetId: 'f-2',
+          filePath: '/data/thumbs/u/a1/preview.jpeg',
+          fileType: 'preview' as never,
+          assetId: 'asset-ok-1',
+          originalPath: '/data/library/u/ok1.jpg',
+          originalTroubled: false,
+        },
+        {
+          reportId: 'r-video-1',
+          fileAssetId: 'f-3',
+          filePath: '/data/encoded-video/u/a1/vid.mp4',
+          fileType: 'encoded_video' as never,
+          assetId: 'asset-vid-1',
+          originalPath: '/data/library/u/vid1.mov',
+          originalTroubled: false,
+        },
+        {
+          reportId: 'r-troubled',
+          fileAssetId: 'f-4',
+          filePath: '/data/thumbs/u/a2/thumb.webp',
+          fileType: 'thumbnail' as never,
+          assetId: 'asset-missing-orig',
+          originalPath: '/data/library/u/lost.jpg',
+          originalTroubled: true,
+        },
+        {
+          reportId: 'r-unreachable',
+          fileAssetId: 'f-5',
+          filePath: '/data/thumbs/u/a3/thumb.webp',
+          fileType: 'thumbnail' as never,
+          assetId: 'asset-offline-orig',
+          originalPath: '/mnt/offline/2024/img.jpg',
+          originalTroubled: false,
+        },
+      ]);
+
+      const result = await sut.remakeMissingDerivedFiles();
+
+      expect(result).toEqual({ queued: 3, previews: 1, videos: 1, skipped: 2 });
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-ok-1' } },
+        { name: JobName.AssetEncodeVideo, data: { id: 'asset-vid-1' } },
+      ]);
+      expect(mocks.integrityReport.deleteByIds).toHaveBeenCalledWith(['r-thumb-1', 'r-preview-1', 'r-video-1']);
+    });
+  });
 }

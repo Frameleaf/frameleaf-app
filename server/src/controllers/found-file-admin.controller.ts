@@ -127,6 +127,19 @@ export class FoundFileAdminController {
     return this.service.sortAgain(auth, id);
   }
 
+  @Post('files/:id/add')
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Add a found file that was left alone to the library',
+    description:
+      'Add one file that was left alone directly to its account’s library as a new photo, skipping matching with missing or damaged photos. Refused when the file changed, is Locked, is already a photo’s file, or has the same contents as a photo in that library.',
+    history: new HistoryBuilder().added('v3').alpha('v3'),
+  })
+  @Authenticated({ permission: Permission.Maintenance, admin: true })
+  addFoundFileToLibrary(@Auth() auth: AuthDto, @Param() { id }: UUIDv7ParamDto): Promise<FoundFileDetailResponseDto> {
+    return this.service.addToLibrary(auth, id);
+  }
+
   @Get('wont-open/archive')
   @Header('Cache-Control', 'no-store')
   @Endpoint({

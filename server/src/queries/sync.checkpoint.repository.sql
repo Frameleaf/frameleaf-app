@@ -21,16 +21,19 @@ select
 -- SyncCheckpointRepository.getSettledNow
 select
   uuidv7(
-    (
-      select
-        least(
-          coalesce(min(xact_start), clock_timestamp()),
-          clock_timestamp()
-        ) - clock_timestamp()
-      from
-        pg_stat_activity
-      where
-        datname = current_database()
-        and backend_xid is not null
+    greatest(
+      make_interval(secs => $1::double precision),
+      (
+        select
+          least(
+            coalesce(min(xact_start) - clock_timestamp(), interval '0'),
+            interval '0'
+          )
+        from
+          pg_stat_activity
+        where
+          datname = current_database()
+          and backend_xid is not null
+      )
     ) - interval '1 millisecond'
   ) as "nowId"

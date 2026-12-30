@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -72,6 +73,7 @@ import { toAccountEventVia, toIpPrefix } from 'src/repositories/account-event.re
 import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
 import { type RateLimitHit, RateLimitRepository } from 'src/repositories/rate-limit.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { DesktopOfflineGrantService } from 'src/services/desktop-offline-grant.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { OAuthAppService } from 'src/services/oauth-app.service.js';
 import { SignInSecurityService } from 'src/services/sign-in-security.service.js';
@@ -79,6 +81,7 @@ import { isGranted } from 'src/utils/access.js';
 import { DecimalSize } from 'src/utils/bytes.js';
 import { CONFIRMATION_REQUIRED, OIDC_METHOD, sessionIsConfirmedRecently } from 'src/utils/confirmed-recently.js';
 import { CONNECT_PATH, isConnectResource, requireConnectPolicy } from 'src/utils/connect-policy.js';
+import { isAllowedDesktopOfflineRoute, isDesktopOfflineGrantToken } from 'src/utils/desktop-offline-grant.js';
 import { frameleafBackchannelLogout } from 'src/utils/frameleaf-backchannel-logout.js';
 import { identityDirectory, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
 import { mailSealKey, openMailSecret, sealMailSecret } from 'src/utils/frameleaf-mail.js';
@@ -209,6 +212,7 @@ export interface ValidateRequestMetadata {
   /** `false` explicitly means no permission is required, which otherwise defaults to `all`. */
   permission?: Permission | false;
   uri: string;
+  method?: string;
   connect?: boolean;
   connectResource?: string;
   /** FL-34: `false` leaves an elevated session's PIN expiry as it is (a status read). */
@@ -408,6 +412,11 @@ export class AuthService extends BaseService {
   /** FL-1421: the per-grant request counters of connected apps. */
   @Inject(RateLimitRepository)
   private rateLimits!: RateLimitRepository;
+
+  /** FL-2038: non-elevatable grants for Desktop Keep offline and Offline albums (`Authorization: Bearer flo_…`). */
+  @Optional()
+  @Inject(DesktopOfflineGrantService)
+  private desktopOfflineGrants?: DesktopOfflineGrantService;
 
   /**
    * `trustToken` is the browser's "Trust this browser" cookie (FL-793). For an account with two-step
@@ -1234,9 +1243,21 @@ export class AuthService extends BaseService {
     const { headers, queryParams, metadata } = request;
     const bearer = extractBearerToken(headers);
 
-    const auth = isOAuthAccessToken(bearer)
-      ? await this.oauthApps.validateAccessToken(bearer, metadata.via)
-      : await this.validateCredentials({ headers, queryParams }, metadata.refreshElevation !== false);
+    let auth: AuthDto;
+    if (isDesktopOfflineGrantToken(bearer)) {
+      if (!this.desktopOfflineGrants) {
+        throw new UnauthorizedException('Invalid offline grant');
+      }
+      if (!isAllowedDesktopOfflineRoute(metadata.method, metadata.uri)) {
+        this.logger.warn(`Denied a desktop offline grant access to ${metadata.method ?? 'UNKNOWN'} ${metadata.uri}`);
+        throw new ForbiddenException('This offline grant cannot access this route');
+      }
+      auth = await this.desktopOfflineGrants.validateGrantToken(bearer);
+    } else if (isOAuthAccessToken(bearer)) {
+      auth = await this.oauthApps.validateAccessToken(bearer, metadata.via);
+    } else {
+      auth = await this.validateCredentials({ headers, queryParams }, metadata.refreshElevation !== false);
+    }
 
     if (auth.oauthApp) {
       await this.countAppRequest(auth.oauthApp.grantId, metadata);

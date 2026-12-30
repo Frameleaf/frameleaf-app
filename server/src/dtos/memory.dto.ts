@@ -372,6 +372,14 @@ const MemoryHighlightOptionsSchema = z
     resolution: StudioExportResolutionSchema.optional().describe('Output resolution, 2160p by default'),
     audio: MemoryHighlightAudioSchema.optional().describe("Sound policy, each video's own sound by default"),
     destination: MemoryHighlightDestinationSchema.optional().describe('Where it renders, this server by default'),
+    timeZone: z
+      .string()
+      .trim()
+      .max(64)
+      .optional()
+      .describe(
+        'Your time zone, such as `America/Edmonton`: when saved to the library, the highlight gets the date it has there. Server time zone when absent or unknown',
+      ),
   })
   .meta({ id: 'MemoryHighlightOptionsDto' });
 
