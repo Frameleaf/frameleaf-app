@@ -220,7 +220,18 @@ async function settleFailure(claim, client, { failure, cancelled, reason, log })
 
 /** Read the claim's inputs, render with the engine and check the encoded file. Returns its path. */
 async function renderClaim(claim, recipe, context) {
-  const { client, renderer, probe, folder, lease, post, maxInputBytes, onBytes, ffmpeg = 'ffmpeg', log = () => {} } = context;
+  const {
+    client,
+    renderer,
+    probe,
+    folder,
+    lease,
+    post,
+    maxInputBytes,
+    onBytes,
+    ffmpeg = 'ffmpeg',
+    log = () => {},
+  } = context;
   const inputs = path.join(folder, 'inputs');
   await mkdir(inputs, { mode: 0o700 });
   const files = new Map();
