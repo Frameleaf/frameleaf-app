@@ -340,6 +340,10 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
       expect(stored.length).toBe(original.storedSize);
       expect(sha256(stored)).toBe(original.storedSha256);
       expect(stored.length).toBeLessThan(jpeg.length);
+      expect(first.summary.bytesSaved).toBe(jpeg.length - stored.length);
+      expect(summarizeCatalog(await readVaultCatalog(repository, first.stored.snapshot)).bytesSaved).toBe(
+        jpeg.length - stored.length,
+      );
       // what is not a JPEG is stored as it is, whatever its name
       const theirs = (await readVaultCatalog(repository, first.stored.snapshot)).assets[B1].files[0];
       expect(theirs.transform).toBeUndefined();

@@ -178,6 +178,7 @@ import { browseBackup, fileVersions } from 'src/utils/cloud-backup-browse.js';
 import { catalogFiles } from 'src/utils/cloud-backup-catalog.js';
 import { type ClientBackupKeys, parseClientBackupKeys } from 'src/utils/cloud-backup-crypto.js';
 import { escrowPassphraseProblem, unwrapBucketKey, wrapBucketKey } from 'src/utils/cloud-backup-escrow.js';
+import { cloudBackupJxlEnabled } from 'src/utils/cloud-backup-jxl.js';
 import { CloudBackupKeyChannel, loadBackupWorkerIdentity } from 'src/utils/cloud-backup-key-channel.js';
 import {
   assertOwnerRestoreFile,
@@ -618,6 +619,7 @@ export class CloudBackupService {
       lastSuccessAt: metadata?.lastSuccessAt ?? null,
       lastManifestKey: metadata?.lastManifestKey ?? null,
       usage: bucketUsage,
+      ...(metadata?.bytesSaved !== undefined && { bytesSaved: metadata.bytesSaved }),
       activeRun: activeRow ? this.mapActiveRun(activeRow) : null,
       activeRestore: restoreRow ? this.mapActiveRestore(restoreRow) : null,
       lastRestore: metadata?.lastRestore ? this.mapLastRestore(metadata.lastRestore) : null,
@@ -958,6 +960,8 @@ export class CloudBackupService {
                     secretAccessKey: connection.secretAccessKey,
                   },
               keyMode: dto.keyMode,
+              // FL-2020: on by default for a new Cloud Backup; preserved (off by default) when reclaiming an existing one
+              compactPhotos: claim.existing ? current.frameleafCloud.cloudBackup.compactPhotos : true,
               // escrow belongs to one server-generated key; a new setup starts without it
               escrow: false,
             };
@@ -1015,6 +1019,7 @@ export class CloudBackupService {
           lastRun: previous.lastRun,
           lastSuccessAt: previous.lastSuccessAt,
           lastManifestKey: previous.lastManifestKey,
+          ...(previous.bytesSaved !== undefined && { bytesSaved: previous.bytesSaved }),
           lastVerify: previous.lastVerify,
           lastFullVerifyAt: previous.lastFullVerifyAt,
           lastPrune: previous.lastPrune,
@@ -2795,6 +2800,7 @@ export class CloudBackupService {
         scratch: join(identityDirectory(this.configRepository), 'cloud-backup-scratch'),
         dump,
         include: { thumbs: settings.include.thumbs, encodedVideo: settings.include.encodedVideo },
+        compactPhotos: settings.compactPhotos || cloudBackupJxlEnabled(),
         ...(run.decided && { decisionRunId: run.id }),
         mayUpload: (ownerId) => this.mayUpload(run, ownerId),
         signal: controller.signal,
@@ -2844,6 +2850,7 @@ export class CloudBackupService {
         changed: outcome.changed,
         unprotected: outcome.unprotected,
         bytesUploaded: outcome.stored.snapshot.stats.storedBytes,
+        bytesSaved: outcome.summary.bytesSaved,
         assets: outcome.summary.assets,
         total: outcome.summary.assets,
         database: outcome.summary.database,
@@ -2928,7 +2935,7 @@ export class CloudBackupService {
       databaseKey: summary.database?.key ?? null,
       originals: summary.originals,
     });
-    run.progress.result = { ...run.progress.result, phase: 'done' };
+    run.progress.result = { ...run.progress.result, phase: 'done', bytesSaved: summary.bytesSaved };
     // Written whatever a pause or cancel asks: the backup is complete, and `finish` settles either.
     const written = await this.operations.setBulkResult(run.id, run.claimToken, {
       result: run.progress.result,
@@ -2991,6 +2998,7 @@ export class CloudBackupService {
       ...current,
       lastSuccessAt: finishedAt,
       lastManifestKey: result.manifestKey ?? current.lastManifestKey,
+      ...(result.bytesSaved !== undefined && { bytesSaved: result.bytesSaved }),
     }));
     const reported = await this.reportManagedRun(operation, result, 'succeeded');
     const completed =

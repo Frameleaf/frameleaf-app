@@ -59,6 +59,12 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     evidence: 'backup.schedule.cronExpression',
   },
   {
+    pattern: 'frameleafCloud.cloudBackup.compactPhotos',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/cloud/CloudBackupSection.svelte',
+    evidence: 'compactPhotos',
+  },
+  {
     pattern: 'frameleafCloud.cloudBackup.enabled',
     kind: 'resource-action',
     file: 'src/lib/components/frameleaf/cloud/CloudBackupSection.svelte',

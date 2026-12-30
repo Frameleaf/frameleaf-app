@@ -6,11 +6,26 @@ import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import en from '../../../../../../i18n/en.json';
 import CloudBackupSection from './CloudBackupSection.svelte';
 
+let mockDraft:
+  | {
+      draft: {
+        frameleafCloud: {
+          cloudBackup: {
+            include: { thumbs: boolean; encodedVideo: boolean };
+            compactPhotos: boolean;
+            retention: { keepDaily: number; keepWeekly: number; keepMonthly: number };
+            verifyWeekly: boolean;
+          };
+        };
+      };
+    }
+  | undefined;
+
 vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn(), getServerErrorMessage: vi.fn() }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
   featureFlagsManager: { value: { configFile: false } },
 }));
-vi.mock('$lib/frameleaf/system-config-draft.svelte', () => ({ getSystemConfigDraft: () => undefined }));
+vi.mock('$lib/frameleaf/system-config-draft.svelte', () => ({ getSystemConfigDraft: () => mockDraft }));
 vi.mock('$lib/managers/cloud-manager.svelte', () => ({
   cloudManager: {
     listen: () => () => {},
@@ -66,6 +81,7 @@ describe('CloudBackupSection read-only storage (FL-301)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockDraft = undefined;
   });
 
   it('says backups are paused because the plan is full', async () => {
@@ -158,5 +174,79 @@ describe('CloudBackupSection setup', () => {
     await fireEvent.click(screen.getByRole('button', { name: en.close }));
 
     await vi.waitFor(() => expect(sdkMock.getCloudBackupStatus).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('CloudBackupSection compact photos (FL-2020)', () => {
+  beforeAll(() => {
+    addMessages('dev', en);
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.open = false;
+    };
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockDraft = {
+      draft: {
+        frameleafCloud: {
+          cloudBackup: {
+            include: { thumbs: false, encodedVideo: false },
+            compactPhotos: false,
+            retention: { keepDaily: 7, keepWeekly: 4, keepMonthly: 12 },
+            verifyWeekly: true,
+          },
+        },
+      },
+    };
+  });
+
+  it('asks before turning on compact photo storage and shows pending note once enabled', async () => {
+    sdkMock.getCloudBackupStatus.mockResolvedValue(status(false, null));
+    render(CloudBackupSection);
+
+    const toggle = await screen.findByRole('switch', { name: en.frameleaf_cloud_backup_compact_photos });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(screen.queryByText(en.frameleaf_cloud_backup_compact_saved_pending)).not.toBeInTheDocument();
+
+    // Turning on opens the confirmation dialog first
+    await fireEvent.click(toggle);
+    expect(screen.getByText(en.frameleaf_cloud_backup_compact_confirm_title)).toBeInTheDocument();
+    expect(mockDraft?.draft.frameleafCloud.cloudBackup.compactPhotos).toBe(false);
+
+    // Dismissing keeps it off
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_cloud_backup_compact_not_now }));
+    expect(mockDraft?.draft.frameleafCloud.cloudBackup.compactPhotos).toBe(false);
+
+    // Confirming turns it on
+    await fireEvent.click(toggle);
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_cloud_backup_compact_turn_on }));
+    expect(mockDraft?.draft.frameleafCloud.cloudBackup.compactPhotos).toBe(true);
+  });
+
+  it('shows the formatted space saved under the storage meter when bytesSaved is positive', async () => {
+    mockDraft!.draft.frameleafCloud.cloudBackup.compactPhotos = true;
+    sdkMock.getCloudBackupStatus.mockResolvedValue({
+      ...status(false, null),
+      bytesSaved: 118_000_000_000,
+    } as CloudBackupStatusResponseDto);
+    render(CloudBackupSection);
+
+    expect(await screen.findByText(en.frameleaf_cloud_backup_compact_saved_suffix)).toBeInTheDocument();
+    expect(screen.getByText(/GB saved/i)).toBeInTheDocument();
+  });
+
+  it('shows a notice when compact photo storage is turned off', async () => {
+    mockDraft!.draft.frameleafCloud.cloudBackup.compactPhotos = true;
+    sdkMock.getCloudBackupStatus.mockResolvedValue(status(false, null));
+    render(CloudBackupSection);
+
+    const toggle = await screen.findByRole('switch', { name: en.frameleaf_cloud_backup_compact_photos });
+    await fireEvent.click(toggle);
+    expect(mockDraft?.draft.frameleafCloud.cloudBackup.compactPhotos).toBe(false);
+    expect(screen.getByText(en.frameleaf_cloud_backup_compact_off_notice)).toBeInTheDocument();
   });
 });

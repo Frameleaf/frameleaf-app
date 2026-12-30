@@ -97472,6 +97472,10 @@
       },
       "AdminConfigFrameleafCloudBackupDto": {
         "properties": {
+          "compactPhotos": {
+            "description": "Store JPEG originals more compactly as lossless JPEG XL (exact originals are restored)",
+            "type": "boolean"
+          },
           "enabled": {
             "description": "Back up to the claimed bucket (set up from Settings › Frameleaf Cloud › Cloud backup)",
             "type": "boolean"
@@ -121850,6 +121854,12 @@
           "bucket": {
             "nullable": true,
             "type": "string"
+          },
+          "bytesSaved": {
+            "description": "FL-2020: bytes saved in the newest backup by storing JPEG photos more compactly",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "claimedAt": {
             "nullable": true,

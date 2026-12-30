@@ -218,6 +218,9 @@
   "ffmpeg.twoPass": {
     "type": "boolean"
   },
+  "frameleafCloud.cloudBackup.compactPhotos": {
+    "type": "boolean"
+  },
   "frameleafCloud.cloudBackup.enabled": {
     "type": "boolean"
   },
