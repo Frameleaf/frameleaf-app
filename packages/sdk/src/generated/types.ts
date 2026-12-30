@@ -735,6 +735,7 @@ import type {
   StudioEditorImportMediaKind,
   StudioEditorImportSource,
   StudioEditorImportStage,
+  StudioEditorImportStandInKind,
   StudioEditorImportStep,
   StudioExportAudio,
   StudioExportColor,
@@ -28137,6 +28138,8 @@ export type StudioEditorImportBuildDto = {
   notices: StudioEditorImportNotice[];
   projectId: string;
   source: StudioEditorImportSource;
+  /** With a movie of the original: stretches of the movie standing in for clips only the other editor can draw */
+  standIns?: StudioEditorImportStandIn[];
   timeline: number;
 };
 
@@ -28150,6 +28153,18 @@ export type StudioEditorImportMediaTotals = {
   /** Still missing; the clip keeps its place until it is relinked */
   placeholders: number;
   total: number;
+};
+
+export type StudioEditorImportStandIn = {
+  /** The library item holding the cut-out stretch of the movie */
+  assetId: string;
+  /** Where it starts on the timeline */
+  atSeconds: number;
+  /** The clip’s name */
+  clip: string;
+  kind: StudioEditorImportStandInKind;
+  /** What only the other editor can draw, e.g. After Effects composition or plug-in name */
+  what: string;
 };
 
 export type StudioEditorImportCheckDto = {

@@ -25,6 +25,8 @@ import {
 import {
   Cdl,
   Clip,
+  ClosedEngineClip,
+  ClosedEngineKind,
   InterchangeProject,
   Marker,
   MediaReference,
@@ -64,8 +66,60 @@ export type InterchangeLossCode =
   | 'font-missing'
   | 'effect-dropped'
   | 'generator-dropped'
+  | 'closed-engine'
+  | 'stand-in'
   | 'marker-range'
   | 'grade-approximated';
+
+/**
+ * FL-2044: a clip on the timeline that only the other editor's closed engine can draw. With a
+ * movie of the original, the matching stretch is cut out and placed over this window.
+ */
+export type InterchangeStandInCandidate = {
+  clip: string;
+  kind: ClosedEngineKind;
+  what: string;
+  from: number;
+  durationInFrames: number;
+  /** The original placed item on the main timeline to switch off underneath, if any. */
+  originalItemId: string | null;
+};
+
+export type InterchangeStandInPlacement = {
+  candidate: InterchangeStandInCandidate;
+  assetId: string;
+  width: number;
+  height: number;
+  fps: number;
+  frameCount: number | null;
+  durationSeconds: number;
+  hasAudio: boolean;
+};
+
+export const closedEngineWhat = (engine: ClosedEngineClip): string => {
+  switch (engine.kind) {
+    case 'after-effects': {
+      return 'After Effects composition';
+    }
+    case 'fusion': {
+      return 'Fusion composition';
+    }
+    case 'motion': {
+      return 'Motion template';
+    }
+    case 'plugin': {
+      return engine.name ? `${engine.name} plug-in` : 'Plug-in';
+    }
+  }
+};
+
+const closedEngineOf = (clip: Clip): ClosedEngineClip | undefined => {
+  if (clip.frameleaf?.closedEngine) {
+    return clip.frameleaf.closedEngine;
+  }
+  const plugin = clip.frameleaf?.effects?.find((effect) => effect.fromPlugin);
+  return plugin ? { kind: 'plugin', name: plugin.name } : undefined;
+};
 
 /** One line of the import report and of the notes in the editor. */
 export type InterchangeLoss = {
@@ -119,6 +173,7 @@ type Context = {
   fps: number;
   canvas: StudioCanvas;
   losses: InterchangeLoss[];
+  standInCandidates: InterchangeStandInCandidate[];
   compositions: unknown[];
   markers: unknown[];
 };
@@ -291,7 +346,11 @@ const mediaItem = (
       at: base.from,
     });
   }
+  const closedEngine = closedEngineOf(clip);
   for (const effect of clip.frameleaf?.effects ?? []) {
+    if (effect.fromPlugin && closedEngine?.kind === 'plugin') {
+      continue;
+    }
     lose(context, {
       code: 'effect-dropped',
       clip: label,
@@ -538,18 +597,42 @@ const buildTracks = (context: Context, tracks: readonly Track[], offsetSeconds: 
         const durationInFrames = Math.max(1, secondsToFrames(position + advance, context.fps) - from);
         const base = { id: context.nextId(), trackId, from, durationInFrames };
         const reference = child.mediaReference;
+        const closedEngine = closedEngineOf(child);
         if (reference.kind === 'generator' && reference.generator === 'title') {
           placed = titleItem(context, child, base);
         } else if (reference.kind === 'generator') {
-          lose(context, {
-            code: 'generator-dropped',
-            clip: child.name,
-            what: `${reference.name}, drawn by the other editor`,
-            became: 'Left out; the space is kept',
-            at: from,
-          });
+          if (!closedEngine) {
+            lose(context, {
+              code: 'generator-dropped',
+              clip: child.name,
+              what: `${reference.name}, drawn by the other editor`,
+              became: 'Left out; the space is kept',
+              at: from,
+            });
+          }
         } else {
           placed = mediaItem(context, child, track, base);
+        }
+        if (closedEngine) {
+          const clipLabel = String(placed?.label ?? baseName(child.name));
+          const what = closedEngineWhat(closedEngine);
+          lose(context, {
+            code: 'closed-engine',
+            clip: clipLabel,
+            what,
+            became: 'Only the other editor can draw this; give a movie of the original to stand in for it',
+            at: from,
+          });
+          if (track.kind === 'video') {
+            context.standInCandidates.push({
+              clip: clipLabel,
+              kind: closedEngine.kind,
+              what,
+              from,
+              durationInFrames,
+              originalItemId: placed?.id ?? null,
+            });
+          }
         }
         if (placed) {
           items.push(placed);
@@ -670,6 +753,7 @@ const transitionBetween = (
 /** A nest as a composition (protocol 14.2.1) and the clip that shows it, with its sound clip when it has sound. */
 const nestItem = (context: Context, stack: Stack, trackId: string, from: number, offsetSeconds: number) => {
   const lossesBefore = context.losses.length;
+  const standInsBefore = context.standInCandidates.length;
   const inner = buildTracks(
     context,
     stack.tracks,
@@ -705,6 +789,12 @@ const nestItem = (context: Context, stack: Stack, trackId: string, from: number,
   // Losses inside the nest were counted from its own start; the notes need the main timeline's frame.
   for (const loss of context.losses.slice(lossesBefore)) {
     loss.at = clamp(from + loss.at - sourceStart, from, from + durationInFrames - 1);
+  }
+  for (const candidate of context.standInCandidates.slice(standInsBefore)) {
+    candidate.from = clamp(from + candidate.from - sourceStart, from, from + durationInFrames - 1);
+    candidate.durationInFrames = Math.min(candidate.durationInFrames, from + durationInFrames - candidate.from);
+    // Original item lives inside the nested composition, not the main timeline.
+    candidate.originalItemId = null;
   }
   const window = {
     from,
@@ -780,6 +870,7 @@ export const mapInterchangeTimeline = (timeline: Timeline, options: InterchangeM
       height: Math.max(1, Math.round(timeline.canvas.height)),
     },
     losses,
+    standInCandidates: [],
     compositions: [],
     markers: [],
   };
@@ -799,5 +890,112 @@ export const mapInterchangeTimeline = (timeline: Timeline, options: InterchangeM
     compositions: context.compositions,
     timecode: sequenceTimecode(timeline, rate),
   });
-  return { graph, losses: losses.toSorted((a, b) => a.at - b.at) };
+  return {
+    graph,
+    losses: losses.toSorted((a, b) => a.at - b.at),
+    standInCandidates: context.standInCandidates.toSorted((a, b) => a.from - b.from),
+  };
+};
+
+/**
+ * FL-2044: place cut-out movie stand-ins on video track(s) above the timeline, switch off each
+ * original clip underneath, and turn its `closed-engine` note into a `stand-in` note.
+ */
+export const applyInterchangeStandIns = (
+  graph: ReturnType<typeof studioProjectGraph>,
+  losses: InterchangeLoss[],
+  placements: readonly InterchangeStandInPlacement[],
+  seed: string,
+) => {
+  if (placements.length === 0) {
+    return;
+  }
+  const nextId = studioGraphIds(`${seed}:stand-ins`);
+  const fps = graph.metadata.fps;
+  const canvas: StudioCanvas = { width: graph.metadata.width, height: graph.metadata.height };
+  const itemsById = new Map(graph.timeline.items.map((item) => [item.id, item]));
+
+  // Pack non-overlapping stand-ins onto as few top video tracks as needed.
+  const standInTracks: Array<{ track: ReturnType<typeof studioTrack>; ends: number }> = [];
+  const sorted = [...placements].sort((a, b) => a.candidate.from - b.candidate.from);
+
+  for (const placement of sorted) {
+    const { candidate } = placement;
+    let lane = standInTracks.find((entry) => entry.ends <= candidate.from);
+    if (!lane) {
+      const name = standInTracks.length === 0 ? 'Stand-ins' : `Stand-ins ${standInTracks.length + 1}`;
+      lane = { track: studioTrack(nextId(), name, 'video', 0), ends: 0 };
+      standInTracks.push(lane);
+    }
+    lane.ends = candidate.from + candidate.durationInFrames;
+
+    const sourceFps = round3(placement.fps || fps);
+    const span = Math.max(1, timelineToSource(candidate.durationInFrames, fps, sourceFps));
+    const sourceDuration = Math.max(
+      span,
+      placement.frameCount ?? Math.floor(placement.durationSeconds * sourceFps),
+    );
+    const width = placement.width || canvas.width;
+    const height = placement.height || canvas.height;
+
+    const standInItem: StudioGraphItem = {
+      id: nextId(),
+      trackId: lane.track.id,
+      from: candidate.from,
+      durationInFrames: candidate.durationInFrames,
+      type: 'video',
+      label: candidate.clip,
+      mediaId: placement.assetId,
+      originId: nextId(),
+      src: '',
+      sourceStart: 0,
+      sourceEnd: Math.min(sourceDuration, span),
+      sourceDuration,
+      sourceFps,
+      trimStart: 0,
+      trimEnd: 0,
+      sourceWidth: width,
+      sourceHeight: height,
+      transform: fittedTransform(canvas, width, height),
+      ...(!placement.hasAudio && { embeddedAudioMuted: true }),
+    };
+    graph.timeline.items.push(standInItem);
+
+    // Keep the original clip underneath, switched off (0 opacity + muted).
+    if (candidate.originalItemId) {
+      const original = itemsById.get(candidate.originalItemId);
+      if (original) {
+        original.muted = true;
+        original.embeddedAudioMuted = true;
+        const existing = (original.transform as Record<string, unknown> | undefined) ?? fittedTransform(canvas, canvas.width, canvas.height);
+        original.transform = { ...existing, opacity: 0 };
+      }
+    }
+
+    // Replace the closed-engine note with a stand-in note.
+    const lossIndex = losses.findIndex(
+      (loss) => loss.code === 'closed-engine' && loss.clip === candidate.clip && loss.at === candidate.from,
+    );
+    const standInLoss: InterchangeLoss = {
+      code: 'stand-in',
+      clip: candidate.clip,
+      what: candidate.what,
+      became: 'The matching part of your movie stands in for it; the original clip is underneath, switched off',
+      at: candidate.from,
+    };
+    if (lossIndex >= 0) {
+      losses[lossIndex] = standInLoss;
+    } else {
+      losses.push(standInLoss);
+    }
+  }
+
+  // Place the new stand-in tracks at the top of the timeline (order 0, 1, ...) above all existing tracks.
+  const newTracks = standInTracks.map((entry) => entry.track);
+  const allTracks = [...newTracks, ...graph.timeline.tracks];
+  for (const [order, track] of allTracks.entries()) {
+    track.order = order;
+  }
+  graph.timeline.tracks = allTracks;
+  losses.sort((a, b) => a.at - b.at);
 };

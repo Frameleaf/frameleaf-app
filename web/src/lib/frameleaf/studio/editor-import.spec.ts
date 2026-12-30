@@ -64,8 +64,20 @@ describe('notes', () => {
     expect(groups.cant).toEqual([{ code: 'effect-dropped', names: ['Lake', 'Kayak'] }]);
   });
 
+  it('groups closed-engine under cant and leaves stand-in for its own section', () => {
+    const groups = groupEditorImportNotes([
+      { code: 'closed-engine', clip: 'Intro logo', atSeconds: 10 },
+      { code: 'stand-in', clip: 'Light leak', atSeconds: 20 },
+      { code: 'font-missing', clip: 'Title', atSeconds: 5 },
+    ]);
+    expect(groups.differently).toEqual([{ code: 'font-missing', names: ['Title'] }]);
+    expect(groups.cant).toEqual([{ code: 'closed-engine', names: ['Intro logo'] }]);
+  });
+
   it('phrases known codes and falls back for one this release does not know', () => {
     expect(editorImportNoteKey('speed-ramp')).toBe('frameleaf_studio_editor_import_note_speed_ramp');
+    expect(editorImportNoteKey('closed-engine')).toBe('frameleaf_studio_editor_import_note_closed_engine');
+    expect(editorImportNoteKey('stand-in')).toBe('frameleaf_studio_editor_import_note_stand_in');
     expect(editorImportNoteKey('from-the-future')).toBe('frameleaf_studio_editor_import_note_other');
     expect(editorImportNoticeKey('edl-frame-rate')).toBe('frameleaf_studio_editor_import_notice_edl_frame_rate');
     expect(editorImportNoticeKey('nope')).toBe('frameleaf_studio_editor_import_notice_other');

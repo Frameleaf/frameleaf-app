@@ -31,6 +31,19 @@ export type MediaReference =
   | { kind: 'missing'; name: string }
   | { kind: 'generator'; generator: 'title' | 'solid' | 'other'; name: string };
 
+export type ClosedEngineKind = 'after-effects' | 'fusion' | 'motion' | 'plugin';
+
+/**
+ * FL-2044: a clip only the other editor's closed engine can draw (After Effects or Fusion
+ * composition, Motion template, or third-party plug-in). With a movie of the original, the
+ * matching stretch of the movie stands in for it.
+ */
+export type ClosedEngineClip = {
+  kind: ClosedEngineKind;
+  /** The plug-in, composition or template name when known. */
+  name?: string;
+};
+
 export type ClipFrameleaf = {
   /** Sound level in dB, and fades in seconds. */
   volumeDb?: number;
@@ -49,6 +62,8 @@ export type ClipFrameleaf = {
   effects?: { name: string; fromPlugin?: boolean }[];
   /** A grade the file or a sidecar carries (FL-1547). */
   grade?: ClipGrade;
+  /** A clip only the other editor's closed engine can draw (FL-2044). */
+  closedEngine?: ClosedEngineClip;
 };
 
 /** ASC CDL: per-channel slope, offset and power (red, green, blue), then saturation. */

@@ -182,6 +182,10 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
       close: vi.fn().mockResolvedValue(undefined),
     }),
   };
+  const mediaRepo = {
+    probe: vi.fn(),
+    extractVideoSegment: vi.fn(),
+  };
   const logger = { setContext: vi.fn(), warn: vi.fn(), log: vi.fn() };
   const sut = new StudioEditorImportService(
     logger as never,
@@ -196,6 +200,7 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
     storage as never,
     media as never,
     projectImports as never,
+    mediaRepo as never,
   );
   return {
     sut,
@@ -203,6 +208,7 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
     operations,
     projects,
     repository,
+    mediaRepo,
     bundles,
     albums,
     media,

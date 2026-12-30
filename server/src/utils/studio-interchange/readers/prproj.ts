@@ -217,8 +217,33 @@ const frameleafOf = (graph: Graph, item: XmlNode, canvas: { width: number; heigh
   }
   if (effects.length > 0) {
     frameleaf.effects = effects;
+    const plugin = effects.find((effect) => effect.fromPlugin);
+    if (plugin) {
+      frameleaf.closedEngine = { kind: 'plugin', name: plugin.name };
+    }
   }
   return frameleaf;
+};
+
+const AFTER_EFFECTS_PATH = /\.aepx?$/i;
+const MOGRT_PATH = /\.mogrt$/i;
+const AFTER_EFFECTS_IMPORTER = /AfterEffects|DynamicLink|ImporterAEP/i;
+const MOTION_GRAPHIC_IMPORTER = /AEGraphics|MotionGraphics/i;
+
+const closedEngineFromMedia = (media: XmlNode | undefined, fallback: string): ClipFrameleaf['closedEngine'] => {
+  if (!media) {
+    return undefined;
+  }
+  const title = childText(media, 'Title') ?? fallback;
+  const path = childText(media, 'ActualMediaFilePath') ?? childText(media, 'FilePath') ?? '';
+  const impl = childText(media, 'ImplementationID') ?? childText(media, 'ImporterID') ?? '';
+  if (AFTER_EFFECTS_PATH.test(path) || AFTER_EFFECTS_IMPORTER.test(impl)) {
+    return { kind: 'after-effects', name: title };
+  }
+  if (MOGRT_PATH.test(path) || MOTION_GRAPHIC_IMPORTER.test(impl)) {
+    return { kind: 'motion', name: title };
+  }
+  return undefined;
 };
 
 type Context = { graph: Graph; canvas: { width: number; height: number }; fps: number; disabled: { count: number } };
@@ -298,8 +323,15 @@ const clipOf = (context: Context, item: XmlNode, sound: boolean): Placed | null 
     return { start, duration, item: stack };
   }
 
-  const reference = mediaOf(graph, resolve(graph, at(source, 'MediaSource', 'Media')), name);
+  const media = resolve(graph, at(source, 'MediaSource', 'Media'));
+  const closedMedia = closedEngineFromMedia(media, name);
+  const reference: MediaReference = closedMedia
+    ? { kind: 'generator', generator: 'other', name: closedMedia.name ?? name }
+    : mediaOf(graph, media, name);
   const frameleaf = frameleafOf(graph, item, context.canvas, sound);
+  if (closedMedia) {
+    frameleaf.closedEngine = closedMedia;
+  }
   const still = reference.kind === 'external' && reference.facts?.kind === 'image';
   const span = outPoint - inPoint;
   if (!still && span > 0 && Math.abs(span / duration - 1) > 0.005) {

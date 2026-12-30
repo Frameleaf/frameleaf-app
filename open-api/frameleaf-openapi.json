@@ -209147,6 +209147,13 @@
           "source": {
             "$ref": "#/components/schemas/StudioEditorImportSource"
           },
+          "standIns": {
+            "description": "With a movie of the original: stretches of the movie standing in for clips only the other editor can draw",
+            "items": {
+              "$ref": "#/components/schemas/StudioEditorImportStandIn"
+            },
+            "type": "array"
+          },
           "timeline": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -209604,6 +209611,51 @@
         "enum": [
           "check",
           "build"
+        ],
+        "type": "string"
+      },
+      "StudioEditorImportStandIn": {
+        "properties": {
+          "assetId": {
+            "description": "The library item holding the cut-out stretch of the movie",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "atSeconds": {
+            "description": "Where it starts on the timeline",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "clip": {
+            "description": "The clip’s name",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StudioEditorImportStandInKind"
+          },
+          "what": {
+            "description": "What only the other editor can draw, e.g. After Effects composition or plug-in name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "atSeconds",
+          "clip",
+          "kind",
+          "what"
+        ],
+        "type": "object"
+      },
+      "StudioEditorImportStandInKind": {
+        "description": "Which closed engine drew the original clip",
+        "enum": [
+          "after-effects",
+          "fusion",
+          "motion",
+          "plugin"
         ],
         "type": "string"
       },

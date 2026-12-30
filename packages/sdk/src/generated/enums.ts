@@ -6259,6 +6259,14 @@ export enum StudioEditorImportSource {
   Aaf = "aaf",
 }
 
+/** Which closed engine drew the original clip */
+export enum StudioEditorImportStandInKind {
+  AfterEffects = "after-effects",
+  Fusion = "fusion",
+  Motion = "motion",
+  Plugin = "plugin",
+}
+
 export enum StudioEditorImportMediaKind {
   Video = "video",
   Audio = "audio",

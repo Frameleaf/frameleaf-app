@@ -143,6 +143,8 @@ const mediaReferenceOf = (value: unknown, fallback: string): MediaReference => {
   }
 };
 
+const OTIO_PLUGIN = /fxplug|ofx|boris|red\s*giant|sapphire|plug-?in/i;
+
 const frameleafOf = (clip: Json): ClipFrameleaf => {
   const frameleaf: ClipFrameleaf = {};
   const effects: NonNullable<ClipFrameleaf['effects']> = [];
@@ -157,11 +159,34 @@ const frameleafOf = (clip: Json): ClipFrameleaf => {
     } else if (schema === 'FreezeFrame') {
       effects.push({ name: 'Freeze frame' });
     } else {
-      effects.push({ name: text(effect.effect_name) || text(effect.name) || schema || 'An effect' });
+      const effectName = text(effect.effect_name) || text(effect.name) || schema || 'An effect';
+      const fromPlugin = OTIO_PLUGIN.test(effectName) || OTIO_PLUGIN.test(JSON.stringify(effect.metadata ?? ''));
+      effects.push({ name: effectName, ...(fromPlugin && { fromPlugin: true }) });
     }
   }
   if (effects.length > 0) {
     frameleaf.effects = effects;
+    const plugin = effects.find((effect) => effect.fromPlugin);
+    if (plugin) {
+      frameleaf.closedEngine = { kind: 'plugin', name: plugin.name };
+    }
+  }
+  const ref = isObject(clip.media_reference) ? clip.media_reference : undefined;
+  if (ref) {
+    const refSchema = schemaOf(ref);
+    if (refSchema === 'ExternalReference' && /\.aepx?$/i.test(text(ref.target_url))) {
+      frameleaf.closedEngine = { kind: 'after-effects', name: text(clip.name) || fileNameOf(text(ref.target_url)) };
+    } else if (refSchema === 'GeneratorReference') {
+      const kind = text(ref.generator_kind).toLowerCase();
+      const genName = text(ref.name) || text(clip.name) || kind || 'Generator';
+      if (/after.?effects/.test(kind)) {
+        frameleaf.closedEngine = { kind: 'after-effects', name: genName };
+      } else if (/fusion/.test(kind)) {
+        frameleaf.closedEngine = { kind: 'fusion', name: genName };
+      } else if (/motion/.test(kind)) {
+        frameleaf.closedEngine = { kind: 'motion', name: genName };
+      }
+    }
   }
   const cdl = cdlFromMetadata(clip.metadata);
   if (cdl) {

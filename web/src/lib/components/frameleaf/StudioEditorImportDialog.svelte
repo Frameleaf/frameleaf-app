@@ -25,9 +25,11 @@
     sumEditorImportMedia,
     type EditorImportSource,
   } from '$lib/frameleaf/studio/editor-import';
+  import { getAssetMediaUrl } from '$lib/utils';
   import { getByteUnitString } from '$lib/utils/byte-units';
   import { fileUploadHandler } from '$lib/utils/file-uploader';
   import {
+    AssetMediaSize,
     createStudioEditorImport,
     getStudioEditorImport,
     isHttpError,
@@ -127,6 +129,7 @@
   const counts = $derived(sumEditorImportCounts(picked));
   const checkGroups = $derived(groupEditorImportNotes(picked.flatMap((timeline) => timeline.notes)));
   const reportGroups = $derived(groupEditorImportNotes(builds.flatMap((build) => build.notes)));
+  const standIns = $derived(builds.flatMap((build) => build.standIns ?? []));
   const albumName = $derived(
     picked[0]
       ? app
@@ -758,6 +761,36 @@
           {@render groups(reportGroups.differently)}
           <h3>{tr('frameleaf_studio_editor_import_couldnt')}</h3>
           {@render groups(reportGroups.cant)}
+          {#if standIns.length > 0}
+            <h3>{tr('frameleaf_studio_editor_import_stand_ins_title')}</h3>
+            <div class="stand-ins">
+              <strong>
+                {tr('frameleaf_studio_editor_import_stand_ins_heading')}
+                <small>· {standIns.length}</small>
+              </strong>
+              <small class="muted">{tr('frameleaf_studio_editor_import_stand_ins_detail')}</small>
+              <ul class="rows">
+                {#each standIns as item, index (index)}
+                  <li>
+                    <span class="thumb" aria-hidden="true">
+                      <img
+                        class="stand-in-thumb"
+                        src={getAssetMediaUrl({ id: item.assetId, size: AssetMediaSize.Thumbnail })}
+                        alt=""
+                        loading="lazy"
+                      />
+                    </span>
+                    <span class="row-text">
+                      <strong>
+                        {item.clip} <small class="muted">· {editorImportClock(item.atSeconds)}</small>
+                      </strong>
+                      <small>{item.what}</small>
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
         </section>
       </div>
       <p class="muted small">{tr('frameleaf_studio_editor_import_report_footer')}</p>
@@ -1035,8 +1068,18 @@
     place-items: center;
     width: 40px;
     height: 40px;
+    overflow: hidden;
     border-radius: var(--fl-radius-control);
     background: var(--fl-raised);
+  }
+  .stand-in-thumb {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .stand-ins {
+    display: grid;
+    gap: var(--fl-space-2);
   }
   .sure {
     color: var(--fl-muted);

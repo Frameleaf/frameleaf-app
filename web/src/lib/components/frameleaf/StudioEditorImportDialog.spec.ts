@@ -69,4 +69,56 @@ describe('importing a project from another editor', () => {
     expect(screen.getByText('frameleaf_studio_editor_import_pick_intro')).toBeInTheDocument();
     expect(screen.queryByText('frameleaf_studio_editor_import_projects')).toBeNull();
   });
+
+  it('lists stand-ins with thumbnails on the report step (FL-2044)', async () => {
+    sdkMock.getStudioEditorImport
+      .mockResolvedValueOnce(checked('Summer in the Rockies') as never)
+      .mockResolvedValueOnce({
+        id: 'build',
+        status: 'completed',
+        stage: 'build',
+        step: 'done',
+        progress: 100,
+        error: null,
+        check: null,
+        build: {
+          projectId: '0195e2a0-0000-7000-8000-000000000010',
+          name: 'Summer in the Rockies',
+          source: 'premiere',
+          fileName: 'Rockies.prproj',
+          timeline: 0,
+          notes: [
+            {
+              code: 'stand-in',
+              clip: 'Intro logo',
+              what: 'After Effects composition',
+              became: 'The matching part of your movie stands in for it; the original clip is underneath, switched off',
+              atSeconds: 41,
+            },
+          ],
+          notices: [],
+          media: { found: 1, matched: 0, added: 1, placeholders: 0, total: 1 },
+          standIns: [
+            {
+              clip: 'Intro logo',
+              what: 'After Effects composition',
+              kind: 'after-effects',
+              atSeconds: 41,
+              assetId: '0195e2a0-0000-4000-8000-000000000901',
+            },
+          ],
+        },
+      } as never);
+    sdkMock.startStudioEditorImport.mockResolvedValue({
+      jobs: [{ id: 'build', timeline: 0, status: 'queued' }],
+    } as never);
+
+    render(StudioEditorImportDialog, { open: true, onBundle: vi.fn(), onOpenProject: vi.fn() });
+    await chooseProject('Rockies.prproj');
+    await fireEvent.click(await screen.findByRole('button', { name: 'continue' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'frameleaf_studio_editor_import_start' }));
+    expect(await screen.findByText('frameleaf_studio_editor_import_stand_ins_title')).toBeInTheDocument();
+    expect(screen.getByText('Intro logo')).toBeInTheDocument();
+    expect(screen.getByText('After Effects composition')).toBeInTheDocument();
+  });
 });

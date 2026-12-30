@@ -30,6 +30,7 @@ import {
 } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MediaOperation, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
+import { MediaRepository } from 'src/repositories/media.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { StudioEditorImportRepository } from 'src/repositories/studio-editor-import.repository.js';
 import {
@@ -47,7 +48,14 @@ import { StudioProjectImportService, studioImportStagePath } from 'src/services/
 import { ZipByteSource, ZipEntry, digestZipEntry } from 'src/utils/studio-bundle.js';
 import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
 import { studioBundledFontFamilies } from 'src/utils/studio-fonts.js';
-import { InterchangeLoss, InterchangeMedia, mapInterchangeTimeline } from 'src/utils/studio-interchange/map.js';
+import {
+  InterchangeLoss,
+  InterchangeMedia,
+  InterchangeStandInCandidate,
+  InterchangeStandInPlacement,
+  applyInterchangeStandIns,
+  mapInterchangeTimeline,
+} from 'src/utils/studio-interchange/map.js';
 import {
   InterchangeCandidate,
   InterchangeMatch,
@@ -85,6 +93,8 @@ const MAX_SIDECAR_BYTES = 64 * 1024 * 1024;
 /** Carried videos compared by their pictures in one check, and the largest one compared. */
 const MAX_PICTURE_MATCHES = 20;
 const MAX_PICTURE_MATCH_BYTES = 4 * 1024 ** 3;
+/** FL-2044: maximum stand-in clips cut from one uploaded movie in a single timeline build. */
+const MAX_STAND_INS = 50;
 /** Scratch space for those comparisons, in the owner's own exports folder. */
 const WORK_FOLDER = '.studio-editor-import-work';
 /** Renew the claim this often while a carried clip is copied and compared (the lease is 120 s). */
@@ -204,6 +214,7 @@ export class StudioEditorImportService {
     private storage: StorageRepository,
     private media: StudioMediaService,
     private projectImports: StudioProjectImportService,
+    private mediaRepo: MediaRepository,
   ) {
     this.logger.setContext(StudioEditorImportService.name);
   }
@@ -941,10 +952,30 @@ export class StudioEditorImportService {
       }
 
       await step(PROGRESS.building);
-      const { graph, losses } = mapInterchangeTimeline(
+      const { graph, losses, standInCandidates } = mapInterchangeTimeline(
         timeline,
         this.mapOptions(project, `editor-import:${operation.id}`, (reference) => facts.get(reference.key) ?? null),
       );
+      const fps = graph.metadata.fps;
+      const placements =
+        snapshot.movieUploadId && standInCandidates.length > 0
+          ? await this.keepingClaim(
+              () => step(PROGRESS.building),
+              () =>
+                this.createStandIns(
+                  auth,
+                  operation.id,
+                  snapshot.movieUploadId!,
+                  fps,
+                  standInCandidates,
+                  added,
+                  () => step(PROGRESS.building),
+                ),
+            )
+          : [];
+      if (placements.length > 0) {
+        applyInterchangeStandIns(graph, losses, placements, `editor-import:${operation.id}`);
+      }
       const envelope = {
         schemaVersion: STUDIO_ENVELOPE_SCHEMA_VERSION,
         engine: STUDIO_ENGINE,
@@ -985,7 +1016,13 @@ export class StudioEditorImportService {
           this.logger.warn(`Editor import ${operation.id}: the album could not be made: ${error}`);
         });
       }
-      const fps = graph.metadata.fps;
+      const standIns = placements.map(({ candidate, assetId }) => ({
+        clip: candidate.clip,
+        what: candidate.what,
+        kind: candidate.kind,
+        atSeconds: Math.round((candidate.from / fps) * 1000) / 1000,
+        assetId,
+      }));
       const build: StudioEditorImportBuild = {
         projectId: saved.id,
         name,
@@ -995,9 +1032,117 @@ export class StudioEditorImportService {
         notes: notesOf(losses, fps),
         notices: project.notices ?? [],
         media: counts,
+        ...(standIns.length > 0 && { standIns }),
       };
       return StudioEditorImportBuildSchema.parse(build) as unknown as Record<string, unknown>;
     });
+  }
+
+  /**
+   * FL-2044: for each closed-engine clip, cut the matching stretch from the uploaded movie of the
+   * original, keep it as a library item of the owner's, and return the placements to layer over the
+   * timeline. Best effort: a missing/unreadable movie or a failed clip never fails the import.
+   */
+  private async createStandIns(
+    auth: AuthDto,
+    operationId: string,
+    movieUploadId: string,
+    fps: number,
+    candidates: readonly InterchangeStandInCandidate[],
+    added: string[],
+    heartbeat: () => Promise<void>,
+  ): Promise<InterchangeStandInPlacement[]> {
+    const movie = await this.getImportUpload(auth.user.id, movieUploadId, 'movie').catch(() => null);
+    if (!movie) {
+      return [];
+    }
+    let movieDuration = 0;
+    let movieWidth = 0;
+    let movieHeight = 0;
+    let movieFps = fps;
+    let hasAudio = false;
+    try {
+      const probed = await this.mediaRepo.probe(movie.path);
+      const video = probed.videoStreams[0];
+      if (!video) {
+        return [];
+      }
+      movieDuration = Number(probed.format.duration) || 0;
+      movieWidth = video.width || 0;
+      movieHeight = video.height || 0;
+      movieFps = video.frameRate || fps;
+      hasAudio = probed.audioStreams.length > 0;
+    } catch (error) {
+      this.logger.warn(`Editor import ${operationId}: movie could not be probed for stand-ins: ${error}`);
+      return [];
+    }
+
+    const placements: InterchangeStandInPlacement[] = [];
+    for (const candidate of candidates.slice(0, MAX_STAND_INS)) {
+      const startSeconds = candidate.from / fps;
+      const durationSeconds = candidate.durationInFrames / fps;
+      if (durationSeconds <= 0 || (movieDuration > 0 && startSeconds >= movieDuration)) {
+        continue;
+      }
+      const cutDuration = movieDuration > 0 ? Math.min(durationSeconds, movieDuration - startSeconds) : durationSeconds;
+      const destination = StorageCore.getNestedPath(StorageFolder.Upload, auth.user.id, `${randomUUID()}.mp4`);
+      try {
+        await heartbeat();
+        this.storage.mkdirSync(StorageCore.getNestedFolder(StorageFolder.Upload, auth.user.id, destination));
+        await this.mediaRepo.extractVideoSegment(movie.path, destination, startSeconds, cutDuration);
+        const stats = await this.storage.stat(destination);
+        const bytes = stats.size;
+        const { quotaSizeInBytes, quotaUsageInBytes } = auth.user;
+        if (
+          quotaSizeInBytes !== null &&
+          quotaSizeInBytes !== undefined &&
+          quotaUsageInBytes + bytes > quotaSizeInBytes
+        ) {
+          await this.storage.unlink(destination).catch(() => {});
+          this.logger.warn(`Editor import ${operationId}: stand-in for ${candidate.clip} would go over storage limit`);
+          continue;
+        }
+        const sha256 = createHash('sha256');
+        const sha1 = createHash('sha1');
+        for await (const chunk of createReadStream(destination)) {
+          sha256.update(chunk as Buffer);
+          sha1.update(chunk as Buffer);
+        }
+        const cleanName = candidate.clip.replaceAll(/[/\\:*?"<>|]/g, '_').slice(0, 120) || 'Clip';
+        const fileName = `${cleanName} (stand-in).mp4`;
+        const now = new Date();
+        const response = await this.assetMedia.uploadAsset(
+          auth,
+          { filename: fileName, fileCreatedAt: now, fileModifiedAt: now },
+          {
+            uuid: randomUUID(),
+            checksum: sha256.digest(),
+            legacyChecksum: sha1.digest(),
+            originalPath: destination,
+            originalName: fileName,
+            size: bytes,
+          },
+        );
+        if (response.status === AssetMediaStatus.CREATED) {
+          auth.user.quotaUsageInBytes += bytes;
+        }
+        added.push(response.id);
+        placements.push({
+          candidate,
+          assetId: response.id,
+          width: movieWidth,
+          height: movieHeight,
+          fps: movieFps,
+          frameCount: null,
+          durationSeconds: cutDuration,
+          hasAudio,
+        });
+      } catch (error) {
+        await this.storage.unlink(destination).catch(() => {});
+        this.logger.warn(`Editor import ${operationId}: stand-in for ${candidate.clip} could not be created: ${error}`);
+      }
+    }
+    return placements;
   }
 
   /**

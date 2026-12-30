@@ -129,6 +129,19 @@ export const StudioEditorImportCheckSchema = z
   .meta({ id: 'StudioEditorImportCheckDto' });
 export type StudioEditorImportCheck = z.infer<typeof StudioEditorImportCheckSchema>;
 
+const StandInSchema = z
+  .object({
+    clip: z.string().describe('The clip’s name'),
+    what: z.string().describe('What only the other editor can draw, e.g. After Effects composition or plug-in name'),
+    kind: z
+      .enum(['after-effects', 'fusion', 'motion', 'plugin'])
+      .describe('Which closed engine drew the original clip')
+      .meta({ id: 'StudioEditorImportStandInKind' }),
+    atSeconds: z.number().min(0).meta({ format: 'double' }).describe('Where it starts on the timeline'),
+    assetId: z.uuid().describe('The library item holding the cut-out stretch of the movie'),
+  })
+  .meta({ id: 'StudioEditorImportStandIn' });
+
 export const StudioEditorImportBuildSchema = z
   .object({
     projectId: z.uuidv7(),
@@ -147,6 +160,10 @@ export const StudioEditorImportBuildSchema = z
         total: z.int().min(0),
       })
       .meta({ id: 'StudioEditorImportMediaTotals' }),
+    standIns: z
+      .array(StandInSchema)
+      .optional()
+      .describe('With a movie of the original: stretches of the movie standing in for clips only the other editor can draw'),
   })
   .meta({ id: 'StudioEditorImportBuildDto' });
 export type StudioEditorImportBuild = z.infer<typeof StudioEditorImportBuildSchema>;

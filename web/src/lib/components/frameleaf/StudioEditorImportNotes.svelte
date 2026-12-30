@@ -85,7 +85,11 @@
           </button>
           <span>
             <strong>{note.clip}</strong>
-            <small>{$t(`${editorImportNoteKey(note.code)}_reason` as Translations)}</small>
+            <small>
+              {$t(`${editorImportNoteKey(note.code)}_reason` as Translations, {
+                values: note.code === 'stand-in' ? { what: note.what } : undefined,
+              })}
+            </small>
           </span>
         </li>
       {/each}

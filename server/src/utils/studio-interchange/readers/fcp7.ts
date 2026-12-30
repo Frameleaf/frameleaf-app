@@ -78,6 +78,10 @@ const BUILT_IN = new Set([
   'pan',
 ]);
 
+const FCP7_PLUGIN = /fxplug|ofx|boris|red\s*giant|sapphire|^(?:com|net|org)\./i;
+const FCP7_AFTER_EFFECTS = /\.aepx?$/i;
+const FCP7_MOTION = /\.mo(?:tn|ti|ef|tr)$/i;
+
 const adjustmentsOf = (context: Context, clip: XmlNode, sound: boolean): ClipFrameleaf => {
   const frameleaf: ClipFrameleaf = {};
   const scale = Number(childText(parameter(clip, 'basic', 'scale'), 'value'));
@@ -124,9 +128,21 @@ const adjustmentsOf = (context: Context, clip: XmlNode, sound: boolean): ClipFra
           (childText(effect, 'effectid') ?? childText(effect, 'name') ?? '').toLowerCase().replaceAll(/\s/g, ''),
         ),
     )
-    .map((effect) => ({ name: childText(effect, 'name') ?? childText(effect, 'effectid') ?? 'An effect' }));
+    .map((effect) => {
+      const effectId = childText(effect, 'effectid') ?? '';
+      const category = childText(effect, 'effectcategory') ?? '';
+      const fromPlugin = FCP7_PLUGIN.test(effectId) || FCP7_PLUGIN.test(category);
+      return {
+        name: childText(effect, 'name') ?? (effectId || 'An effect'),
+        ...(fromPlugin && { fromPlugin: true }),
+      };
+    });
   if (effects.length > 0) {
     frameleaf.effects = effects;
+    const plugin = effects.find((effect) => effect.fromPlugin);
+    if (plugin) {
+      frameleaf.closedEngine = { kind: 'plugin', name: plugin.name };
+    }
   }
   return frameleaf;
 };
@@ -246,6 +262,8 @@ const readTrack = (
           'value',
         ),
       );
+      const effectId = childText(effect, 'effectid') ?? '';
+      const isMotion = FCP7_MOTION.test(effectId) || FCP7_MOTION.test(effectName);
       clip = {
         type: 'clip',
         name: clipName,
@@ -253,13 +271,16 @@ const readTrack = (
         mediaReference: words
           ? { kind: 'generator', generator: 'title', name: effectName }
           : { kind: 'generator', generator: 'other', name: effectName },
-        ...(words && {
+        ...((words || isMotion) && {
           frameleaf: {
-            title: {
-              text: childText(words, 'value') ?? clipName,
-              ...(childText(font, 'value') && { font: childText(font, 'value') }),
-              ...(size > 0 && { size: Math.round((size * context.canvasHeight) / 480) }),
-            },
+            ...(words && {
+              title: {
+                text: childText(words, 'value') ?? clipName,
+                ...(childText(font, 'value') && { font: childText(font, 'value') }),
+                ...(size > 0 && { size: Math.round((size * context.canvasHeight) / 480) }),
+              },
+            }),
+            ...(isMotion && { closedEngine: { kind: 'motion', name: effectName } }),
           },
         }),
       };
@@ -275,10 +296,18 @@ const readTrack = (
         sourceRange: timeRange((numberOf(item, 'in') ?? 0) / nestedFps, duration, context.fps),
       };
     } else {
-      const reference = mediaReferenceOf(context, child(item, 'file'), clipName);
+      const rawReference = mediaReferenceOf(context, child(item, 'file'), clipName);
+      const isAfterEffects =
+        rawReference.kind === 'external' && FCP7_AFTER_EFFECTS.test(rawReference.key);
+      const reference: MediaReference = isAfterEffects
+        ? { kind: 'generator', generator: 'other', name: clipName }
+        : rawReference;
       const rate = rateOf(item);
       const sourceFps = rate ? rate.num / rate.den : context.fps;
       const frameleaf = adjustmentsOf(context, item, kind === 'audio');
+      if (isAfterEffects) {
+        frameleaf.closedEngine = { kind: 'after-effects', name: clipName };
+      }
       const markers = markersOf(item, 0, sourceFps);
       clip = {
         type: 'clip',

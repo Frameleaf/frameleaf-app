@@ -173,6 +173,7 @@ const markersOf = (node: XmlNode, mediaStart: number, rate: number): Marker[] =>
     });
 
 const PLUGIN_UID = /^(?:[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}|com\.|net\.|org\.)/i;
+const MOTION_TEMPLATE = /\.mo(?:tn|ti|ef|tr)(?:$|[?#])|Motion Templates/i;
 
 /** Picture move, opacity, level, fades and effects of a clip. */
 const adjustmentsOf = (context: Context, node: XmlNode): ClipFrameleaf => {
@@ -224,6 +225,10 @@ const adjustmentsOf = (context: Context, node: XmlNode): ClipFrameleaf => {
     });
   if (effects.length > 0) {
     frameleaf.effects = effects;
+    const plugin = effects.find((effect) => effect.fromPlugin);
+    if (plugin) {
+      frameleaf.closedEngine = { kind: 'plugin', name: plugin.name };
+    }
   }
   return frameleaf;
 };
@@ -283,13 +288,18 @@ const assetClip = (
 ): { item: Clip; kind: Track['kind'] } | null => {
   const asset = context.resources.get(media.attributes.ref ?? '');
   if (asset?.name === 'effect') {
+    const effectName = asset.attributes.name || 'Generator';
+    const isMotion = MOTION_TEMPLATE.test(asset.attributes.src ?? '') || MOTION_TEMPLATE.test(asset.attributes.uid ?? '');
+    const isPlugin = !isMotion && PLUGIN_UID.test(asset.attributes.uid ?? '');
     return {
       kind: 'video',
       item: {
         type: 'clip',
-        name: node.attributes.name || asset.attributes.name || 'Generator',
+        name: node.attributes.name || effectName,
         sourceRange: timeRange(0, window.duration, context.rate),
-        mediaReference: { kind: 'generator', generator: 'other', name: asset.attributes.name || 'Generator' },
+        mediaReference: { kind: 'generator', generator: 'other', name: effectName },
+        ...(isMotion && { frameleaf: { closedEngine: { kind: 'motion', name: effectName } } }),
+        ...(isPlugin && { frameleaf: { closedEngine: { kind: 'plugin', name: effectName } } }),
       },
     };
   }
@@ -394,6 +404,12 @@ const readItem = (context: Context, original: XmlNode, toTimeline: (time: number
     case 'title': {
       const effect = context.resources.get(node.attributes.ref ?? '');
       const frameleaf: ClipFrameleaf = { title: titleOf(context, node), ...adjustmentsOf(context, node) };
+      if (
+        effect &&
+        (MOTION_TEMPLATE.test(effect.attributes.src ?? '') || MOTION_TEMPLATE.test(effect.attributes.uid ?? ''))
+      ) {
+        frameleaf.closedEngine = { kind: 'motion', name: effect.attributes.name || node.attributes.name || 'Title' };
+      }
       placed = {
         kind: 'video',
         item: {

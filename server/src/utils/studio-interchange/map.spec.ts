@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { InterchangeMapOptions, InterchangeMedia, mapInterchangeTimeline } from 'src/utils/studio-interchange/map.js';
+import {
+  InterchangeMapOptions,
+  InterchangeMedia,
+  applyInterchangeStandIns,
+  mapInterchangeTimeline,
+} from 'src/utils/studio-interchange/map.js';
 import { Clip, RationalTime, Timeline, Track, TrackChild } from 'src/utils/studio-interchange/model.js';
 
 const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -385,5 +390,62 @@ describe('mapInterchangeTimeline', () => {
 
   it('gives the same graph for the same file', () => {
     expect(mapInterchangeTimeline(full(), options)).toEqual(mapInterchangeTimeline(full(), options));
+  });
+
+  it('marks closed-engine clips and layers stand-ins over switched-off originals (FL-2044)', async () => {
+    const pluginClip: Clip = {
+      ...media(lake, 0, 3),
+      name: 'Light leak',
+      frameleaf: { effects: [{ name: 'Boris FX', fromPlugin: true }] },
+    };
+    const aeClip: Clip = {
+      type: 'clip',
+      name: 'Intro logo',
+      sourceRange: range(0, 2),
+      mediaReference: { kind: 'generator', generator: 'other', name: 'Intro logo' },
+      frameleaf: { closedEngine: { kind: 'after-effects', name: 'Intro logo' } },
+    };
+    const { graph, losses, standInCandidates } = mapInterchangeTimeline(
+      timeline([{ kind: 'video', name: 'V1', children: [pluginClip, aeClip] }]),
+      options,
+    );
+    expect(losses.map((loss) => ({ code: loss.code, clip: loss.clip, what: loss.what }))).toEqual([
+      { code: 'closed-engine', clip: 'Lake morning.mov', what: 'Boris FX plug-in' },
+      { code: 'closed-engine', clip: 'Intro logo', what: 'After Effects composition' },
+    ]);
+    expect(standInCandidates).toHaveLength(2);
+    expect(standInCandidates[0].originalItemId).toBeTruthy();
+    expect(standInCandidates[1].originalItemId).toBeNull();
+
+    applyInterchangeStandIns(
+      graph,
+      losses,
+      standInCandidates.map((candidate, index) => ({
+        candidate,
+        assetId: `0198a1c2-0000-7000-8000-00000000090${index}`,
+        width: 1920,
+        height: 1080,
+        fps: 25,
+        frameCount: candidate.durationInFrames,
+        durationSeconds: candidate.durationInFrames / 25,
+        hasAudio: false,
+      })),
+      'test-stand-ins',
+    );
+
+    const { validate } = await loadProtocol();
+    expect(validate(schema, graph)).toEqual([]);
+    // Stand-ins track is placed above the original video track (order 0).
+    expect(graph.timeline.tracks[0]).toMatchObject({ name: 'Stand-ins', kind: 'video', order: 0 });
+    expect(graph.timeline.tracks[1]).toMatchObject({ name: 'V1', kind: 'video', order: 1 });
+    // Original clip underneath is switched off (opacity 0 and muted).
+    const original = graph.timeline.items.find((item) => item.id === standInCandidates[0].originalItemId);
+    expect(original).toMatchObject({
+      muted: true,
+      embeddedAudioMuted: true,
+      transform: expect.objectContaining({ opacity: 0 }),
+    });
+    // Both closed-engine losses became stand-in notes.
+    expect(losses.map((loss) => loss.code)).toEqual(['stand-in', 'stand-in']);
   });
 });

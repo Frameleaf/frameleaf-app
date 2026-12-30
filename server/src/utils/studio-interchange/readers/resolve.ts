@@ -115,6 +115,19 @@ const trackOf = (context: Context, track: XmlNode, kind: Track['kind'], index: n
       const name = childText(item, 'Name') ?? (path ? fileNameOf(path) : 'Clip');
       const sourceRate = resolveDouble(childText(item, 'MediaFrameRate'));
       const blobs = !!childText(item, 'EffectFiltersBA');
+      const isFusion =
+        item.name === 'Sm2TiFusionClip' ||
+        !!child(item, 'FusionCompList') ||
+        !!childText(item, 'FusionComp') ||
+        descendants(item, 'Sm2FusionComp').length > 0 ||
+        (!path && /fusion/i.test(name));
+      const frameleaf: Clip['frameleaf'] =
+        isFusion || blobs
+          ? {
+              ...(blobs && { effects: [{ name: 'Volume, fades or effects set in Resolve' }] }),
+              ...(isFusion && { closedEngine: { kind: 'fusion', name } }),
+            }
+          : undefined;
       const clip: Clip = {
         type: 'clip',
         name,
@@ -130,10 +143,10 @@ const trackOf = (context: Context, track: XmlNode, kind: Track['kind'], index: n
               name: fileNameOf(path),
               ...(kindFromName(path) && { facts: { kind: kindFromName(path) } }),
             }
-          : item.name === 'Sm2TiVideoClip'
+          : item.name === 'Sm2TiVideoClip' || isFusion
             ? { kind: 'generator', generator: 'other', name }
             : { kind: 'missing', name },
-        ...(blobs && { frameleaf: { effects: [{ name: 'Volume, fades or effects set in Resolve' }] } }),
+        ...(frameleaf && { frameleaf }),
       };
       placed.push({ start, duration, item: clip });
     }

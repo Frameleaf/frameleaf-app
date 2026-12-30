@@ -896,6 +896,54 @@ export class MediaRepository implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /**
+   * FL-2044: cut a frame-accurate stretch from an uploaded movie of the original so it can stand in
+   * for a clip only the other editor's closed engine can draw.
+   */
+  async extractVideoSegment(
+    input: string,
+    output: string,
+    startSeconds: number,
+    durationSeconds: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await runBoundedMediaProcess({
+      command: 'ffmpeg',
+      args: [
+        '-hide_banner',
+        '-v',
+        'error',
+        '-nostdin',
+        '-protocol_whitelist',
+        FFMPEG_PROTOCOL_WHITELIST,
+        '-ss',
+        Math.max(0, startSeconds).toFixed(6),
+        '-i',
+        input,
+        '-t',
+        Math.max(0.04, durationSeconds).toFixed(6),
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '18',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-movflags',
+        '+faststart',
+        '-y',
+        output,
+      ],
+      signal: signal ?? executionSignal(),
+      deadlineMs: 120_000,
+      stderrTailChars: 4096,
+      exitErrorMessage: (_code, stderr) => `ffmpeg could not cut stand-in clip: ${stderr}`,
+    });
+  }
+
   async probeEmbeddedSubtitles(input: string) {
     const data = await probeFfprobeData(input, ['-select_streams', 's']);
     const streams = data.streams.map((stream) => ({

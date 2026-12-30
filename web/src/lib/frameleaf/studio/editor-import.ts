@@ -79,7 +79,7 @@ export const chooseEditorImportFiles = (files: readonly File[]): EditorImportCho
 };
 
 /** Notes Studio cannot carry at all; everything else came over differently. */
-const CANT_CODES = new Set(['media-missing', 'effect-dropped', 'generator-dropped', 'transition-dropped']);
+const CANT_CODES = new Set(['media-missing', 'effect-dropped', 'generator-dropped', 'transition-dropped', 'closed-engine']);
 const NOTE_CODES = new Set([
   'frame-rate',
   'media-missing',
@@ -94,6 +94,8 @@ const NOTE_CODES = new Set([
   'font-missing',
   'effect-dropped',
   'generator-dropped',
+  'closed-engine',
+  'stand-in',
   'marker-range',
   'grade-approximated',
 ]);
@@ -127,6 +129,10 @@ export type EditorImportNoteGroup = { code: string; names: string[] };
 export const groupEditorImportNotes = (notes: readonly EditorImportNote[]) => {
   const groups = new Map<string, Set<string>>();
   for (const note of [...notes].sort((a, b) => a.atSeconds - b.atSeconds)) {
+    if (note.code === 'stand-in') {
+      // Stand-ins have their own report section (FL-2044).
+      continue;
+    }
     const names = groups.get(note.code) ?? new Set<string>();
     names.add(note.clip);
     groups.set(note.code, names);

@@ -61,6 +61,7 @@ export function newMediaRepositoryMock(): Mocked<RepositoryInterface<MediaReposi
 
     // Video probing & transcoding
     probe: vi.fn(),
+    extractVideoSegment: vi.fn(),
     probeEmbeddedSubtitles: vi.fn(),
     inspectPlaybackCopy: vi.fn(),
     probeHdrMastering: vi.fn().mockResolvedValue([]),
