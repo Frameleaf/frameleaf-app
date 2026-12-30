@@ -7,7 +7,7 @@ export function selectScreenshotArea(
     const host = document.createElement('div');
     host.id = id;
     host.style.cssText =
-      'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;display:block!important;';
+      'all:initial!important;direction:ltr!important;position:fixed!important;inset:0!important;z-index:2147483647!important;display:block!important;';
     const shadow = host.attachShadow({ mode: 'closed' });
     const layer = document.createElement('div');
     layer.setAttribute('role', 'dialog');
@@ -15,7 +15,7 @@ export function selectScreenshotArea(
     layer.setAttribute('aria-label', 'Select screenshot area');
     layer.tabIndex = 0;
     layer.style.cssText =
-      'position:fixed;inset:0;background:rgba(0,0,0,.16);cursor:crosshair;touch-action:none;user-select:none;outline:none;color:#fff;font:16px system-ui;';
+      'position:fixed;inset:0;background:rgba(0,0,0,.16);cursor:crosshair;touch-action:none;user-select:none;outline:none;color:#f2efea;font:15px/1.4 system-ui,sans-serif;';
     const help = document.createElement('p');
     help.id = id + '-instructions';
     layer.setAttribute('aria-describedby', help.id);
@@ -23,10 +23,10 @@ export function selectScreenshotArea(
     help.textContent =
       'Drag an area. Or use arrows to position, Enter to mark each corner. Shift moves 10 pixels. Escape cancels.';
     help.style.cssText =
-      'position:absolute;top:12px;left:12px;right:12px;margin:0;padding:12px;background:#101416;border-radius:8px;pointer-events:none;';
+      'position:absolute;top:12px;left:12px;right:12px;margin:0;padding:12px 16px;background:#111a20;border-radius:14px 14px 14px 5px;pointer-events:none;';
     const box = document.createElement('div');
     box.style.cssText =
-      'position:absolute;border:2px solid #18d078;box-sizing:border-box;pointer-events:none;';
+      'position:absolute;border:2px solid #48b888;box-sizing:border-box;pointer-events:none;';
     const cursor = document.createElement('div');
     cursor.style.cssText =
       'position:absolute;width:8px;height:8px;border:2px solid white;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;';

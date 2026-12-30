@@ -27,6 +27,16 @@ export default defineConfig({
         });
         this.emitFile({
           type: 'asset',
+          fileName: 'licenses/InstrumentSans.txt',
+          source: readFileSync(
+            resolve(
+              import.meta.dirname,
+              '../../web/src/lib/assets/fonts/InstrumentSans/LICENSE',
+            ),
+          ),
+        });
+        this.emitFile({
+          type: 'asset',
           fileName: 'licenses/AGPL.txt',
           source: readFileSync(resolve(import.meta.dirname, '../../LICENSE')),
         });
@@ -41,14 +51,9 @@ export default defineConfig({
           this.emitFile({
             type: 'asset',
             fileName: `icons/icon${size}.png`,
-            // the store's 128 icon is 96 px artwork with 16 px of transparent padding
+            // the 2.0 symbol; the store's 128 is 96 px artwork with 16 px of transparent padding
             source: readFileSync(
-              resolve(
-                import.meta.dirname,
-                size === 128
-                  ? 'icons/icon128.png'
-                  : `../../web/static/favicon-${size}.png`,
-              ),
+              resolve(import.meta.dirname, `icons/icon${size}.png`),
             ),
           });
       },
@@ -57,6 +62,8 @@ export default defineConfig({
   build: {
     target: 'chrome116',
     sourcemap: false,
+    // the extension's pages only load files of its own: a small font turned into data: is refused
+    assetsInlineLimit: 0,
     rolldownOptions: {
       input: {
         popup: resolve(import.meta.dirname, 'popup.html'),
@@ -70,5 +77,7 @@ export default defineConfig({
       },
     },
   },
+  // the unit tests mount components: they need Svelte's browser build
+  resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,
   test: { include: ['src/**/*.spec.ts'], maxWorkers: 1 },
 });

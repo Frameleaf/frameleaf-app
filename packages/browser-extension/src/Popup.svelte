@@ -8,7 +8,6 @@
   import QueuePanel from "./QueuePanel.svelte";
   import SettingsPanel from "./SettingsPanel.svelte";
   import SignedOut from "./SignedOut.svelte";
-  import type { IconName } from "./icons";
   import { pageChoice } from "./media-panel";
   import {
     activeTabAddress,
@@ -25,11 +24,11 @@
     SignInNotice,
   } from "./settings";
   type Tab = "images" | "page" | "screenshot" | "saving";
-  const tabs: { id: Tab; label: string; icon: IconName }[] = [
-    { id: "images", label: "Images", icon: "imageMultipleOutline" },
-    { id: "page", label: "Page", icon: "linkVariant" },
-    { id: "screenshot", label: "Screenshot", icon: "cropFree" },
-    { id: "saving", label: "Saving", icon: "trayFull" },
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "images", label: "Images" },
+    { id: "page", label: "Page" },
+    { id: "screenshot", label: "Screenshot" },
+    { id: "saving", label: "Saving" },
   ];
   let connection = $state<ConnectionStatus | null>(null);
   let loading = $state(true);
@@ -116,8 +115,7 @@
         .then(accept)
         .catch(() => {
           connection = null;
-          error =
-            "Could not read the connection. Open Settings to try again.";
+          error = "Could not read the connection. Open Settings to try again.";
         });
     });
     void activeTabAddress()
@@ -138,7 +136,8 @@
       })
       .then(loadSignIn)
       .finally(() => {
-        if (connection) allowLocalhost = connection.binding.origin.startsWith("http:");
+        if (connection)
+          allowLocalhost = connection.binding.origin.startsWith("http:");
         loading = false;
       });
     return () => {
@@ -166,6 +165,7 @@
   {#if view !== "settings"}
     <Header
       origin={connected && connection ? connection.binding.origin : null}
+      name={connection?.binding.userName}
       onSettings={connected && view === "main"
         ? () => (view = "settings")
         : connection
@@ -199,7 +199,7 @@
     <SignedOut {connection} />
   {:else if connection.status !== "connected"}
     <div class="sheet-body" hidden={!showWaiting}>
-      <h2>Waiting items</h2>
+      <h2>Waiting Items</h2>
       <QueuePanel bind:unfinished />
     </div>
     <div class="sheet-body center" hidden={showWaiting}>
@@ -240,7 +240,7 @@
     />
   {:else if notice?.kind === "welcome"}
     <div class="sheet-body center">
-      <Icon name="checkCircle" size={36} />
+      <span class="icon ok"><Icon name="checkCircle" size={36} /></span>
       <h2>You’re signed in</h2>
       <Account
         name={connection.binding.userName}
@@ -267,13 +267,14 @@
           aria-selected={tab === item.id}
           aria-controls={`panel-${item.id}`}
           tabindex={tab === item.id ? 0 : -1}
-          class:queue-tab={item.id === "saving"}
           onclick={() => (tab = item.id)}
           onkeydown={(event) => void tabKey(event, index)}
-          ><Icon name={item.icon} />{item.label}{#if item.id === "saving" && unfinished}<span
+          >{item.label}{#if item.id === "saving" && unfinished}<span
               class="count"
               ><span class="visually-hidden">, </span>{unfinished}<span
-                class="visually-hidden"> in progress</span
+                class="visually-hidden"
+              >
+                in progress</span
               ></span
             >{/if}</button
         >
@@ -290,17 +291,21 @@
       <p class="lead">
         Find the images on this page, then choose which ones to save.
       </p>
-      <button
-        class="primary wide"
-        type="button"
-        disabled={discovering}
-        onclick={() => void discover()}
-        >{discovering ? "Finding images…" : "Find images on this page"}</button
-      >
       <p class="hint">
         Nothing is read from the page until you choose. Icons and tracking
         pixels are left out.
       </p>
+      <div class="action-bar">
+        <button
+          class="primary"
+          type="button"
+          disabled={discovering}
+          onclick={() => void discover()}
+          >{discovering
+            ? "Finding images…"
+            : "Find images on this page"}</button
+        >
+      </div>
     </div>
     <div
       class="sheet-body"
@@ -314,7 +319,7 @@
           type="button"
           aria-pressed={pageHalf === "link"}
           onclick={() => (pageHalf = "link")}
-          ><Icon name="linkVariant" size={22} /><strong>Save the link</strong
+          ><Icon name="linkVariant" size={22} /><strong>Save the Link</strong
           ><small>Address, title and preview</small></button
         >
         <button
@@ -331,12 +336,14 @@
           Save this page as a link in Boards. You can check its title and
           address first. The page itself isn’t copied.
         </p>
-        <button
-          class="primary wide"
-          type="button"
-          disabled={discovering}
-          onclick={() => void discover("bookmark")}>Save this page</button
-        >
+        <div class="action-bar">
+          <button
+            class="primary"
+            type="button"
+            disabled={discovering}
+            onclick={() => void discover("bookmark")}>Save this page</button
+          >
+        </div>
       {:else}
         <!-- Leaving this half puts the panel away: a reply still on its way changes nothing. -->
         <MediaPanel
@@ -361,14 +368,14 @@
           disabled={discovering}
           onclick={() => void discover("visible")}
           ><Icon name="monitorScreenshot" size={22} /><strong
-            >What you can see</strong
+            >What You Can See</strong
           ><small>The visible part of the page</small></button
         >
         <button
           type="button"
           disabled={discovering}
           onclick={() => void discover("area")}
-          ><Icon name="selectDrag" size={22} /><strong>Select an area</strong
+          ><Icon name="selectDrag" size={22} /><strong>Select an Area</strong
           ><small>Drag, or use the arrow keys</small></button
         >
         <button
@@ -376,7 +383,7 @@
           disabled={discovering}
           onclick={() => void discover("whole")}
           ><Icon name="arrowExpandVertical" size={22} /><strong
-            >Whole page</strong
+            >Whole Page</strong
           ><small>Scrolls to the end for you</small></button
         >
       </div>

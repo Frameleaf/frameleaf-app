@@ -200,10 +200,10 @@ test('downloads a page’s media on the Library, lists what a page plays and kee
     await popup.getByRole('tab', { name: 'Page' }).click();
     // The switch: the link, or (for a site that is not a creator's) the media on the page
     await expect(
-      popup.getByRole('button', { name: /Save the link/ }),
+      popup.getByRole('button', { name: /Save the Link/ }),
     ).toHaveAttribute('aria-pressed', 'true');
     await expect(
-      popup.getByRole('button', { name: /Download its media/ }),
+      popup.getByRole('button', { name: /Download Its Media/ }),
     ).toHaveAttribute('aria-pressed', 'false');
     await expect(
       popup.getByRole('button', { name: 'Save this page', exact: true }),
@@ -316,11 +316,11 @@ test('downloads a page’s media on the Library, lists what a page plays and kee
       connection: { status: 'connected' },
     });
     await popup.getByRole('tab', { name: 'Page' }).click();
-    await popup.getByRole('button', { name: /Download its media/ }).click();
+    await popup.getByRole('button', { name: /Download Its Media/ }).click();
     await expect(
       popup.getByText('Your Library needs an update for this'),
     ).toBeVisible();
-    await popup.getByRole('button', { name: /Save the link/ }).click();
+    await popup.getByRole('button', { name: /Save the Link/ }).click();
     await expect(
       popup.getByRole('button', { name: 'Save this page', exact: true }),
     ).toBeEnabled();
