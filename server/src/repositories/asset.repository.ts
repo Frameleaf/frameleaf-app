@@ -102,6 +102,7 @@ import {
   type TimelineHighlightOptions,
   type TimelineOrderedPage,
   type TimelineOrderedSort,
+  addedTimeZoneExpr,
   buildTimelineAssetsQuery,
   buildTimelineHighlightsQuery,
   executeSortedTimeBucketLookup,
@@ -2239,7 +2240,7 @@ export class AssetRepository {
       const bucketDate = timelineBucketDateExpr(options);
       const added = options.dateType === TimeBucketDateType.Added || options.orderBy === AssetOrderBy.CreatedAt;
       const day = added
-        ? sql`(asset."createdAt" AT TIME ZONE 'UTC')::date`
+        ? sql`(asset."createdAt" AT TIME ZONE ${addedTimeZoneExpr(options)})::date`
         : sql`(asset."localDateTime" AT TIME ZONE 'UTC')::date`;
       const timestamp = added ? sql`asset."createdAt"` : sql`asset."fileCreatedAt"`;
       const direction = sql.raw(options.order === AssetOrder.Asc ? 'asc' : 'desc');
@@ -2642,7 +2643,7 @@ export class AssetRepository {
       .execute(async (tx) => {
         const added = options.dateType === TimeBucketDateType.Added || options.orderBy === AssetOrderBy.CreatedAt;
         const day = added
-          ? sql`(asset."createdAt" AT TIME ZONE 'UTC')::date`
+          ? sql`(asset."createdAt" AT TIME ZONE ${addedTimeZoneExpr(options)})::date`
           : sql`(asset."localDateTime" AT TIME ZONE 'UTC')::date`;
         const timestamp = added ? sql`asset."createdAt"` : sql`asset."fileCreatedAt"`;
         const bucketDate = timelineBucketDateExpr(options);

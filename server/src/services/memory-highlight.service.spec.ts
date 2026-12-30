@@ -693,4 +693,14 @@ describe(MemoryHighlightService.name, () => {
       expect(memories.deleteExport).toHaveBeenCalledWith(RUN, OWNER);
     });
   });
+
+  it('forwards the caller time zone to the Studio export so saved highlights get the local date (FL-2514)', async () => {
+    await sut.create(auth, memory, { timeZone: 'America/Edmonton' });
+    expect(studioExports.create).toHaveBeenCalledWith(
+      auth,
+      PROJECT,
+      expect.objectContaining({ timeZone: 'America/Edmonton' }),
+      { retainInProject: true },
+    );
+  });
 });

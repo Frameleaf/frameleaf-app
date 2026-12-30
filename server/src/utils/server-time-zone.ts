@@ -15,3 +15,9 @@ export const systemTimeZone = () => DateTime.local().zoneName ?? 'UTC';
 
 /** The zone the server's times are in: the one chosen, else the computer's own. */
 export const serverTimeZone = (server?: { timeZone?: string }) => server?.timeZone || systemTimeZone();
+
+/** Calendar date (`YYYY-MM-DD`) of `now` in an IANA time zone (UTC when unknown). */
+export const calendarDayInZone = (zone: string, now: Date = new Date()): string => {
+  const dt = DateTime.fromJSDate(now, { zone });
+  return (dt.isValid ? dt : DateTime.fromJSDate(now, { zone: 'UTC' })).toISODate()!;
+};

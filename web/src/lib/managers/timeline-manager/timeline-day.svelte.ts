@@ -48,6 +48,7 @@ export class TimelineDay {
     readonly day: number,
     readonly groupTitle: string,
     readonly dateType: TimeBucketDateType,
+    readonly timeZone?: string,
   ) {}
 
   get absoluteTimelineDayTop(): number {
@@ -77,7 +78,11 @@ export class TimelineDay {
 
   sortAssets(sortOrder: AssetOrder = AssetOrder.Desc): void {
     const ascending = sortOrder === AssetOrder.Asc;
-    this.viewerAssets.sort((a, b) => plainDateTimeCompare(ascending, a.asset.fileCreatedAt, b.asset.fileCreatedAt));
+    this.viewerAssets.sort((a, b) =>
+      this.dateType === TimeBucketDateType.Added
+        ? plainDateTimeCompare(ascending, a.asset.createdAt, b.asset.createdAt)
+        : plainDateTimeCompare(ascending, a.asset.fileCreatedAt, b.asset.fileCreatedAt),
+    );
   }
 
   getFirstAsset(): TimelineAsset | undefined {
@@ -123,14 +128,14 @@ export class TimelineDay {
         continue;
       }
 
-      const prevDate = { ...getOrderingDate(asset, this.dateType) };
-      const prevGroupDay = getTimelineGroupDay(asset, this.dateType);
+      const prevDate = { ...getOrderingDate(asset, this.dateType, this.timeZone) };
+      const prevGroupDay = getTimelineGroupDay(asset, this.dateType, this.timeZone);
       const outcome = callback(asset);
       let shouldRemove = Boolean(outcome?.remove);
 
       if (tracksDates) {
-        const nextDate = getOrderingDate(asset, this.dateType);
-        const nextGroupDay = getTimelineGroupDay(asset, this.dateType);
+        const nextDate = getOrderingDate(asset, this.dateType, this.timeZone);
+        const nextGroupDay = getTimelineGroupDay(asset, this.dateType, this.timeZone);
         if (
           prevDate.year !== nextDate.year ||
           prevDate.month !== nextDate.month ||

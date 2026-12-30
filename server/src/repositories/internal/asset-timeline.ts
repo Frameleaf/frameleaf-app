@@ -17,6 +17,7 @@ import {
 } from 'src/enum.js';
 import { albumFolderPredicate, albumVersionCount } from 'src/utils/album-folders.js';
 import { assetInAlbums, linkAlbumContentIds } from 'src/utils/album-subtree.js';
+import { isValidIanaTimeZone } from 'src/utils/icloud-schedule.js';
 import {
   anyUuid,
   asUuid,
@@ -93,6 +94,7 @@ export interface AssetBuilderOptions extends HiddenContentQueryOptions {
 
 export interface TimeBucketOptions extends AssetBuilderOptions {
   dateType?: TimeBucketDateType;
+  timeZone?: string;
   orderBy?: AssetOrderBy;
   order?: AssetOrder;
   withChildTags?: boolean;
@@ -256,9 +258,12 @@ const isBestPhotoOf = (eb: ExpressionBuilder<DB, 'asset'>, { ownerId, minScore }
     ),
   ]);
 
+export const addedTimeZoneExpr = (options: TimeBucketOptions) =>
+  options.timeZone && isValidIanaTimeZone(options.timeZone) ? sql`${options.timeZone}` : sql`'UTC'`;
+
 export const timelineBucketDateExpr = (options: TimeBucketOptions, size: 'MONTH' | 'YEAR' = 'MONTH') =>
   options.dateType === TimeBucketDateType.Added || options.orderBy === AssetOrderBy.CreatedAt
-    ? sql<Date>`date_trunc(${sql.lit(size)}, asset."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`
+    ? sql<Date>`date_trunc(${sql.lit(size)}, asset."createdAt" AT TIME ZONE ${addedTimeZoneExpr(options)}) AT TIME ZONE 'UTC'`
     : sql<Date>`date_trunc(${sql.lit(size)}, "localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`;
 
 // ============================================================================
@@ -456,9 +461,7 @@ export const executeTimelineAssetColumns = (
   const calendarOrder = calendarPage?.before ? (order === 'asc' ? 'desc' : 'asc') : order;
   const withPlaces = !auth.sharedLink || auth.sharedLink.showExif;
   const useAddedDate = options.dateType === TimeBucketDateType.Added || options.orderBy === AssetOrderBy.CreatedAt;
-  const timeBucketDate = useAddedDate
-    ? sql`date_trunc(${sql.lit('MONTH')}, asset."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`
-    : truncatedDate();
+  const timeBucketDate = useAddedDate ? timelineBucketDateExpr(options) : truncatedDate();
   const timelineDate = useAddedDate
     ? sql`asset."createdAt" at time zone 'utc'`
     : sql`asset."fileCreatedAt" at time zone 'utc'`;
@@ -466,7 +469,7 @@ export const executeTimelineAssetColumns = (
     ? sql`0::real`
     : sql`extract(epoch from (asset."localDateTime" AT TIME ZONE 'UTC' - asset."fileCreatedAt" at time zone 'UTC'))::real / 3600`;
   const orderDate = useAddedDate
-    ? sql`(asset."createdAt" AT TIME ZONE 'UTC')::date`
+    ? sql`(asset."createdAt" AT TIME ZONE ${addedTimeZoneExpr(options)})::date`
     : sql`(asset."localDateTime" AT TIME ZONE 'UTC')::date`;
   const orderTimestamp = useAddedDate ? sql`asset."createdAt"` : sql`asset."fileCreatedAt"`;
   const hiddenContent = getHiddenContentFilter(options);

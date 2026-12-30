@@ -89,8 +89,9 @@ async function stepByDay(
   direction: Direction,
 ): Promise<TimelineAsset | undefined> {
   const dateType = timelineManager.getDateType();
-  const originDate = getOrderingDate(originAsset, dateType);
-  const originGroupDay = getTimelineGroupDay(originAsset, dateType);
+  const timeZone = timelineManager.getAddedTimeZone?.();
+  const originDate = getOrderingDate(originAsset, dateType, timeZone);
+  const originGroupDay = getTimelineGroupDay(originAsset, dateType, timeZone);
   const originDay = originMonth.findTimelineDayForAsset(originAsset);
 
   for await (const candidate of timelineManager.assetsIterator({
@@ -99,11 +100,11 @@ async function stepByDay(
     startAsset: originAsset,
     direction,
   })) {
-    const candidateDate = getOrderingDate(candidate, dateType);
+    const candidateDate = getOrderingDate(candidate, dateType, timeZone);
     if (
       candidateDate.year !== originDate.year ||
       candidateDate.month !== originDate.month ||
-      getTimelineGroupDay(candidate, dateType) !== originGroupDay
+      getTimelineGroupDay(candidate, dateType, timeZone) !== originGroupDay
     ) {
       return candidate;
     }
@@ -159,14 +160,19 @@ function compareIterationOrder(
   dateType: TimeBucketDateType,
   left: TimelineAsset,
   right: TimelineAsset,
+  timeZone?: string,
 ): number {
-  const leftDate = getOrderingDate(left, dateType);
-  const rightDate = getOrderingDate(right, dateType);
+  const leftDate = getOrderingDate(left, dateType, timeZone);
+  const rightDate = getOrderingDate(right, dateType, timeZone);
   const ascendingDiff =
     leftDate.year - rightDate.year ||
     leftDate.month - rightDate.month ||
-    getTimelineGroupDay(left, dateType) - getTimelineGroupDay(right, dateType) ||
-    plainDateTimeCompare(true, left.fileCreatedAt, right.fileCreatedAt);
+    getTimelineGroupDay(left, dateType, timeZone) - getTimelineGroupDay(right, dateType, timeZone) ||
+    plainDateTimeCompare(
+      true,
+      dateType === TimeBucketDateType.Added ? left.createdAt : left.fileCreatedAt,
+      dateType === TimeBucketDateType.Added ? right.createdAt : right.fileCreatedAt,
+    );
   return order === AssetOrder.Desc ? -ascendingDiff : ascendingDiff;
 }
 
@@ -189,9 +195,10 @@ export async function retrieveRange(
 
   const order = timelineManager.getAssetOrder();
   const dateType = timelineManager.getDateType();
+  const timeZone = timelineManager.getAddedTimeZone?.();
   const compare = position
     ? (left: TimelineAsset, right: TimelineAsset) => position(left) - position(right)
-    : (left: TimelineAsset, right: TimelineAsset) => compareIterationOrder(order, dateType, left, right);
+    : (left: TimelineAsset, right: TimelineAsset) => compareIterationOrder(order, dateType, left, right, timeZone);
 
   if (compare(fromAsset, toAsset) > 0) {
     [fromAsset, toAsset] = [toAsset, fromAsset];

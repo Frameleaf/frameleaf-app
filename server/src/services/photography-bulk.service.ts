@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Transaction } from 'kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -6,16 +6,18 @@ import type { DB } from 'src/schema/index.js';
 import type { JobOf } from 'src/types.js';
 import { OnJob } from 'src/decorators.js';
 import { PhotographyBulkCreateDto, type PhotographyBulkDto } from 'src/dtos/photography-bulk.dto.js';
-import { JobName, JobStatus, QueueName, UserStatus } from 'src/enum.js';
+import { JobName, JobStatus, QueueName, SystemMetadataKey, UserStatus } from 'src/enum.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { PhotographyWorkflowRepository } from 'src/repositories/photography-workflow.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { PhotographySiteService } from 'src/services/photography-site.service.js';
 import { PhotographyWorkflowService } from 'src/services/photography-workflow.service.js';
 import { identityDirectory } from 'src/utils/frameleaf-cloud-gateway.js';
 import { type BulkGalleryBatch, type BulkGalleryRow, bulkInvitation } from 'src/utils/photography-bulk.js';
+import { calendarDayInZone, serverTimeZone } from 'src/utils/server-time-zone.js';
 
 type RowStatus = Pick<BulkGalleryRow, 'status' | 'error'>;
 
@@ -29,6 +31,7 @@ export class PhotographyBulkService {
     private users: UserRepository,
     private config: ConfigRepository,
     private crypto: CryptoRepository,
+    @Optional() private systemMetadata?: SystemMetadataRepository,
   ) {}
 
   private ownerId(auth: AuthDto) {
@@ -186,11 +189,13 @@ export class PhotographyBulkService {
   ): Promise<RowStatus | undefined> {
     const ownerId = auth.user.id;
     if (!row.albumId) {
+      const storedConfig = await this.systemMetadata?.get(SystemMetadataKey.SystemConfig);
+      const today = calendarDayInZone(serverTimeZone(storedConfig?.server));
       const { result } = await this.repository.mutateStudio(ownerId, undefined, async (record, tx) => {
         const current = record
           .bulkGalleries!.find((item) => item.id === batch.id)!
           .rows.find((item) => item.id === row.id)!;
-        current.albumId ??= await this.repository.createBulkShoot(tx, ownerId, row.id, row);
+        current.albumId ??= await this.repository.createBulkShoot(tx, ownerId, row.id, row, today);
         return current.albumId;
       });
       if (!result) return { status: 'failed', error: 'photos-unavailable' };

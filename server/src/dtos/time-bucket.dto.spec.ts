@@ -188,3 +188,22 @@ describe('approximate dates in a time bucket (FL-936)', () => {
     expect(column.safeParse(['season']).success).toBe(true);
   });
 });
+
+describe('timeZone query parameter (FL-2514)', () => {
+  it('accepts valid IANA time zones and omits by default', () => {
+    expect(TimeBucketDto.schema.parse({})).not.toHaveProperty('timeZone');
+    expect(TimeBucketDto.schema.parse({ timeZone: 'America/Edmonton' }).timeZone).toBe('America/Edmonton');
+    expect(TimeBucketDto.schema.parse({ timeZone: 'UTC' }).timeZone).toBe('UTC');
+    expect(
+      TimeBucketAssetDto.schema.parse({ timeBucket: '2026-12-01T00:00:00.000Z', timeZone: 'America/Edmonton' })
+        .timeZone,
+    ).toBe('America/Edmonton');
+  });
+
+  it.each(['', 'Mars/Olympus', 'system', 'local', 'UTC-7'])('rejects invalid time zone %j', (timeZone) => {
+    expect(TimeBucketDto.schema.safeParse({ timeZone }).success).toBe(false);
+    expect(TimeBucketAssetDto.schema.safeParse({ timeBucket: '2026-12-01T00:00:00.000Z', timeZone }).success).toBe(
+      false,
+    );
+  });
+});

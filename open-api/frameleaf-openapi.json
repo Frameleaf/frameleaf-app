@@ -87217,6 +87217,16 @@
             }
           },
           {
+            "name": "timeZone",
+            "required": false,
+            "in": "query",
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
             "name": "userId",
             "required": false,
             "in": "query",
@@ -87573,6 +87583,16 @@
             }
           },
           {
+            "name": "timeZone",
+            "required": false,
+            "in": "query",
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
             "name": "userId",
             "required": false,
             "in": "query",
@@ -87893,6 +87913,16 @@
             "schema": {
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "required": false,
+            "in": "query",
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "schema": {
+              "maxLength": 100,
               "type": "string"
             }
           },
@@ -88231,6 +88261,16 @@
             "schema": {
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "required": false,
+            "in": "query",
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "schema": {
+              "maxLength": 100,
               "type": "string"
             }
           },
@@ -88606,6 +88646,16 @@
               "maximum": 1000,
               "default": 500,
               "type": "integer"
+            }
+          },
+          {
+            "name": "timeZone",
+            "required": false,
+            "in": "query",
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
             }
           },
           {
@@ -158344,6 +158394,11 @@
           "resolution": {
             "$ref": "#/components/schemas/StudioExportResolution",
             "description": "Output resolution, 2160p by default"
+          },
+          "timeZone": {
+            "description": "Your time zone, such as `America/Edmonton`: when saved to the library, the highlight gets the date it has there. Server time zone when absent or unknown",
+            "maxLength": 64,
+            "type": "string"
           }
         },
         "type": "object"
@@ -218483,6 +218538,11 @@
             "example": "2024-01-01T00:00:00.000Z",
             "type": "string"
           },
+          "timeZone": {
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "maxLength": 100,
+            "type": "string"
+          },
           "userId": {
             "description": "Filter assets by specific user ID",
             "format": "uuid",
@@ -218947,6 +219007,11 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
+          "timeZone": {
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "maxLength": 100,
+            "type": "string"
+          },
           "userId": {
             "description": "Filter assets by specific user ID",
             "format": "uuid",
@@ -219156,6 +219221,11 @@
             "description": "Filter assets with a specific tag",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "timeZone": {
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "maxLength": 100,
             "type": "string"
           },
           "userId": {
@@ -219393,6 +219463,11 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
+          "timeZone": {
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "maxLength": 100,
+            "type": "string"
+          },
           "userId": {
             "description": "Filter assets by specific user ID",
             "format": "uuid",
@@ -219551,6 +219626,11 @@
             "maximum": 1000,
             "minimum": 1,
             "type": "integer"
+          },
+          "timeZone": {
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "maxLength": 100,
+            "type": "string"
           },
           "userId": {
             "description": "Filter assets by specific user ID",
