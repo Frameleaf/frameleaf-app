@@ -1146,6 +1146,19 @@ export class SearchExploreResponseDto extends createZodDto(SearchExploreResponse
 export class AskSearchDto extends createZodDto(AskSearchSchema) {}
 export class AskSearchResponseDto extends createZodDto(AskSearchResponseSchema) {}
 
+const MultilingualSearchStatusResponseSchema = z
+  .object({
+    enabled: z.boolean().describe('Search in any language is turned on for this server'),
+    modelName: z.string().describe('Configured multilingual text-embedding model'),
+    running: z.boolean().describe('Still catching up across existing descriptions, read text, and transcripts'),
+    waitingForQuietHours: z.boolean().describe('Waiting for the next overnight quiet-hours window to continue'),
+    indexed: z.int().min(0).describe('Items indexed for multilingual text search so far'),
+    total: z.int().min(0).describe('Total items with text to index'),
+  })
+  .meta({ id: 'MultilingualSearchStatusResponseDto' });
+
+export class MultilingualSearchStatusResponseDto extends createZodDto(MultilingualSearchStatusResponseSchema) {}
+
 export function mapPlaces(place: Place): PlacesResponseDto {
   return {
     name: place.name,

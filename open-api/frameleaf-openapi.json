@@ -96954,6 +96954,41 @@
         "x-frameleaf-permission": "asset.read",
         "x-frameleaf-state": "Alpha"
       }
+    },
+    "/search/multilingual-status": {
+      "get": {
+        "description": "Whether searching descriptions, read text, and transcripts in any language is enabled, and how far background indexing has progressed.",
+        "operationId": "getMultilingualSearchStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MultilingualSearchStatusResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get multilingual text search status",
+        "tags": [
+          "Search"
+        ],
+        "x-frameleaf-permission": "asset.read"
+      }
     }
   },
   "info": {
@@ -97989,12 +98024,16 @@
           },
           "zeroShotTagging": {
             "$ref": "#/components/schemas/AdminConfigZeroShotTaggingDto"
+          },
+          "multilingualText": {
+            "$ref": "#/components/schemas/AdminConfigMultilingualTextDto"
           }
         },
         "required": [
           "enabled",
           "modelName",
-          "zeroShotTagging"
+          "zeroShotTagging",
+          "multilingualText"
         ],
         "type": "object"
       },
@@ -229755,6 +229794,64 @@
           "items",
           "total",
           "scanning"
+        ],
+        "type": "object"
+      },
+      "AdminConfigMultilingualTextDto": {
+        "properties": {
+          "enabled": {
+            "description": "Search descriptions, read text, and spoken words in any language",
+            "type": "boolean"
+          },
+          "modelName": {
+            "default": "embeddinggemma-300m",
+            "description": "Multilingual text-embedding model served from the Frameleaf model mirror",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "modelName"
+        ],
+        "type": "object"
+      },
+      "MultilingualSearchStatusResponseDto": {
+        "properties": {
+          "enabled": {
+            "description": "Search in any language is turned on for this server",
+            "type": "boolean"
+          },
+          "indexed": {
+            "description": "Items indexed for multilingual text search so far",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "modelName": {
+            "description": "Configured multilingual text-embedding model",
+            "type": "string"
+          },
+          "running": {
+            "description": "Still catching up across existing descriptions, read text, and transcripts",
+            "type": "boolean"
+          },
+          "total": {
+            "description": "Total items with text to index",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waitingForQuietHours": {
+            "description": "Waiting for the next overnight quiet-hours window to continue",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "modelName",
+          "running",
+          "waitingForQuietHours",
+          "indexed",
+          "total"
         ],
         "type": "object"
       }

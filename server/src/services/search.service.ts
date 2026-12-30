@@ -1468,7 +1468,11 @@ export class SearchService extends BaseService {
     }
     const nonsense =
       unrelated === null ? [] : await this.getNonsenseReach(auth, userIds, machineLearning, libraryScope);
-    return { rank: { embedding, query: dto.query, line: textSearchLine(unrelated, nonsense) }, unrelated };
+    const textEmbedding = await this.encodeMultilingualQuery(auth.user.id, dto.query, machineLearning);
+    return {
+      rank: { embedding, textEmbedding, query: dto.query, line: textSearchLine(unrelated, nonsense) },
+      unrelated,
+    };
   }
 
   private async getNonsenseReach(
@@ -1603,6 +1607,37 @@ export class SearchService extends BaseService {
         language,
       });
       this.embeddingCache.set(key, embedding);
+    }
+    return embedding;
+  }
+
+  /** FL-1052: encode query with EmbeddingGemma when multilingual text search is enabled; falls back gracefully. */
+  private async encodeMultilingualQuery(
+    ownerId: string,
+    text: string,
+    machineLearning: SystemConfig['machineLearning'],
+  ): Promise<string | undefined> {
+    const setting = machineLearning.clip.multilingualText;
+    if (!setting?.enabled) {
+      return undefined;
+    }
+    const modelName = setting.modelName || 'embeddinggemma-300m';
+    const key = JSON.stringify(['multilingual-text', modelName, text]);
+    let embedding = this.embeddingCache.get(key);
+    if (!embedding) {
+      try {
+        const selection = await this.selectClipTextDestination({ ownerId });
+        embedding = await this.machineLearningRepository.encodeMultilingualText(selection, text, {
+          modelName,
+          mode: 'query',
+        });
+        this.embeddingCache.set(key, embedding);
+      } catch (error) {
+        this.logger.warn(
+          `Multilingual query encoding unavailable (${modelName}); continuing with visual search: ${error instanceof Error ? error.message : error}`,
+        );
+        return undefined;
+      }
     }
     return embedding;
   }

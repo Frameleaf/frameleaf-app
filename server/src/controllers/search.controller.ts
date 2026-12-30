@@ -25,6 +25,7 @@ import {
   EverywhereSearchResponseDto,
   LargeAssetSearchDto,
   MetadataSearchDto,
+  MultilingualSearchStatusResponseDto,
   PlacesResponseDto,
   RandomSearchDto,
   SearchCityCountResponseDto,
@@ -53,6 +54,7 @@ import {
 import { ApiTag, Permission } from 'src/enum.js';
 import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { MultilingualSearchService } from 'src/services/multilingual-search.service.js';
 import { SearchService } from 'src/services/search.service.js';
 import { sendFile } from 'src/utils/file.js';
 
@@ -61,6 +63,7 @@ import { sendFile } from 'src/utils/file.js';
 export class SearchController {
   constructor(
     private readonly searchService: SearchService,
+    private readonly multilingualSearchService: MultilingualSearchService,
     private readonly logger: LoggingRepository,
   ) {}
 
@@ -368,5 +371,17 @@ export class SearchController {
   getSearchSuggestions(@Auth() auth: AuthDto, @Query() query: SearchSuggestionRequestDto): Promise<string[]> {
     // Response schema models suggestions as string[]; nullable entries are handled by clients.
     return this.searchService.getSearchSuggestions(auth, query) as Promise<string[]>;
+  }
+
+  @Get('multilingual-status')
+  @Authenticated({ permission: Permission.AssetRead })
+  @Endpoint({
+    summary: 'Get multilingual text search status',
+    description:
+      'Whether searching descriptions, read text, and transcripts in any language is enabled, and how far background indexing has progressed.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getMultilingualSearchStatus(@Auth() auth: AuthDto): Promise<MultilingualSearchStatusResponseDto> {
+    return this.multilingualSearchService.getStatus(auth);
   }
 }

@@ -62,9 +62,21 @@ export const configureHnswSession = async (trx: Kysely<DB>): Promise<void> => {
 // Smart Search Ranking & Threshold Predicates
 // ============================================================================
 
-export const buildSmartSearchDistanceExpr = (options: { embedding: string; query?: string }): RawBuilder<number> => {
+export const buildSmartSearchDistanceExpr = (options: {
+  embedding: string;
+  textEmbedding?: string;
+  query?: string;
+}): RawBuilder<number> => {
   const trimmedQuery = options.query?.trim();
   const fusionText = trimmedQuery ? tokenizeForSearch(trimmedQuery).join(' ') : null;
+
+  const descriptionDistance = sql<number>`(select embedding <=> ${options.embedding} from smart_search_description where "assetId" = candidate.id)`;
+  const textChannelDistance = options.textEmbedding
+    ? sql<number>`least(
+        ${descriptionDistance},
+        (select embedding <=> ${options.textEmbedding} from smart_search_text where "assetId" = candidate.id)
+      )`
+    : descriptionDistance;
 
   const blendedClipDistance = sql<number>`(
       candidate."visualDistance"
@@ -72,7 +84,7 @@ export const buildSmartSearchDistanceExpr = (options: { embedding: string; query
           greatest(
             0,
             ${DESCRIPTION_MATCH_MAX_DISTANCE}
-              - (select embedding <=> ${options.embedding} from smart_search_description where "assetId" = candidate.id)
+              - ${textChannelDistance}
           ),
           0
         )

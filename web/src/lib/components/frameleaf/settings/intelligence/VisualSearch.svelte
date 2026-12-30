@@ -52,6 +52,7 @@
   import {
     getHardwareCheck,
     getLibraryProgress,
+    getMultilingualSearchStatus,
     getWildlifeStatus,
     LibraryProgressFeature,
     LibraryRedoQueue,
@@ -60,6 +61,7 @@
     WildlifeScope,
     type HardwareCheckResponseDto,
     type LibraryProgressResponseDto,
+    type MultilingualSearchStatusResponseDto,
     type WildlifeStatusDto,
   } from '@frameleaf/sdk';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
@@ -248,6 +250,70 @@
     wildlifeStatus && wildlifeStatus.total > 0 ? Math.min(1, wildlifeStatus.checked / wildlifeStatus.total) : 0,
   );
 
+  // FL-1052: Search in any language (EmbeddingGemma over descriptions, OCR text, and video transcripts).
+  const multilingual = $derived(ml.clip.multilingualText);
+  const multilingualSaved = $derived(saved.clip.multilingualText);
+  let multilingualStatus = $state<MultilingualSearchStatusResponseDto>();
+  let multilingualRequest = 0;
+  let lastMultilingualSetting: string | undefined;
+  const readMultilingualStatus = async () => {
+    const request = ++multilingualRequest;
+    try {
+      const next = (await getMultilingualSearchStatus()) ?? undefined;
+      if (request === multilingualRequest) {
+        multilingualStatus = next;
+      }
+    } catch {
+      // without it the section says only what the switch does
+    }
+  };
+  $effect(() => {
+    const setting = `${multilingualSaved?.enabled ?? ''}:${multilingualSaved?.modelName ?? ''}`;
+    if (lastMultilingualSetting !== undefined && lastMultilingualSetting !== setting) {
+      multilingualStatus = undefined;
+    }
+    lastMultilingualSetting = setting;
+    void readMultilingualStatus();
+  });
+  $effect(() => {
+    if (!multilingualSaved?.enabled) {
+      return;
+    }
+    const timer = setInterval(() => void readMultilingualStatus(), 15_000);
+    return () => clearInterval(timer);
+  });
+  const multilingualUnsaved = $derived(
+    !!multilingual && !!multilingualSaved && multilingual.enabled !== multilingualSaved.enabled,
+  );
+  const multilingualLine = $derived.by(() => {
+    if (multilingualUnsaved) {
+      return;
+    }
+    if (!multilingual?.enabled) {
+      return { kind: 'off' as const, text: $t('multilingual_search_off') };
+    }
+    if (!multilingualStatus?.enabled) {
+      return;
+    }
+    const { indexed, total, running, waitingForQuietHours } = multilingualStatus;
+    const values = { indexed, total };
+    if (waitingForQuietHours) {
+      return { kind: 'quiet' as const, text: $t('multilingual_search_quiet_hours', { values }) };
+    }
+    if (running) {
+      return { kind: 'working' as const, text: $t('multilingual_search_working', { values }) };
+    }
+    if (total === 0) {
+      return { kind: 'on' as const, text: $t('multilingual_search_ready_empty') };
+    }
+    return { kind: 'on' as const, text: $t('multilingual_search_ready', { values }) };
+  });
+  const multilingualFraction = $derived(
+    multilingualStatus && multilingualStatus.total > 0
+      ? Math.min(1, multilingualStatus.indexed / multilingualStatus.total)
+      : 0,
+  );
+
   const hero = $derived.by(() => {
     if (!on) {
       return {
@@ -365,6 +431,44 @@
       </Row>
     </Advanced>
   </Section>
+
+  {#if multilingual && ml.clip.enabled}
+    <Section title={$t('multilingual_search_section')} description={$t('multilingual_search_section_note')}>
+      <Row label={$t('multilingual_search_switch')} help={$t('multilingual_search_switch_help')}>
+        <Switch
+          label={$t('multilingual_search_switch')}
+          checked={multilingual.enabled}
+          held={disabled}
+          onChange={(value) => {
+            if (settingsDraft.draft.machineLearning.clip.multilingualText) {
+              settingsDraft.draft.machineLearning.clip.multilingualText.enabled = value;
+            }
+          }}
+        />
+      </Row>
+      {#if multilingualLine?.kind === 'working'}
+        <div class="wildlife-status" role="status">
+          <strong>{$t('multilingual_search_working_title')}</strong>
+          <div
+            class="wildlife-bar"
+            role="progressbar"
+            aria-label={$t('multilingual_search_progress_label')}
+            aria-valuemin={0}
+            aria-valuemax={multilingualStatus?.total ?? 0}
+            aria-valuenow={multilingualStatus?.indexed ?? 0}
+          >
+            <span style="width: {Math.round(multilingualFraction * 100)}%"></span>
+          </div>
+          <span>{multilingualLine.text}</span>
+        </div>
+      {:else if multilingualLine}
+        <p class="wildlife-status is-line" role="status">
+          {#if multilingualLine.kind === 'on'}<Icon icon={mdiCheckCircleOutline} size="16" aria-hidden />{/if}
+          <span>{multilingualLine.text}</span>
+        </p>
+      {/if}
+    </Section>
+  {/if}
 
   {#if wildlife && ml.clip.enabled}
     <Section title={$t('wildlife_settings_section')} description={$t('wildlife_settings_section_note')}>

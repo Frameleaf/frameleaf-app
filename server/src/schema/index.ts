@@ -355,6 +355,7 @@ import { SmartAlbumExclusionTable } from 'src/schema/tables/smart-album-exclusio
 import { SmartAlbumTable } from 'src/schema/tables/smart-album.table.js';
 import { SmartSearchChangeTable } from 'src/schema/tables/smart-search-change.table.js';
 import { SmartSearchDescriptionTable } from 'src/schema/tables/smart-search-description.table.js';
+import { SmartSearchTextTable } from 'src/schema/tables/smart-search-text.table.js';
 import { SmartSearchTable } from 'src/schema/tables/smart-search.table.js';
 import { SourceOriginalTable, SourceResourceReadTable } from 'src/schema/tables/source-resource-read.table.js';
 import { SourceResourceGrantNonceTable, SourceResourceGrantTable } from 'src/schema/tables/source-resource.table.js';
@@ -740,6 +741,7 @@ export class ImmichDatabase {
     // kept out of `DB` below, which sits at TypeScript's union limit
     SmartSearchChangeTable,
     SmartSearchDescriptionTable,
+    SmartSearchTextTable,
     StackTable,
     StackAuditTable,
     StudioPreviewFrameTable,

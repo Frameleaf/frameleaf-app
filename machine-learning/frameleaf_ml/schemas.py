@@ -34,6 +34,7 @@ class ModelTask(StrEnum):
     FACIAL_RECOGNITION = "facial-recognition"
     FACE_EYE_SCORE = "face-eye-score"
     SEARCH = "clip"
+    TEXT_EMBEDDING = "text-embedding"
     OCR = "ocr"
     IMAGE_DESCRIPTION = "image-description-tagging"
     VIDEO_MOMENT_CAPTIONS = "video-moment-captions"
@@ -206,6 +207,12 @@ class ClipOptions(_OptionsBase):
     language: str | None = Field(default=None, max_length=64)
 
 
+class TextEmbeddingOptions(_OptionsBase):
+    """Per-request options for multilingual text embedding (FL-1052)."""
+
+    mode: Literal["query", "document"] = "document"
+
+
 class FacialRecognitionDetectionOptions(_OptionsBase):
     """Per-request options for face detection."""
 
@@ -335,6 +342,7 @@ class TranslateOptions(_OptionsBase):
 OPTIONS_VALIDATORS: dict[tuple[ModelTask, ModelType], type[BaseModel]] = {
     (ModelTask.SEARCH, ModelType.TEXTUAL): ClipOptions,
     (ModelTask.SEARCH, ModelType.VISUAL): ClipVisualOptions,
+    (ModelTask.TEXT_EMBEDDING, ModelType.TEXTUAL): TextEmbeddingOptions,
     (ModelTask.FACIAL_RECOGNITION, ModelType.DETECTION): FacialRecognitionDetectionOptions,
     (ModelTask.FACIAL_RECOGNITION, ModelType.RECOGNITION): FacialRecognitionRecognitionOptions,
     (ModelTask.FACE_EYE_SCORE, ModelType.DETECTION): _ClosedOptions,
