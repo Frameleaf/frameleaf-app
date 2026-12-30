@@ -185,7 +185,12 @@ export class LibrarySearchSession {
   }
 
   /** `smartSearch`: the server's feature flag; false sends a search by meaning straight to text. */
-  async loadNextPage(options: { language: string; smartSearch?: boolean; isCurrent?: () => boolean }) {
+  async loadNextPage(options: {
+    language: string;
+    smartSearch?: boolean;
+    allowCloud?: boolean;
+    isCurrent?: () => boolean;
+  }) {
     const query = this.#query;
     if (this.#destroyed || !query || (!this.nextPage && !this.nextCursor) || this.loading) {
       return;
@@ -293,7 +298,13 @@ export class LibrarySearchSession {
       }
       if (query.kind === 'assistant') {
         const answer = await askAssistant(
-          { assistantAskDto: { query: query.query, language: options.language } },
+          {
+            assistantAskDto: {
+              query: query.query,
+              language: options.language,
+              ...(options.allowCloud && { allowCloud: true }),
+            },
+          },
           { signal: request.signal },
         );
         if (this.#request !== request) {

@@ -1992,6 +1992,7 @@ export type UserPreferences = {
   search: {
     includeArchived: boolean;
     classic: boolean;
+    cloudConsent: boolean;
   };
   display: {
     dateFormat: 'auto' | 'iso' | 'dmy' | 'mdy';

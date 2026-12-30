@@ -1803,6 +1803,43 @@ export const selfieFacesSchema = z.strictObject({
 });
 export type CloudSelfieFaces = z.infer<typeof selfieFacesSchema>;
 
+/**
+ * FL-2048 / FL-899: `POST /v2/assistant/plan`, one Library Assistant planner turn on Frameleaf Cloud GPU.
+ * Only text is sent (question, language, local date, visible library names and tool schema) — never photos,
+ * file paths or descriptions. Charged once per answered turn from the AI Wallet; refused or failed turns cost nothing.
+ */
+export const CLOUD_ASSISTANT_PLAN_DEFAULT_PRICE_USD = 0.02;
+export const CLOUD_ASSISTANT_PLAN_TIMEOUT_MS = 16_000;
+
+const assistantPlanNamesSchema = z.array(z.string().min(1).max(200)).max(200);
+
+export const assistantPlanRequestSchema = z.strictObject({
+  question: z.string().min(1).max(1000),
+  language: z.string().min(1).max(16),
+  today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  catalog: z.strictObject({
+    people: assistantPlanNamesSchema,
+    pets: assistantPlanNamesSchema,
+    albums: assistantPlanNamesSchema,
+    tags: assistantPlanNamesSchema,
+    places: assistantPlanNamesSchema,
+  }),
+  toolSchema: z.record(z.string(), z.unknown()),
+});
+export type CloudAssistantPlanRequest = z.infer<typeof assistantPlanRequestSchema>;
+
+export const assistantPlanResponseSchema = z.union([
+  z.strictObject({
+    tool: z.literal('search_library'),
+    arguments: z.record(z.string(), z.unknown()),
+    confidence: z.number().min(0).max(1),
+  }),
+  z.strictObject({
+    clarify: z.string().min(1).max(300),
+  }),
+]);
+export type CloudAssistantPlanResponse = z.infer<typeof assistantPlanResponseSchema>;
+
 const libraryInputId = z.string().regex(/^[\w-]{1,64}$/);
 const librarySide = z.number().int().min(1).max(65_536);
 const libraryWarnings = z

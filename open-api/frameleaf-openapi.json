@@ -113882,6 +113882,10 @@
       },
       "AssistantAskDto": {
         "properties": {
+          "allowCloud": {
+            "description": "FL-2048: the person consented to send this question to Frameleaf Cloud when no home computer can plan it",
+            "type": "boolean"
+          },
           "language": {
             "description": "Language of the question",
             "maxLength": 16,
@@ -113908,12 +113912,22 @@
       "AssistantAskResponseDto": {
         "properties": {
           "answeredBy": {
-            "description": "What planned the search: `planner` (a planner model) or `rules`. Plain string; new values may appear",
+            "description": "What planned the search: `planner` (a local or home-network planner model), `cloud` (Frameleaf Cloud) or `rules`. Plain string; new values may appear",
             "type": "string"
           },
           "answeredOn": {
             "description": "The computer on the home network that planned the search, when it was not this server",
             "type": "string"
+          },
+          "cloudConsent": {
+            "$ref": "#/components/schemas/AssistantCloudConsentDto",
+            "description": "FL-2048: present when no home computer could plan the question, Frameleaf Cloud is available, and the person has not yet consented to Cloud turns"
+          },
+          "cloudCostUsd": {
+            "description": "FL-2048: present when Frameleaf Cloud planned the answer; price per turn in USD from the AI Wallet",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
           },
           "plan": {
             "$ref": "#/components/schemas/AssistantPlanFiltersDto",
@@ -113963,6 +113977,20 @@
           "results",
           "summary",
           "warnings"
+        ],
+        "type": "object"
+      },
+      "AssistantCloudConsentDto": {
+        "properties": {
+          "priceUsd": {
+            "description": "Price per Cloud assistant turn in USD, charged from the AI Wallet",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "priceUsd"
         ],
         "type": "object"
       },
@@ -200096,6 +200124,10 @@
             "description": "FL-918: whether search questions use classic search instead of the Library Assistant",
             "type": "boolean"
           },
+          "cloudConsent": {
+            "description": "FL-2048: whether this person consented to route Frameleaf Assistant questions to Frameleaf Cloud",
+            "type": "boolean"
+          },
           "includeArchived": {
             "description": "Whether the search screens show archived photos. Clients apply it by sending a visibility; the server does not change a search that names none",
             "type": "boolean"
@@ -200103,6 +200135,7 @@
         },
         "required": [
           "classic",
+          "cloudConsent",
           "includeArchived"
         ],
         "type": "object"
@@ -200111,6 +200144,10 @@
         "properties": {
           "classic": {
             "description": "FL-918: whether search questions use classic search instead of the Library Assistant",
+            "type": "boolean"
+          },
+          "cloudConsent": {
+            "description": "FL-2048: whether this person consented to route Frameleaf Assistant questions to Frameleaf Cloud",
             "type": "boolean"
           },
           "includeArchived": {

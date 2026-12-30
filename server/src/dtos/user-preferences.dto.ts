@@ -370,6 +370,10 @@ const SearchPreferencesUpdateSchema = z
       .boolean()
       .optional()
       .describe('FL-918: whether search questions use classic search instead of the Library Assistant'),
+    cloudConsent: z
+      .boolean()
+      .optional()
+      .describe('FL-2048: whether this person consented to route Frameleaf Assistant questions to Frameleaf Cloud'),
   })
   .optional()
   .meta({ id: 'SearchPreferencesUpdate' });
@@ -871,6 +875,9 @@ const SearchPreferencesResponseSchema = z
     classic: z
       .boolean()
       .describe('FL-918: whether search questions use classic search instead of the Library Assistant'),
+    cloudConsent: z
+      .boolean()
+      .describe('FL-2048: whether this person consented to route Frameleaf Assistant questions to Frameleaf Cloud'),
   })
   .meta({ id: 'SearchPreferencesResponse' });
 

@@ -110,6 +110,38 @@ describe('AssistantSearch (FL-918)', () => {
     expect(screen.getByText(/Answered by Mac Studio, at home/)).toBeInTheDocument();
   });
 
+  it('says when Frameleaf Cloud answered and shows its per-turn price (FL-2048)', () => {
+    render(AssistantSearch, props({ response: { ...answer('cloud'), cloudCostUsd: 0.02 } }));
+    expect(screen.getByText(/Answered with Frameleaf Cloud, about \$0\.02 from your AI Wallet/)).toBeInTheDocument();
+  });
+
+  it('shows the Frameleaf Cloud notice and price for empty Cloud answers too (FL-2048)', () => {
+    render(AssistantSearch, props({ response: { ...answer('cloud', []), cloudCostUsd: 0.02 } }));
+    expect(screen.getByText(/Answered with Frameleaf Cloud, about \$0\.02 from your AI Wallet/)).toBeInTheDocument();
+  });
+
+  it('asks for consent with the price per turn before routing to Frameleaf Cloud (FL-2048)', async () => {
+    const onAllowCloud = vi.fn();
+    render(
+      AssistantSearch,
+      props({ response: { ...answer('rules'), cloudConsent: { priceUsd: 0.02 } }, onAllowCloud }),
+    );
+    expect(screen.getByText('Use Frameleaf Cloud for smarter answers?')).toBeInTheDocument();
+    expect(screen.getByText(/about \$0\.02 per turn from your AI Wallet/)).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Allow Frameleaf Cloud' }));
+    expect(onAllowCloud).toHaveBeenCalledOnce();
+  });
+
+  it('dismisses the Cloud consent prompt when keeping simple search (FL-2048)', async () => {
+    render(
+      AssistantSearch,
+      props({ response: { ...answer('rules'), cloudConsent: { priceUsd: 0.02 } }, onAllowCloud: vi.fn() }),
+    );
+    await fireEvent.click(screen.getByRole('button', { name: 'Keep using simple search' }));
+    expect(screen.queryByText('Use Frameleaf Cloud for smarter answers?')).not.toBeInTheDocument();
+  });
+
   it('says nothing matches and offers classic search', async () => {
     const onClassic = vi.fn();
     const response = { ...answer('rules', []), warnings: ['Dates were read loosely'] } as AssistantAskResponseDto;

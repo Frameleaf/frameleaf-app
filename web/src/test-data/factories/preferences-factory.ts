@@ -124,6 +124,7 @@ const buildDiscoveryPreferences = (): Pick<
   },
   search: {
     classic: false,
+    cloudConsent: false,
     includeArchived: false,
   },
   sharedLinks: {

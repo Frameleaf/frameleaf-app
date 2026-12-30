@@ -135,6 +135,7 @@
   let askError = $state(false);
   let assistantDisabledByServer = $state(false);
   let classicOverride = $state<boolean | undefined>(page.url.searchParams.has('assistant') ? false : undefined);
+  let cloudConsentBusy = $state(false);
   let initialLoadFailed = $state(false);
   let saveDialogOpen = $state(false);
   let actionsSheetOpen = $state(false);
@@ -213,6 +214,25 @@
   );
   const assistantModeActive = $derived(assistantAvailable && !preferClassic);
   const askBusy = $derived(!hasStructuredOrLegacyQuery && session.loading);
+
+  async function allowCloudAssistant() {
+    if (cloudConsentBusy) {
+      return;
+    }
+    cloudConsentBusy = true;
+    const sessionStillCurrent = authManager.captureSession();
+    try {
+      const updated = await updateMyPreferences({ userPreferencesUpdateDto: { search: { cloudConsent: true } } });
+      if (sessionStillCurrent()) {
+        authManager.setPreferences(updated);
+      }
+      retryAskQuery();
+    } catch (error) {
+      handleError(error, $t('frameleaf_assistant_cloud_consent_failed'));
+    } finally {
+      cloudConsentBusy = false;
+    }
+  }
 
   function updateClassicPreference(useClassic: boolean) {
     if (useClassic && currentSearchSpec?.kind === 'assistant') {
@@ -1257,9 +1277,11 @@
             response={assistantResult}
             loading={askBusy}
             problem={askError ? 'failed' : undefined}
+            {cloudConsentBusy}
             onAsk={(query) => handlePromiseError(submitAskUrl(query))}
             onRetry={retryAskQuery}
             onClassic={() => handlePromiseError(updateClassicPreference(true))}
+            onAllowCloud={allowCloudAssistant}
             onOpen={(asset) => void navigateToAsset(asset)}
           />
         </div>

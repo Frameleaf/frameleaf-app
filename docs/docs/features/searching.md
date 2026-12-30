@@ -32,7 +32,15 @@ Use the path/folder filter whenever you remember part of an asset's original dir
 
 When enabled on your server, open Search and type a natural-language question into **Ask about your photos**. Frameleaf returns matching photos and videos along with a brief explanation for each hit. Switch to **Classic search** beside the prompt whenever you prefer explicit filters or keyword search.
 
-Frameleaf Assistant runs locally on your server and falls back to deterministic search rules when no planner model is available.
+Frameleaf Assistant runs locally on your server or a connected computer on your home network first, and falls back to deterministic search rules when no planner model is available.
+
+### Routing questions to Frameleaf Cloud
+
+If your server is linked to Frameleaf Cloud with cloud processing enabled and no computer at home can plan a question, Frameleaf Assistant can route the question to Frameleaf Cloud (`POST /v2/assistant/plan`):
+
+- **Consent before the first turn:** Nothing is sent to Frameleaf Cloud until you approve it. Before your first Cloud turn, Frameleaf asks for your consent and shows the price per turn from your AI Wallet. You can turn this off anytime in **Settings → Appearance & browsing → Allow Frameleaf Cloud for Assistant questions**.
+- **Price per turn:** Each answered Cloud turn is billed from your AI Wallet at the current per-turn price shown in the consent prompt and on every Cloud answer (refused or failed turns are not charged).
+- **What is sent:** Only the text of your question, the language, today's date, and the names of your visible people, pets, albums, tags, and places are sent so Frameleaf Cloud can build the search filters. Your photos, videos, file paths, and Locked items never leave your server. Every Cloud answer states that it was answered with Frameleaf Cloud and shows its turn price.
 
 ## Ask Search
 

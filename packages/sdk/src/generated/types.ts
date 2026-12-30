@@ -6398,6 +6398,8 @@ export type SavedSearch = {
 export type SearchPreferencesResponse = {
   /** FL-918: whether search questions use classic search instead of the Library Assistant */
   classic: boolean;
+  /** FL-2048: whether this person consented to route Frameleaf Assistant questions to Frameleaf Cloud */
+  cloudConsent: boolean;
   /** Whether the search screens show archived photos. Clients apply it by sending a visibility; the server does not change a search that names none */
   includeArchived: boolean;
 };
@@ -6803,6 +6805,8 @@ export type RecentlyAddedUpdate = {
 export type SearchPreferencesUpdate = {
   /** FL-918: whether search questions use classic search instead of the Library Assistant */
   classic?: boolean;
+  /** FL-2048: whether this person consented to route Frameleaf Assistant questions to Frameleaf Cloud */
+  cloudConsent?: boolean;
   /** Whether the search screens show archived photos. Clients apply it by sending a visibility; the server does not change a search that names none */
   includeArchived?: boolean;
 };
@@ -11487,6 +11491,8 @@ export type AssistantActionApplyDto = {
 };
 
 export type AssistantAskDto = {
+  /** FL-2048: the person consented to send this question to Frameleaf Cloud when no home computer can plan it */
+  allowCloud?: boolean;
   /** Language of the question */
   language?: string;
   /** The question, as the person typed it */
@@ -11496,10 +11502,14 @@ export type AssistantAskDto = {
 };
 
 export type AssistantAskResponseDto = {
-  /** What planned the search: `planner` (a planner model) or `rules`. Plain string; new values may appear */
+  /** What planned the search: `planner` (a local or home-network planner model), `cloud` (Frameleaf Cloud) or `rules`. Plain string; new values may appear */
   answeredBy: string;
   /** The computer on the home network that planned the search, when it was not this server */
   answeredOn?: string;
+  /** FL-2048: present when no home computer could plan the question, Frameleaf Cloud is available, and the person has not yet consented to Cloud turns */
+  cloudConsent?: AssistantCloudConsentDto;
+  /** FL-2048: present when Frameleaf Cloud planned the answer; price per turn in USD from the AI Wallet */
+  cloudCostUsd?: number;
   /** The search that was run */
   plan: AssistantPlanFiltersDto;
   /** The question as asked */
@@ -11515,6 +11525,11 @@ export type AssistantAskResponseDto = {
   switchBackToken?: string;
   /** Parts of the question that could not be used */
   warnings: string[];
+};
+
+export type AssistantCloudConsentDto = {
+  /** Price per Cloud assistant turn in USD, charged from the AI Wallet */
+  priceUsd: number;
 };
 
 export type AssistantPlanFiltersDto = {

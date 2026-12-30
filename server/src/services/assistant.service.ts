@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import z from 'zod';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { AssetResponseDto } from 'src/dtos/asset-response.dto.js';
@@ -12,10 +12,18 @@ import {
 } from 'src/dtos/assistant.dto.js';
 import { assistantSettings } from 'src/dtos/config.dto.js';
 import { SearchFilter, SearchResponseDto, SearchSuggestionType } from 'src/dtos/search.dto.js';
-import { AssetType, AssetVisibility, MlDestinationKind, MlWorkload, Permission } from 'src/enum.js';
+import { AssetType, AssetVisibility, MlAdmissionRefusal, MlDestinationKind, MlWorkload, Permission } from 'src/enum.js';
+import { ConfigRepository } from 'src/repositories/config.repository.js';
+import { DatabaseRepository } from 'src/repositories/database.repository.js';
+import { EventRepository } from 'src/repositories/event.repository.js';
+import { CloudMlGateway, FrameleafCloudMlRepository } from 'src/repositories/frameleaf-cloud-ml.repository.js';
+import { FrameleafCloudRepository } from 'src/repositories/frameleaf-cloud.repository.js';
+import { InstanceIdentityRepository } from 'src/repositories/instance-identity.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { AssistantPlanRequest, MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
 import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { UserRepository } from 'src/repositories/user.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { PersonService } from 'src/services/person.service.js';
 import { PetService } from 'src/services/pet.service.js';
@@ -25,8 +33,16 @@ import { TagService } from 'src/services/tag.service.js';
 import { isGranted } from 'src/utils/access.js';
 import { describeSearch } from 'src/utils/ask-search.js';
 import { readAssistantRequest } from 'src/utils/assistant-request.js';
+import { CloudConnectionState, resolveCloudGateway } from 'src/utils/frameleaf-cloud-gateway.js';
+import {
+  CLOUD_ASSISTANT_PLAN_DEFAULT_PRICE_USD,
+  CloudErrorCode,
+  FrameleafCloudError,
+  cloudErrorCode,
+} from 'src/utils/frameleaf-cloud.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import { clipTextDestinationId, selectMlDestination } from 'src/utils/ml-destination.js';
+import { getPreferences } from 'src/utils/preferences.js';
 import { hasSearchWords } from 'src/utils/search-relevance.js';
 
 /** FL-885: how long a planner may take before the rules answer instead. */
@@ -89,6 +105,14 @@ export class AssistantService {
     private tags: TagService,
     private machineLearning: MachineLearningRepository,
     private mlDestinations: MlDestinationRepository,
+    @Optional() private configRepository?: ConfigRepository,
+    @Optional() private databaseRepository?: DatabaseRepository,
+    @Optional() private systemMetadataRepository?: SystemMetadataRepository,
+    @Optional() private instanceIdentityRepository?: InstanceIdentityRepository,
+    @Optional() private frameleafCloudRepository?: FrameleafCloudRepository,
+    @Optional() private frameleafCloudMlRepository?: FrameleafCloudMlRepository,
+    @Optional() private eventRepository?: EventRepository,
+    @Optional() private userRepository?: UserRepository,
   ) {
     this.logger.setContext(AssistantService.name);
   }
@@ -99,16 +123,16 @@ export class AssistantService {
     if (auth.sharedLink) {
       throw new ForbiddenException('Frameleaf Assistant is not available from a shared link');
     }
-    const { localFeatures, machineLearning } = await this.search.getConfig({ withCache: false });
+    const { localFeatures, machineLearning, frameleafCloud } = await this.search.getConfig({ withCache: false });
     const settings = assistantSettings({ localFeatures });
     if (!settings.enabled) {
       throw new BadRequestException('Frameleaf Assistant is turned off');
     }
-    return { settings, machineLearning };
+    return { settings, machineLearning, frameleafCloud };
   }
 
   async ask(auth: AuthDto, dto: AssistantAskDto): Promise<AssistantAskResponseDto> {
-    const { settings, machineLearning } = await this.requireAvailable(auth);
+    const { settings, machineLearning, frameleafCloud } = await this.requireAvailable(auth);
     const size = Math.min(dto.size ?? settings.maxResults, settings.maxResults);
     // Question text stays out of every log above debug.
     this.logger.debug(`Library Assistant question (${dto.query.length} characters)`);
@@ -139,15 +163,47 @@ export class AssistantService {
     const warnings: string[] = [];
     let answeredBy = 'rules';
     let answeredOn: string | undefined;
+    let cloudCostUsd: number | undefined;
+    let cloudConsent: { priceUsd: number } | undefined;
     let plan: ResolvedPlan | undefined;
+    let clarified = false;
     if (settings.planner) {
       const planned = await this.planWithModel(query, dto.language || 'en', catalog, auth.user.id);
       if (planned && 'clarify' in planned) {
         warnings.push(planned.clarify);
+        clarified = true;
       } else if (planned && this.isRunnable(planned, smartSearch)) {
         plan = planned;
         answeredBy = 'planner';
         answeredOn = planned.computer;
+      }
+    }
+    // FL-2048: when no home computer could plan the question, route to Frameleaf Cloud with consent and a price per turn.
+    if (!plan && !clarified && frameleafCloud?.cloudMl?.enabled) {
+      const cloudResult = await this.tryCloudPlanner(
+        auth,
+        dto,
+        query,
+        catalog,
+        smartSearch,
+        warnings,
+        frameleafCloud.cloudMl.spenders,
+      );
+      if (cloudResult) {
+        if ('needsConsent' in cloudResult) {
+          cloudConsent = { priceUsd: cloudResult.priceUsd };
+        } else if ('discarded' in cloudResult) {
+          // Gateway charged the answered turn even though we fell back to rules.
+          cloudCostUsd = cloudResult.priceUsd;
+        } else if ('clarify' in cloudResult) {
+          warnings.push(cloudResult.clarify);
+          answeredBy = 'cloud';
+          cloudCostUsd = cloudResult.priceUsd;
+        } else {
+          plan = cloudResult.plan;
+          answeredBy = 'cloud';
+          cloudCostUsd = cloudResult.priceUsd;
+        }
       }
     }
     plan ??= await this.planWithRules(auth, query, size, catalog, warnings);
@@ -171,6 +227,8 @@ export class AssistantService {
       summary: this.describe(plan, assets.length),
       answeredBy,
       ...(answeredOn && { answeredOn }),
+      ...(cloudCostUsd !== undefined && { cloudCostUsd }),
+      ...(cloudConsent && { cloudConsent }),
       plan: plan.filters,
       results: {
         albums: { total: 0, count: 0, items: [], facets: [] },
@@ -294,6 +352,149 @@ export class AssistantService {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * FL-2048: route a question to Frameleaf Cloud (`POST /v2/assistant/plan`, FL-899) when no home
+   * computer could plan it. Enforces the AI Wallet spender policy (admin or listed spender with a
+   * non-zero cap) and explicit per-person consent (`search.cloudConsent` or `dto.allowCloud`).
+   */
+  private async tryCloudPlanner(
+    auth: AuthDto,
+    dto: AssistantAskDto,
+    question: string,
+    catalog: Catalog,
+    smartSearch: boolean,
+    warnings: string[],
+    spenders: Array<{ userId: string; monthlyCapUsd: number | null }> = [],
+  ): Promise<
+    | { needsConsent: true; priceUsd: number }
+    | { discarded: true; priceUsd: number }
+    | { clarify: string; priceUsd: number }
+    | { plan: ResolvedPlan; priceUsd: number }
+    | undefined
+  > {
+    if (!this.canSpendCloudWallet(auth, spenders)) {
+      return undefined;
+    }
+    if (
+      !this.configRepository ||
+      !this.databaseRepository ||
+      !this.systemMetadataRepository ||
+      !this.instanceIdentityRepository ||
+      !this.frameleafCloudRepository ||
+      !this.frameleafCloudMlRepository ||
+      !this.eventRepository
+    ) {
+      return undefined;
+    }
+    let resolution;
+    try {
+      resolution = await resolveCloudGateway({
+        configRepository: this.configRepository,
+        databaseRepository: this.databaseRepository,
+        systemMetadataRepository: this.systemMetadataRepository,
+        instanceIdentityRepository: this.instanceIdentityRepository,
+        frameleafCloudRepository: this.frameleafCloudRepository,
+        eventRepository: this.eventRepository,
+        logger: this.logger,
+      });
+    } catch (error) {
+      this.logger.debug(`The Frameleaf Cloud gateway could not be resolved: ${error}`);
+      return undefined;
+    }
+    if (resolution.state !== CloudConnectionState.Ready) {
+      return undefined;
+    }
+
+    const priceUsd = await this.cloudTurnPriceUsd(resolution.gateway);
+    const consented = dto.allowCloud === true || (await this.hasCloudConsent(auth.user.id));
+    if (!consented) {
+      return { needsConsent: true, priceUsd };
+    }
+
+    const fitCloudNames = (names: string[]) => names.filter((name) => name.length > 0 && name.length <= 200);
+    const request: AssistantPlanRequest = {
+      question,
+      language: dto.language || 'en',
+      today: new Date().toISOString().slice(0, 10),
+      catalog: {
+        people: fitCloudNames(catalog.people.map(({ name }) => name)),
+        pets: fitCloudNames(catalog.pets.map(({ name }) => name)),
+        albums: fitCloudNames(catalog.albums.map(({ name }) => name)),
+        tags: fitCloudNames(catalog.tags.map(({ name }) => name)),
+        places: fitCloudNames(catalog.places),
+      },
+      toolSchema: ASSISTANT_TOOL_SCHEMA,
+    };
+
+    try {
+      const answer = await this.frameleafCloudMlRepository.planAssistantSearch(resolution.gateway, request);
+      if ('clarify' in answer) {
+        return { clarify: answer.clarify, priceUsd };
+      }
+      if (answer.confidence < ASSISTANT_PLANNER_CONFIDENCE_FLOOR) {
+        return { discarded: true, priceUsd };
+      }
+      const parsed = AssistantPlanFiltersSchema.safeParse(answer.arguments);
+      const resolved = parsed.success ? this.resolve(parsed.data, catalog) : undefined;
+      if (!resolved || !this.isRunnable(resolved, smartSearch)) {
+        return { discarded: true, priceUsd };
+      }
+      return { plan: resolved, priceUsd };
+    } catch (error) {
+      const code = cloudErrorCode(error);
+      if (
+        code === 'insufficient-credits' ||
+        (error instanceof FrameleafCloudError && error.refusal === MlAdmissionRefusal.WalletInsufficient)
+      ) {
+        warnings.push('Your AI Wallet balance is too low for Frameleaf Cloud, so simple search answered instead.');
+      } else if (code === CloudErrorCode.DailyCap) {
+        warnings.push('Your AI Wallet daily limit was reached, so simple search answered instead.');
+      }
+      this.logger.debug(`The Frameleaf Cloud assistant planner did not answer: ${error}`);
+      return undefined;
+    }
+  }
+
+  private canSpendCloudWallet(
+    auth: AuthDto,
+    spenders: Array<{ userId: string; monthlyCapUsd: number | null }>,
+  ): boolean {
+    if (auth.user.isAdmin) {
+      return true;
+    }
+    const spender = spenders.find((entry) => entry.userId === auth.user.id);
+    if (!spender) {
+      return false;
+    }
+    return spender.monthlyCapUsd === null || spender.monthlyCapUsd > 0;
+  }
+
+  private async hasCloudConsent(userId: string): Promise<boolean> {
+    if (!this.userRepository) {
+      return false;
+    }
+    try {
+      const metadata = await this.userRepository.getMetadata(userId);
+      return getPreferences(metadata).search.cloudConsent;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Per-turn price in USD, reading `capabilities.limits.assistantPlanPriceMicros` when advertised. */
+  private async cloudTurnPriceUsd(gateway: CloudMlGateway): Promise<number> {
+    try {
+      const capabilities = await this.frameleafCloudMlRepository?.getCapabilities(gateway);
+      const micros = capabilities?.limits?.assistantPlanPriceMicros;
+      if (typeof micros === 'number' && Number.isFinite(micros) && micros > 0) {
+        return micros / 1_000_000;
+      }
+    } catch {
+      // Capabilities lookup is best-effort; fall back to the default turn estimate.
+    }
+    return CLOUD_ASSISTANT_PLAN_DEFAULT_PRICE_USD;
   }
 
   /** The name of the computer that planned, best-effort: a failed or slow lookup names none and keeps the plan. */

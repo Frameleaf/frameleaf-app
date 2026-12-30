@@ -33,6 +33,12 @@ const AssistantAskSchema = z
     query: z.string().trim().min(1).max(1000).describe('The question, as the person typed it'),
     size: z.int().min(1).max(500).optional().describe('Most results to return'),
     language: z.string().max(16).optional().describe('Language of the question'),
+    allowCloud: z
+      .boolean()
+      .optional()
+      .describe(
+        'FL-2048: the person consented to send this question to Frameleaf Cloud when no home computer can plan it',
+      ),
   })
   .meta({ id: 'AssistantAskDto' });
 
@@ -80,17 +86,38 @@ const AssistantRequestSchema = z
   })
   .meta({ id: 'AssistantRequestDto' });
 
+const AssistantCloudConsentSchema = z
+  .object({
+    priceUsd: z
+      .number()
+      .min(0)
+      .meta({ format: 'double' })
+      .describe('Price per Cloud assistant turn in USD, charged from the AI Wallet'),
+  })
+  .meta({ id: 'AssistantCloudConsentDto' });
+
 const AssistantAskResponseSchema = z
   .object({
     query: z.string().describe('The question as asked'),
     summary: z.string().describe('One line describing what was searched'),
     answeredBy: z
       .string()
-      .describe('What planned the search: `planner` (a planner model) or `rules`. Plain string; new values may appear'),
+      .describe(
+        'What planned the search: `planner` (a local or home-network planner model), `cloud` (Frameleaf Cloud) or `rules`. Plain string; new values may appear',
+      ),
     answeredOn: z
       .string()
       .optional()
       .describe('The computer on the home network that planned the search, when it was not this server'),
+    cloudCostUsd: z
+      .number()
+      .min(0)
+      .meta({ format: 'double' })
+      .optional()
+      .describe('FL-2048: present when Frameleaf Cloud planned the answer; price per turn in USD from the AI Wallet'),
+    cloudConsent: AssistantCloudConsentSchema.optional().describe(
+      'FL-2048: present when no home computer could plan the question, Frameleaf Cloud is available, and the person has not yet consented to Cloud turns',
+    ),
     plan: AssistantPlanFiltersSchema.describe('The search that was run'),
     results: SearchResponseSchema,
     reasons: z.array(AssistantReasonSchema).describe('Why each result matched, one entry per result'),

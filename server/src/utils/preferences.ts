@@ -124,6 +124,7 @@ const buildDefaultPreferences = (): FrameleafUserPreferences => ({
   search: {
     includeArchived: false,
     classic: false,
+    cloudConsent: false,
   },
   display: {
     dateFormat: 'auto',

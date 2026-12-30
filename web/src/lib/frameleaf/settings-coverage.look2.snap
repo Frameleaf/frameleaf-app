@@ -374,6 +374,7 @@ preferences.ratings.enabled | preferences/feature | look | listed
 preferences.recentlyAdded.sidebarWeb | preferences/feature | look | listed
 preferences.savedSearches | in RailSavedSearches.svelte | - | -
 preferences.search.classic | preferences/app-settings | look | listed
+preferences.search.cloudConsent | preferences/app-settings | look | listed
 preferences.search.includeArchived | preferences/app-settings | look | listed
 preferences.sharedLinks.defaultExpiryDays | preferences/shared-link-defaults | sharing | listed
 preferences.sharedLinks.enabled | preferences/feature | look | listed

@@ -2399,6 +2399,12 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     evidence: "'search.classic'",
   },
   {
+    pattern: 'search.cloudConsent',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/AppSettings.svelte',
+    evidence: "'search.cloudConsent'",
+  },
+  {
     pattern: 'search.includeArchived',
     kind: 'control',
     file: 'src/routes/(user)/user-settings/AppSettings.svelte',

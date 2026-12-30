@@ -2,15 +2,22 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import { AssetResponseDto } from 'src/dtos/asset-response.dto.js';
 import { defaults } from 'src/dtos/config.dto.js';
-import { AssetType, AssetVisibility, Permission } from 'src/enum.js';
+import { AssetType, AssetVisibility, MlAdmissionRefusal, Permission } from 'src/enum.js';
 import { AssistantPlannerUnavailableError } from 'src/repositories/machine-learning.repository.js';
 import {
   ASSISTANT_PLANNER_TIMEOUT_MS,
   ASSISTANT_TOOL_SCHEMA,
   AssistantService,
 } from 'src/services/assistant.service.js';
+import { CloudConnectionState, resolveCloudGateway } from 'src/utils/frameleaf-cloud-gateway.js';
+import { CLOUD_ASSISTANT_PLAN_DEFAULT_PRICE_USD, FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
 import { selectMlDestination } from 'src/utils/ml-destination.js';
 import { factory } from 'test/small.factory.js';
+
+vi.mock('src/utils/frameleaf-cloud-gateway.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('src/utils/frameleaf-cloud-gateway.js')>()),
+  resolveCloudGateway: vi.fn(),
+}));
 
 vi.mock('src/utils/ml-destination.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('src/utils/ml-destination.js')>()),
@@ -51,10 +58,17 @@ const rulesPlan = (filters: Record<string, unknown> = {}, mode: 'smart' | 'metad
   warnings: [],
 });
 
-const setup = (assistant: Partial<typeof defaults.localFeatures.assistant> = {}) => {
+const setup = (
+  assistant: Partial<typeof defaults.localFeatures.assistant> = {},
+  options: { cloudEnabled?: boolean; cloudConsent?: boolean } = {},
+) => {
   const config = {
     ...defaults,
     localFeatures: { ...defaults.localFeatures, assistant: { ...defaults.localFeatures.assistant, ...assistant } },
+    frameleafCloud: {
+      ...defaults.frameleafCloud,
+      cloudMl: { ...defaults.frameleafCloud.cloudMl, enabled: options.cloudEnabled ?? false },
+    },
   };
   const search = {
     getConfig: vi.fn().mockResolvedValue(config),
@@ -74,7 +88,24 @@ const setup = (assistant: Partial<typeof defaults.localFeatures.assistant> = {})
   };
   const mlDestinations = { getById: vi.fn() };
   const logger = { setContext: vi.fn(), debug: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  const cloudMlRepository = {
+    getCapabilities: vi.fn().mockResolvedValue({ limits: {} }),
+    planAssistantSearch: vi.fn(),
+  };
+  const userRepository = {
+    getMetadata: vi
+      .fn()
+      .mockResolvedValue(
+        options.cloudConsent ? [{ key: 'preferences', value: { search: { cloudConsent: true } } }] : [],
+      ),
+  };
   vi.mocked(selectMlDestination).mockResolvedValue({ destinationId: 'local' } as never);
+  vi.mocked(resolveCloudGateway).mockResolvedValue({
+    state: CloudConnectionState.Ready,
+    gateway: { url: 'https://ml-na.frameleaf.cloud', token: {} as never },
+    region: 'na',
+    link: {} as never,
+  });
   const sut = new AssistantService(
     logger as never,
     search as never,
@@ -85,8 +116,27 @@ const setup = (assistant: Partial<typeof defaults.localFeatures.assistant> = {})
     tags as never,
     machineLearning as never,
     mlDestinations as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    cloudMlRepository as never,
+    {} as never,
+    userRepository as never,
   );
-  return { sut, search, speech, people, albums, machineLearning, mlDestinations, logger };
+  return {
+    sut,
+    search,
+    speech,
+    people,
+    albums,
+    machineLearning,
+    mlDestinations,
+    cloudMlRepository,
+    userRepository,
+    logger,
+  };
 };
 
 const plannerAnswer = (args: Record<string, unknown>, confidence = 0.9) => ({
@@ -440,5 +490,128 @@ describe(AssistantService.name, () => {
       expect(JSON.stringify(method.mock.calls)).not.toContain('secret');
     }
     expect(JSON.stringify(logger.debug.mock.calls)).not.toContain('secret');
+  });
+
+  describe('Frameleaf Cloud routing (FL-2048)', () => {
+    const adminAuth = factory.auth({ session: {}, user: { isAdmin: true } });
+
+    it('blocks non-admin users who are not listed as AI Wallet spenders', async () => {
+      const { sut, cloudMlRepository } = setup({}, { cloudEnabled: true, cloudConsent: true });
+
+      const response = await sut.ask(auth, { query: 'photos of Mara in Lisbon', allowCloud: true });
+
+      expect(cloudMlRepository.planAssistantSearch).not.toHaveBeenCalled();
+      expect(response.answeredBy).toBe('rules');
+      expect(response.cloudConsent).toBeUndefined();
+      expect(response.cloudCostUsd).toBeUndefined();
+    });
+
+    it('asks for consent with the per-turn price before sending any question to Frameleaf Cloud', async () => {
+      const { sut, cloudMlRepository } = setup({}, { cloudEnabled: true, cloudConsent: false });
+      cloudMlRepository.getCapabilities.mockResolvedValue({ limits: { assistantPlanPriceMicros: 4000 } });
+
+      const response = await sut.ask(adminAuth, { query: 'photos of Mara in Lisbon' });
+
+      expect(cloudMlRepository.planAssistantSearch).not.toHaveBeenCalled();
+      expect(response.answeredBy).toBe('rules');
+      expect(response.cloudConsent).toEqual({ priceUsd: 0.004 });
+      expect(response.cloudCostUsd).toBeUndefined();
+    });
+
+    it('routes to Frameleaf Cloud when no home computer can plan and the user consented', async () => {
+      const { sut, machineLearning, cloudMlRepository } = setup(
+        { planner: true },
+        { cloudEnabled: true, cloudConsent: true },
+      );
+      machineLearning.planAssistantSearch.mockRejectedValue(new AssistantPlannerUnavailableError('no local planner'));
+      cloudMlRepository.planAssistantSearch.mockResolvedValue(
+        plannerAnswer({ people: ['Mara Quill'], city: 'Lisbon' }),
+      );
+
+      const response = await sut.ask(adminAuth, { query: 'photos of Mara in Lisbon' });
+
+      expect(cloudMlRepository.planAssistantSearch).toHaveBeenCalledWith(
+        expect.objectContaining({ url: 'https://ml-na.frameleaf.cloud' }),
+        expect.objectContaining({
+          question: 'photos of Mara in Lisbon',
+          language: 'en',
+          catalog: expect.objectContaining({ people: ['Mara Quill'], places: ['Lisbon', 'Porto'] }),
+        }),
+      );
+      expect(response.answeredBy).toBe('cloud');
+      expect(response.cloudCostUsd).toBe(CLOUD_ASSISTANT_PLAN_DEFAULT_PRICE_USD);
+      expect(response.cloudConsent).toBeUndefined();
+    });
+
+    it('never calls Frameleaf Cloud when a home computer already planned the answer', async () => {
+      const { sut, machineLearning, cloudMlRepository } = setup(
+        { planner: true },
+        { cloudEnabled: true, cloudConsent: true },
+      );
+      machineLearning.planAssistantSearch.mockResolvedValue(plannerAnswer({ city: 'Lisbon' }));
+
+      const response = await sut.ask(adminAuth, { query: 'photos in Lisbon' });
+
+      expect(response.answeredBy).toBe('planner');
+      expect(cloudMlRepository.planAssistantSearch).not.toHaveBeenCalled();
+    });
+
+    it('falls back to rules when gateway resolution throws an unexpected error', async () => {
+      const { sut } = setup({}, { cloudEnabled: true, cloudConsent: true });
+      vi.mocked(resolveCloudGateway).mockRejectedValueOnce(new Error('EACCES: identity unreadable'));
+
+      const response = await sut.ask(adminAuth, { query: 'photos of Mara' });
+
+      expect(response.answeredBy).toBe('rules');
+      expect(response.cloudConsent).toBeUndefined();
+    });
+
+    it('omits overlong catalog names from the Cloud planner request', async () => {
+      const { sut, albums, cloudMlRepository } = setup({}, { cloudEnabled: true, cloudConsent: true });
+      albums.getAll.mockResolvedValue([trip, { id: 'long', albumName: 'a'.repeat(201) }]);
+      cloudMlRepository.planAssistantSearch.mockResolvedValue(plannerAnswer({ city: 'Lisbon' }));
+
+      await sut.ask(adminAuth, { query: 'photos in Lisbon' });
+
+      expect(cloudMlRepository.planAssistantSearch).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          catalog: expect.objectContaining({ albums: ['Lisbon trip'] }),
+        }),
+      );
+    });
+
+    it('still reports cloudCostUsd when a charged Cloud answer is discarded for low confidence', async () => {
+      const { sut, cloudMlRepository } = setup({}, { cloudEnabled: true, cloudConsent: true });
+      cloudMlRepository.planAssistantSearch.mockResolvedValue(plannerAnswer({ city: 'Lisbon' }, 0.2));
+
+      const response = await sut.ask(adminAuth, { query: 'photos in Lisbon' });
+
+      expect(response.answeredBy).toBe('rules');
+      expect(response.cloudCostUsd).toBe(CLOUD_ASSISTANT_PLAN_DEFAULT_PRICE_USD);
+    });
+
+    it('falls back to rules with a warning when AI Wallet credits are insufficient', async () => {
+      const { sut, cloudMlRepository } = setup({}, { cloudEnabled: true, cloudConsent: false });
+      cloudMlRepository.planAssistantSearch.mockRejectedValue(
+        new FrameleafCloudError(MlAdmissionRefusal.WalletInsufficient, 402, 'low balance', {
+          code: 'insufficient-credits',
+          message: 'low balance',
+          refusal: 'wallet-insufficient',
+          retryable: false,
+          detail: null,
+          data: null,
+          requestId: null,
+        }),
+      );
+
+      const response = await sut.ask(adminAuth, { query: 'photos of Mara', allowCloud: true });
+
+      expect(response.answeredBy).toBe('rules');
+      expect(response.cloudCostUsd).toBeUndefined();
+      expect(response.warnings).toContain(
+        'Your AI Wallet balance is too low for Frameleaf Cloud, so simple search answered instead.',
+      );
+    });
   });
 });

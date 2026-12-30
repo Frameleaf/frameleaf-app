@@ -103,6 +103,7 @@
     'develop.importXmpEdits',
     'search.includeArchived',
     'search.classic',
+    'search.cloudConsent',
     'boards.showInPhotos',
     'trash.reuploadUntil',
     'display.dateFormat',
@@ -302,6 +303,13 @@
             label={$t('frameleaf_prefs_look_classic_search')}
             checked={accountPrefs.draft['search.classic']}
             onChange={(val) => accountPrefs.set('search.classic', val)}
+          />
+        </Row>
+        <Row label={$t('frameleaf_prefs_look_assistant_cloud')} help={$t('frameleaf_prefs_look_assistant_cloud_help')}>
+          <Switch
+            label={$t('frameleaf_prefs_look_assistant_cloud')}
+            checked={accountPrefs.draft['search.cloudConsent']}
+            onChange={(val) => accountPrefs.set('search.cloudConsent', val)}
           />
         </Row>
       {/if}
