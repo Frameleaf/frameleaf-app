@@ -1,9 +1,10 @@
-import { AssetOrder, AssetVisibility, searchAssets, SharedLinkType } from '@frameleaf/sdk';
+import { AssetOrder, AssetVisibility, getAssetsInfo, searchAssets, SharedLinkType } from '@frameleaf/sdk';
 import { sharedLinkFactory } from '$lib/../test-data/factories/shared-link-factory';
 import { loadAlbumLinkCoverIds, sharedLinkCover } from './shared-link-cover';
 
 vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
+  getAssetsInfo: vi.fn(),
   searchAssets: vi.fn(),
 }));
 
@@ -61,9 +62,29 @@ describe('the cover a new album link will have', () => {
 
   it('puts the chosen cover first even when it is not among the newest, and takes the newest alone without one', async () => {
     vi.mocked(searchAssets).mockResolvedValue(newest('n1', 'n2', 'n3', 'n4', 'n5'));
+    vi.mocked(getAssetsInfo).mockResolvedValue({
+      assets: [{ id: 'older', visibility: AssetVisibility.Timeline }],
+    } as never);
 
     await expect(loadAlbumLinkCoverIds('album-1', 'older')).resolves.toEqual(['older', 'n1', 'n2', 'n3']);
+    expect(getAssetsInfo).toHaveBeenCalledWith({ assetInfoBatchDto: { ids: ['older'] } });
     await expect(loadAlbumLinkCoverIds('album-1')).resolves.toEqual(['n1', 'n2', 'n3', 'n4']);
     await expect(loadAlbumLinkCoverIds('album-1', null)).resolves.toEqual(['n1', 'n2', 'n3', 'n4']);
+  });
+
+  it('drops a chosen cover that is Locked or fails verification', async () => {
+    vi.mocked(searchAssets).mockResolvedValue(
+      newest('n1', { id: 'locked-in-page', visibility: AssetVisibility.Locked }, 'n2', 'n3', 'n4'),
+    );
+    await expect(loadAlbumLinkCoverIds('album-1', 'locked-in-page')).resolves.toEqual(['n1', 'n2', 'n3', 'n4']);
+    expect(getAssetsInfo).not.toHaveBeenCalled();
+
+    vi.mocked(getAssetsInfo).mockResolvedValue({
+      assets: [{ id: 'locked-older', visibility: AssetVisibility.Locked }],
+    } as never);
+    await expect(loadAlbumLinkCoverIds('album-1', 'locked-older')).resolves.toEqual(['n1', 'n2', 'n3', 'n4']);
+
+    vi.mocked(getAssetsInfo).mockRejectedValue(new Error('forbidden'));
+    await expect(loadAlbumLinkCoverIds('album-1', 'missing')).resolves.toEqual(['n1', 'n2', 'n3', 'n4']);
   });
 });

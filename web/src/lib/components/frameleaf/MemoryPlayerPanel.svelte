@@ -269,7 +269,7 @@
   let endCardFor = $state<string | undefined>();
   const atLastItem = $derived(current ? assetIndex === current.memory.assets.length - 1 : false);
   /** MemoryPlayer.jsx:339-341: the cover behind the title and end cards; never a Locked item. */
-  const titleCover = $derived(current?.memory.assets.find((asset) => asset.visibility !== AssetVisibility.Locked));
+  const titleCover = $derived(current?.memory.assets.find((asset) => mayLeave(asset)));
   const currentMemoryAssetFull = $derived.by(async () =>
     currentAssetId ? await getAssetInfo({ ...authManager.params, id: currentAssetId }) : undefined,
   );
@@ -1840,7 +1840,7 @@
     --fl-border: var(--fl-viewer-border);
     --fl-panel: var(--fl-viewer-panel);
     display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr);
     width: 100%;
     height: 100dvh;
@@ -1867,18 +1867,6 @@
     background: transparent;
     border-color: transparent;
     opacity: 0.4;
-  }
-  .fmp-progress {
-    grid-row: 1;
-  }
-  .fmp-header {
-    grid-row: 2;
-  }
-  .fmp-stage {
-    grid-row: 3;
-  }
-  .fmp-controls {
-    grid-row: 4;
   }
   /* .mp-progress, .mp-segment */
   .fmp-progress {

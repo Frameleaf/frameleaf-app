@@ -1,4 +1,4 @@
-import { AssetOrder, searchAssets, type SharedLinkResponseDto } from '@frameleaf/sdk';
+import { AssetOrder, getAssetsInfo, searchAssets, type SharedLinkResponseDto } from '@frameleaf/sdk';
 import { mayLeave } from '$lib/frameleaf/may-leave';
 
 /**
@@ -36,8 +36,21 @@ export const loadAlbumLinkCoverIds = async (albumId: string, chosenCoverId?: str
     metadataSearchDto: { albumIds: [albumId], order: AssetOrder.Desc, size: ALBUM_PAGE },
   });
   const newest = assets.items.filter((asset) => mayLeave(asset)).map(({ id }) => id);
-  return (chosenCoverId ? [chosenCoverId, ...newest.filter((id) => id !== chosenCoverId)] : newest).slice(
-    0,
-    COVER_ITEMS,
-  );
+  let coverAllowed = false;
+  if (chosenCoverId) {
+    const found = assets.items.find((asset) => asset.id === chosenCoverId);
+    if (found) {
+      coverAllowed = mayLeave(found);
+    } else {
+      try {
+        const { assets: info } = await getAssetsInfo({ assetInfoBatchDto: { ids: [chosenCoverId] } });
+        coverAllowed = info.some((asset) => asset.id === chosenCoverId && mayLeave(asset));
+      } catch {
+        coverAllowed = false;
+      }
+    }
+  }
+  return (
+    coverAllowed && chosenCoverId ? [chosenCoverId, ...newest.filter((id) => id !== chosenCoverId)] : newest
+  ).slice(0, COVER_ITEMS);
 };

@@ -4,6 +4,7 @@ import {
   StudioExportFormat,
   StudioExportResolution,
   StudioExportShape,
+  StudioExportSubtitleMode,
   type StudioRenderEvidenceDto,
 } from '@frameleaf/sdk';
 import { describe, expect, it } from 'vitest';
@@ -335,6 +336,42 @@ describe('Studio render output (FL-42)', () => {
         shape: StudioExportShape.Original,
       }),
     ).toEqual({ supported: true });
+    expect(
+      evaluateStudioRender([reframing], MediaOperationDestination.Lan, {
+        ...settings,
+        hdrPicture: true,
+      }),
+    ).toEqual({ supported: false, refusal: 'codec-unavailable' });
+  });
+
+  it('requires 10-bit depth and blocks paired captions on preserved HDR projects', () => {
+    const eightBit = evidence({
+      candidates: [
+        {
+          ...evidence().candidates![0],
+          maxBitDepth: 8,
+          sidecarOutputFormats: [StudioExportFormat.Mp4H264],
+          embeddedOutputFormats: [StudioExportFormat.Mp4H264],
+        },
+      ],
+    });
+    expect(
+      evaluateStudioRender([eightBit], MediaOperationDestination.Lan, {
+        format: StudioExportFormat.Mp4H264,
+        color: StudioExportColor.Preserve,
+        resolution: StudioExportResolution.$1080P,
+        hdrPicture: true,
+      }),
+    ).toEqual({ supported: false, refusal: 'incompatible-color' });
+    expect(
+      evaluateStudioRender([eightBit], MediaOperationDestination.Lan, {
+        format: StudioExportFormat.Mp4H264,
+        color: StudioExportColor.Preserve,
+        resolution: StudioExportResolution.$1080P,
+        hdrPicture: true,
+        subtitleMode: StudioExportSubtitleMode.Sidecar,
+      }),
+    ).toEqual({ supported: false, refusal: 'codec-unavailable' });
   });
 
   it('names every refusal and reads it from a refused export', () => {

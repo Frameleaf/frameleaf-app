@@ -77,7 +77,8 @@
   );
 
   const scrollClass = $derived(scrollbar ? 'fl-scrollbar' : 'scrollbar-hidden');
-  const bodyOffsetClass = $derived(title ? 'top-16 h-[calc(100%-(--spacing(16)))]' : 'top-0 h-full');
+  const hasHeader = $derived(Boolean(title || buttons));
+  const bodyOffsetClass = $derived(hasHeader ? 'top-16 h-[calc(100%-(--spacing(16)))]' : 'top-0 h-full');
   const bodyLayoutClass = $derived(fill ? 'flex flex-col overflow-hidden' : `${scrollClass} overflow-y-auto p-2`);
   const bottomInset = $derived(fill ? 'var(--fl-tabbar-space, 0px)' : 'max(0.5rem, var(--fl-tabbar-space, 0px))');
 </script>
@@ -93,7 +94,7 @@
       {@render children?.()}
     </div>
 
-    {#if title || buttons}
+    {#if hasHeader}
       <div class="fl-page-header absolute flex h-16 w-full items-center justify-between gap-3 px-4 md:px-6">
         <div class="fl-page-heading">
           {#if title}

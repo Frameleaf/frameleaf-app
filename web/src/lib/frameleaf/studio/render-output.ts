@@ -118,7 +118,7 @@ export const makesHdrVideo = (settings: Pick<StudioRenderSettings, 'format' | 'c
   isVideoFormat(settings.format) && (settings.color !== StudioExportColor.Preserve || !!settings.hdrPicture);
 
 const colorSupported = (settings: StudioRenderSettings, evidence: StudioRenderCandidateDto) => {
-  const depth = Math.max(FORMAT_BIT_DEPTH[settings.format], settings.color === StudioExportColor.Preserve ? 8 : 10);
+  const depth = Math.max(FORMAT_BIT_DEPTH[settings.format], makesHdrVideo(settings) ? 10 : 8);
   if (evidence.maxBitDepth < depth) {
     return false;
   }
@@ -162,7 +162,7 @@ export const evaluateStudioRender = (
   // The API derives this list with requiredOutput/provesOutput, including exact writer/container proof.
   const sidecar = settings.subtitleMode === StudioExportSubtitleMode.Sidecar;
   const embedded = settings.subtitleMode === StudioExportSubtitleMode.Embedded;
-  if ((sidecar || embedded) && (!isSdrVideoFormat(settings.format) || settings.color !== StudioExportColor.Preserve)) {
+  if ((sidecar || embedded) && (!isSdrVideoFormat(settings.format) || makesHdrVideo(settings))) {
     return { supported: false, refusal: 'codec-unavailable' };
   }
   if (
@@ -173,7 +173,7 @@ export const evaluateStudioRender = (
     return { supported: false, refusal: 'codec-unavailable' };
   }
   const reshaped = settings.shape !== undefined && settings.shape !== StudioExportShape.Original;
-  if (reshaped && (!isSdrVideoFormat(settings.format) || settings.color !== StudioExportColor.Preserve)) {
+  if (reshaped && (!isSdrVideoFormat(settings.format) || makesHdrVideo(settings))) {
     return { supported: false, refusal: 'codec-unavailable' };
   }
   const withOutput = candidates.filter(

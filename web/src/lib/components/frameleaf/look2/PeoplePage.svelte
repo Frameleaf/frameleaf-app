@@ -1017,17 +1017,17 @@
                 : 'select_all',
           )}
         </button>
+        <button
+          type="button"
+          disabled={!(page && onlyPeople && chosen.length > 1) && !petPair}
+          onclick={() =>
+            petPair
+              ? pets.ask({ type: 'merge', pet: petPair[1], into: petPair[0] })
+              : page?.askAbout('merge', chosenPeople)}
+        >
+          <Icon icon={mdiCallMerge} size="18" aria-hidden={true} />{$t('frameleaf_people_merge_selected')}
+        </button>
         {#if page}
-          <button
-            type="button"
-            disabled={!(onlyPeople && chosen.length > 1) && !petPair}
-            onclick={() =>
-              petPair
-                ? pets.ask({ type: 'merge', pet: petPair[1], into: petPair[0] })
-                : page.askAbout('merge', chosenPeople)}
-          >
-            <Icon icon={mdiCallMerge} size="18" aria-hidden={true} />{$t('frameleaf_people_merge_selected')}
-          </button>
           <button type="button" disabled={!onlyPeople} onclick={() => ask('categories', chosenPeople)}>
             <Icon icon={mdiTagOutline} size="18" aria-hidden={true} />{$t('frameleaf_people_set_category')}
           </button>

@@ -17,7 +17,7 @@
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
   import { Icon } from '@frameleaf/ui';
   import { mdiArrowLeft, mdiChevronDoubleLeft, mdiChevronDoubleRight, mdiChevronDown, mdiMagnify } from '@mdi/js';
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { t } from 'svelte-i18n';
   import { MediaQuery, SvelteSet } from 'svelte/reactivity';
@@ -50,6 +50,13 @@
 
   const groups = $derived(settingsGroups(look.view, areas, isAdmin));
   const folded = new SvelteSet<string>();
+  $effect(() => {
+    const current = here;
+    const owner = groups.find(({ pages }) => pages.some(({ id }) => id === current));
+    if (owner) {
+      untrack(() => folded.delete(owner.id));
+    }
+  });
   /** A page this view does not list, opened by a link or from search: a row says where you are. */
   const unlisted = $derived(
     here !== 'home' && groups.every(({ pages }) => pages.every(({ id }) => id !== here))
@@ -118,7 +125,7 @@
   {#if unlisted}{@render row(unlisted, $menuName(unlisted.name))}{/if}
   {#each groups as group (group.id)}
     {@const canFold = look.isAdvanced && !small}
-    {@const shut = canFold && folded.has(group.id) && group.pages.every(({ id }) => id !== here)}
+    {@const shut = canFold && folded.has(group.id)}
     <div role="group" aria-label={$menuName(group.name)}>
       {#if canFold}
         <button

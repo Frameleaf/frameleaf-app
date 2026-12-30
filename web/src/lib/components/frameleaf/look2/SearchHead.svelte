@@ -268,7 +268,7 @@
           class="fl2-tool fl-control"
           class:is-on={selecting}
           aria-pressed={selecting}
-          disabled={loaded === 0}
+          disabled={loaded === 0 && !selecting}
           onclick={() => onSelecting(!selecting)}
         >
           <Icon icon={mdiCheck} size="18" aria-hidden />

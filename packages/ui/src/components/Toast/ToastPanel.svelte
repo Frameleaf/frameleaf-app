@@ -55,6 +55,8 @@
     const [node, base] = [panel, home];
     // Up, off the dialog's buttons (FL-2512), but never away from under a press on × or Undo.
     let pressed = false;
+    let pressAbort: AbortController | undefined;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
     const settle = () => {
       if (pressed) {
         return;
@@ -72,14 +74,20 @@
       }
     };
     const release = () => {
+      pressAbort?.abort();
+      pressAbort = undefined;
       pressed = false;
+      clearTimeout(settleTimer);
       // After the click that this may be.
-      setTimeout(settle);
+      settleTimer = setTimeout(settle);
     };
     const press = () => {
+      pressAbort?.abort();
+      pressAbort = new AbortController();
       pressed = true;
-      addEventListener('pointerup', release, { once: true });
-      addEventListener('pointercancel', release, { once: true });
+      const { signal } = pressAbort;
+      addEventListener('pointerup', release, { once: true, signal });
+      addEventListener('pointercancel', release, { once: true, signal });
     };
     node.addEventListener('pointerdown', press);
     const sizes = new ResizeObserver(settle);
@@ -119,6 +127,8 @@
     const observer = new MutationObserver(place);
     observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ['open'] });
     return () => {
+      pressAbort?.abort();
+      clearTimeout(settleTimer);
       observer.disconnect();
       watch();
       node.removeEventListener('pointerdown', press);

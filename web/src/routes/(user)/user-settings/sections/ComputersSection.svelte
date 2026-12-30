@@ -247,7 +247,7 @@
     if (usable <= 0) {
       return null;
     }
-    const configDraft = getSystemConfigDraft()?.draft;
+    const configDraft = settingsDraft?.draft;
     const ml = configDraft?.machineLearning;
     const restoration = configDraft?.editing?.restoration;
     let needs: number | null;

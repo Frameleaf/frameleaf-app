@@ -2485,7 +2485,11 @@
                 <LibraryHighlightsRail memories={loadedMemoryManager.memories} onMakeMovie={makeHighlightMovie} />
               {/if}
             {/if}
-            {#if look2 && title}{@render look2Notes()}{/if}
+            {#if look2 && (title || (ownHead && !everyday))}
+              {@render look2Notes(
+                ownHead && !bare ? { tools: undefined, more: moreActions, bar: barStart } : undefined,
+              )}
+            {/if}
           {/snippet}
         </LibraryTimeline>
 
@@ -2622,7 +2626,7 @@
     />
   {:else if title && bare}
     <h1 class="fl2-page-title">{title}</h1>
-  {:else if !title}
+  {:else if !title && !(ownHead && !everyday)}
     {@render look2Notes(head)}
   {/if}
 {/snippet}

@@ -115,6 +115,9 @@
   let { filter: initialFilter = 'all' }: { filter?: ActivityFilter } = $props();
 
   let filter = $state<ActivityFilter>(initialFilter);
+  $effect(() => {
+    filter = initialFilter;
+  });
   /** Rows with a request out. Several can be, and one finishing must not free another's buttons. */
   const busyIds = new SvelteSet<string>();
   /** Row heading ids come from the list position: an item id can hold spaces (a download key). */
