@@ -1800,14 +1800,12 @@
               <Skeleton height={month.height} title={month.heading} headerHeight={month.groupHeaderHeight} />
             </div>
           {:else if month.isInOrNearViewport}
+            {@const namesGroup =
+              group && regionHosts.get(group.key) === month.viewId && (group.toCheck || !timelineManager.plainAll)}
             <div
               class="fl-month"
-              role={group && regionHosts.get(group.key) === month.viewId ? 'region' : undefined}
-              aria-labelledby={group &&
-              regionHosts.get(group.key) === month.viewId &&
-              (group.toCheck || !timelineManager.plainAll)
-                ? groupHeadingId(group)
-                : undefined}
+              role={namesGroup ? 'region' : undefined}
+              aria-labelledby={group && namesGroup ? groupHeadingId(group) : undefined}
               style:height="{month.height}px"
               style:transform={`translate3d(0,${month.top - timelineManager.scrollOffset}px,0)`}
               style:--fl-month-top="{month.top - timelineManager.scrollOffset}px"

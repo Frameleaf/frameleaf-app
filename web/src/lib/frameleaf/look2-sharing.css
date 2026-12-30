@@ -365,9 +365,11 @@
 }
 
 /* ---- Family Feed ---- */
+:root[data-look='2'][data-view='everyday'] .fl2-feed {
+  margin-inline: 0 auto;
+}
 :root[data-look='2'] .fl2-feed {
   max-width: 760px;
-  margin-inline: 0 auto;
   padding-top: var(--fl-space-3h);
 
   :is(.head p, .day > h2, .privacy) {

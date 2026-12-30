@@ -87,6 +87,7 @@
     viewTimelineOptions,
   } from '$lib/frameleaf/library-view';
   import { libraryView } from '$lib/frameleaf/library-view.svelte';
+  import { everydayGrouping } from '$lib/frameleaf/look2-grouping.svelte';
   import { libraryCounting, searchQueryForTimeline, timelineQueryOptions } from '$lib/frameleaf/library-query-options';
   import { locale } from '$lib/stores/preferences.store';
   import { librarySession, type LibrarySessionStore } from '$lib/frameleaf/library-session.svelte';
@@ -413,6 +414,14 @@
             : 'timeline'
           : session.layout,
   );
+  const grouping = $derived(everyday ? everydayGrouping.current : session.state.grouping);
+  const setGrouping = (value: LibraryGrouping) => {
+    if (everyday) {
+      everydayGrouping.current = value;
+    } else {
+      session.patchView({ grouping: value });
+    }
+  };
   /** Everyday's Select: each press on a photo picks it, until Done. */
   let picking = $state(false);
   $effect(() => {
@@ -1705,14 +1714,14 @@
   /** Selected items this view does not show (chosen elsewhere with the same session), App.jsx's "outside". */
   const selectedOutside = $derived(snapshot ? 0 : session.selection.filter((id) => !findAsset(id)).length);
 
-  const showTimeline = (grouping: LibraryGrouping) => {
+  const showTimeline = (value: LibraryGrouping) => {
     if (everyday) {
       session.patchView({ view: 'grid' });
     } else {
       session.setLayout('timeline');
     }
-    if (session.state.grouping !== grouping) {
-      session.patchView({ grouping });
+    if (grouping !== value) {
+      setGrouping(value);
     }
   };
 
@@ -2216,7 +2225,7 @@
         // The prototype's "Go to a date": the Timeline layout, then the date scrubber takes focus so
         // the arrow, Page and Home/End keys move through the months.
         event.preventDefault();
-        showTimeline(session.state.grouping === 'all' ? 'days' : session.state.grouping);
+        showTimeline(grouping === 'all' && !everyday ? 'days' : grouping);
         // Everyday leaves the scrubber off until it is wanted; it is what this key moves.
         if (everyday) {
           libraryView.set({ everydayScrubber: true });
@@ -2288,11 +2297,9 @@
             : sectionGrouping(view, { layout: tileLayout, ordered: !!sortedOptions?.orderedBy })}
           onThumbnailSizeChange={publicView ? undefined : (size) => (libraryGridPreferences.thumbnailSize = size)}
           showDayHeaders={gridLayout === 'timeline'}
-          grouping={gridLayout === 'timeline' ? session.state.grouping : 'days'}
+          grouping={gridLayout === 'timeline' ? grouping : 'days'}
           plainAll={everyday}
-          onGroupingChange={gridLayout === 'timeline' && !bare
-            ? (grouping) => session.patchView({ grouping })
-            : undefined}
+          onGroupingChange={gridLayout === 'timeline' && !bare ? setGrouping : undefined}
           {enableRouting}
           selectionMode={selectionMode || picking}
           {singleSelect}
@@ -2448,8 +2455,8 @@
                     quickFilters: look2QuickFilters,
                     selecting: picking,
                     onSelectingChange: noSelectionBar ? undefined : (on) => (on ? (picking = true) : stopPicking()),
-                    grouping: gridLayout === 'timeline' && !groupingInRow ? session.state.grouping : undefined,
-                    onGroupingChange: (grouping) => session.patchView({ grouping }),
+                    grouping: gridLayout === 'timeline' && !groupingInRow ? grouping : undefined,
+                    onGroupingChange: setGrouping,
                   }}
                 >
                   {@render toolbar?.()}
