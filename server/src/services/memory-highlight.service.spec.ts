@@ -1,8 +1,11 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { fileURLToPath } from 'node:url';
 import { MemoryExport } from 'src/database.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
+import { MemoryHighlightOptionsDto } from 'src/dtos/memory.dto.js';
 import {
   MediaOperationDestination,
+  MediaOperationKind,
   MemoryExportFormat,
   MemoryExportStatus,
   MemoryHighlightAudio,
@@ -11,7 +14,9 @@ import {
 } from 'src/enum.js';
 import { StudioExportVersion } from 'src/repositories/studio-export.repository.js';
 import { MemoryHighlightService } from 'src/services/memory-highlight.service.js';
+import { StudioExportService } from 'src/services/studio-export.service.js';
 import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
+import { checkStudioEnvelope } from 'src/utils/studio-project.js';
 import { extractStudioResourceReferences } from 'src/utils/studio-resources.js';
 
 const OWNER = '0195e2a0-0000-4000-8000-00000000000a';
@@ -28,11 +33,29 @@ const auth = { user: { id: OWNER }, session: { id: 'session-1', hasElevatedPermi
 const memory = {
   id: MEMORY,
   title: 'Lake trip',
-  assets: [
-    { id: PHOTO, type: 'IMAGE', duration: null },
-    { id: CLIP, type: 'VIDEO', duration: 12_000 },
-  ],
+  assets: [{ id: PHOTO }, { id: CLIP }],
 };
+
+/** What `StudioMovieRepository.getMovieAssets` answers for them, oldest first. */
+const movieAsset = (id: string, type: 'IMAGE' | 'VIDEO') => ({
+  id,
+  type,
+  fileName: `${id}.${type === 'VIDEO' ? 'mov' : 'jpg'}`,
+  takenAt: '2026-07-01T10:00:00.000Z',
+  isFavorite: false,
+  rating: null,
+  durationSeconds: type === 'VIDEO' ? 12 : null,
+  bestScore: null,
+  bestFrameSeconds: null,
+  faceCount: 0,
+  embedding: null,
+});
+
+/** What `StudioCatalogService.getMediaFacts` answers for them. */
+const mediaFacts = (id: string) =>
+  id === CLIP
+    ? { width: 1920, height: 1080, fps: 30, durationSeconds: 12, frameCount: 360, hasAudio: true }
+    : { width: 4000, height: 3000, fps: 0, durationSeconds: 0, frameCount: null, hasAudio: false };
 
 const runRow = (overrides: Partial<MemoryExport> = {}): MemoryExport => ({
   id: RUN,
@@ -93,17 +116,22 @@ const published = (overrides: Partial<StudioExportVersion> = {}) =>
     ...overrides,
   });
 
+/** A stand-in that may answer later. */
+type AsyncMock = ReturnType<typeof vi.fn<(...args: any[]) => Promise<unknown>>>;
+
 describe(MemoryHighlightService.name, () => {
   let sut: MemoryHighlightService;
   let memories: Record<string, ReturnType<typeof vi.fn>>;
-  let studioProjects: Record<string, ReturnType<typeof vi.fn>>;
-  let studioExports: Record<string, ReturnType<typeof vi.fn>>;
+  let studioProjects: Record<string, AsyncMock>;
+  let studioExports: Record<string, AsyncMock>;
   let projects: Record<string, ReturnType<typeof vi.fn>>;
   let versions: Record<string, ReturnType<typeof vi.fn>>;
   let operations: Record<string, ReturnType<typeof vi.fn>>;
   let assets: Record<string, ReturnType<typeof vi.fn>>;
   let access: { asset: Record<string, ReturnType<typeof vi.fn>> };
   let storage: Record<string, ReturnType<typeof vi.fn>>;
+  let movies: Record<string, ReturnType<typeof vi.fn>>;
+  let catalog: Record<string, AsyncMock>;
 
   beforeEach(() => {
     memories = {
@@ -140,6 +168,15 @@ describe(MemoryHighlightService.name, () => {
       unlink: vi.fn().mockResolvedValue(undefined),
     };
 
+    movies = {
+      getMovieAssets: vi.fn((ids: string[]) =>
+        Promise.resolve(
+          [movieAsset(CLIP, 'VIDEO'), movieAsset(PHOTO, 'IMAGE')].filter((asset) => ids.includes(asset.id)),
+        ),
+      ),
+    };
+    catalog = { getMediaFacts: vi.fn((_auth: unknown, id: string) => Promise.resolve(mediaFacts(id))) };
+
     sut = new MemoryHighlightService(
       { setContext: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never,
       memories as never,
@@ -151,6 +188,8 @@ describe(MemoryHighlightService.name, () => {
       assets as never,
       access as never,
       storage as never,
+      movies as never,
+      catalog as never,
     );
   });
 
@@ -246,9 +285,8 @@ describe(MemoryHighlightService.name, () => {
       });
 
       const graph = studioProjects.create.mock.calls[0][1].envelope.graph;
-      expect(graph.sequences[0]).toMatchObject({ width: 1920, height: 1080 });
-      const audio = graph.sequences[0].tracks.find((track: { kind: string }) => track.kind === 'audio');
-      expect(audio.clips).toEqual([]);
+      expect(graph.metadata).toMatchObject({ width: 1920, height: 1080 });
+      expect(graph.timeline.items.filter((item: { type: string }) => item.type === 'audio')).toEqual([]);
       expect(studioExports.create).toHaveBeenCalledWith(
         auth,
         PROJECT,
@@ -260,21 +298,23 @@ describe(MemoryHighlightService.name, () => {
     it("falls back to the bundled worker's best format and size (FL-690)", async () => {
       // The bundled CPU worker: no SDR Main10, and too little memory for 2160p.
       studioExports.create = workerTakes((dto) => dto.format !== 'mp4-hevc-main10' && dto.resolution !== '2160p');
+      studioProjects.create.mockResolvedValueOnce({ id: 'project-2160' });
 
       await expect(sut.create(auth, memory)).resolves.toMatchObject({ studioExportVersionId: VERSION });
 
-      expect(tried()).toEqual([
-        'mp4-hevc-main10@2160p',
-        'mp4-hevc-main10@1440p',
-        'mp4-hevc-main10@1080p',
-        'mp4-h264@2160p',
-        'mp4-h264@1440p',
+      expect(tried()).toEqual(['mp4-hevc-main10@2160p', 'mp4-h264@2160p', 'mp4-hevc-main10@1440p', 'mp4-h264@1440p']);
+      // The film itself is made at the size that is tried, and only the last one is kept.
+      expect(studioProjects.create.mock.calls.map((call) => call[1].envelope.graph.metadata.height)).toEqual([
+        2160, 1440,
       ]);
+      expect(new Set(studioProjects.create.mock.calls.map((call) => call[1].requestKey)).size).toBe(2);
+      expect(projects.delete.mock.calls).toEqual([['project-2160']]);
+      expect(studioExports.create.mock.calls.at(-1)![1]).toBe(PROJECT);
+
       expect(memories.updateExport).toHaveBeenCalledWith(
         RUN,
         expect.objectContaining({ settings: expect.objectContaining({ resolution: '1440p' }) }),
       );
-      expect(projects.delete).not.toHaveBeenCalled();
     });
 
     it("keeps the owner's resolution and only changes the format", async () => {
@@ -283,6 +323,51 @@ describe(MemoryHighlightService.name, () => {
       await sut.create(auth, memory, { resolution: '2160p' });
 
       expect(tried()).toEqual(['mp4-hevc-main10@2160p', 'mp4-h264@2160p']);
+    });
+
+    it("asks for the items by Make a movie's rule, and keeps the memory's order", async () => {
+      await sut.create(auth, memory);
+      expect(movies.getMovieAssets).toHaveBeenCalledWith([PHOTO, CLIP], OWNER, expect.any(Object), 2);
+      const { items } = studioProjects.create.mock.calls[0][1].envelope.graph.timeline;
+      expect(
+        items
+          .filter((item: { trackId: string }) => item.trackId === 'v2')
+          .map((item: { mediaId: string }) => item.mediaId),
+      ).toEqual([PHOTO, CLIP]);
+    });
+
+    it('leaves out Locked and hidden items, also from what the run remembers', async () => {
+      movies.getMovieAssets.mockResolvedValue([movieAsset(CLIP, 'VIDEO')]);
+      await sut.create(auth, memory);
+      expect(memories.createExport).toHaveBeenCalledWith(expect.objectContaining({ assetIds: [CLIP], assetCount: 1 }));
+      expect(JSON.stringify(studioProjects.create.mock.calls[0][1].envelope)).not.toContain(PHOTO);
+
+      movies.getMovieAssets.mockResolvedValue([]);
+      memories.createExport.mockClear();
+      await expect(sut.create(auth, memory)).rejects.toBeInstanceOf(BadRequestException);
+      expect(memories.createExport).not.toHaveBeenCalled();
+    });
+
+    it('makes the film without an original that cannot be read, and says so when none can', async () => {
+      catalog.getMediaFacts.mockImplementation((_auth: unknown, id: string) =>
+        id === CLIP ? Promise.reject(new Error('gone')) : Promise.resolve(mediaFacts(id)),
+      );
+      await sut.create(auth, memory);
+      expect(JSON.stringify(studioProjects.create.mock.calls[0][1].envelope)).not.toContain(CLIP);
+
+      catalog.getMediaFacts.mockResolvedValue({ ...mediaFacts(PHOTO), width: null });
+      await expect(sut.create(auth, memory)).rejects.toBeInstanceOf(BadRequestException);
+      expect(memories.deleteExport).toHaveBeenCalledWith(RUN, OWNER);
+    });
+
+    it('places a photo taken upright as it is seen, not as its pixels are stored', async () => {
+      assets.getByIds.mockResolvedValue([{ id: PHOTO, width: 3000, height: 4000 }]);
+      await sut.create(auth, memory, { resolution: '1080p' });
+      const { items } = studioProjects.create.mock.calls[0][1].envelope.graph.timeline;
+      expect(items.find((item: { mediaId?: string }) => item.mediaId === PHOTO).transform).toMatchObject({
+        width: 810,
+        height: 1080,
+      });
     });
 
     it('does not try other settings for a refusal no format or size can fix', async () => {
@@ -301,6 +386,166 @@ describe(MemoryHighlightService.name, () => {
 
       expect(projects.delete).toHaveBeenCalledWith(PROJECT);
       expect(memories.deleteExport).toHaveBeenCalledWith(RUN, OWNER);
+    });
+  });
+
+  describe('through the real export service and the bundled worker', () => {
+    // A variable path keeps the worker's own code out of type-checking.
+    const recipePath = fileURLToPath(new URL('../../../studio/tools/bundled-worker-recipe.mjs', import.meta.url));
+    type Recipe = { target: { id: string }; dimensions: { height: number }; mediaIds: Set<string> };
+    const loadRecipe = (): Promise<{
+      bundledRecipe: (claim: unknown, options: { drawsEffects: boolean }) => Recipe;
+    }> => import(recipePath);
+    const GIB = 1024 ** 3;
+
+    /** The bundled worker without a graphics card, and what the library knows about the memory's items. */
+    const run = async (gibibytes: number, colorTransfer: number, options?: MemoryHighlightOptionsDto) => {
+      const stored = new Map<string, Record<string, unknown>>();
+      studioProjects.create.mockImplementation((_auth: unknown, dto: { envelope: Record<string, unknown> }) => {
+        expect(checkStudioEnvelope(dto.envelope)).toMatchObject({ ok: true });
+        const id = `project-${stored.size + 1}`;
+        stored.set(id, dto.envelope);
+        return Promise.resolve({ id });
+      });
+      const createWithRender = vi.fn((_job: Record<string, any>, version: { settings: object }) =>
+        Promise.resolve({
+          version: versionRow({ settings: version.settings, createdAt: new Date(), updatedAt: new Date() } as never),
+          operation: {
+            id: RENDER,
+            kind: MediaOperationKind.StudioExport,
+            settings: {},
+            snapshot: {},
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        }),
+      );
+      const codecs = ['libx264', 'libx265'];
+      const formats = ['mp4', 'mp4-hevc-main10', 'mp4-hevc-main10+pq', 'mp4-hevc-main10+hlg'];
+      const session = {
+        worker: {
+          id: 'worker',
+          kinds: [MediaOperationKind.StudioExport],
+          gpuMemoryBytes: null,
+          maxConcurrentOperations: 1,
+          status: 'active',
+          destination: MediaOperationDestination.Local,
+          engineDigest: STUDIO_ENGINE_REVISION,
+          conformanceMaxAgeMs: 24 * 60 * 60 * 1000,
+          gpuWorkingBudgetApproval: { bundled: 'frameleaf-bundled-studio-worker-v1' },
+        },
+        session: {
+          id: 'session',
+          workerId: 'worker',
+          scopes: [MediaOperationKind.StudioExport],
+          gpuMemoryBytes: String(gibibytes * GIB),
+          engineDigest: STUDIO_ENGINE_REVISION,
+          conformanceReportedAt: new Date(),
+          codecs,
+          colorPrecision: { maxBitDepth: 10, hdr10: true, dolbyVision: false },
+          gpuWorkingBudgetEvidence: null,
+          lastUsedAt: new Date(),
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+          revokedAt: null,
+        },
+      };
+      const real = new StudioExportService(
+        { setContext: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never,
+        {
+          createWithRender,
+          getSources: vi.fn().mockResolvedValue([]),
+          getSourceMediaFacts: vi.fn((ids: string[]) =>
+            Promise.resolve(
+              ids
+                .filter((id) => id === CLIP)
+                .map((assetId) => ({
+                  assetId,
+                  video: { timeBase: 30_000, pixelFormat: 'yuv420p10le', colorTransfer },
+                  packets: {
+                    keyframePts: [0, 30_000],
+                    keyframeAccDuration: [1000, 31_000],
+                    keyframeOwnDuration: [1000, 1000],
+                    totalDuration: 360_000,
+                    packetCount: 360,
+                    outputFrames: 360,
+                  },
+                  audio: { codecName: 'aac', channels: 2, channelLayout: 'stereo', sampleRate: 48_000 },
+                })),
+            ),
+          ),
+        } as never,
+        { getByRequestKey: vi.fn().mockResolvedValue(undefined) } as never,
+        {} as never,
+        {
+          requireOwnedProject: vi.fn((_auth: unknown, id: string) => Promise.resolve({ id, ownerId: OWNER })),
+          authorizeRevision: vi.fn((_auth: unknown, { projectId: id }: { projectId: string }) => {
+            const envelope = stored.get(id)!;
+            const entries = extractStudioResourceReferences(envelope.graph).references;
+            return Promise.resolve({
+              project: { id, name: 'Lake trip' },
+              access: 'owner',
+              revision: { id: 'revision', revision: 1, digest: 'digest' },
+              envelope,
+              manifest: { complete: true, refusedCount: 0, digest: 'manifest', entries },
+            });
+          }),
+        } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {
+          listLiveSessions: vi.fn().mockResolvedValue([session]),
+          getSessionCapabilities: vi.fn().mockResolvedValue({ codecs, formats }),
+          isLockedFromWorker: vi.fn().mockResolvedValue(false),
+        } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+      studioExports.create.mockImplementation(real.create.bind(real));
+
+      await sut.create(auth, memory, options);
+
+      expect(createWithRender).toHaveBeenCalledTimes(1);
+      const [job] = createWithRender.mock.calls[0];
+      const { graph } = stored.get(job.projectId)!;
+      const { bundledRecipe } = await loadRecipe();
+      const claim = {
+        kind: 'studio_export',
+        artifactInputDigest: 'a'.repeat(64),
+        snapshot: { ...job.snapshot, studio: { graph } },
+        settings: job.settings,
+      };
+      const recipe = bundledRecipe(claim, { drawsEffects: true });
+      expect([...recipe.mediaIds].toSorted()).toEqual([PHOTO, CLIP]);
+      return { format: recipe.target.id, height: recipe.dimensions.height, contract: job.snapshot.contract };
+    };
+
+    it('makes a film of a photo and a standard video, with its sound', async () => {
+      await expect(run(7, 1)).resolves.toMatchObject({
+        format: 'mp4-h264',
+        height: 1440,
+        contract: { audio: { channels: 2 }, video: { transfer: null } },
+      });
+    });
+
+    it('makes it without sound', async () => {
+      const { contract } = await run(7, 1, { audio: MemoryHighlightAudio.Silent });
+      expect(contract.audio).toBeNull();
+    });
+
+    it('makes an HDR film at the size the worker has memory for, where 2160p is too large', async () => {
+      await expect(run(4, 18)).resolves.toMatchObject({
+        format: 'mp4-hevc-main10',
+        height: 1080,
+        contract: { video: { transfer: 'arib-std-b67', minBitDepth: 10 } },
+      });
     });
   });
 

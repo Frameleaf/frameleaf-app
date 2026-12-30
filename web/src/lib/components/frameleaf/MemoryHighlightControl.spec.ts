@@ -138,6 +138,35 @@ describe('MemoryHighlightControl (FL-194)', () => {
     expect(screen.getByRole('button', { name: 'frameleaf_memories_highlight_start' })).toBeDisabled();
   });
 
+  it('starts at the largest size the worker can make, in the format the server falls back to (FL-2522)', async () => {
+    const [render] = capable.studio.render;
+    const { sdrTenBit: _, ...candidate } = render.candidates[0];
+    // The built-in worker: no standard-colour Main10, and too little memory for 2160p.
+    const candidates = [{ ...candidate, gpuMemoryBytes: 7 * 1024 ** 3 }];
+    sdkMock.getMlCapabilities.mockResolvedValue({
+      ...capable,
+      studio: { ...capable.studio, render: [{ ...render, gpuMemoryBytes: 7 * 1024 ** 3, candidates }] },
+    } as never);
+    sdkMock.createMemoryExport.mockResolvedValue(run());
+    renderControl();
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'frameleaf_memories_highlight' }));
+    const resolution = screen.getByLabelText<HTMLSelectElement>('frameleaf_studio_export_resolution');
+    await waitFor(() => expect(resolution).toHaveValue('1440p'));
+    expect([...resolution.options].map(({ value, disabled }) => [value, disabled])).toEqual([
+      ['2160p', true],
+      ['1440p', false],
+      ['1080p', false],
+      ['720p', false],
+    ]);
+    await fireEvent.change(resolution, { target: { value: '720p' } });
+    expect(resolution).toHaveValue('720p');
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_memories_highlight_start' }));
+    expect(sdkMock.createMemoryExport.mock.calls[0][0].memoryExportCreateDto.highlight).toMatchObject({
+      resolution: '720p',
+    });
+  });
+
   it('follows a render already under way, shows its progress and can stop it', async () => {
     sdkMock.getMemoryExports.mockResolvedValue([
       run({ format: MemoryExportFormat.Archive, id: 'archive' }),

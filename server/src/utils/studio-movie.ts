@@ -11,8 +11,10 @@
  * Pure: no database, no Nest, no randomness beyond the seed the caller passes.
  */
 import { createHash } from 'node:crypto';
+import type { StudioMediaFactsDto } from 'src/dtos/studio-inventory.dto.js';
 import type { StudioMovieStyleTemplate } from 'src/utils/memory-importance.js';
 import {
+  StudioCanvas,
   StudioGraphItem,
   fittedTransform,
   secondsToFrames,
@@ -751,8 +753,12 @@ export type StudioMovieGraphOptions = {
   name: string;
   title: string;
   shots: readonly StudioMovieGraphShot[];
-  /** The music, kept with the project as an audio import. */
-  music: { importId: string; fileName: string; durationSeconds: number };
+  /** The music, kept with the project as an audio import; null for a film with no music. */
+  music: { importId: string; fileName: string; durationSeconds: number } | null;
+  /** The project's own size. */
+  canvas?: StudioCanvas;
+  /** How loud the videos' own sound is, in dB, or null to leave it out. */
+  cameraDb?: number | null;
   /** Seconds the movie runs. */
   length: number;
   /** Fade the music out over the last seconds, or 0. */
@@ -771,7 +777,6 @@ const FPS = STUDIO_MOVIE_FPS;
 /** Seconds to the nearest frame (protocol 3.3: halves towards positive infinity). */
 export const toFrames = (seconds: number) => secondsToFrames(seconds, FPS);
 const toSource = (frames: number, sourceFps: number) => timelineToSource(frames, FPS, sourceFps);
-const fitted = (width: number, height: number) => fittedTransform(STUDIO_MOVIE_CANVAS, width, height);
 
 type Region = { x: number; y: number; w: number; h: number };
 const FULL: Region = { x: 0, y: 0, w: 1, h: 1 };
@@ -837,6 +842,36 @@ export const TITLE_STYLE = {
 
 const TRANSITION_PRESENTATION = { 'Cross dissolve': 'dissolve', 'Dip to black': 'dipToColorDissolve' } as const;
 
+/** The title style's pixel sizes, written for a 1080-pixel canvas, at another canvas height. */
+const titleStyleFor = ({ height }: StudioCanvas) => {
+  const scale = height / STUDIO_MOVIE_CANVAS.height;
+  const { fontSize, backgroundRadius, textPadding, textShadow } = TITLE_STYLE;
+  return {
+    ...TITLE_STYLE,
+    fontSize: Math.round(fontSize * scale),
+    backgroundRadius: Math.round(backgroundRadius * scale),
+    textPadding: Math.round(textPadding * scale),
+    textShadow: { ...textShadow, offsetY: textShadow.offsetY * scale, blur: textShadow.blur * scale },
+  };
+};
+
+/** What placing an asset needs, from its media facts, or null when they say too little to place it. */
+export const studioMovieMedia = (
+  asset: Pick<StudioMovieAsset, 'type' | 'fileName'>,
+  facts: Pick<StudioMediaFactsDto, 'width' | 'height' | 'fps' | 'durationSeconds' | 'frameCount' | 'hasAudio'>,
+): StudioMovieMedia | null =>
+  !facts.width || !facts.height || (asset.type === 'VIDEO' && (!facts.fps || !facts.durationSeconds))
+    ? null
+    : {
+        fileName: asset.fileName,
+        width: facts.width,
+        height: facts.height,
+        fps: facts.fps,
+        durationSeconds: facts.durationSeconds ?? 0,
+        frameCount: facts.frameCount ?? null,
+        hasAudio: facts.hasAudio === true,
+      };
+
 type Item = StudioGraphItem;
 
 /**
@@ -845,6 +880,8 @@ type Item = StudioGraphItem;
  */
 export const buildStudioMovieGraph = (options: StudioMovieGraphOptions) => {
   const nextId = studioMovieIds(options.seed);
+  const canvas = options.canvas ?? STUDIO_MOVIE_CANVAS;
+  const cameraDb = options.cameraDb === undefined ? STUDIO_MOVIE_CAMERA_DB : options.cameraDb;
   const lengthFrames = Math.max(1, toFrames(options.length));
   const [titleTrack, shotTrack, cameraTrack, musicTrack] = ['v1', 'v2', 'a1', 'a2'];
   const items: Item[] = [];
@@ -860,7 +897,7 @@ export const buildStudioMovieGraph = (options: StudioMovieGraphOptions) => {
     }
     const { media, moment } = shot;
     const originId = nextId();
-    const transform = fitted(media.width, media.height);
+    const transform = fittedTransform(canvas, media.width, media.height);
     if (moment.kind === 'photo') {
       const id = nextId();
       const move = KEN_BURNS[index % KEN_BURNS.length];
@@ -914,7 +951,8 @@ export const buildStudioMovieGraph = (options: StudioMovieGraphOptions) => {
     const centred = Math.round(moment.anchorSeconds * sourceFps) - Math.floor(span / 2);
     const sourceStart = clamp(centred, Math.max(0, handle), Math.max(0, sourceDuration - span - Math.max(0, handle)));
     const sourceEnd = Math.min(sourceDuration, sourceStart + span);
-    const linkedGroupId = media.hasAudio ? nextId() : undefined;
+    const audible = media.hasAudio && cameraDb !== null;
+    const linkedGroupId = audible ? nextId() : undefined;
     const id = nextId();
     const common = {
       from,
@@ -939,41 +977,46 @@ export const buildStudioMovieGraph = (options: StudioMovieGraphOptions) => {
       sourceWidth: media.width,
       sourceHeight: media.height,
       transform,
+      // With no sound clip beside it, the video would play its own sound.
+      ...(cameraDb === null && { muted: true, embeddedAudioMuted: true }),
     };
     items.push(video);
     shotItems.push(video);
-    if (media.hasAudio) {
+    if (audible) {
       items.push({
         id: nextId(),
         trackId: cameraTrack,
         ...common,
         type: 'audio',
         src: '',
-        volume: STUDIO_MOVIE_CAMERA_DB,
+        volume: cameraDb,
       });
     }
   }
 
-  const musicFrames = Math.max(1, Math.floor(options.music.durationSeconds * FPS));
-  items.push({
-    id: nextId(),
-    trackId: musicTrack,
-    from: 0,
-    durationInFrames: Math.min(lengthFrames, musicFrames),
-    label: options.music.fileName,
-    mediaId: options.music.importId,
-    originId: nextId(),
-    sourceStart: 0,
-    sourceEnd: Math.min(lengthFrames, musicFrames),
-    sourceDuration: musicFrames,
-    sourceFps: FPS,
-    trimStart: 0,
-    trimEnd: 0,
-    type: 'audio',
-    src: '',
-    volume: STUDIO_MOVIE_MUSIC_DB,
-    ...(options.fadeOutSeconds > 0 && { audioFadeOut: options.fadeOutSeconds }),
-  });
+  const { music } = options;
+  if (music) {
+    const musicFrames = Math.max(1, Math.floor(music.durationSeconds * FPS));
+    items.push({
+      id: nextId(),
+      trackId: musicTrack,
+      from: 0,
+      durationInFrames: Math.min(lengthFrames, musicFrames),
+      label: music.fileName,
+      mediaId: music.importId,
+      originId: nextId(),
+      sourceStart: 0,
+      sourceEnd: Math.min(lengthFrames, musicFrames),
+      sourceDuration: musicFrames,
+      sourceFps: FPS,
+      trimStart: 0,
+      trimEnd: 0,
+      type: 'audio',
+      src: '',
+      volume: STUDIO_MOVIE_MUSIC_DB,
+      ...(options.fadeOutSeconds > 0 && { audioFadeOut: options.fadeOutSeconds }),
+    });
+  }
 
   const titleText = options.title.trim() || options.name;
   const titleFrom = Math.min(toFrames(0.4), lengthFrames - 1);
@@ -992,7 +1035,7 @@ export const buildStudioMovieGraph = (options: StudioMovieGraphOptions) => {
     durationInFrames: titleFrames,
     label: titleText.slice(0, 64),
     text: titleText,
-    ...TITLE_STYLE,
+    ...titleStyleFor(canvas),
     ...templateTitleStyle,
   });
 
@@ -1030,14 +1073,14 @@ export const buildStudioMovieGraph = (options: StudioMovieGraphOptions) => {
     id: nextId(),
     name: options.name,
     now: options.now,
-    canvas: STUDIO_MOVIE_CANVAS,
+    canvas,
     rate: { num: FPS, den: 1 },
     lengthFrames,
     tracks: [
       studioTrack(titleTrack, 'V1', 'video', 0),
       studioTrack(shotTrack, 'V2', 'video', 1),
       studioTrack(cameraTrack, 'A1', 'audio', 2),
-      studioTrack(musicTrack, 'A2', 'audio', 3),
+      ...(options.music ? [studioTrack(musicTrack, 'A2', 'audio', 3)] : []),
     ],
     items,
     markers,

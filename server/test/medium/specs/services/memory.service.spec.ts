@@ -42,6 +42,7 @@ import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { StudioExportRepository } from 'src/repositories/studio-export.repository.js';
+import { StudioMovieRepository } from 'src/repositories/studio-movie.repository.js';
 import { StudioProjectRepository } from 'src/repositories/studio-project.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
@@ -213,6 +214,8 @@ const createHighlightHarness = (database: Kysely<DB> = testDb) => {
     ctx.get(AssetRepository),
     ctx.get(AccessRepository),
     ctx.get(StorageRepository),
+    new StudioMovieRepository(database),
+    { getMediaFacts: () => Promise.resolve({ width: 4000, height: 3000, fps: 0, durationSeconds: 0 }) } as never,
   );
   (sut as unknown as { highlights: MemoryHighlightService }).highlights = highlightSvc;
 

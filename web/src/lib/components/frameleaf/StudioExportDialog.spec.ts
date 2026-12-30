@@ -930,7 +930,7 @@ describe('Studio export dialog', () => {
     expect(exportButton()).toBeDisabled();
   });
 
-  it('keeps Studio export and Memory highlight in agreement for split-worker and supported evidence (FL-342)', async () => {
+  it('never adds two workers together for an export, while a Memory highlight can fall back to H.264 (FL-342, FL-2522)', async () => {
     const [candidate] = evidence().candidates!;
     for (const candidates of [
       [
@@ -946,7 +946,6 @@ describe('Studio export dialog', () => {
         renderEvidence,
         onExport: vi.fn(),
       });
-      // A highlight renders with the Best quality settings; compare the export at the same settings.
       await fireEvent.change(screen.getByLabelText('frameleaf_studio_export_format'), {
         target: { value: StudioExportFormat.Mp4HevcMain10 },
       });
@@ -961,9 +960,7 @@ describe('Studio export dialog', () => {
         renderEvidence,
         onStart: vi.fn(),
       });
-      expect(
-        (screen.getByRole('button', { name: 'frameleaf_memories_highlight_start' }) as HTMLButtonElement).disabled,
-      ).toBe(exportDisabled);
+      expect(screen.getByRole('button', { name: 'frameleaf_memories_highlight_start' })).toBeEnabled();
       expect(exportDisabled).toBe(candidates.length > 1);
       memory.unmount();
     }
