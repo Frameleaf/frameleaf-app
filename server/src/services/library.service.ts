@@ -62,7 +62,6 @@ import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, findOrFail, handlePromiseError } from 'src/utils/misc.js';
 import { tryPromise } from 'src/utils/promise.js';
 import { ScheduleLock } from 'src/utils/schedule-lock.js';
-import { previewIsRead } from 'src/utils/thumbnail-mode.js';
 
 const MAX_BROWSED_FOLDERS = 500;
 const ESTIMATE_FILE_CAP = 50_000;
@@ -273,8 +272,6 @@ export class LibraryService extends BaseService {
   }
 
   async evictUnusedPreviews(): Promise<void> {
-    const config = await this.getConfig({ withCache: false });
-    const onlyOther = previewIsRead(config.machineLearning);
     const cutoff = new Date(Date.now() - PREVIEW_EVICTION_DAYS * 86_400_000);
 
     let totalAssets = 0;
@@ -287,7 +284,6 @@ export class LibraryService extends BaseService {
       const staleIds = await this.assetRepository.findStaleOnDemandPreviews({
         cutoff,
         limit: PREVIEW_EVICTION_BATCH_SIZE,
-        onlyOther,
       });
       if (staleIds.length === 0) {
         break;
