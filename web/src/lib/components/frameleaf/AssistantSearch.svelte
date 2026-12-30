@@ -588,7 +588,7 @@
     cursor: pointer;
   }
   .la-button.is-primary {
-    color: var(--fl-accent-ink, #fff);
+    color: var(--fl-accent-text);
     background: var(--fl-accent);
     border-color: transparent;
     font-weight: 500;
