@@ -6,9 +6,9 @@
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import { newRequestKey } from '$lib/frameleaf/request-key';
-  import { parseBulkClients } from '$lib/frameleaf/photography/bulk';
+  import { folderChoices, parseBulkClients } from '$lib/frameleaf/photography/bulk';
   import { photographyBulkRequest } from '$lib/frameleaf/photography/workflow-api';
-  import { writeToClipboard } from '$lib/utils';
+  import { copyToClipboard } from '$lib/utils';
 
   let {
     open = $bindable(),
@@ -24,11 +24,10 @@
   let templateId = $state('');
   let stage = $state<'input' | 'review' | 'result'>('input');
   let choices = $state<Record<number, string>>({});
-  let folders = $state<{ path: string }[]>([]);
+  let folders = $state<{ path: string; label: string }[]>([]);
   let loadingFolders = $state(false);
   let foldersFailed = $state(false);
   let error = $state(false);
-  let copyFailed = $state(false);
   let busy = $state(false);
   let preview = $state<number>();
   let batch = $state<PhotographyBulkDto>();
@@ -73,7 +72,8 @@
     loadingFolders = true;
     foldersFailed = false;
     try {
-      folders = (await getFolderSummary()).filter(({ path }) => path.startsWith('/'));
+      const summary = await getFolderSummary();
+      folders = folderChoices(summary.map(({ path }) => path).filter((path) => path.startsWith('/')));
     } catch {
       foldersFailed = true;
     } finally {
@@ -134,15 +134,6 @@
       error = true;
     } finally {
       busy = false;
-    }
-  }
-
-  async function copy(value: string) {
-    try {
-      await writeToClipboard(value);
-      copyFailed = false;
-    } catch {
-      copyFailed = true;
     }
   }
 </script>
@@ -210,7 +201,7 @@
               >
                 <option value="">{$t('frameleaf_photography_bulk_no_folder')}</option>
                 {#each folders as folder (folder.path)}
-                  <option value={folder.path}>{folder.path}</option>
+                  <option value={folder.path}>{folder.label}</option>
                 {/each}
               </select>
             </label>
@@ -254,10 +245,10 @@
             </div>
             <div class="actions">
               {#if row.link && row.password}
-                <Button onclick={() => copy(new URL(withBase(row.link!), location.origin).href)}
+                <Button onclick={() => copyToClipboard(new URL(withBase(row.link!), location.origin).href)}
                   >{$t('copy_link')}</Button
                 >
-                <Button onclick={() => copy(row.password!)}>{$t('copy_password')}</Button>
+                <Button onclick={() => copyToClipboard(row.password!)}>{$t('copy_password')}</Button>
               {/if}
               {#if row.status === 'failed' || row.status === 'draft'}
                 <Button disabled={busy} onclick={() => retry(row.id)}>{$t('retry')}</Button>
@@ -291,7 +282,6 @@
         <Button onclick={() => refresh(batch!.id)}>{$t('retry')}</Button>
       {/if}
     {/if}
-    {#if copyFailed}<p role="alert">{$t('copy_error')}</p>{/if}
   </div>
 </Dialog>
 
@@ -358,7 +348,21 @@
     gap: 0.5rem;
   }
   progress {
-    width: 100%;
-    accent-color: var(--fl-accent);
+    inline-size: 100%;
+    block-size: 6px;
+    overflow: hidden;
+    appearance: none;
+    background: var(--fl-border);
+    border: 0;
+    border-radius: var(--fl-radius-pill);
+  }
+  progress::-webkit-progress-bar {
+    background: transparent;
+  }
+  progress::-webkit-progress-value {
+    background: var(--fl-accent);
+  }
+  progress::-moz-progress-bar {
+    background: var(--fl-accent);
   }
 </style>

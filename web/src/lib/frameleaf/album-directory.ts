@@ -56,12 +56,16 @@ export const defaultAlbumDirectoryView: AlbumDirectoryView = {
   collapsed: [],
 };
 
-/** How the 2.0 Albums page starts; it keeps its own choices, so the classic page's stay as they were. */
+/**
+ * How the 2.0 Albums page starts; it keeps its own choices, so the classic page's stay as they were. Empty albums
+ * show until they are hidden: an album just made has nothing in it yet, and the sidebar lists it.
+ */
 export const defaultLook2AlbumView: AlbumDirectoryView = {
   ...defaultAlbumDirectoryView,
   sort: 'opened',
   group: 'auto',
   view: 'list',
+  hideEmpty: false,
 };
 
 const oneOf = <T extends string>(list: readonly T[], value: unknown): value is T => list.includes(value as T);

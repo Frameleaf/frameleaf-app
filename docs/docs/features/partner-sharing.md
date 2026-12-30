@@ -28,8 +28,8 @@ Partner sharing—and Shared Space library sync when a contributor explicitly op
 
 ## Enabling partner sharing
 
-1. Go to **Settings → People & sharing → Partners & recipient groups**.
-2. Choose **Add partner**, pick the recipient account, and confirm.
+1. Go to **Settings → Sharing**.
+2. Choose **Add a partner**, pick the recipient account, and confirm. If you have a Locked PIN, Frameleaf asks for it first, because your locked items go along.
 3. Existing media backfills in the background while new additions mirror automatically.
 
 Interrupted syncs resume cleanly without creating duplicate records, finishing Live Photo pairing, tags, faces, album memberships, and onward sharing while preserving any edits the recipient already made.

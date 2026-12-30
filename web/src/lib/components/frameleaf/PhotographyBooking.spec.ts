@@ -19,6 +19,11 @@ const type = {
   currency: 'CAD',
   addOns: [{ id: 'xprints', name: 'Prints', price: 2500, maxQuantity: 3 }],
 };
+const look = {
+  template: 'editorial',
+  colours: 'brand',
+  brand: { color: '#577059', background: '#f5f3ed', textColor: '#263329' },
+} as never;
 beforeAll(() => addMessages('dev', en));
 
 describe('PhotographyStudioBooking', () => {
@@ -29,7 +34,7 @@ describe('PhotographyStudioBooking', () => {
       currency: 'CAD',
       checkoutUrl: null,
     });
-    render(PhotographyStudioBooking, { open: true, site: 'cedar', types: [type] });
+    render(PhotographyStudioBooking, { open: true, site: 'cedar', types: [type], look });
     await fireEvent.change(screen.getByLabelText('Quantity for Prints'), { target: { value: '2' } });
     expect(screen.getByText(/350\.00/)).toBeInTheDocument();
     await fireEvent.input(screen.getByLabelText('Your name'), { target: { value: 'Morgan' } });
@@ -47,9 +52,17 @@ describe('PhotographyStudioBooking', () => {
     });
   });
 
+  it('is drawn in the studio’s own colors, not the app’s (FL-2512)', () => {
+    render(PhotographyStudioBooking, { open: true, site: 'cedar', types: [type], look });
+    const site = screen.getByRole('dialog').closest<HTMLElement>('.ss')!;
+    expect(site).toHaveAttribute('data-template', 'editorial');
+    expect(site.style.getPropertyValue('--ss-accent')).toBe('#577059');
+    expect(site.style.getPropertyValue('--ss-paper')).toBe('#f5f3ed');
+  });
+
   it('keeps what the visitor typed when sending fails', async () => {
     sdkMock.photographyRequestBooking.mockRejectedValue(new Error('offline'));
-    render(PhotographyStudioBooking, { open: true, site: 'cedar', types: [type] });
+    render(PhotographyStudioBooking, { open: true, site: 'cedar', types: [type], look });
     await fireEvent.input(screen.getByLabelText('Your name'), { target: { value: 'Morgan' } });
     await fireEvent.submit(screen.getByRole('button', { name: 'Request booking' }).closest('form')!);
     expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t be sent');

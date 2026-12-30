@@ -730,19 +730,31 @@
     void refreshAlbums();
   };
   // An upload into an album says so once per file: read the tree when it settles, or every few seconds.
-  const refreshAlbumsSoon = debounce(() => void refreshAlbums(), 1000, { maxWait: 5000 });
+  const recounting = new Set<string>();
+  const refreshAlbumsSoon = debounce(
+    () => {
+      const ids = [...recounting];
+      recounting.clear();
+      void railSession.recount(ids).then(() => refreshAlbums());
+    },
+    1000,
+    { maxWait: 5000 },
+  );
   onDestroy(() => refreshAlbumsSoon.cancel());
   onMount(() => {
     void savedSearchesStore.load();
 
     // FL-2323: saving into or taking out of a collection changes its own count in the tree too, not only the
     // Boards item counts, so the tree (which carries each collection's count) is read again as well.
-    const contentsChanged = () => {
+    const contentsChanged = (change?: { albumIds: string[] }) => {
+      for (const id of change?.albumIds ?? []) {
+        recounting.add(id);
+      }
       refreshBoardsCountsSoon();
       refreshAlbumsSoon();
     };
     return eventManager.on({
-      BookmarksChange: contentsChanged,
+      BookmarksChange: () => contentsChanged(),
       AlbumAddAssets: contentsChanged,
       AlbumRemoveAssets: contentsChanged,
       AlbumCreate: () => void refreshAlbums(),

@@ -76,6 +76,8 @@
     linkExpiryFromValue,
     linkExpiryValue,
   } from '$lib/frameleaf/link-expiry';
+  import { isChildAccount, isMyGuardian } from '$lib/frameleaf/child-account';
+  import { withPinIfAsked } from '$lib/frameleaf/locked-access';
   import { formatCount } from '$lib/frameleaf/number-format';
   import { createOwnPreferencesDraft } from '$lib/frameleaf/own-preferences-draft';
   import { summaryOfScope } from '$lib/frameleaf/partner-scope';
@@ -187,6 +189,8 @@
     ),
   );
 
+  /** A child shares with its guardians, who already are partners, and with nobody else. */
+  const child = $derived(isChildAccount());
   const serverVisibility = $derived(serverConfigManager.value.userVisibility ?? UserVisibility.SharedWith);
   const directoryHidden = $derived(!authManager.user.isAdmin && serverVisibility === UserVisibility.Nobody);
   const directoryShowsAll = $derived(authManager.user.isAdmin || serverVisibility === UserVisibility.Everyone);
@@ -425,8 +429,7 @@
     }
     actionInFlight = true;
     try {
-      await work();
-      if (!sessionActive()) {
+      if (!(await withPinIfAsked(work)) || !sessionActive()) {
         return false;
       }
       if (mounted) {
@@ -811,15 +814,17 @@
     description="{$t('frameleaf_sharing_partners_description')} {$t('partner_scope_section_note')}"
   >
     {#snippet action()}
-      <span class="held-action">
-        <Button disabled={directoryState !== 'loaded'} onclick={() => openModal({ kind: 'partner-add', userId: '' })}>
-          <Icon icon={mdiAccountPlusOutline} size="18" aria-hidden={true} />
-          {$t('frameleaf_sharing_partner_add')}
-        </Button>
-      </span>
+      {#if !child}
+        <span class="held-action">
+          <Button disabled={directoryState !== 'loaded'} onclick={() => openModal({ kind: 'partner-add', userId: '' })}>
+            <Icon icon={mdiAccountPlusOutline} size="18" aria-hidden={true} />
+            {$t('frameleaf_sharing_partner_add')}
+          </Button>
+        </span>
+      {/if}
     {/snippet}
 
-    {#if emptyPartnerAddHint}
+    {#if emptyPartnerAddHint && !child}
       <p class="hint">{emptyPartnerAddHint}</p>
     {/if}
 
@@ -877,7 +882,7 @@
                     summary={scopeText}
                     everything={(link.scope?.mode ?? PartnerScopeMode.Everything) === PartnerScopeMode.Everything}
                     label={$t('partner_scope_row_change', { values: { name: partnerName, summary: scopeText } })}
-                    onclick={() => launchScopeSheet(link.user, false)}
+                    onclick={isMyGuardian(link.user.id) ? undefined : () => launchScopeSheet(link.user, false)}
                   />
                 </div>
               {/if}
@@ -900,7 +905,9 @@
 
             {#snippet action()}
               <div class="partner-actions">
-                {#if link.sharedByMe}
+                {#if link.sharedByMe && isMyGuardian(link.user.id)}
+                  <!-- A guardian always receives the child's photos: there is nothing to stop. -->
+                {:else if link.sharedByMe}
                   <Button
                     disabled={actionInFlight}
                     label={$t('frameleaf_sharing_partner_stop_label', { values: { name: partnerName } })}
@@ -908,7 +915,7 @@
                   >
                     {$t('frameleaf_people_sharing.stop_action')}
                   </Button>
-                {:else}
+                {:else if !child || isMyGuardian(link.user.id)}
                   <Button
                     variant="primary"
                     disabled={actionInFlight}
@@ -1131,12 +1138,16 @@
           body: $t('frameleaf_sharing_also_all_shared_body'),
           href: Route.sharing(),
         },
-        {
-          icon: mdiLinkVariant,
-          title: $t('frameleaf_sharing_also_links'),
-          body: $t('frameleaf_sharing_also_links_body'),
-          href: Route.sharedLinks(),
-        },
+        ...(child
+          ? []
+          : [
+              {
+                icon: mdiLinkVariant,
+                title: $t('frameleaf_sharing_also_links'),
+                body: $t('frameleaf_sharing_also_links_body'),
+                href: Route.sharedLinks(),
+              },
+            ]),
         {
           icon: mdiImageFrame,
           title: $t('frameleaf_frames_title'),

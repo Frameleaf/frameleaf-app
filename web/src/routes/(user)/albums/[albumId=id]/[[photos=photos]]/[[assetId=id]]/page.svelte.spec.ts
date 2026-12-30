@@ -547,6 +547,17 @@ it('Escape clears what is selected in a mixed album before it goes back (FL-2493
   libraryItemsFixture.clearSelection = undefined;
 });
 
+it('Escape in a Boards collection goes back to Boards, not to Albums (FL-2512)', async () => {
+  commandPaletteManager.enable();
+  const board = albumFactory.build({ id: 'board', kind: AlbumKind.Album, libraryScope: LibraryScope.Design });
+  render(AlbumPage, { data: data(board) as never });
+  await tick();
+  vi.mocked(goto).mockClear();
+  await fireEvent.keyDown(document.body, { key: 'Escape' });
+  await waitFor(() => expect(goto).toHaveBeenCalledOnce());
+  expect(vi.mocked(goto).mock.calls[0][0]).toBe('/pro');
+});
+
 // FL-1452: an album with bookmarks or documents is drawn without a timeline; its header still says how
 // many dates to check it holds, and Fix dates opens the Date & Time Doctor's Fix dates on them.
 it('gives a mixed album the dates to check count and a Fix dates that opens on them', async () => {

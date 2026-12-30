@@ -332,12 +332,20 @@ body:not(.asset-viewer-open) {
 .fl-toast-panel:not(.hidden) {
   position: fixed;
   inset: auto 0 calc(var(--fl-tabbar-space, 0px) + env(safe-area-inset-bottom, 0px) + var(--fl-space-16)) 0;
+  /* It is a popover, so a message can rise above an open dialog; a popover is only as wide as its content. */
+  width: auto;
+  height: auto;
+  margin: 0;
   display: flex;
   flex-direction: column-reverse;
   align-items: center;
   gap: var(--fl-space-2);
   padding: 0 var(--fl-space-4);
   pointer-events: none;
+}
+/* Clear of the bar for selected albums, which stands higher in 2.0. */
+:root[data-look='2'] .fl-toast-panel:not(.hidden) {
+  margin-bottom: var(--fl-space-6);
 }
 
 /*

@@ -1028,6 +1028,10 @@
   .phw input.phw-photo-select {
     opacity: 1;
   }
+  /* About keys a phone does not have. */
+  .phw-keys-hint {
+    display: none;
+  }
 }
 .phw-raw,
 .phw-edited {

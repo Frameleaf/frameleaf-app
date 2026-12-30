@@ -19,3 +19,13 @@ export function parseBulkClients(text: string) {
       };
     });
 }
+
+/** The library's folders as somebody knows them: without the part of the server's path they all share. */
+export function folderChoices(paths: string[]) {
+  const split = paths.map((path) => path.split('/').filter(Boolean));
+  let shared = 0;
+  while (split.length > 0 && split.every((parts) => parts.length > shared + 1 && parts[shared] === split[0][shared])) {
+    shared++;
+  }
+  return paths.map((path, index) => ({ path, label: split[index].slice(shared).join(' / ') || path }));
+}

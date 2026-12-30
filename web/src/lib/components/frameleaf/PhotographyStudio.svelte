@@ -59,6 +59,8 @@
   });
 </script>
 
+<svelte:head><title>{site?.brand.name ?? 'Frameleaf'}</title></svelte:head>
+
 {#if site}
   <StudioSite
     {site}
@@ -75,6 +77,7 @@
   {#if booking}<PhotographyStudioBooking
       bind:open={booking}
       site={address}
+      look={site}
       types={bookingTypes}
       sent={returned}
       {chosen}

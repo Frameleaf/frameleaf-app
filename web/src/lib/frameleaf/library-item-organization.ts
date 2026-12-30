@@ -57,6 +57,12 @@ export const organizeLibraryItems = async (
     throw new Error('The selection is no longer available');
   }
   if (payload.albumId) {
+    const albumIds = [payload.albumId];
+    // The sidebar, the collections' cards and open albums count again, also when only part of it went through.
+    const announce = (assetIds: string[]) =>
+      assetIds === assets
+        ? eventManager.emit(operation === 'remove' ? 'AlbumRemoveAssets' : 'AlbumAddAssets', { assetIds, albumIds })
+        : eventManager.emit('BookmarksChange');
     for (const [ids, add] of [
       [
         assets,
@@ -73,14 +79,22 @@ export const organizeLibraryItems = async (
             : addBookmarksToAlbum({ id: payload.albumId!, bookmarkIdsDto: { ids } }),
       ],
     ] as const) {
-      for (const batch of chunk(ids)) {
-        assertCurrent();
-        const result = await add(batch);
-        assertCurrent();
-        if (result.some((row) => !row.success && row.error !== BulkIdErrorReason.Duplicate)) {
-          throw new Error('Some album memberships failed');
+      let changed = false;
+      try {
+        for (const batch of chunk(ids)) {
+          assertCurrent();
+          const result = await add(batch);
+          changed ||= result.some(({ success }) => success);
+          assertCurrent();
+          if (result.some((row) => !row.success && row.error !== BulkIdErrorReason.Duplicate)) {
+            throw new Error('Some album memberships failed');
+          }
+          rows.push(...result);
         }
-        rows.push(...result);
+      } finally {
+        if (changed && current()) {
+          announce(ids);
+        }
       }
     }
     return rows;

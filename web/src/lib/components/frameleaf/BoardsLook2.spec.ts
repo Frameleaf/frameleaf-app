@@ -23,6 +23,7 @@ import { endPhotoDrag, heldFiler, heldPhotos, startPhotoDrag } from '$lib/framel
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { renderWithTooltips } from '$tests/helpers';
+import { albumFactory } from '@test-data/factories/album-factory';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
@@ -381,6 +382,45 @@ describe('Boards in Frameleaf 2.0', () => {
     await fireEvent.click(screen.getByText('frameleaf_boards_move_to_trash'));
     await waitFor(() => expect(sdkMock.deleteAssets).toHaveBeenCalled());
     expect(sdkMock.trashBookmark).not.toHaveBeenCalled();
+  });
+
+  it('has no bar left when a filter hides all that is selected (FL-2512)', async () => {
+    await look2(LookView.Everyday);
+    const { rerender } = open();
+    await fireEvent.click((await tile('photo')).querySelector('.bg-check')!);
+    expect(await screen.findByText('frameleaf_boards_move_to_trash')).toBeInTheDocument();
+    sdkMock.searchLibraryItems.mockResolvedValue({
+      count: 1,
+      countCapped: false,
+      items: [items[1]],
+      nextCursor: null,
+    } as never);
+    await rerender({ query: { ...query, filter: { ...query.filter, rating: { gte: 1 } } } } as never);
+    await waitFor(() => expect(screen.queryByText('frameleaf_boards_move_to_trash')).toBeNull());
+  });
+
+  it('takes an item out of a collection with Undo, which puts back only what came out (FL-2512)', async () => {
+    await look2(LookView.Everyday);
+    const show = vi.spyOn(toastManager, 'show').mockImplementation(() => undefined as never);
+    sdkMock.removeAssetFromAlbum.mockResolvedValue([{ id: 'photo', success: true }]);
+    sdkMock.addAssetsToAlbum.mockResolvedValue([{ id: 'photo', success: true }]);
+    const album = albumFactory.build({
+      id: 'mood',
+      albumName: 'Mood',
+      libraryScope: LibraryScope.Design,
+      albumUsers: [{ user, role: AlbumUserRole.Owner }],
+    });
+    open({ album, bulkContext: { albumId: 'mood', isAlbumOwner: true, canEditAlbum: true } });
+    await fireEvent.contextMenu(await tile('photo'), { clientX: 10, clientY: 10 });
+    await choose('menuitem', /remove_from/);
+    await waitFor(() =>
+      expect(sdkMock.removeAssetFromAlbum).toHaveBeenCalledWith({ id: 'mood', bulkIdsDto: { ids: ['photo'] } }),
+    );
+    await waitFor(() => expect(show).toHaveBeenCalled());
+    const toast = show.mock.lastCall![0] as unknown as { button: { onclick: () => Promise<void> } };
+    await toast.button.onclick();
+    expect(sdkMock.addAssetsToAlbum).toHaveBeenCalledWith({ id: 'mood', bulkIdsDto: { ids: ['photo'] } });
+    show.mockRestore();
   });
 
   it('offers nothing in a view-only collection that the server refuses', async () => {

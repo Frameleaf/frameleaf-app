@@ -1,5 +1,6 @@
 import { LibraryAssetItemKind, LibraryBookmarkItemKind, LibraryScope, type LibraryItemDto } from '@frameleaf/sdk';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 import {
   organizeIntoAlbums,
   organizeLibraryItems,
@@ -37,6 +38,26 @@ it('keeps trying after one album refuses, and says which albums took the items',
 it('stops at once when the page changes during a several-album add', async () => {
   await expect(organizeIntoAlbums(items, ['same'], 'owner', ['one', 'two'], () => false)).rejects.toThrow();
   expect(sdkMock.addAssetsToAlbum).not.toHaveBeenCalled();
+});
+it('says what went in or out, so every count follows, and nothing when nothing changed (FL-2512)', async () => {
+  const heard: unknown[] = [];
+  const stop = eventManager.on({
+    AlbumAddAssets: (change) => void heard.push(['add', change]),
+    AlbumRemoveAssets: (change) => void heard.push(['remove', change]),
+    BookmarksChange: () => void heard.push(['links']),
+  });
+  sdkMock.addAssetsToAlbum.mockResolvedValue([{ id: 'same', success: true }]);
+  sdkMock.addBookmarksToAlbum.mockResolvedValue([{ id: 'same', success: true }]);
+  sdkMock.removeAssetFromAlbum.mockResolvedValue([{ id: 'same', success: true }]);
+  await organizeLibraryItems(items, ['same', 'bookmark:same'], 'owner', { albumId: 'album' }, () => true);
+  await organizeLibraryItems(items, ['same'], 'owner', { albumId: 'album' }, () => true, 'remove');
+  const change = { assetIds: ['same'], albumIds: ['album'] };
+  expect(heard).toEqual([['add', change], ['links'], ['remove', change]]);
+
+  sdkMock.addAssetsToAlbum.mockResolvedValue([{ id: 'same', success: false, error: 'duplicate' as never }]);
+  await organizeLibraryItems(items, ['same'], 'owner', { albumId: 'album' }, () => true);
+  expect(heard).toHaveLength(3);
+  stop();
 });
 it('adds bookmark tags without replacing existing tags', async () => {
   await organizeLibraryItems(items, ['bookmark:same'], 'owner', { tagIds: ['new'] }, () => true);

@@ -95,11 +95,14 @@
    * margin), so a phone's top-bar menu is never cut off. `translate` leaves the Pop transform alone.
    * Its items arrive after it mounts, so it is placed again whenever its size changes.
    * FL-1066: one too tall for the room below its trigger scrolls, so its last items are never out of reach.
+   * FL-2512: with more room above than below, one that does not fit below opens upward (the selection bar's
+   * menus, at the bottom of the window). It then stays above while its items change.
    */
   const fit = (menu: HTMLElement, anchored: boolean) => {
     if (!anchored) {
       return;
     }
+    let upward = false;
     const update = () => {
       // Its parent is the root it hangs from (`root` itself is not bound yet when this first runs).
       const anchor = menu.parentElement?.getBoundingClientRect();
@@ -116,8 +119,21 @@
       const left = fromLeft ? anchor.left : anchor.right - width;
       const shift = Math.max(8, Math.min(left, page - width - 8)) - left;
       menu.style.translate = shift === 0 ? '' : `${shift}px 0`;
+      menu.style.top = menu.style.bottom = '';
+      const gap = menu.offsetTop - anchor.height;
+      const below = innerHeight - anchor.bottom - gap - 8;
+      const above = anchor.top - gap - 8;
+      // A page ends above a phone's tab bar, which its stylesheet names as this margin.
+      const clear = below - (Number(getComputedStyle(menu).scrollMarginBottom.replace('px', '')) || 0);
+      upward = above > clear && (upward || menu.scrollHeight > clear);
+      if (upward) {
+        menu.style.top = 'auto';
+        menu.style.bottom = `calc(100% + ${gap}px)`;
+      }
+      // It grows from the corner it hangs from.
+      menu.style.transformOrigin = upward ? `bottom ${fromLeft ? 'left' : 'right'}` : '';
       // At least 200px, for a trigger at the bottom of a page that scrolls.
-      const room = Math.max(200, innerHeight - anchor.top - menu.offsetTop - 8);
+      const room = Math.max(200, upward ? above : below);
       const tooTall = menu.scrollHeight > room;
       menu.style.maxHeight = tooTall ? `${room}px` : '';
       menu.style.overflowY = tooTall ? 'auto' : '';
@@ -388,6 +404,8 @@
     top: calc(100% + var(--fl-space-2));
     inset-inline-start: 0;
     z-index: var(--fl-z-popover);
+    /* What `fit` keeps clear of. */
+    scroll-margin-bottom: var(--fl-tabbar-space, 0px);
     /* Sized by its items, not by the (often narrow) trigger it hangs from, so labels don't wrap. */
     width: max-content;
     min-width: 11.25rem;

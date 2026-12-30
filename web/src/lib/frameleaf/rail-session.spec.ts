@@ -240,4 +240,36 @@ describe('railSession', () => {
     expect(sdkMock.getAlbumRail).toHaveBeenCalledOnce();
     expect(sdkMock.getAlbumTree).not.toHaveBeenCalled();
   });
+
+  it('shows an album’s own count until the list has caught up with a change (FL-2512)', async () => {
+    const answer = (assetCount: number) => {
+      const { albums } = rail('Moodboard');
+      return { albums: [{ ...albums[0], assetCount }] } as never;
+    };
+    const count = () => railSession.albums['']?.records[0].assetCount;
+    sdkMock.getAlbumRail.mockResolvedValue(answer(3));
+    await railSession.refreshAlbums();
+    expect(count()).toBe(3);
+
+    // a card was dropped on it: the list still answers from its stored number
+    sdkMock.getAlbumInfo.mockResolvedValue(albumFactory.build({ id: 'Moodboard', assetCount: 4 }));
+    await railSession.recount(['Moodboard']);
+    await railSession.refreshAlbums();
+    expect(count()).toBe(4);
+    await railSession.refreshAlbums();
+    expect(count()).toBe(4);
+
+    // the list moved on, and is believed again
+    sdkMock.getAlbumRail.mockResolvedValue(answer(6));
+    await railSession.refreshAlbums();
+    expect(count()).toBe(6);
+  });
+
+  it('keeps the list’s number when an album cannot be counted (FL-2512)', async () => {
+    sdkMock.getAlbumRail.mockResolvedValue(rail('Moodboard') as never);
+    sdkMock.getAlbumInfo.mockRejectedValue(new Error('gone'));
+    await railSession.recount(['Moodboard']);
+    await railSession.refreshAlbums();
+    expect(railSession.albums['']?.records[0].assetCount).toBe(0);
+  });
 });

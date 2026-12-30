@@ -790,3 +790,18 @@ button.ss-login {
   color: color-mix(in srgb, var(--ss-text), transparent 35%);
   text-align: center;
 }
+/* The booking window opens on the website, so it wears the website's colors and type, not the app's. */
+.ss.ss-booking dialog.frameleaf.dialog {
+  --fl-panel: var(--ss-paper);
+  --fl-raised: color-mix(in srgb, var(--ss-text) 6%, var(--ss-paper));
+  --fl-text: var(--ss-text);
+  --fl-muted: var(--ss-soft);
+  --fl-border: var(--ss-line);
+  --fl-accent: var(--ss-accent);
+  --fl-accent-text: #fff; /* fl-tokens-allow: fixed studio palette, not the app theme */
+  --fl-accent-hover: color-mix(in srgb, var(--ss-accent) 88%, var(--ss-text));
+  --fl-accent-pressed: color-mix(in srgb, var(--ss-accent) 80%, var(--ss-text));
+  --fl-radius-control: 2px; /* fl-tokens-allow: the website's square corners */
+  --fl-shape-choice: 2px; /* fl-tokens-allow: the website's square corners */
+  font-family: var(--ss-body);
+}

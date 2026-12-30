@@ -8,7 +8,8 @@ import {
   mdiTagOutline,
   mdiViewGridOutline,
 } from '@mdi/js';
-import type { Site, SiteSectionId, SiteTemplate } from './workflow-api';
+import { galleryTheme } from '$lib/frameleaf/photography/gallery-theme';
+import type { PublicSite, Site, SiteSectionId, SiteTemplate } from './workflow-api';
 
 /**
  * FL-702 studio website (FL-701 design, approved 2026-10-30). Each template is a complete design:
@@ -23,6 +24,17 @@ export const siteTemplates: { id: SiteTemplate; paper: string; text: string; dar
   { id: 'commercial', paper: '#f4f5f2', text: '#141815', dark: false },
 ];
 export const siteTemplate = (id: SiteTemplate) => siteTemplates.find((item) => item.id === id) ?? siteTemplates[0];
+
+/** The website's own colors, for `studio-site.css`: the template's, or the studio's brand. */
+export const siteColors = ({ template, colours, brand }: Pick<PublicSite, 'template' | 'colours' | 'brand'>) => {
+  const own = siteTemplate(template);
+  const branded = colours === 'brand';
+  const paper = branded ? brand.background : own.paper;
+  return {
+    style: `--ss-accent:${brand.color};--ss-paper:${paper};--ss-text:${branded ? brand.textColor : own.text}`,
+    theme: galleryTheme('studio', paper),
+  };
+};
 
 export const siteSectionIcons: Record<SiteSectionId, string> = {
   cover: mdiImageOutline,

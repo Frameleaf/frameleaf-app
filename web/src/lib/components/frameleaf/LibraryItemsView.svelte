@@ -282,8 +282,6 @@
   );
   const timelineAssets = $derived(assets.map((asset) => toTimelineAsset(asset)));
   const mixedSelected = $derived(session.selection.some((id) => id.startsWith('bookmark:')));
-  /** Boards acts on every selection with its own bar; elsewhere it takes over only for saved links. */
-  const boardsBar = $derived(session.selection.length > 0 && (workspace === 'design' || mixedSelected));
   const orderedKeys = $derived(
     results.items.map((item) =>
       item.kind === LibraryAssetItemKind.Asset ? item.asset.id : `bookmark:${item.bookmark.id}`,
@@ -292,6 +290,8 @@
   const selectionKeys = $derived(new Set(session.selection));
   /** What is selected and still shown: a filter keeps the selection, but nothing acts on what it hides. */
   const chosen = $derived(orderedKeys.filter((key) => selectionKeys.has(key)));
+  /** Boards acts on every selection with its own bar; elsewhere it takes over only for saved links. */
+  const boardsBar = $derived(chosen.length > 0 && (workspace === 'design' || mixedSelected));
   /** 2.0: the item whose menu was opened, where it is not part of the selection. The actions are then about it. */
   let target = $state.raw<string[] | null>(null);
   const acting = $derived(target ?? chosen);
@@ -858,11 +858,25 @@
     }
   };
   const collectionName = $derived(album?.albumName || $t('unnamed_album'));
+  /** Undo of taking items out of a collection: the same ones go back in, wherever the person is by now. */
+  const putBack = async (items: LibraryItemDto[], keys: string[], albumId: string, name: string) => {
+    try {
+      await organizeLibraryItems(items, keys, authManager.user.id, { albumId }, authManager.captureSession());
+    } catch {
+      toastManager.danger($t('frameleaf_boards_albums_all_failed', { values: { failed: name } }));
+    }
+    reload();
+  };
   const organize = async (payload: BulkPayload, operation: 'add' | 'remove' = 'add') => {
     const name = collectionName;
     const targets = operation === 'add' ? (payload.albumIds ?? (payload.albumId ? [payload.albumId] : [])) : [];
     const keys = [...acting];
     const ofSelection = !target;
+    const items = results.items;
+    const from = operation === 'remove' ? payload.albumId : undefined;
+    // Only what is the person's own can be put back in.
+    const mayUndo = !!from && ownsLibrarySelection(items, keys, authManager.user.id);
+    let removed: string[] = [];
     // FL-2107: a locked album locks what is added to it
     if (targets.length > 0) {
       const current = authManager.captureSession();
@@ -879,7 +893,9 @@
     return runSelection(
       async (keys, owner, current) => {
         if (!payload.albumIds) {
-          await organizeLibraryItems(results.items, keys, owner, payload, current, operation);
+          const rows = await organizeLibraryItems(results.items, keys, owner, payload, current, operation);
+          const taken = new Set(rows.filter(({ success }) => success).map(({ id }) => id));
+          removed = keys.filter((key) => taken.has(key.replace(/^bookmark:/, '')));
           return;
         }
         const { added, failed } = await organizeIntoAlbums(results.items, keys, owner, payload.albumIds, current);
@@ -893,7 +909,14 @@
         }
       },
       operation === 'remove'
-        ? (count) => toastManager.primary($t('frameleaf_boards_removed_from', { values: { count, name } }))
+        ? (count) => {
+            const said = $t('frameleaf_boards_removed_from', { values: { count, name } });
+            if (from && mayUndo && removed.length > 0) {
+              toastUndo(said, () => putBack(items, removed, from, name));
+            } else {
+              toastManager.primary(said);
+            }
+          }
         : targets.length > 0 && !ofSelection
           ? // From an item's own menu there is no selection to clear, so the page says it.
             () => toastManager.primary($t('frameleaf_creators_added_to_collection'))
@@ -1859,6 +1882,8 @@
     display: flex;
   }
   .fl-items-main {
+    /* Its selection bar rises above the items, never above a phone's open side menu. */
+    isolation: isolate;
     flex: 1;
     min-width: 0;
     min-height: 0;
