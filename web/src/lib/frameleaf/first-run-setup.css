@@ -2098,7 +2098,7 @@
   font-size: 1rem;
 }
 .frs-security > div:first-child p {
-  margin: 4px 0 0;
+  margin: var(--fl-space-1) 0 0;
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
   line-height: 1.5;
@@ -2160,7 +2160,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
   margin: 0;
   color: var(--fl-teal);
   font-size: var(--fl-font-small);
