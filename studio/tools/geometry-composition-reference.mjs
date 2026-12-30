@@ -208,14 +208,21 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-2521: keep one float signal renderer open across frames of an HDR export; no composition or raster producer.
     sourceSha256 === 'f27890b3ec1a26837320ac40c89a17045a26d558f289bc15068d86f9c321b8d2' ||
     // FL-1617: transitions on titles and one-sided clip edges; changes no composition or raster producer.
-    sourceSha256 === '9b2d4cb83669e417149be6baa819b56661cf57cff2f48810c1208c69acbb15ce' ||
-    // FL-1618: per-clip input colour space / log decode and project colour settings; changes no composition or raster producer.
-    sourceSha256 === '69cf5a827c041dacdf65eff51573f096d3e2d70fa7d3f6374c5206ae055be6e6'
+    sourceSha256 === '9b2d4cb83669e417149be6baa819b56661cf57cff2f48810c1208c69acbb15ce'
   )
     return {
       ...COMPOSITION_SOURCES,
       'src/features/export/utils/canvas-item-renderer/gpu.ts':
         '7590f0a5437771435ef319950ca302006238dae1c3b019366626554b1cf210e5',
+      'src/features/export/utils/client-render-engine.ts':
+        '4de6d9b3439f58809c7b0ef571d109cd555ab719e33ee43038919b80a90cb59b',
+    }
+  // FL-1618: per-clip input colour space / log decode (prepends gpu-input-color-space-v1 in gpu.ts); raster producer unchanged.
+  if (sourceSha256 === '69cf5a827c041dacdf65eff51573f096d3e2d70fa7d3f6374c5206ae055be6e6')
+    return {
+      ...COMPOSITION_SOURCES,
+      'src/features/export/utils/canvas-item-renderer/gpu.ts':
+        '9e6937cb67a697000f34d30e3a96e9e0fdb79800d5e46e7c846cd35966962908',
       'src/features/export/utils/client-render-engine.ts':
         '4de6d9b3439f58809c7b0ef571d109cd555ab719e33ee43038919b80a90cb59b',
     }
