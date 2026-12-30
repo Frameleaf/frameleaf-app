@@ -940,6 +940,8 @@ describe('AlbumHeader in the 2.0 look (FL-2499)', () => {
 
   it("keeps the way to a smart album's suggestions in Advanced with its details hidden", async () => {
     advanced.mockReturnValue(true);
+    sdkMock.getAllPeople.mockResolvedValue({ people: [], total: 0, hidden: 0 } as never);
+    sdkMock.getAllTags.mockResolvedValue([]);
     sdkMock.getClassificationRule.mockResolvedValue({
       id: 'rule-1',
       enabled: true,
