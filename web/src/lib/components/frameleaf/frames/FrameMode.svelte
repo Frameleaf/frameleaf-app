@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import Logo from '$lib/components/frameleaf/Logo.svelte';
+  import FrameParallax from '$lib/components/frameleaf/frames/FrameParallax.svelte';
   import { formatDate, formatTime } from '$lib/frameleaf/date-format';
   import '$lib/frameleaf/frame-message.css';
   import {
@@ -53,6 +54,7 @@
     mdiHeart,
     mdiHeartOutline,
     mdiImageOffOutline,
+    mdiLayersTripleOutline,
     mdiMapMarkerOutline,
     mdiPause,
     mdiPlay,
@@ -87,6 +89,7 @@
   let away = $state(false);
   let layers = $state<Layer[]>([]);
   let paused = $state(false);
+  let depthOverride = $state<boolean | undefined>(undefined);
   let controls = $state(false);
   let toast = $state<'favorited' | 'favorite-failed' | undefined>();
   let now = $state(new Date());
@@ -138,7 +141,12 @@
 
   const phase = $derived(nightPhase(now, options, wokenUntil));
   const current = $derived(layers.at(-1));
-  const reducedMotion = prefersReducedMotion();
+  const reducedMotion = $derived(prefersReducedMotion());
+  const depthEnabled = $derived(!reducedMotion && (depthOverride ?? options.depth));
+  const depthHeaders = device ? { 'x-frameleaf-frame-token': device.token } : undefined;
+  const toggleDepth = () => {
+    depthOverride = !depthEnabled;
+  };
 
   // An upright phone shows one photo at a time.
   const isWide = () => innerWidth / innerHeight > 3 / 4;
@@ -616,11 +624,12 @@
   </div>
 {/snippet}
 
-{#snippet control(icon: string, label: string, onclick: () => void, extra = '')}
+{#snippet control(icon: string, label: string, onclick: () => void, extra = '', pressed?: boolean)}
   <button
     type="button"
     class="fr-control {extra}"
     aria-label={label}
+    aria-pressed={pressed}
     title={label}
     onclick={(event) => {
       event.stopPropagation();
@@ -705,13 +714,32 @@
         <div class="fr-pair fr-layer">
           {#each layer.items as item, index (item.assetId)}
             <figure>
-              <img src={layer.srcs[index]} alt="" draggable="false" />
+              <FrameParallax
+                src={layer.srcs[index]}
+                assetId={item.assetId}
+                paired={!!device}
+                headers={depthHeaders}
+                enabled={depthEnabled}
+                {paused}
+                {reducedMotion}
+                imgClass="fr-pair-img"
+              />
               <figcaption>{@render caption(item)}</figcaption>
             </figure>
           {/each}
         </div>
       {:else}
-        <img class="fr-photo fr-layer" src={layer.srcs[0]} alt="" draggable="false" />
+        <FrameParallax
+          class="fr-stage fr-layer"
+          src={layer.srcs[0]}
+          assetId={layer.items[0].assetId}
+          paired={!!device}
+          headers={depthHeaders}
+          enabled={depthEnabled}
+          {paused}
+          {reducedMotion}
+          imgClass="fr-photo"
+        />
       {/if}
     {/each}
     {#if current}
@@ -756,6 +784,16 @@
           'is-main',
         )}
         {@render control(mdiSkipNext, $t('frameleaf_frame_next'), () => void step(true))}
+        {#if !reducedMotion}
+          <span class="fr-controls-rule" aria-hidden="true"></span>
+          {@render control(
+            mdiLayersTripleOutline,
+            depthEnabled ? $t('frameleaf_frame_depth_off') : $t('frameleaf_frame_depth_on'),
+            toggleDepth,
+            depthEnabled ? 'is-depth-on' : '',
+            depthEnabled,
+          )}
+        {/if}
         {#if !device}
           <span class="fr-controls-rule" aria-hidden="true"></span>
           {#if current?.items.every((item) => favorites.has(item.assetId))}
@@ -782,17 +820,17 @@
   .fr-frame.is-reduced {
     --fr-fade: 4s;
   }
-  .fr-photo,
+  :global(.fr-stage),
   .fr-pair {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
   }
-  .fr-photo {
+  :global(.fr-photo) {
     object-fit: cover;
   }
-  .fr-layer {
+  :global(.fr-layer) {
     animation: fr-fade var(--fr-fade) ease both;
   }
   @keyframes fr-fade {
@@ -861,11 +899,6 @@
     margin: 0;
     overflow: hidden;
   }
-  .fr-pair img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
   .fr-pair figcaption {
     position: absolute;
     inset: auto 0 0;
@@ -874,8 +907,9 @@
   }
 
   /* Night */
-  .fr-frame.is-dim .fr-photo,
-  .fr-frame.is-dim .fr-pair img {
+  .fr-frame.is-dim :global(.fr-photo),
+  .fr-frame.is-dim :global(.fr-pair-img),
+  .fr-frame.is-dim :global(.fr-parallax-canvas) {
     filter: brightness(0.3) saturate(0.75) sepia(0.15);
   }
   .fr-frame.is-dim .fr-foot {
@@ -1007,6 +1041,10 @@
   }
   .fr-control.is-on {
     color: var(--fl-danger);
+  }
+  .fr-control.is-depth-on {
+    color: var(--fl-accent);
+    background: color-mix(in srgb, var(--fl-accent) 22%, transparent);
   }
   .fr-top .fr-control {
     background: rgb(0 0 0 / 50%);
