@@ -36,6 +36,8 @@ Where the engine's behaviour is accidental (a parameter that does nothing, a dea
 | `time-interpolation.md` | Frame blending and optical-flow retiming (FL-1639): the `timeInterpolation` video clip field (`off`, `frame-blend`, `optical-flow`), exact fractional source-frame math, linear blend and RIFE optical-flow synthesis, pipeline placement, and native contract (rules T1 to T8). |
 | `time-remap.md` | Time remapping (FL-1638): the `timeRemap` keyframed property mapping clip-local frames to source seconds, supporting reverse, freeze frames, and speeds outside 0.1× to 10× across video, sound, export and the bundled worker (rules R1 to R9). |
 | `sound-effects.md` | Sound effects stack & sample-accurate edges (FL-1628): the `audioEffects` clip stack (compressor, limiter, noise gate, de-esser, reverb, noise reduction, parametric EQ), bypass, keyframes, preview/export parity, sample-accurate edges, and worked values (rules E1 to E12). |
+| `grade-nodes.md` | Colour grade nodes (FL-1620): the `gradeNodes` visual-item field for Resolve serial, parallel and layer mixers with per-node key/opacity, blend modes, HDR rules and native preservation (rules G1 to G10). |
+| `goldens/grade-nodes.json` | Grade-node goldens: SDR and linear HDR frames covering serial keys, parallel mixers, all ten layer blend modes, nested mixers and HDR refusal; `../tools/grade-nodes-goldens.{mjs,test.mjs}` define, generate and check them. |
 
 The five colour effects that had numeric oracles before this spec (brightness, contrast, exposure, saturation, levels) keep `../tools/photometric-goldens.mjs` as an independent equation check; their pages restate those equations.
 
