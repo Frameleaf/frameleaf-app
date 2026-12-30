@@ -83,7 +83,7 @@ import {
 } from 'src/utils/file.js';
 import { hasFontSignature } from 'src/utils/font-file.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
-import { isLockedPath, makeWorkDir, withPlainCopy } from 'src/utils/locked-read.js';
+import { isLockedPath, isPlainCopyPath, makeWorkDir, withPlainCopy } from 'src/utils/locked-read.js';
 import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { isLockedRow } from 'src/utils/locked.js';
 import { LIBRARY_CARE_FOLDER, isPathWithin } from 'src/utils/media-health-roots.js';
@@ -1358,6 +1358,14 @@ export class AssetMediaService extends BaseService {
 
     const originalMeta = await this.assetRepository.getForOriginal(id, useEdited);
     const { ownerId, originalPath, originalFileName, editedPath } = originalMeta;
+    if (auth.desktopOfflineGrant) {
+      if (dto.format) {
+        throw new ForbiddenException('Offline grants only download original or edited files');
+      }
+      if (ownerId !== auth.user.id) {
+        throw new NotFoundException('Asset not found');
+      }
+    }
 
     const requestedDownloadFormat = (DOWNLOAD_FORMATS as readonly string[]).includes(dto.format ?? '')
       ? (dto.format as DownloadFormat)
@@ -1387,6 +1395,9 @@ export class AssetMediaService extends BaseService {
     const developedMasterPath =
       preferShownVersion && !specialFormat ? await this.getShownDevelopMaster(auth, id, ownerId) : undefined;
     const resolvedPath = developedMasterPath ?? editedPath ?? originalPath!;
+    if (auth.desktopOfflineGrant && ((await isLockedPath(resolvedPath)) || isPlainCopyPath(resolvedPath))) {
+      throw new NotFoundException('Asset not found');
+    }
 
     if (specialFormat) {
       return this.exportStillFormat(auth, id, originalFileName, resolvedPath, specialFormat, signal);
@@ -1405,7 +1416,10 @@ export class AssetMediaService extends BaseService {
       fileName: downloadFileName,
       contentType,
       ...(isBoardOriginal && { attachment: true }),
-      cacheControl: developedMasterPath ? CacheControl.PrivateWithoutCache : CacheControl.PrivateWithCache,
+      cacheControl:
+        auth.desktopOfflineGrant || developedMasterPath
+          ? CacheControl.PrivateWithoutCache
+          : CacheControl.PrivateWithCache,
     });
   }
 

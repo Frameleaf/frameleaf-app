@@ -481,14 +481,14 @@ export class AlbumService extends BaseService {
           libraryScope: LibraryScope.Personal,
           ...filters,
           ...options,
-          ...(auth.oauthApp ? { excludeLocked: true } : {}),
+          ...(auth.oauthApp || auth.desktopOfflineGrant ? { excludeLocked: true } : {}),
           ...(hiddenIds.size > 0 ? { excludeIds: [...hiddenIds] } : {}),
         });
 
     if (hiddenIds.size > 0) {
       rows = rows.filter((row) => !hiddenIds.has(row.id));
     }
-    if (auth.oauthApp) {
+    if (auth.oauthApp || auth.desktopOfflineGrant) {
       rows = rows.filter((row) => !row.isLocked);
     }
 
@@ -930,7 +930,7 @@ export class AlbumService extends BaseService {
 
     const readOpts = this.nsfwOptions(auth, dto.suppressedOnly);
     const record = await this.findOrFail(id, auth, { withAssets: false });
-    if (auth.oauthApp && record.isLocked) {
+    if ((auth.oauthApp || auth.desktopOfflineGrant) && record.isLocked) {
       throw new BadRequestException('Album not found');
     }
 

@@ -1533,7 +1533,7 @@ export class SearchService extends BaseService {
       filter: effectiveFilter,
       scope: {
         userIds,
-        lockedOwnerId: auth.user.id,
+        lockedOwnerId: auth.desktopOfflineGrant ? '' : auth.user.id,
         viewingUserId: auth.user.id,
         ...(auth.sharedLink && { sharedLink: true }),
         // live-photo motion parts of Locked stills: only the still's owner, when elevated (FL-34)

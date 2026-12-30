@@ -163,6 +163,28 @@ class AlbumAccess extends ScopedAccess {
     return toIdSet(rows, 'id');
   }
 
+  /** FL-2038: non-elevatable desktop offline grants may only read owned, unlocked albums. */
+  @ChunkedSet({ paramIndex: 1 })
+  async checkUnlockedOwnerAccess(userId: string, albumIds: Set<string>) {
+    if (albumIds.size === 0) {
+      return new Set<string>();
+    }
+    const rows = await this.db
+      .selectFrom('album')
+      .select('album.id')
+      .where('album.id', 'in', [...albumIds])
+      .innerJoin('album_user', (join) =>
+        join
+          .onRef('album.id', '=', 'album_user.albumId')
+          .on('album_user.role', '=', sql.lit(AlbumUserRole.Owner))
+          .on('album_user.userId', '=', userId),
+      )
+      .where('album.deletedAt', 'is', null)
+      .where('album.isLocked', '=', false)
+      .execute();
+    return toIdSet(rows, 'id');
+  }
+
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID_SET] })
   @ChunkedSet({ paramIndex: 1 })
   async checkSharedAlbumAccess(userId: string, albumIds: Set<string>, access: AlbumUserRole) {

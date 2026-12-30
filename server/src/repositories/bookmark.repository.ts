@@ -82,7 +82,9 @@ const albumReadable = (auth: AuthDto, albumId: string | Expression<unknown>) => 
   select 1 from album where album.id = ${albumId}::uuid and album."deletedAt" is null and ${
     auth.sharedLink
       ? sql`exists (select 1 from shared_link where shared_link.id = ${auth.sharedLink.id}::uuid and album.id in ${linkAlbumIds(sql.ref('shared_link.albumId'), sql.ref('shared_link.userId'), linkIncludesSubAlbums())})`
-      : sql`exists (select 1 from album_user where album_user."albumId" = album.id and album_user."userId" = ${auth.user.id}::uuid)`
+      : auth.desktopOfflineGrant
+        ? sql`album."isLocked" = false and exists (select 1 from album_user where album_user."albumId" = album.id and album_user."userId" = ${auth.user.id}::uuid and album_user.role = ${AlbumUserRole.Owner})`
+        : sql`exists (select 1 from album_user where album_user."albumId" = album.id and album_user."userId" = ${auth.user.id}::uuid)`
   }
 )`;
 
