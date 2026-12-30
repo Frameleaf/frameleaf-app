@@ -18,6 +18,7 @@
   import CountUp from '$lib/components/frameleaf/CountUp.svelte';
   import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Logo from '$lib/components/frameleaf/Logo.svelte';
+  import SetupAdminSecurity from '$lib/components/frameleaf/setup/SetupAdminSecurity.svelte';
   import SetupChange from '$lib/components/frameleaf/setup/SetupChange.svelte';
   import SetupChoiceCard from '$lib/components/frameleaf/setup/SetupChoiceCard.svelte';
   import SetupDesktop from '$lib/components/frameleaf/setup/SetupDesktop.svelte';
@@ -38,6 +39,7 @@
     chapterCount,
     chapterIndex,
     clearLocalSetup,
+    defaultAdminSecurity,
     DESKTOP_ITEMS_PER_HOUR,
     desktopScanAffinity,
     firstInvalidStep,
@@ -68,10 +70,14 @@
     validateStep,
     settleFinishTier,
     settleLoadedTier,
+    type AdminSecurityChoice,
     type SetupChoices,
     type SetupState,
     readableModelName,
   } from '$lib/frameleaf/first-run-setup';
+  import { ceremonyProblem, passkeysInThisBrowser } from '$lib/frameleaf/passkeys';
+  import { downloadRecoveryCodes, recoveryCodesText, twoStepRefusal } from '$lib/frameleaf/two-step';
+  import { appOrigin } from '$lib/utils/base-path';
   import { forgetMessages } from '$lib/frameleaf/forget-messages.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
   import { look2Pages } from '$lib/frameleaf/look2-pages.svelte';
@@ -97,12 +103,14 @@
   import { convertBCP47, languageChoices, languageCodeFor, setLanguage } from '$lib/utils/i18n';
   import {
     CloudTourEnding,
+    enableTwoFactor,
     finishFrameleafSetup,
     FrameleafSetupFlow,
     getConfig,
     getFrameleafSetupLibrary,
     getFrameleafSetupStorage,
     getHardwareCheck,
+    getPasskeyRegistrationOptions,
     getSummary,
     getWorkerInventory,
     HardwareBackend,
@@ -111,10 +119,12 @@
     markCloudTourSeen,
     QueueCommand,
     QueueName,
+    registerPasskey,
     runQueueCommandLegacy,
     searchUsersAdmin,
     setDesktopAffinity,
     setUserOnboarding,
+    setupTwoFactor,
     signUpAdmin,
     updateConfig,
     updateFrameleafSetup,
@@ -122,10 +132,16 @@
     type FrameleafSetupLibraryResponseDto,
     type FrameleafSetupStorageResponseDto,
     type HardwareCheckResponseDto,
+    type PasskeyCredentialDto,
     type UserAdminResponseDto,
     type WorkerDesktopHelperDto,
     getLicenseProducts,
   } from '@frameleaf/sdk';
+  import {
+    WebAuthnAbortService,
+    startRegistration,
+    type PublicKeyCredentialCreationOptionsJSON,
+  } from '@simplewebauthn/browser';
   import { Icon, ThemePreference, themeManager } from '@frameleaf/ui';
   import {
     mdiAccountMultipleOutline,
@@ -165,7 +181,7 @@
     mdiTranslate,
     mdiWhiteBalanceSunny,
   } from '@mdi/js';
-  import { onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { t } from '$lib/frameleaf/american';
 
   const WHATS_NEW = [
@@ -195,6 +211,18 @@
   // svelte-ignore state_referenced_locally
   let signedIn = $state(authenticated);
   let secrets = $state({ email: '', password: '', confirm: '' });
+  /** FL-2381: second sign-in step state for the new-server admin; codes and secrets never enter saved progress. */
+  let passkeyAvailable = $state(true);
+  let passkeyAdded = $state(false);
+  let authenticatorAdded = $state(false);
+  let totpSetup = $state<{ otpauthUri: string; secret: string } | null>(null);
+  let totpCode = $state('');
+  let recoveryCodes = $state<string[]>([]);
+  let securityError = $state('');
+  let securityBusy = $state(false);
+  /** True after `signUpAdmin` + `login` until the account step finishes and refreshes the app session. */
+  let accountSessionPending = $state(false);
+  let chosenLook = $state<{ design: LookDesign; view: typeof look.view } | null>(null);
   let errors = $state<Record<string, string>>({});
   let formError = $state('');
   forgetMessages(
@@ -411,6 +439,11 @@
   };
 
   onMount(() => {
+    const browserPasskey = passkeysInThisBrowser().ok;
+    passkeyAvailable = browserPasskey;
+    if (!browserPasskey && setup.flow === 'new' && !choices.accountCreated && choices.adminSecurity === 'passkey') {
+      choose({ adminSecurity: defaultAdminSecurity(false) });
+    }
     if (signedIn) {
       void loadServerData();
     }
@@ -419,6 +452,10 @@
     if (choices.language && choices.language !== languageCodeFor($lang)) {
       void chooseLanguage(choices.language);
     }
+  });
+
+  onDestroy(() => {
+    WebAuthnAbortService.cancelCeremony();
   });
 
   // Saved after every change: here always, on the server once an administrator is signed in.
@@ -508,6 +545,231 @@
     setup = goToStep(setup, target, context);
   };
 
+  const chooseAdminSecurity = (adminSecurity: AdminSecurityChoice) => {
+    if (adminSecurity === 'passkey' && !passkeyAvailable) {
+      return;
+    }
+    securityError = '';
+    choose({ adminSecurity });
+  };
+
+  /**
+   * FL-2381: creates and signs in the local administrator without leaving the account step yet,
+   * so passkey registration or authenticator setup can run against the authenticated endpoints.
+   * Keeps the password only in memory until the second step completes or the step advances.
+   */
+  const ensureAdminAccount = async (): Promise<boolean> => {
+    if (choices.accountCreated) {
+      return true;
+    }
+    const check = validateStep(setup, 'account', context);
+    if (!check.ok) {
+      errors = translateErrors(check.errors);
+      if (look.isV2) {
+        void pointToProblem();
+      } else {
+        void tick().then(focusFirstInvalid);
+      }
+      return false;
+    }
+    errors = {};
+    formError = '';
+    const email = choices.adminEmail.trim();
+    busyWith = 'account';
+    // The new account keeps the look setup is in: changing it half way would redraw the page.
+    chosenLook = { design: look.isV2 ? LookDesign.V2 : LookDesign.Classic, view: look.view };
+    void look.set(chosenLook);
+    await signUpAdmin({
+      signUpDto: {
+        email,
+        password: secrets.password,
+        name: choices.adminName.trim(),
+      },
+    });
+    await login({ loginCredentialDto: { email, password: secrets.password } });
+    const withAccount: SetupState = { ...setup, choices: { ...setup.choices, accountCreated: true } };
+    signedIn = true;
+    accountSessionPending = true;
+    setup = withAccount;
+    saveLocalSetup(withAccount);
+    try {
+      await updateFrameleafSetup({
+        frameleafSetupUpdateDto: { flow: FrameleafSetupFlow.New, progress: toProgress(withAccount) },
+      });
+    } catch {
+      // the server also reads one account with nothing uploaded as a new server
+    }
+    return true;
+  };
+
+  /** Advances past the new-server account step, clearing transient secrets and syncing app state. */
+  const finalizeAccountStep = async () => {
+    secrets.password = '';
+    secrets.confirm = '';
+    totpSetup = null;
+    totpCode = '';
+    recoveryCodes = [];
+    securityError = '';
+    // The administrator exists, so this step is passed. Save the step after it before loading the
+    // session: signing in re-verifies the session and redraws the page (SessionPrivacyGuard), and
+    // setup then resumes from the saved copy at the Frameleaf account step, not at the form.
+    const created = goToStep(
+      { ...setup, choices: { ...setup.choices, accountCreated: true } },
+      setup.step + 1,
+      context,
+    );
+    saveLocalSetup(created);
+    signedIn = true;
+    direction = 1;
+    setup = created;
+    // Record the new-server flow now, not on the debounced save: a reload before that save would
+    // otherwise resume this server as an existing library.
+    try {
+      await updateFrameleafSetup({
+        frameleafSetupUpdateDto: { flow: FrameleafSetupFlow.New, progress: toProgress(created) },
+      });
+    } catch {
+      // the server also reads one account with nothing uploaded as a new server
+    }
+    if (accountSessionPending) {
+      accountSessionPending = false;
+      // The server config first: the redrawn page reads it to send this administrator on to setup.
+      await serverConfigManager.loadServerConfig();
+      await authManager.load();
+      if (chosenLook) {
+        void look.set(chosenLook);
+      }
+      await loadServerData();
+    }
+  };
+
+  /** FL-2381: registers a passkey on the newly created admin account via `/auth/passkeys/register/*`. */
+  const addAdminPasskey = async (advanceOnSuccess = false) => {
+    if (securityBusy || passkeyAdded) {
+      return;
+    }
+    securityBusy = true;
+    securityError = '';
+    try {
+      if (!(await ensureAdminAccount())) {
+        return;
+      }
+      const answer = await getPasskeyRegistrationOptions({
+        passkeyRegistrationOptionsDto: secrets.password ? { password: secrets.password } : {},
+      });
+      if (!answer.passkeysAvailable || !answer.options) {
+        securityError = $t('frameleaf_setup_security_passkey_unavailable');
+        return;
+      }
+      let credential;
+      try {
+        credential = await startRegistration({
+          optionsJSON: answer.options as unknown as PublicKeyCredentialCreationOptionsJSON,
+        });
+      } catch (error) {
+        const problem = ceremonyProblem(error);
+        if (problem === 'exists') {
+          passkeyAdded = true;
+          secrets.password = '';
+          secrets.confirm = '';
+          if (advanceOnSuccess) {
+            await finalizeAccountStep();
+          }
+          return;
+        }
+        securityError =
+          problem === 'cancelled'
+            ? $t('frameleaf_setup_security_passkey_required')
+            : $t('frameleaf_passkey_add_failed');
+        return;
+      }
+      await registerPasskey({ passkeyRegisterDto: { credential: credential as PasskeyCredentialDto } });
+      passkeyAdded = true;
+      secrets.password = '';
+      secrets.confirm = '';
+      if (advanceOnSuccess) {
+        await finalizeAccountStep();
+      }
+    } catch (error) {
+      securityError = getServerErrorMessage(error) || $t('frameleaf_passkey_add_failed');
+    } finally {
+      securityBusy = false;
+      busyWith = '';
+    }
+  };
+
+  /** FL-2381: starts authenticator app setup via `/auth/two-factor/setup` to obtain the real QR URI. */
+  const startAdminAuthenticator = async () => {
+    if (securityBusy || authenticatorAdded || totpSetup) {
+      return;
+    }
+    securityBusy = true;
+    securityError = '';
+    try {
+      if (!(await ensureAdminAccount())) {
+        return;
+      }
+      totpSetup = await setupTwoFactor({ twoFactorPasswordDto: { password: secrets.password } });
+    } catch (error) {
+      const refusal = twoStepRefusal(error);
+      securityError =
+        refusal?.kind === 'locked'
+          ? $t('frameleaf_two_step_wait', { values: { minutes: refusal.minutes } })
+          : getServerErrorMessage(error) || $t('frameleaf_two_step_failed');
+    } finally {
+      securityBusy = false;
+      busyWith = '';
+    }
+  };
+
+  /** FL-2381: verifies the 6-digit authenticator code via `/auth/two-factor/enable` and stores recovery codes in memory. */
+  const verifyAdminAuthenticator = async () => {
+    if (securityBusy || authenticatorAdded) {
+      return;
+    }
+    const clean = totpCode.trim();
+    if (!/^\d{6}$/.test(clean)) {
+      securityError = $t('frameleaf_setup_security_code_required');
+      return;
+    }
+    securityBusy = true;
+    securityError = '';
+    try {
+      const result = await enableTwoFactor({ twoFactorCodeDto: { code: clean } });
+      recoveryCodes = result.recoveryCodes;
+      authenticatorAdded = true;
+      totpSetup = null;
+      totpCode = '';
+      secrets.password = '';
+      secrets.confirm = '';
+    } catch (error) {
+      const refusal = twoStepRefusal(error);
+      securityError =
+        refusal?.kind === 'wrong'
+          ? $t('frameleaf_two_step_confirm_wrong')
+          : refusal?.kind === 'locked'
+            ? $t('frameleaf_two_step_wait', { values: { minutes: refusal.minutes } })
+            : getServerErrorMessage(error) || $t('frameleaf_two_step_failed');
+      totpCode = '';
+    } finally {
+      securityBusy = false;
+    }
+  };
+
+  const downloadAdminRecoveryCodes = () => {
+    if (recoveryCodes.length === 0) {
+      return;
+    }
+    downloadRecoveryCodes(
+      recoveryCodesText(recoveryCodes, {
+        email: choices.adminEmail.trim(),
+        server: appOrigin(),
+        heading: $t('frameleaf_two_step_file_heading'),
+        note: $t('frameleaf_two_step_file_note'),
+      }),
+    );
+  };
+
   /**
    * The side effects a step needs before it can be left: creating or signing in the admin. Returns
    * whether the caller still moves on (false when this already moved, or left setup).
@@ -527,50 +789,38 @@
       choose({ signedIn: true });
       await loadServerData();
     }
-    // FL-708: a new server always creates its local administrator here, whatever comes after.
-    if (current.id === 'account' && setup.flow === 'new' && !choices.accountCreated) {
-      const email = choices.adminEmail.trim();
-      busyWith = 'account';
-      // The new account keeps the look setup is in: changing it half way would redraw the page.
-      const chosen = { design: look.isV2 ? LookDesign.V2 : LookDesign.Classic, view: look.view };
-      void look.set(chosen);
-      await signUpAdmin({
-        signUpDto: {
-          email,
-          password: secrets.password,
-          name: choices.adminName.trim(),
-        },
-      });
-      await login({ loginCredentialDto: { email, password: secrets.password } });
-      secrets.password = '';
-      secrets.confirm = '';
-      // The administrator exists, so this step is passed. Save the step after it before loading the
-      // session: signing in re-verifies the session and redraws the page (SessionPrivacyGuard), and
-      // setup then resumes from the saved copy at the Frameleaf account step, not at the form.
-      const created = goToStep(
-        { ...setup, choices: { ...setup.choices, accountCreated: true } },
-        setup.step + 1,
-        context,
-      );
-      saveLocalSetup(created);
-      // Take the step now too: if a later load fails, Continue must not try to create the admin again.
-      signedIn = true;
-      direction = 1;
-      setup = created;
-      // Record the new-server flow now, not on the debounced save: a reload before that save would
-      // otherwise resume this server as an existing library.
-      try {
-        await updateFrameleafSetup({
-          frameleafSetupUpdateDto: { flow: FrameleafSetupFlow.New, progress: toProgress(created) },
-        });
-      } catch {
-        // the server also reads one account with nothing uploaded as a new server
+    // FL-708 + FL-2381: a new server always creates its local administrator here, then adds the chosen second step.
+    if (current.id === 'account' && setup.flow === 'new' && (!choices.accountCreated || accountSessionPending)) {
+      if (!choices.accountCreated) {
+        if (choices.adminSecurity === 'passkey') {
+          await addAdminPasskey(true);
+          return false;
+        }
+        if (choices.adminSecurity === 'authenticator') {
+          await startAdminAuthenticator();
+          return false;
+        }
+        if (!(await ensureAdminAccount())) {
+          return false;
+        }
+        await finalizeAccountStep();
+        return false;
       }
-      // The server config first: the redrawn page reads it to send this administrator on to setup.
-      await serverConfigManager.loadServerConfig();
-      await authManager.load();
-      void look.set(chosen);
-      await loadServerData();
+      if (choices.adminSecurity === 'passkey' && !passkeyAdded) {
+        securityError = $t('frameleaf_setup_security_passkey_required');
+        return false;
+      }
+      if (choices.adminSecurity === 'authenticator' && !authenticatorAdded) {
+        if (!totpSetup) {
+          await startAdminAuthenticator();
+        } else if (/^\d{6}$/.test(totpCode.trim())) {
+          await verifyAdminAuthenticator();
+        } else {
+          securityError = $t('frameleaf_setup_security_code_required');
+        }
+        return false;
+      }
+      await finalizeAccountStep();
       return false;
     }
     return true;
@@ -816,15 +1066,19 @@
             : holdsScan(choices)
               ? $t('frameleaf_setup_summary_where_hold')
               : $t('frameleaf_setup_summary_where_local');
+    const accountBase = linked
+      ? $t('frameleaf_setup_summary_linked')
+      : existing
+        ? $t('frameleaf_setup_summary_local_kept')
+        : $t('frameleaf_setup_summary_local');
+    const accountSecurity =
+      !existing && choices.adminSecurity !== 'later'
+        ? choices.adminSecurity === 'passkey'
+          ? $t('frameleaf_setup_summary_passkey')
+          : $t('frameleaf_setup_summary_authenticator')
+        : '';
     const rows: [string, string][] = [
-      [
-        $t('frameleaf_setup_chapter_account'),
-        linked
-          ? $t('frameleaf_setup_summary_linked')
-          : existing
-            ? $t('frameleaf_setup_summary_local_kept')
-            : $t('frameleaf_setup_summary_local'),
-      ],
+      [$t('frameleaf_setup_chapter_account'), [accountBase, accountSecurity].filter(Boolean).join(' · ')],
       // Item 5: the room left and the folder layout in words, not a sample file path.
       [
         $t('frameleaf_setup_chapter_library'),
@@ -1435,6 +1689,28 @@
                       </p>{/if}
                     <p class="auth-note">{$t('frameleaf_setup_password_note')}</p>
                   </form>
+                {/if}
+                {#if !choices.accountCreated || accountSessionPending}
+                  <SetupAdminSecurity
+                    mode={choices.adminSecurity}
+                    {passkeyAvailable}
+                    {passkeyAdded}
+                    {authenticatorAdded}
+                    {totpSetup}
+                    {totpCode}
+                    {recoveryCodes}
+                    busy={busy || securityBusy}
+                    error={securityError}
+                    onMode={chooseAdminSecurity}
+                    onAddPasskey={() => void addAdminPasskey(false)}
+                    onStartAuthenticator={() => void startAdminAuthenticator()}
+                    onCode={(value) => {
+                      totpCode = value;
+                      securityError = '';
+                    }}
+                    onVerifyCode={() => void verifyAdminAuthenticator()}
+                    onDownloadCodes={downloadAdminRecoveryCodes}
+                  />
                 {/if}
               {:else if current.id === 'library'}
                 <!-- Item 4: the location is set where Frameleaf is installed, so it reads as text, not a field. -->

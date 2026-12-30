@@ -6849,6 +6849,12 @@ export enum FrameleafSetupFlow {
   Existing = "existing",
 }
 
+export enum FrameleafSetupAdminSecurity {
+  Passkey = "passkey",
+  Authenticator = "authenticator",
+  Later = "later",
+}
+
 export enum FrameleafSetupDesktop {
   Waiting = "waiting",
   Connected = "connected",

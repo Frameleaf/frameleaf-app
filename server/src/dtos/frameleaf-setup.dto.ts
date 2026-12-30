@@ -26,6 +26,11 @@ const FrameleafSetupChoicesSchema = z
       .describe('Choice for a found cloud backup'),
     adminName: z.string().max(120).optional().describe('Administrator name'),
     adminEmail: z.string().max(120).optional().describe('Administrator email'),
+    adminSecurity: z
+      .enum(['passkey', 'authenticator', 'later'])
+      .meta({ id: 'FrameleafSetupAdminSecurity' })
+      .optional()
+      .describe('FL-2381: second sign-in step chosen for the administrator account'),
     layout: z.string().max(40).optional().describe('Folder layout preset, or "keep"'),
     model: z
       .enum(['light', 'balanced', 'best'])

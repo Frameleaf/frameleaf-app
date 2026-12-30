@@ -2080,3 +2080,82 @@
   justify-self: start;
   width: fit-content;
 }
+
+/* FL-2381: second sign-in step on the new-server admin account step. */
+.frs-radio[data-disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.frs-security {
+  display: grid;
+  gap: var(--fl-space-4);
+  margin-top: var(--fl-space-5);
+  padding-top: var(--fl-space-5);
+  border-top: 1px solid var(--fl-border);
+}
+.frs-security h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.frs-security > div:first-child p {
+  margin: 4px 0 0;
+  color: var(--fl-muted);
+  font-size: var(--fl-font-small);
+  line-height: 1.5;
+}
+.frs-security-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--fl-space-4);
+  padding: var(--fl-space-4);
+  border-radius: var(--fl-radius-card);
+  background: var(--fl-panel);
+}
+.frs-security-setup .qr {
+  flex: none;
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+.frs-security-setup .qr > :not(svg) {
+  display: none;
+}
+.frs-security-setup > div:last-child {
+  flex: 1 1 200px;
+  display: grid;
+  gap: var(--fl-space-2);
+  justify-items: start;
+}
+.frs-security-setup .auth-field {
+  width: 100%;
+}
+.frs-security-hint {
+  color: var(--fl-muted);
+  font-size: var(--fl-font-small);
+  line-height: 1.45;
+}
+.frs-security p.frs-security-ok {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--fl-teal);
+  font-size: var(--fl-font-small);
+}
+.frs-security-key {
+  font-size: var(--fl-font-small);
+  color: var(--fl-muted);
+}
+.frs-security-key summary {
+  cursor: pointer;
+}
+.frs-security-key code {
+  display: block;
+  margin-top: var(--fl-space-1);
+  color: var(--fl-text);
+  font-size: var(--fl-font-small);
+  letter-spacing: 0.04em;
+  word-break: break-all;
+}

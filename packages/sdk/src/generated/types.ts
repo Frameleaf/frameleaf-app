@@ -295,6 +295,7 @@ import type {
   FrameImageSize,
   FrameNightMode,
   FrameleafLinkRoleChange,
+  FrameleafSetupAdminSecurity,
   FrameleafSetupDesktop,
   FrameleafSetupErrorCode,
   FrameleafSetupFlow,
@@ -29511,6 +29512,8 @@ export type FrameleafSetupChoicesDto = {
   adminEmail?: string;
   /** Administrator name */
   adminName?: string;
+  /** FL-2381: second sign-in step chosen for the administrator account */
+  adminSecurity?: FrameleafSetupAdminSecurity;
   /** FL-2378: the Frameleaf Desktop step. Waiting for a sign-in, connected, first scan held for it, or skipped */
   desktop?: FrameleafSetupDesktop;
   /** The search model "keep current model" named, saved with that choice (no tier) */

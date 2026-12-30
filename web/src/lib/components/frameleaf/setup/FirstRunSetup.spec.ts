@@ -8,6 +8,15 @@ import FirstRunSetup from '$lib/components/frameleaf/setup/FirstRunSetup.svelte'
 import { createSetup, flowSteps } from '$lib/frameleaf/first-run-setup';
 import { cloudManager } from '$lib/managers/cloud-manager.svelte';
 
+const webAuthnMock = vi.hoisted(() => ({
+  startRegistration: vi.fn(),
+  cancelCeremony: vi.fn(),
+}));
+vi.mock('@simplewebauthn/browser', () => ({
+  startRegistration: webAuthnMock.startRegistration,
+  WebAuthnAbortService: { cancelCeremony: webAuthnMock.cancelCeremony },
+}));
+
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
 
 /**
@@ -608,6 +617,140 @@ describe('FirstRunSetup (FL-176)', () => {
       });
       await waitFor(() => expect(screen.queryByRole('radio', { name: /Your computer/ })).toBeNull());
       expect(screen.getByRole('radio', { name: /On this server/ })).toBeChecked();
+    });
+  });
+
+  describe('admin second sign-in step (FL-2381)', () => {
+    const accountStep = (overrides: Record<string, unknown> = {}) => {
+      const state = createSetup('new');
+      const step = flowSteps('new').findIndex((entry) => entry.id === 'account');
+      return { ...state, step, reached: step, choices: { ...state.choices, ...overrides } };
+    };
+
+    const fillAdminForm = async () => {
+      await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'Ada Lovelace' } });
+      await fireEvent.input(screen.getByLabelText('Email'), { target: { value: 'ada@example.test' } });
+      await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'Correct-Horse-9' } });
+      await fireEvent.input(screen.getByLabelText('Confirm password'), { target: { value: 'Correct-Horse-9' } });
+    };
+
+    it('preselects authenticator app and disables passkey when WebAuthn is unavailable', async () => {
+      const original = globalThis.PublicKeyCredential;
+      // @ts-expect-error simulating browser/HTTP without passkeys
+      delete globalThis.PublicKeyCredential;
+      try {
+        render(FirstRunSetup, { initial: accountStep(), authenticated: false });
+        await waitFor(() => {
+          expect(screen.getByRole('radio', { name: /^Passkey/ })).toBeDisabled();
+        });
+        expect(screen.getByRole('radio', { name: /^Authenticator app/ })).toBeChecked();
+      } finally {
+        globalThis.PublicKeyCredential = original;
+      }
+    });
+
+    it('creates and signs in the admin first, then registers a passkey when Passkey is selected', async () => {
+      const original = globalThis.PublicKeyCredential;
+      globalThis.PublicKeyCredential = class {} as unknown as typeof PublicKeyCredential;
+      sdkMock.signUpAdmin.mockResolvedValue({} as never);
+      sdkMock.login.mockResolvedValue({ isAdmin: true } as never);
+      sdkMock.updateFrameleafSetup.mockResolvedValue({} as never);
+      sdkMock.getPasskeyRegistrationOptions.mockResolvedValue({
+        passkeysAvailable: true,
+        reason: null,
+        options: { challenge: 'abc' },
+      } as never);
+      webAuthnMock.startRegistration.mockResolvedValue({ id: 'cred-1', rawId: 'cred-1', response: {} });
+      sdkMock.registerPasskey.mockResolvedValue({ id: 'pk-1', name: 'Chrome on Mac' } as never);
+      try {
+        render(FirstRunSetup, { initial: accountStep(), authenticated: false });
+        expect(screen.getByRole('radio', { name: /^Passkey/ })).toBeChecked();
+        await fillAdminForm();
+        await fireEvent.click(screen.getByRole('button', { name: 'Add a passkey' }));
+
+        await waitFor(() => {
+          expect(screen.getByText('Passkey added on this device.')).toBeInTheDocument();
+        });
+        expect(sdkMock.signUpAdmin).toHaveBeenCalledTimes(1);
+        expect(sdkMock.login).toHaveBeenCalledTimes(1);
+        expect(sdkMock.getPasskeyRegistrationOptions).toHaveBeenCalledWith({
+          passkeyRegistrationOptionsDto: { password: 'Correct-Horse-9' },
+        });
+        expect(sdkMock.registerPasskey).toHaveBeenCalledTimes(1);
+        expect(localStorage.getItem('frameleaf:setup:v1')).not.toContain('Correct-Horse-9');
+      } finally {
+        globalThis.PublicKeyCredential = original;
+      }
+    });
+
+    it('creates the admin, sets up an authenticator app via two-factor endpoints, and offers recovery codes', async () => {
+      sdkMock.signUpAdmin.mockResolvedValue({} as never);
+      sdkMock.login.mockResolvedValue({ isAdmin: true } as never);
+      sdkMock.updateFrameleafSetup.mockResolvedValue({} as never);
+      sdkMock.setupTwoFactor.mockResolvedValue({
+        secret: 'JBSWY3DPEHPK3PXP',
+        otpauthUri: 'otpauth://totp/Frameleaf:ada%40example.test?secret=JBSWY3DPEHPK3PXP&issuer=Frameleaf',
+      } as never);
+      sdkMock.enableTwoFactor.mockResolvedValue({
+        recoveryCodes: ['AAAA-BBBB', 'CCCC-DDDD'],
+      } as never);
+
+      render(FirstRunSetup, { initial: accountStep({ adminSecurity: 'authenticator' }), authenticated: false });
+      await fillAdminForm();
+      await fireEvent.click(screen.getByRole('button', { name: 'Set up authenticator app' }));
+
+      const codeInput = await screen.findByLabelText('Scan the code, then enter the 6 digits your app shows');
+      expect(sdkMock.signUpAdmin).toHaveBeenCalledTimes(1);
+      expect(sdkMock.login).toHaveBeenCalledTimes(1);
+      expect(sdkMock.setupTwoFactor).toHaveBeenCalledWith({
+        twoFactorPasswordDto: { password: 'Correct-Horse-9' },
+      });
+
+      await fireEvent.input(codeInput, { target: { value: '123456' } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Verify code' }));
+
+      await waitFor(() => {
+        expect(screen.getByText('Authenticator app added.')).toBeInTheDocument();
+      });
+      expect(screen.getByRole('button', { name: 'Download recovery codes' })).toBeInTheDocument();
+      expect(sdkMock.enableTwoFactor).toHaveBeenCalledWith({ twoFactorCodeDto: { code: '123456' } });
+      const saved = localStorage.getItem('frameleaf:setup:v1') ?? '';
+      expect(saved).not.toContain('123456');
+      expect(saved).not.toContain('JBSWY3DPEHPK3PXP');
+      expect(saved).not.toContain('AAAA-BBBB');
+    });
+
+    it('advances directly when Not now is chosen', async () => {
+      sdkMock.signUpAdmin.mockResolvedValue({} as never);
+      sdkMock.login.mockResolvedValue({ isAdmin: true } as never);
+      sdkMock.updateFrameleafSetup.mockResolvedValue({} as never);
+
+      render(FirstRunSetup, { initial: accountStep(), authenticated: false });
+      await fireEvent.click(screen.getByRole('radio', { name: /^Not now/ }));
+      await fillAdminForm();
+      await fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+
+      await waitFor(() => {
+        expect(sdkMock.signUpAdmin).toHaveBeenCalledTimes(1);
+        expect(sdkMock.login).toHaveBeenCalledTimes(1);
+      });
+      expect(sdkMock.getPasskeyRegistrationOptions).not.toHaveBeenCalled();
+      expect(sdkMock.setupTwoFactor).not.toHaveBeenCalled();
+    });
+
+    it('shows the chosen second sign-in step on the Ready summary', async () => {
+      const state = createSetup('new');
+      const ready = flowSteps('new').findIndex((entry) => entry.id === 'ready');
+      render(FirstRunSetup, {
+        initial: {
+          ...state,
+          step: ready,
+          reached: ready,
+          choices: { ...state.choices, accountCreated: true, adminSecurity: 'passkey' },
+        },
+        authenticated: true,
+      });
+      expect(await screen.findByText('Local admin account · passkey')).toBeInTheDocument();
     });
   });
 });

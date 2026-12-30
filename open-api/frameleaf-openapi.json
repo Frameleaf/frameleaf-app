@@ -136422,6 +136422,14 @@
         ],
         "type": "object"
       },
+      "FrameleafSetupAdminSecurity": {
+        "enum": [
+          "passkey",
+          "authenticator",
+          "later"
+        ],
+        "type": "string"
+      },
       "FrameleafSetupChoicesDto": {
         "additionalProperties": false,
         "properties": {
@@ -136438,6 +136446,10 @@
             "description": "Administrator name",
             "maxLength": 120,
             "type": "string"
+          },
+          "adminSecurity": {
+            "$ref": "#/components/schemas/FrameleafSetupAdminSecurity",
+            "description": "FL-2381: second sign-in step chosen for the administrator account"
           },
           "desktop": {
             "$ref": "#/components/schemas/FrameleafSetupDesktop",

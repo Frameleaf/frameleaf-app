@@ -120,6 +120,11 @@ export type ProcessingChoice = 'local' | 'cloud' | 'later' | 'desktop';
 /** FL-2378: where the Desktop step stands: waiting for a sign-in, connected, first scan held for it, or skipped. */
 export const desktopStates = ['waiting', 'connected', 'hold', 'skip'] as const;
 export type DesktopState = (typeof desktopStates)[number];
+/** FL-2381: the admin's second sign-in step: a passkey (recommended over HTTPS), an authenticator app, or none for now. */
+export const adminSecurityModes = ['passkey', 'authenticator', 'later'] as const;
+export type AdminSecurityChoice = (typeof adminSecurityModes)[number];
+export const defaultAdminSecurity = (passkeyAvailable: boolean): AdminSecurityChoice =>
+  passkeyAvailable ? 'passkey' : 'authenticator';
 
 /**
  * The search (CLIP) and face models each tier uses; a model outside the list reads as the default
@@ -389,6 +394,8 @@ export type SetupChoices = {
   restore: 'restore' | 'fresh' | null;
   adminName: string;
   adminEmail: string;
+  /** FL-2381: second sign-in step chosen on the admin account step (never holds a code or secret). */
+  adminSecurity: AdminSecurityChoice;
   layout: string;
   model: ModelChoice;
   /** Set once the administrator picks a model on the tier step; a default never sets it. */
@@ -419,7 +426,7 @@ export type SetupContext = {
   storageWritable?: boolean | null;
 };
 
-export const createSetup = (flow: SetupFlow = 'new'): SetupState => {
+export const createSetup = (flow: SetupFlow = 'new', passkeyAvailable = true): SetupState => {
   const existing = flow === 'existing';
   return {
     version: 1,
@@ -437,6 +444,7 @@ export const createSetup = (flow: SetupFlow = 'new'): SetupState => {
       restore: null,
       adminName: '',
       adminEmail: '',
+      adminSecurity: defaultAdminSecurity(passkeyAvailable),
       layout: existing ? KEEP_LAYOUT : 'year-month',
       model: DEFAULT_TIER,
       modelChosen: false,
@@ -698,6 +706,7 @@ export const parseSetup = (raw: unknown, flow: SetupFlow, context: SetupContext 
       restore: choices.restore === 'restore' || choices.restore === 'fresh' ? choices.restore : null,
       adminName: text(choices.adminName),
       adminEmail: text(choices.adminEmail),
+      adminSecurity: oneOf(choices.adminSecurity, adminSecurityModes, defaults.adminSecurity),
       layout: oneOf(choices.layout, [KEEP_LAYOUT, ...layoutPresets.map((entry) => entry.id)], defaults.layout),
       model:
         // "keep" is saved with no tier: chosen, or with the model it named

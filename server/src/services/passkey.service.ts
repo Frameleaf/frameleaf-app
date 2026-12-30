@@ -26,7 +26,7 @@ import {
   PasskeyResponseDto,
   PasskeyUpdateDto,
 } from 'src/dtos/passkey.dto.js';
-import { AccountEventAction } from 'src/enum.js';
+import { AccountEventAction, SystemMetadataKey } from 'src/enum.js';
 import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
 import { type LoginDetails, loginEventDetails } from 'src/services/auth.service.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -34,6 +34,7 @@ import { SignInSecurityService } from 'src/services/sign-in-security.service.js'
 import { sessionIsConfirmedRecently } from 'src/utils/confirmed-recently.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
+import { localHttpsName, publishedLocalHttps } from 'src/utils/frameleaf-remote-access.js';
 import { isRemoteVia } from 'src/utils/frameleaf-sign-in.js';
 import { frameleafTrustedOrigins } from 'src/utils/frameleaf-trusted-origins.js';
 import {
@@ -124,16 +125,25 @@ export class PasskeyService extends BaseService {
     const services: Record<string, unknown> = (linked ? link?.services : null) ?? {};
     const text = (value: unknown) => (typeof value === 'string' ? value : null);
     // every https origin this server already trusts for Sign in with Frameleaf: the published addresses, the
-    // enrolled relay name and a verified custom hostname, and the external domain
+    // enrolled relay name and a verified custom hostname, the external domain, and the free home HTTPS address (FL-2371)
     const origins = await frameleafTrustedOrigins(
       { configRepository: this.configRepository, systemMetadataRepository: this.systemMetadataRepository },
       config,
     );
+    const remoteState = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafRemoteAccess);
+    const localHttps = publishedLocalHttps(remoteState, config.frameleafCloud.localHttps.enabled);
+    const localOrigins = localHttps
+      ? (remoteState?.localHttps?.addresses ?? [])
+          .map((address) => localHttpsName(localHttps.suffix, address))
+          .filter((host): host is string => !!host)
+          .map((host) => `https://${host}:${localHttps.port}`)
+      : [];
     const place = passkeyPlace(requestOrigin(headers, isSecure), [
       config.server.externalDomain,
       text(services.relayOrigin),
       text(services.publicUrl),
       ...origins,
+      ...localOrigins,
     ]);
     // the Origin header is the page's word only: the request itself must also have come over https
     // (or through a proxy that says so), else a session token could cross the network in clear

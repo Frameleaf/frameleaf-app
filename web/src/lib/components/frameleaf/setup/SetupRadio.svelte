@@ -9,12 +9,13 @@
     title: string;
     detail?: string;
     recommended?: boolean;
+    disabled?: boolean;
   };
-  const { name, value, checked, onchange, title, detail, recommended }: Props = $props();
+  const { name, value, checked, onchange, title, detail, recommended, disabled }: Props = $props();
 </script>
 
-<label class="frs-radio" class:checked>
-  <input type="radio" {name} {value} {checked} onchange={() => onchange(value)} />
+<label class="frs-radio" class:checked data-disabled={disabled || undefined}>
+  <input type="radio" {name} {value} {checked} {disabled} onchange={() => onchange(value)} />
   <span class="frs-radio-dot" aria-hidden="true"></span>
   <span>
     <strong
