@@ -865,10 +865,9 @@
     font-size: var(--fl-font-small);
     text-align: center;
   }
-  /* care.css `.care-found-groups`: one decision per group. */
+  /* Flat hairline-separated groups inside the section (no nested boxes-in-boxes). */
   .groups {
     display: grid;
-    gap: var(--fl-space-4);
     margin: 0;
     padding: 0 0 var(--fl-space-4);
     list-style: none;
@@ -877,9 +876,8 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: var(--fl-space-4);
-    padding: var(--fl-space-4);
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-card);
+    padding: var(--fl-space-4) 0;
+    border-top: 1px solid var(--fl-border);
   }
   .group-icon {
     display: grid;
