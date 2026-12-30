@@ -4,6 +4,7 @@ import { AuthController } from 'src/controllers/auth.controller.js';
 import { LoginResponseDto } from 'src/dtos/auth.dto.js';
 import { AuthService } from 'src/services/auth.service.js';
 import { PasskeyService } from 'src/services/passkey.service.js';
+import { PhoneSignInCodeService } from 'src/services/phone-sign-in-code.service.js';
 import { errorDto } from 'test/medium/responses.js';
 import { mediumFactory } from 'test/medium.factory.js';
 import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.js';
@@ -14,6 +15,7 @@ describe(AuthController.name, () => {
   let ctx: ControllerContext;
   const authService = mockBaseService(AuthService);
   const passkeyService = mockBaseService(PasskeyService);
+  const phoneSignInCodeService = mockBaseService(PhoneSignInCodeService);
 
   const client = () => request(ctx.getHttpServer());
 
@@ -21,6 +23,7 @@ describe(AuthController.name, () => {
     ctx = await controllerSetup(AuthController, [
       { provide: AuthService, useValue: authService },
       { provide: PasskeyService, useValue: passkeyService },
+      { provide: PhoneSignInCodeService, useValue: phoneSignInCodeService },
     ]);
     return () => ctx.close();
   });
@@ -28,6 +31,7 @@ describe(AuthController.name, () => {
   beforeEach(() => {
     authService.resetAllMocks();
     passkeyService.resetAllMocks();
+    phoneSignInCodeService.resetAllMocks();
     ctx.reset();
   });
 

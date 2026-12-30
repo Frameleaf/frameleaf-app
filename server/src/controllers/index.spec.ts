@@ -227,6 +227,8 @@ const EXPECTED_RATE_LIMIT_POLICY: Record<string, RateLimitRule> = {
   'POST auth/password-link/check': RATE_LIMITS.login,
   'POST auth/password-link': RATE_LIMITS.login,
   'POST auth/admin-sign-up': RATE_LIMITS.frameleafSetup,
+  'POST auth/phone-code': RATE_LIMITS.phoneSignInCode,
+  'POST auth/phone-code/redeem': RATE_LIMITS.phoneSignInCodeRedeem,
   'POST server/setup/link': RATE_LIMITS.frameleafSetup,
   'POST server/setup/admin': RATE_LIMITS.frameleafSetup,
   'POST admin/database-backups/start-restore': RATE_LIMITS.frameleafSetup,

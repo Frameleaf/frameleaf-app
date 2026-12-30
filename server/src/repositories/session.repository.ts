@@ -88,7 +88,7 @@ export class SessionRepository {
   get(id: string) {
     return this.db
       .selectFrom('session')
-      .select(['id', 'expiresAt', 'pinExpiresAt', 'oauthBearerToken'])
+      .select(['id', 'expiresAt', 'pinExpiresAt', 'oauthBearerToken', 'oauthSid'])
       .where('id', '=', id)
       .executeTakeFirst();
   }

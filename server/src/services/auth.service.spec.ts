@@ -827,6 +827,7 @@ function runOuterServiceSuite() {
             id: auth.session!.id,
             expiresAt: null,
             oauthBearerToken: 'id-token-secret',
+            oauthSid: null,
             pinExpiresAt: null,
           });
           mocks.session.delete.mockResolvedValue();
@@ -1399,6 +1400,7 @@ function runOuterServiceSuite() {
             id: principal.session!.id,
             expiresAt: null,
             oauthBearerToken: 'id-token',
+            oauthSid: null,
             pinExpiresAt: null,
           });
           mocks.session.delete.mockResolvedValue();
@@ -1419,6 +1421,7 @@ function runOuterServiceSuite() {
             id: 'token123',
             expiresAt: null,
             oauthBearerToken: null,
+            oauthSid: null,
             pinExpiresAt: null,
           });
           mocks.session.delete.mockResolvedValue();
@@ -1464,6 +1467,7 @@ function runOuterServiceSuite() {
           id: 'fl-session',
           expiresAt: null,
           oauthBearerToken: 'id-token-1',
+          oauthSid: null,
           pinExpiresAt: null,
         });
         mocks.session.delete.mockResolvedValue();

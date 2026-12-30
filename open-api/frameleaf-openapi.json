@@ -28660,6 +28660,92 @@
         ]
       }
     },
+    "/auth/phone-code": {
+      "post": {
+        "description": "Signed in with a session (never a key), from the home network or one of this server’s own addresses. Makes a single-use code valid for 10 minutes that installs the Frameleaf phone app and signs it in to this account. Only the SHA-256 hash is stored.",
+        "operationId": "createPhoneSignInCode",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneSignInCodeResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Create a one-time phone app sign-in code",
+        "tags": [
+          "Authentication"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-frameleaf-state": "Beta"
+      }
+    },
+    "/auth/phone-code/redeem": {
+      "post": {
+        "description": "Public: the single-use code is the proof. Accepted from the home network or one of this server’s own addresses. Trades the code for a new session and consumes it on the first attempt.",
+        "operationId": "redeemPhoneSignInCode",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneSignInCodeRedeemDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Sign in with a one-time phone app code",
+        "tags": [
+          "Authentication"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-frameleaf-state": "Beta"
+      }
+    },
     "/auth/pin-code": {
       "delete": {
         "description": "Reset the pin code for the current user by providing the account password",
@@ -167614,6 +167700,70 @@
           "model.data"
         ],
         "type": "string"
+      },
+      "PhoneSignInCodeRedeemDto": {
+        "properties": {
+          "capabilities": {
+            "description": "What this client can do; \"verification\" means it can answer verification_required; \"password_change\" means it can ask for the new password an administrator required, and without it such a password sign-in is refused with 403 password_change_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
+            "items": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "maxItems": 16,
+            "type": "array"
+          },
+          "code": {
+            "description": "The single-use phone sign-in code from setup or Settings",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "rememberMe": {
+            "description": "Keep the session across browser restarts (default: true)",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "PhoneSignInCodeResponseDto": {
+        "properties": {
+          "code": {
+            "description": "Single-use sign-in code for the Frameleaf phone app, valid for 10 minutes",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "ISO timestamp when the code stops working",
+            "type": "string"
+          },
+          "expiresInSeconds": {
+            "description": "Seconds from issuance until the code stops working",
+            "exclusiveMinimum": true,
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "serverUrl": {
+            "description": "Address of this server included in the phone app link, or null when the server knows none",
+            "nullable": true,
+            "type": "string"
+          },
+          "url": {
+            "description": "Full https://frameleaf.app/get#server=…&code=… link to open or scan on the phone, or null",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "expiresAt",
+          "expiresInSeconds",
+          "serverUrl",
+          "url"
+        ],
+        "type": "object"
       },
       "PhotoSourceCatalog": {
         "additionalProperties": false,
