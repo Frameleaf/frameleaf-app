@@ -160,6 +160,8 @@ export type StudioExportPublication = {
     Pick<StudioExportVersionSource, 'key' | 'kind' | 'assetId' | 'checksum'> &
       Partial<Pick<StudioExportVersionSource, 'ownerId' | 'sourceEpoch'>>
   >;
+  /** External items (by asset id) whose file at this path was just read and has the recorded checksum (FL-2511). */
+  externalPaths?: ReadonlyMap<string, string>;
   /** The scope the service prepared the file for. A different union refuses rather than guesses. */
   expectedScope: StudioExportScope;
   /** Keep the result with its project even when every source is the owner's (FL-194). */
@@ -196,6 +198,7 @@ export type StudioExportLibrarySave = Pick<
   | 'versionId'
   | 'ownerId'
   | 'sources'
+  | 'externalPaths'
   | 'nsfwHiding'
   | 'path'
   | 'checksum'
@@ -1180,11 +1183,12 @@ export class StudioExportRepository {
   /**
    * Share-lock every library source and read the union of their Locked and sensitive evidence. A
    * source gone, in the trash, offline or with another checksum refuses; a source of somebody
-   * else's must still be shared with the owner.
+   * else's must still be shared with the owner. The checksum of an external item's file is not in the
+   * database: it counts only when the caller read that very path just before (`externalPaths`).
    */
   private async lockSourcePrivacy(
     tx: Kysely<DB>,
-    input: Pick<StudioExportPublication, 'ownerId' | 'sources' | 'nsfwHiding'>,
+    input: Pick<StudioExportPublication, 'ownerId' | 'sources' | 'nsfwHiding' | 'externalPaths'>,
   ): Promise<{
     union: DerivativePrivacy;
     evidence: LockedSourceRow[];
@@ -1196,7 +1200,12 @@ export class StudioExportRepository {
       if (!row || row.deleted || row.offline) {
         throw new StudioExportRefusal('source-unavailable', 'A source of this export was deleted or went offline');
       }
-      if (source.checksum && this.checksumBearing(source.kind) && source.checksum !== row.checksum) {
+      if (
+        source.checksum &&
+        this.checksumBearing(source.kind) &&
+        source.checksum !== row.checksum &&
+        (row.externalPath === null || input.externalPaths?.get(row.assetId) !== row.externalPath)
+      ) {
         throw new StudioExportRefusal('source-changed', 'A source of this export changed after it was rendered');
       }
     }

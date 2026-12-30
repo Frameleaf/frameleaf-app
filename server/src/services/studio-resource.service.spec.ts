@@ -216,10 +216,10 @@ describe(StudioResourceService.name, () => {
       mocks.asset.getByIds.mockResolvedValue([asset]);
       allowOwned(asset.id);
       file = { bytes: 'the film', ctimeMs: 1 };
-      mocks.storage.stat.mockImplementation(
-        async () => ({ size: file.bytes.length, mtimeMs: 1, ctimeMs: file.ctimeMs, ino: 7 }) as never,
+      mocks.storage.stat.mockImplementation(() =>
+        Promise.resolve({ size: file.bytes.length, mtimeMs: 1, ctimeMs: file.ctimeMs, ino: 7 } as never),
       );
-      mocks.crypto.hashFile.mockImplementation(async () => sha256(file.bytes));
+      mocks.crypto.hashFile.mockImplementation(() => Promise.resolve(sha256(file.bytes)));
     });
 
     it('tells a worker the checksum of the file, not of its path', async () => {
@@ -227,7 +227,7 @@ describe(StudioResourceService.name, () => {
       expect(manifest.entries).toEqual([
         expect.objectContaining({ id: asset.id, checksum: sha256('the film').toString('base64') }),
       ]);
-      expect(mocks.crypto.hashFile).toHaveBeenCalledWith('/films/beach.mp4', 'sha256');
+      expect(mocks.crypto.hashFile).toHaveBeenCalledWith('/films/beach.mp4', 'sha256', expect.any(AbortSignal));
     });
 
     it('does the same where only its sound is used', async () => {
@@ -264,20 +264,90 @@ describe(StudioResourceService.name, () => {
       expect(manifest.entries[0].checksum).toBe(sha256('the FILM').toString('base64'));
     });
 
-    it('refuses the item when its file cannot be read', async () => {
-      mocks.storage.stat.mockRejectedValue(new Error('ENOENT'));
+    const gone = Object.assign(new Error('no such file'), { code: 'ENOENT' });
+
+    it('refuses the item when its file is gone', async () => {
+      mocks.storage.stat.mockRejectedValue(gone);
       const { manifest, refused } = await resolve({});
       expect(manifest.complete).toBe(false);
       expect(refused).toEqual([expect.objectContaining({ id: asset.id, reason: StudioRefusalReason.Offline })]);
     });
 
-    it('refuses the item when its file changes while it is read', async () => {
-      mocks.crypto.hashFile.mockImplementation(async () => {
+    it('asks to try again when the file cannot be read now, and reads it then', async () => {
+      const verify = await grantOf({});
+      mocks.storage.stat.mockRejectedValueOnce(Object.assign(new Error('i/o error'), { code: 'EIO' }));
+      await expect(resolve({})).rejects.toBeInstanceOf(StudioSourcesNotReadyError);
+      mocks.storage.stat.mockRejectedValueOnce(Object.assign(new Error('i/o error'), { code: 'EIO' }));
+      await expect(verify()).rejects.toBeInstanceOf(StudioSourcesNotReadyError);
+      expect((await resolve({})).manifest.complete).toBe(true);
+    });
+
+    it('asks to try again when the file changes while it is read', async () => {
+      mocks.crypto.hashFile.mockImplementationOnce(() => {
         file.ctimeMs++;
-        return sha256('half of each');
+        return Promise.resolve(sha256('half of each'));
       });
-      const { refused } = await resolve({});
-      expect(refused).toEqual([expect.objectContaining({ id: asset.id, reason: StudioRefusalReason.Offline })]);
+      await expect(resolve({})).rejects.toBeInstanceOf(StudioSourcesNotReadyError);
+      const { manifest } = await resolve({});
+      expect(manifest.entries[0].checksum).toBe(sha256('the film').toString('base64'));
+    });
+
+    it('names the path of a recorded source only while its file has the recorded content', async () => {
+      const recorded = (checksum: Buffer, kind = 'library-asset') =>
+        sut.verifiedExternalPaths([{ kind, assetId: asset.id, checksum: checksum.toString('base64') }]);
+      await expect(recorded(sha256('the film'))).resolves.toEqual(new Map([[asset.id, '/films/beach.mp4']]));
+      await expect(recorded(sha256('the FILM'))).resolves.toEqual(new Map());
+      await expect(recorded(sha256('its master'), 'edited-master')).resolves.toEqual(new Map());
+      mocks.storage.stat.mockRejectedValue(gone);
+      await expect(recorded(sha256('the film'))).resolves.toEqual(new Map());
+    });
+
+    it('reads one file at a time', async () => {
+      const second = ownedVideo({
+        checksum: createHash('sha1').update('path:/films/lake.mp4').digest(),
+        checksumAlgorithm: ChecksumAlgorithm.sha1Path,
+        originalPath: '/films/lake.mp4',
+      });
+      mocks.asset.getByIds.mockResolvedValue([asset, second]);
+      const read = Promise.withResolvers<Buffer>();
+      mocks.crypto.hashFile.mockReturnValueOnce(read.promise);
+      const path = (id: string) =>
+        sut.verifiedExternalPaths([
+          { kind: 'library-asset', assetId: id, checksum: sha256('the film').toString('base64') },
+        ]);
+      mocks.asset.getByIds.mockImplementation((ids) =>
+        Promise.resolve([asset, second].filter(({ id }) => ids.includes(id))),
+      );
+      const both = Promise.all([path(asset.id), path(second.id)]);
+      await vi.waitFor(() => expect(mocks.crypto.hashFile).toHaveBeenCalledOnce());
+      read.resolve(sha256('the film'));
+      await both;
+      expect(mocks.crypto.hashFile).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops reading a film that nobody has asked for in five minutes', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+      try {
+        let signal!: AbortSignal;
+        mocks.crypto.hashFile.mockImplementation((_path, _algorithm, given) => {
+          signal = given!;
+          return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error)));
+        });
+        const ask = async () => {
+          const asked = expect(resolve({ waitMs: 1000 })).rejects.toBeInstanceOf(StudioSourcesNotReadyError);
+          await vi.advanceTimersByTimeAsync(1000);
+          await asked;
+        };
+        await ask();
+        await vi.advanceTimersByTimeAsync(4 * 60_000);
+        await ask();
+        await vi.advanceTimersByTimeAsync(4 * 60_000);
+        expect(signal.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(2 * 60_000);
+        expect(signal.aborted).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('gives up waiting for a long film but keeps reading it, once', async () => {

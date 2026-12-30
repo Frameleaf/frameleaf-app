@@ -38,8 +38,8 @@ import {
 } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import {
-  isRenderWorkerOutdated,
   isServerEnrolledRenderWorker,
+  predatesEngineSource,
   renderDestinationsOf,
 } from 'src/utils/bundled-render-worker.js';
 import {
@@ -854,11 +854,11 @@ export class MlDestinationService extends BaseService {
         if (!budget.valid || !capabilities) {
           return [];
         }
-        // FL-2511: older Studio code cannot draw effects and most transitions without a graphics card.
+        // FL-2511: only a container from before this check is known to draw less without a graphics card.
         const admission = isServerEnrolledRenderWorker(entry.worker)
           ? await this.renderWorkerRepository.getLastAdmission(entry.worker.id)
           : undefined;
-        const limitedDrawing = admission?.softwareRenderer === true && isRenderWorkerOutdated(entry.worker, admission);
+        const limitedDrawing = admission?.softwareRenderer === true && predatesEngineSource(entry.worker, admission);
         return [{ ...entry, capabilities, limitedDrawing, gpuMemoryBytes: Number(budget.qualifiedBytes) }];
       }),
     );

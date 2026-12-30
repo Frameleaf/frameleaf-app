@@ -105,7 +105,7 @@ describe('Studio measured render progress', () => {
     ['bundled_unsupported_format', 'Choose another format'],
     ['bundled_unsupported_item', 'Remove that clip'],
     ['bundled_unsupported_resource', 'cannot read'],
-    ['bundled_hdr_needs_gpu', 'needs a graphics card'],
+    ['bundled_hdr_needs_gpu', 'could not draw the HDR picture'],
     ['bundled_font_missing', 'font'],
     ['bundled_font_refused', 'font'],
     ['codec_unsupported', 'Choose another format'],

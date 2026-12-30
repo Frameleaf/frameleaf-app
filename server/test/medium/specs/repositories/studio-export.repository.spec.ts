@@ -1,10 +1,14 @@
 import { Kysely, Transaction, sql } from 'kysely';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { StudioExportLibrarySave } from 'src/repositories/studio-export.repository.js';
 import {
   AssetLockReason,
   AssetType,
   AssetVisibility,
+  ChecksumAlgorithm,
   JobName,
   MediaOperationDestination,
   MediaOperationKind,
@@ -19,12 +23,14 @@ import { SqlQueueStore } from 'src/queue/store.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DerivativePrivacyRepository } from 'src/repositories/derivative-privacy.repository.js';
 import { ItemShareRepository } from 'src/repositories/item-share.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { PetRepository } from 'src/repositories/pet.repository.js';
+import { StorageRepository } from 'src/repositories/storage.repository.js';
 import {
   StudioExportPublication,
   StudioExportRefusal,
@@ -35,6 +41,7 @@ import { StudioProjectRepository } from 'src/repositories/studio-project.reposit
 import { TagRepository } from 'src/repositories/tag.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
+import { StudioResourceService } from 'src/services/studio-resource.service.js';
 import { getOwnerHiddenShareIds } from 'src/utils/item-share.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
@@ -1529,6 +1536,95 @@ describe(StudioExportRepository.name, () => {
         .execute();
 
       await expectRefusal(context.sut.publish(publication(staged, sources)), 'source-changed');
+    });
+
+    describe('made with an item of an external library, whose stored checksum is of its path (FL-2511)', () => {
+      let folder: string;
+      beforeEach(async () => {
+        folder = await mkdtemp(join(tmpdir(), 'studio-external-'));
+      });
+      afterEach(() => rm(folder, { recursive: true }));
+
+      /** The film was rendered from the file as it was; the claim recorded that file's SHA-256. */
+      const rendered = async () => {
+        const context = setup();
+        const { user } = await context.ctx.newUser();
+        const path = join(folder, 'beach.mp4');
+        await writeFile(path, 'the film');
+        const item = await ownSource(context.ctx, user.id, {
+          originalPath: path,
+          isExternal: true,
+          checksum: createHash('sha1').update(`path:${path}`).digest(),
+          checksumAlgorithm: ChecksumAlgorithm.sha1Path,
+        });
+        const source: Source = { ...item, checksum: createHash('sha256').update('the film').digest() };
+        const staged = await stagedExport(context, user.id, [source]);
+        const { sut: resources } = newMediumService(StudioResourceService, {
+          database: defaultDatabase,
+          real: [AssetRepository, CryptoRepository, StorageRepository],
+          mock: [LoggingRepository],
+        });
+        const recorded = publication(staged, [source]).sources;
+        const save = (externalPaths?: ReadonlyMap<string, string>) =>
+          context.sut.saveToLibrary({
+            ...publication(staged, [source]),
+            files: undefined,
+            externalPaths,
+            path: `/data/upload/${user.id}/${staged.version.id}.mp4`,
+          });
+        const publish = (externalPaths?: ReadonlyMap<string, string>) =>
+          context.sut.publish(publication(staged, [source], { externalPaths }));
+        const keep = () =>
+          context.sut.publish(
+            publication(staged, [source], {
+              externalPaths: new Map([[source.id, path]]),
+              expectedScope: StudioExportScope.Project,
+              retainInProject: true,
+              path: `/data/exports/${user.id}/${staged.version.id}.mp4`,
+            }),
+          );
+        return { path, source, publish, save, keep, verify: () => resources.verifiedExternalPaths(recorded) };
+      };
+
+      it.each(['publish', 'save'] as const)('%s accepts the unchanged file', async (action) => {
+        const film = await rendered();
+        if (action === 'save') {
+          await film.keep();
+        }
+        const { version } = await film[action](await film.verify());
+        expect(version).toMatchObject({ state: 'published', scope: StudioExportScope.Library });
+        expect(version.resultAssetId).toBeTruthy();
+      });
+
+      it.each(['publish', 'save'] as const)('%s refuses a file changed since the render', async (action) => {
+        const film = await rendered();
+        if (action === 'save') {
+          await film.keep();
+        }
+        await writeFile(film.path, 'the FILM');
+        await expectRefusal(film[action](await film.verify()), 'source-changed');
+      });
+
+      it.each(['publish', 'save'] as const)('%s refuses what nobody read, or read at another path', async (action) => {
+        const film = await rendered();
+        if (action === 'save') {
+          await film.keep();
+        }
+        await expectRefusal(film[action](), 'source-changed');
+        const verified = await film.verify();
+        await defaultDatabase
+          .updateTable('asset')
+          .set({ originalPath: join(folder, 'moved.mp4') })
+          .where('id', '=', film.source.id)
+          .execute();
+        await expectRefusal(film[action](verified), 'source-changed');
+      });
+
+      it('refuses a file that is gone', async () => {
+        const film = await rendered();
+        await rm(film.path);
+        await expectRefusal(film.publish(await film.verify()), 'source-changed');
+      });
     });
 
     it('waits for a source deletion racing it, and refuses once the deletion commits first', async () => {

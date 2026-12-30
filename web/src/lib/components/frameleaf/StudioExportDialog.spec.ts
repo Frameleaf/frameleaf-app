@@ -86,6 +86,14 @@ describe('Studio export dialog', () => {
       expect(exportButton()).toBeDisabled();
     });
 
+    it('counts only a current computer that can make the chosen output', () => {
+      const row = old();
+      const current = { ...row.candidates![0], limitedDrawing: undefined, outputFormats: [] };
+      show(look, { ...row, candidates: [...row.candidates!, current] });
+      expect(note()).toBeInTheDocument();
+      expect(exportButton()).toBeDisabled();
+    });
+
     it('holds a transition it would draw black, also inside a compound clip', () => {
       show({ timeline: { items: [], compositions: [film({}, [{ presentation: 'dissolve' }]).timeline] } });
       expect(note()).toBeInTheDocument();

@@ -1351,6 +1351,7 @@ describe(MlDestinationService.name, () => {
 
       it.each([
         ['older code without a graphics card', { softwareRenderer: true, engineSource: null }, true],
+        ['other code, which may be newer', { softwareRenderer: true, engineSource: 'f'.repeat(64) }, undefined],
         ['older code on a graphics card', { softwareRenderer: false, engineSource: null }, undefined],
         [
           'this release without a graphics card',

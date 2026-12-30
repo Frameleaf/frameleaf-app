@@ -21,7 +21,6 @@
     ACTIVITY_STAGE_KEYS,
     activityCompletion,
     activityCounts,
-    activityDetailText,
     activityStatusText,
     buildActivityList,
     buildFinishedRows,
@@ -36,6 +35,7 @@
     type ActivityItem,
     activityInProgressCount,
   } from '$lib/frameleaf/activity';
+  import { activityDetailText, activityErrorText } from '$lib/frameleaf/activity-text';
   import { activitySession } from '$lib/frameleaf/activity-session.svelte';
   import { buildArrivals } from '$lib/frameleaf/arrivals';
   import { cloudWorkSession } from '$lib/frameleaf/cloud-work-session.svelte';
@@ -922,7 +922,7 @@
             <!-- FL-1409: a restart is said in plain words; the server's own message is not shown for it. -->
             · {$t('frameleaf_activity_scan_resuming')}
           {:else if (item.failed || item.statusKey === 'frameleaf_activity_status_retrying') && item.error}
-            · <span class="fla-error">{item.error}</span>
+            · <span class="fla-error">{activityErrorText(item, $t)}</span>
           {/if}
         </p>
         <!-- Only while it works: a queued, done or failed export shows its outcome in the status line (FL-1120). -->

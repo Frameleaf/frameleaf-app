@@ -267,7 +267,9 @@ export class ActivitySession {
   /** Clear a finished job from this account's list. The record survives on the server. */
   async dismiss(id: string): Promise<void> {
     await dismissMediaOperation({ id });
-    this.operations = this.operations.filter((operation) => operation.id !== id);
+    // FL-2511: the server clears the render of a saved export with it, as the two are one row
+    const renderId = this.operations.find((operation) => operation.id === id)?.renderOperationId;
+    this.operations = this.operations.filter((operation) => operation.id !== id && operation.id !== renderId);
   }
 
   /** Clear every finished job that is on screen. */

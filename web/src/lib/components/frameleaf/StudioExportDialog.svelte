@@ -100,6 +100,7 @@
     studioRenderChoices,
     studioRenderRefusalKey,
     type StudioRenderRefusal,
+    type StudioRenderSettings,
     type StudioRenderVerdict,
   } from '$lib/frameleaf/studio/render-output';
 
@@ -610,16 +611,17 @@
       range: selectedRange,
       framing: variantFraming(value),
     });
+  const deliverySettings = (value: StudioExportRequestShape): StudioRenderSettings => ({
+    format,
+    color,
+    resolution,
+    quality,
+    ...(!audioOnly && { subtitleMode }),
+    ...picture,
+    shape: value,
+  });
   const deliveryVerdict = (value: StudioExportRequestShape) =>
-    evaluateStudioRender(renderEvidence, destination, {
-      format,
-      color,
-      resolution,
-      quality,
-      ...(!audioOnly && { subtitleMode }),
-      ...picture,
-      shape: value,
-    });
+    evaluateStudioRender(renderEvidence, destination, deliverySettings(value));
   /** Original keeps the whole picture; every other shape needs its framing checked against these settings. */
   const framingChecked = (value: StudioExportRequestShape) =>
     !isReshaped(value) ||
@@ -685,17 +687,16 @@
       ...picture,
     }),
   );
-  const verdict = $derived(
-    evaluateStudioRender(renderEvidence, destination, {
-      format,
-      color,
-      resolution,
-      ...(!photo && { quality }),
-      ...(!photo && !audioOnly && { subtitleMode }),
-      ...picture,
-      ...(reshaped && { shape }),
-    }),
-  );
+  const outputSettings = $derived<StudioRenderSettings>({
+    format,
+    color,
+    resolution,
+    ...(!photo && { quality }),
+    ...(!photo && !audioOnly && { subtitleMode }),
+    ...picture,
+    ...(reshaped && { shape }),
+  });
+  const verdict = $derived(evaluateStudioRender(renderEvidence, destination, outputSettings));
   const sidecarAvailable = $derived(
     evaluateStudioRender(renderEvidence, destination, {
       format,
@@ -744,7 +745,11 @@
       ? { inPoint, outPoint }
       : null;
   });
-  const outdatedWorker = $derived(isBeyondOutdatedWorker(graph, renderEvidence, destination));
+  const outdatedWorker = $derived(
+    (multiDelivery ? selectedShapes.map((value) => deliverySettings(value)) : [outputSettings]).some((settings) =>
+      isBeyondOutdatedWorker(graph, renderEvidence, destination, settings),
+    ),
+  );
   const canExport = $derived(
     !busy &&
       !empty &&

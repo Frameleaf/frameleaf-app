@@ -126,7 +126,7 @@ describe('Where work runs (FL-364)', () => {
     );
     // Work that nothing here can do offers to add a computer, as the approved grid does.
     expect(within(row('Enhance & upscale')).getByRole('link', { name: 'Add a computer' })).toBeInTheDocument();
-    expect(row('Studio export')).toHaveTextContent('Exports are never made on Frameleaf Cloud.');
+    expect(row('Studio export')).toHaveTextContent('Exports are made at home, never on Frameleaf Cloud.');
     expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
     for (const old of ['Smart search', 'Frame interpolation', 'Studio renders', 'Local only']) {
       expect(screen.queryByText(old)).not.toBeInTheDocument();

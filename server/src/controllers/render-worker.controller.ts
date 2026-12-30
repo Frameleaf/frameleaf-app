@@ -272,11 +272,18 @@ export class RenderWorkerController {
     @Body() dto: RenderWorkerClaimRequestDto,
     @Res({ passthrough: true }) res: Response,
   ): Promise<RenderWorkerClaimDto | undefined> {
-    const claim = await this.service.claim(session, dto);
-    if (!claim) {
-      res.status(HttpStatus.NO_CONTENT);
+    const controller = new AbortController();
+    const close = () => controller.abort();
+    res.once('close', close);
+    try {
+      const claim = await this.service.claim(session, dto, controller.signal);
+      if (!claim) {
+        res.status(HttpStatus.NO_CONTENT);
+      }
+      return claim;
+    } finally {
+      res.off('close', close);
     }
-    return claim;
   }
 
   @Post('operations/:id/heartbeat')

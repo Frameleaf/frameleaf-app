@@ -18961,7 +18961,7 @@ export type StudioRenderCandidateDto = {
   hdr10: boolean;
   /** This session renders true 16:9 landscape delivery crops */
   landscapeReframe?: boolean;
-  /** This session draws without a graphics card and with older Studio code, so it cannot draw effects and most transitions; updating the machine-learning container fixes it (FL-2511) */
+  /** This session draws without a graphics card, in a machine-learning container from before FL-2511, so it cannot draw effects and most transitions; updating that container fixes it */
   limitedDrawing?: boolean;
   maxBitDepth: number;
   /** Output formats whose exact writer and container this session verified */

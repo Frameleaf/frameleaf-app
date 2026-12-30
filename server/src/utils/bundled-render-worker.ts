@@ -87,9 +87,8 @@ export const isPairedDesktopRenderWorker = (worker: { gpuWorkingBudgetApproval: 
 
 /**
  * FL-2511: did a worker this server enrolled start with other Studio code than this release has? The engine
- * digest cannot tell: it names the upstream engine, which stays the same while its patches change. The
- * bundled worker is as old as its container, so one that reports nothing is older than this check; a
- * paired desktop is updated on its own, so only what it reports counts.
+ * digest cannot tell: it names the upstream engine, which stays the same while its patches change. Other
+ * code may be older or newer: a digest does not say which.
  */
 export const isRenderWorkerOutdated = (
   worker: { gpuWorkingBudgetApproval: unknown },
@@ -98,7 +97,17 @@ export const isRenderWorkerOutdated = (
   !!admission &&
   (admission.engineSource
     ? isServerEnrolledRenderWorker(worker) && admission.engineSource !== STUDIO_ENGINE_SOURCE
-    : isBundledRenderWorker(worker));
+    : predatesEngineSource(worker, admission));
+
+/**
+ * The bundled worker is as old as its container, so one that reports nothing is from before this check: its
+ * Studio code draws no effects and few transitions without a graphics card. A paired desktop is updated on
+ * its own, so its silence says nothing.
+ */
+export const predatesEngineSource = (
+  worker: { gpuWorkingBudgetApproval: unknown },
+  admission: { engineSource?: string | null } | undefined,
+): boolean => !!admission && !admission.engineSource && isBundledRenderWorker(worker);
 
 /** The workers this server enrols itself: the bundled one and every paired desktop. */
 export const isServerEnrolledRenderWorker = (worker: { gpuWorkingBudgetApproval: unknown }): boolean =>

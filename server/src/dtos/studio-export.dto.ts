@@ -107,6 +107,7 @@ export const StudioExportResolutionSchema = z
 /** FL-2511: a film made late in the evening belongs to that day, not to the next day in UTC. */
 const ExportTimeZoneSchema = z
   .string()
+  .trim()
   .max(64)
   .describe(
     'Your time zone, such as `America/Edmonton`: the finished film gets the date it has there. UTC when absent or unknown',

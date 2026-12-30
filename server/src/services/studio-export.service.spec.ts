@@ -1,5 +1,11 @@
 import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs/promises';
@@ -35,7 +41,7 @@ import {
   StudioExportVersionSource,
 } from 'src/repositories/studio-export.repository.js';
 import { StudioExportService, settleStudioExportPublication } from 'src/services/studio-export.service.js';
-import { StudioAuthorizedEntry } from 'src/services/studio-resource.service.js';
+import { StudioAuthorizedEntry, StudioSourcesNotReadyError } from 'src/services/studio-resource.service.js';
 import * as ownerPaths from 'src/utils/cloud-backup-owner-path.js';
 import { executionSignal } from 'src/utils/execution-signal.js';
 import { tryPromise } from 'src/utils/promise.js';
@@ -391,6 +397,7 @@ describe(StudioExportService.name, () => {
         manifest: { complete: true, refusedCount: 0, entries: [entry()] },
         refused: [],
       }),
+      verifiedExternalPaths: vi.fn().mockResolvedValue(new Map([[CLIP, '/films/clip.mp4']])),
     };
     users = { get: vi.fn().mockResolvedValue({ id: OWNER, name: 'Owner', email: 'o@example.com', isAdmin: false }) };
     access = {
@@ -968,6 +975,7 @@ describe(StudioExportService.name, () => {
 
     it.each([
       ['America/Edmonton', { timeZone: 'America/Edmonton' }],
+      [' America/Edmonton ', { timeZone: 'America/Edmonton' }],
       ['Not/AZone', {}],
     ])('keeps the time zone %s of the person who asked only when it is one (FL-2511)', async (timeZone, kept) => {
       studio.authorizeRevision.mockResolvedValue(authorized());
@@ -2601,6 +2609,7 @@ describe(StudioExportService.name, () => {
           assetType: AssetType.Video,
           originalFileName: 'Lake trip.mp4',
           sources: [expect.objectContaining({ assetId: CLIP })],
+          externalPaths: new Map([[CLIP, '/films/clip.mp4']]),
         }),
       );
       expect(input.path).toContain('/upload/');
@@ -3065,6 +3074,22 @@ describe(StudioExportService.name, () => {
         expect.anything(),
         expect.objectContaining({ contentChecksums: {} }),
       );
+      // the transaction is told which files were read just before it
+      expect(repository.publish.mock.calls[0][0].externalPaths).toEqual(new Map([[CLIP, '/films/clip.mp4']]));
+    });
+
+    it('tries again when an external file cannot be read, instead of dropping the finished film (FL-2511)', async () => {
+      resources.resolveProjectResources.mockRejectedValue(new StudioSourcesNotReadyError('could not be read'));
+
+      await sut.run(job());
+
+      expect(repository.publish).not.toHaveBeenCalled();
+      expect(operations.fail).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ errorCode: 'studio_export_publish_failed' }),
+      );
+      expect(repository.cancel).not.toHaveBeenCalled();
     });
 
     it('keeps a result the owner asked to keep with its project out of the library (FL-194)', async () => {
@@ -3540,6 +3565,13 @@ describe(StudioExportService.name, () => {
         return result;
       });
 
+    it('asks to try again while an external original is still being read (FL-2511)', async () => {
+      repository.getForOwner.mockResolvedValue(projectResult());
+      resources.verifiedExternalPaths.mockRejectedValue(new StudioSourcesNotReadyError());
+      await expect(sut.saveToLibrary(auth(), VERSION)).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(repository.saveToLibrary).not.toHaveBeenCalled();
+    });
+
     it('moves the kept file into the library as a new asset of the owner, only when asked', async () => {
       repository.getForOwner.mockResolvedValue(projectResult());
       accept();
@@ -3555,6 +3587,7 @@ describe(StudioExportService.name, () => {
           assetType: AssetType.Video,
           originalFileName: 'Lake trip.mp4',
           sources: [expect.objectContaining({ assetId: CLIP })],
+          externalPaths: new Map([[CLIP, '/films/clip.mp4']]),
         }),
       );
       expect(input.path).toContain('/upload/');

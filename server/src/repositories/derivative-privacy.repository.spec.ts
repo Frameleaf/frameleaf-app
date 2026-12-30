@@ -7,6 +7,7 @@ const OWNER = '00000000-0000-4000-8000-0000000000a2';
 const SOURCE = '00000000-0000-4000-8000-0000000000a3';
 
 const source: LockedSourceRow = {
+  externalPath: null,
   assetId: SOURCE,
   ownerId: OWNER,
   lockReason: null,

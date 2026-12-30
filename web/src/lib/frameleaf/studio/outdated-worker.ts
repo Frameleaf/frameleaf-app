@@ -1,4 +1,5 @@
 import type { StudioRenderEvidence } from './host-contract';
+import { evaluateStudioRender, type StudioRenderSettings } from './render-output';
 
 /**
  * FL-2511: a machine-learning container from before this release, on a computer without a graphics card,
@@ -48,16 +49,20 @@ const needsCurrentWorker = (timeline: Timeline | undefined): boolean =>
     list(timeline.transitions).some((transition) => BLACK_TRANSITIONS.has(transition?.presentation)) ||
     list(timeline.compositions).some((composition) => needsCurrentWorker(composition)));
 
-/** Whether the film uses something that every computer which could export it is too old to draw. */
+/** Whether the film uses something that every computer which could make this output is too old to draw. */
 export const isBeyondOutdatedWorker = (
   graph: unknown,
   evidence: readonly StudioRenderEvidence[],
   destination: string,
+  settings: StudioRenderSettings,
 ): boolean => {
-  const candidates = evidence.filter((row) => row.destination === destination).flatMap((row) => row.candidates ?? []);
+  const current = evidence.map((row) => ({
+    ...row,
+    candidates: row.candidates?.filter((candidate) => candidate.limitedDrawing !== true),
+  }));
   return (
-    candidates.length > 0 &&
-    candidates.every((candidate) => candidate.limitedDrawing === true) &&
-    needsCurrentWorker((graph as { timeline?: Timeline } | null)?.timeline)
+    needsCurrentWorker((graph as { timeline?: Timeline } | null)?.timeline) &&
+    evaluateStudioRender(evidence, destination, settings).supported &&
+    !evaluateStudioRender(current, destination, settings).supported
   );
 };

@@ -6,6 +6,7 @@ import {
   HttpException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -74,7 +75,11 @@ import { UserRepository } from 'src/repositories/user.repository.js';
 import { AssetRestorationService } from 'src/services/asset-restoration.service.js';
 import { mapOperation } from 'src/services/media-operation.service.js';
 import { StudioProjectService } from 'src/services/studio-project.service.js';
-import { StudioAuthorizedEntry, StudioResourceService } from 'src/services/studio-resource.service.js';
+import {
+  StudioAuthorizedEntry,
+  StudioResourceService,
+  StudioSourcesNotReadyError,
+} from 'src/services/studio-resource.service.js';
 import { renderDestinationsOf } from 'src/utils/bundled-render-worker.js';
 import {
   assertOwnerRestoreFile,
@@ -208,6 +213,9 @@ const isLibraryEntry = (entry: StudioAuthorizedEntry): boolean =>
   (entry.sourceAccess === 'owner' || entry.sourceAccess === 'shared') &&
   !!entry.ownerId &&
   isStudioUuid(entry.assetId ?? entry.id);
+
+/** Saving is a request a person waits for; the reading goes on for their next try. */
+const SAVE_SOURCE_READ_MS = 60_000;
 
 /** FL-90's refusal reasons that mean the source is gone rather than no longer shared. */
 const GONE_REASONS: ReadonlySet<string> = new Set([
@@ -988,6 +996,14 @@ export class StudioExportService {
       String(evidence.size) !== String(version.outputSizeInBytes)
     )
       throw new ConflictException('The retained export file changed');
+    const externalPaths = await this.resources
+      .verifiedExternalPaths(sources, SAVE_SOURCE_READ_MS)
+      .catch((error: unknown) => {
+        if (error instanceof StudioSourcesNotReadyError) {
+          throw new ServiceUnavailableException('The original files are still being read. Try again in a few minutes.');
+        }
+        throw error;
+      });
     const sync = async () => {
       for (const folder of [dirname(keptPath), dirname(finalPath)]) {
         await syncAncestors(folder, StorageCore.getMediaLocation(), async (path) => {
@@ -1004,6 +1020,7 @@ export class StudioExportService {
       versionId: version.id,
       ownerId: version.ownerId,
       sources,
+      externalPaths,
       nsfwHiding: await this.nsfwHiding(),
       path: finalPath,
       checksum: Buffer.from(version.outputChecksum),
@@ -1937,6 +1954,8 @@ export class StudioExportService {
           if (errors.length > 0) throw new AggregateError(errors, 'Paired file recovery is pending');
         },
       };
+    // The files were compared when this was prepared; again here, as moving a long film can take a while.
+    const externalPaths = await this.resources.verifiedExternalPaths(prepared.sources);
     return settleStudioExportPublication(
       this.repository,
       version.id,
@@ -1949,6 +1968,7 @@ export class StudioExportService {
             claimToken,
             ownerId: version.ownerId,
             sources: prepared.sources,
+            externalPaths,
             expectedScope: prepared.expectedScope,
             retainInProject: prepared.retainInProject,
             nsfwHiding: prepared.nsfwHiding,

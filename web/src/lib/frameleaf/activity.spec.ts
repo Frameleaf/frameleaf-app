@@ -20,7 +20,6 @@ import {
   activityIndicatorState,
   activityStatusText,
   activitySettingsDetails,
-  activityDetailText,
   buildActivityList,
   buildFinishedRows,
   formatActivityDuration,
@@ -37,6 +36,7 @@ import {
   mediaOperationPauseState,
   mediaOperationStage,
 } from '$lib/frameleaf/activity';
+import { activityDetailText, activityErrorText } from '$lib/frameleaf/activity-text';
 import type { BulkOperationRecord } from '$lib/frameleaf/library-session';
 import { UploadState } from '$lib/types';
 import en from '../../../../i18n/en.json';
@@ -528,6 +528,20 @@ describe('a Studio export in Activity (FL-2511)', () => {
     const list = buildActivityList({ operations: [saved, render] });
     expect(list).toHaveLength(1);
     expect(list[0].id).toContain('publish-1');
+  });
+
+  it('says where the film was made, not only where it was saved', () => {
+    const lan = { ...render, destination: MediaOperationDestination.Lan };
+    const [elsewhere] = buildActivityList({ operations: [lan] });
+    expect(buildActivityList({ operations: [saved, lan] })[0].destinationKey).toBe(elsewhere.destinationKey);
+    expect(elsewhere.destinationKey).not.toBe('frameleaf_activity_destination_local');
+  });
+
+  it('says in the person’s language that the container could not draw the film', () => {
+    const say = (key: string) => (en as unknown as Record<string, string>)[key];
+    const error = { error: 'What the server said', errorCode: 'bundled_effects_need_gpu' };
+    expect(activityErrorText(error, say)).toBe(en.frameleaf_studio_export_effects_not_drawn);
+    expect(activityErrorText({ ...error, errorCode: 'bundled_no_audio' }, say)).toBe('What the server said');
   });
 
   it('is still listed while only the render exists', () => {
