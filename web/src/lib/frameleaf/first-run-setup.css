@@ -2081,7 +2081,7 @@
   width: fit-content;
 }
 
-/* FL-2381: second sign-in step on the new-server admin account step. */
+/* FL-2381: second sign-in step on the new-server admin account step (flat, no nested boxes). */
 .frs-radio[data-disabled] {
   opacity: 0.55;
   cursor: not-allowed;
@@ -2103,14 +2103,35 @@
   font-size: var(--fl-font-small);
   line-height: 1.5;
 }
+.frs-security .frs-radios {
+  gap: 0;
+}
+.frs-security .frs-radio {
+  padding: var(--fl-space-3) 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  outline: none;
+}
+.frs-security .frs-radio:not(:first-child) {
+  border-top: 1px solid var(--fl-border);
+}
+.frs-security .frs-radio:hover,
+.frs-security .frs-radio.checked {
+  background: none;
+  outline: none;
+}
+.frs-security .frs-radio:has(input:focus-visible) {
+  outline: var(--fl-focus-ring);
+  outline-offset: var(--fl-focus-offset);
+  border-radius: var(--fl-radius-xs);
+}
 .frs-security-setup {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--fl-space-4);
-  padding: var(--fl-space-4);
-  border-radius: var(--fl-radius-card);
-  background: var(--fl-panel);
+  padding: var(--fl-space-1) 0 var(--fl-space-5) var(--fl-space-7);
 }
 .frs-security-setup .qr {
   flex: none;
