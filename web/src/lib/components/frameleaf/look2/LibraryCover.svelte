@@ -107,7 +107,15 @@
 
 {#if cover}
   <Portal target="body">
-    <div class="fl2-cover" bind:this={art} aria-hidden="true">
+    <!-- It ends where the photos begin: with nothing between the title and them it stood out below the first date. -->
+    <div
+      class="fl2-cover"
+      bind:this={art}
+      style:max-height={manager.topSectionHeight > 0
+        ? `calc(var(--fl-topbar-height) + ${manager.topSectionHeight}px)`
+        : undefined}
+      aria-hidden="true"
+    >
       <img src={getAssetMediaUrl({ id: cover.asset.id, size: AssetMediaSize.Preview })} alt="" draggable="false" />
     </div>
   </Portal>

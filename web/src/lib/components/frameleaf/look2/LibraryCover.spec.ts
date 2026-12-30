@@ -32,6 +32,18 @@ describe('LibraryCover', () => {
     return container;
   };
 
+  it('ends where the photos begin', () => {
+    const manager = { ...managerWith({ viewId: '2024-3', isLoaded: true, photos: [photo] }), topSectionHeight: 376 };
+    render(LibraryCover, {
+      title: 'Favorites',
+      count: 9,
+      named: false,
+      picture: true,
+      manager: manager as TimelineManager,
+    });
+    expect(document.querySelector<HTMLElement>('.fl2-cover')?.style.maxHeight).toContain('376px');
+  });
+
   it('stays while its month is scrolled away and let go of', async () => {
     await show({ viewId: '2024-3', isLoaded: false, photos: [] }, older);
     expect(picture()).not.toBeNull();
