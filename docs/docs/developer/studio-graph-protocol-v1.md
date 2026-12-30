@@ -712,7 +712,8 @@ Section 13.2.3 specifies transitions, and 13.4.1 the command that creates them. 
 1. If `L` or `R` no longer exists, the transition is removed. Commands that delete clips remove their transitions first.
 2. If the clips are on different tracks, it is removed.
 3. If `|E − R.from| ≤ 1` the clips **meet**. Otherwise, if `R.from < E` they **overlap**. Otherwise (`R.from > E + 1`) the transition is removed.
-4. Unless both clips are video, image or composition items, or both are sound items that are not compound items (FL-1555), it is removed.
+4. Unless both clips are video, image, text or composition items (FL-1617), or both are sound items that are not compound items (FL-1555), it is removed.
+   - **One-sided transitions (FL-1617):** when only `leftClipId` (transition out to transparency) or only `rightClipId` (transition in from transparency) is present, rules 2 and 3 do not apply. The single clip must exist and be a video, image, text, composition or non-compound sound item, and `M = clip length − 1` (no handle is needed). If the clip moved tracks, `trackId` updates to the clip's track; if `durationInFrames > M`, it is shortened to `M` (or removed if `M ≤ 0`).
 5. **Meet:** let `M` be the longest length the clips' handles allow (below). If `M ≤ 0` the transition is removed. If `durationInFrames > M` it becomes `M`.
 6. **Overlap:** let `O = E − R.from`. If `O < durationInFrames`, the length becomes `max(2, O)` when that is shorter than both clips, and the transition is removed when it is not. Otherwise, if `durationInFrames` is not shorter than both clips, it becomes `max(2, min(L, R lengths) − 1)`.
 
@@ -1601,7 +1602,9 @@ A clip's `effects` is its effect stack, drawn in array order. Each entry is:
 | `audioCurve`                              | Optional. `constant-power` (the default), `constant-gain` or `exponential` (FL-1555).      |
 | `presetId`, `createdAt`, `lastModifiedAt` | Optional. Written by editor features outside this protocol. Preserve them.                 |
 
-A clip has at most one transition out of it and at most one into it. The clips must be video, still or composition items on one track, or two sound items on one track that are neither compound items nor linked to a video clip (FL-1555; fixture `clip.setTransition/adds-between-sound-clips`). A transition between sound items draws nothing.
+A clip has at most one transition out of it and at most one into it. For a two-sided transition, the clips must be video, still, text or composition items on one track (FL-1617), or two sound items on one track that are neither compound items nor linked to a video clip (FL-1555; fixture `clip.setTransition/adds-between-sound-clips`). A transition between sound items draws nothing.
+
+**One-sided edge transitions (FL-1617).** A transition may omit `leftClipId` (a transition **in** from transparency at the start of `rightClipId`, playing over `[right.from, right.from + d)`) or omit `rightClipId` (a transition **out** to transparency at the end of `leftClipId`, playing over `[end(left) − d, end(left))`). At least one of `leftClipId` or `rightClipId` must be present. A one-sided transition requires no source handle; its maximum length is `clip length − 1`, and the absent side renders as transparent `rgba(0, 0, 0, 0)` through the same CPU/GPU transition pipeline.
 
 **Sound under a transition.** Both clips play their sound through the transition: the outgoing clip into its tail handle and the incoming clip from its head handle. Over the `d` frames, at progress `t` from 0 to 1, the outgoing sound is multiplied by `g(1 − t)` and the incoming by `g(t)`, where `g` is chosen by `audioCurve`: `sin(πt/2)` for `constant-power`, `t` for `constant-gain` and `t²` for `exponential`. A video or composition clip's linked sound follows its clip's transition the same way. Sound fades on a clip (`audioFadeIn`, `audioFadeOut` and their curves) apply on top. `studio/spec/sound.md` has the full rules and worked values.
 

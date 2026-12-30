@@ -25,7 +25,7 @@
    * Choose one photo, or several (mock `PhotoPicker`). The search field has the cursor when it opens
    * (standing owner rule: pickers focus their field). With a `pool` it searches those photos (a book's
    * album); without one it searches the library: names first, then photos that look like the words
-   * (`photo-search.ts`). Videos and photos too small to print can't be chosen.
+   * (`photo-search.ts`). Videos, a partner's Locked photos and photos too small to print can't be chosen.
    */
   let {
     title,
@@ -218,6 +218,9 @@
   const isPicked = (photo: PrintPhoto) => picked.some((entry) => entry.id === photo.id);
 
   function choose(photo: PrintPhoto) {
+    if (photo.partnerLocked) {
+      return;
+    }
     if (!multiple) {
       onPick([photo]);
       open = false;
@@ -266,14 +269,15 @@
           <li>
             <button
               type="button"
-              disabled={photo.isVideo || small}
+              disabled={photo.partnerLocked || photo.isVideo || small}
               aria-pressed={multiple ? isPicked(photo) : undefined}
               aria-current={photo.id === current ? 'true' : undefined}
               onclick={() => choose(photo)}
             >
               <img src={photo.thumb} alt="" loading="lazy" />
               <span>{photo.name}</span>
-              {#if photo.isVideo}<small>{$t('frameleaf_prints_picker_video')}</small>
+              {#if photo.partnerLocked}<small>{$t('frameleaf_prints_unprintable_partner')}</small>
+              {:else if photo.isVideo}<small>{$t('frameleaf_prints_picker_video')}</small>
               {:else if small}<small>{$t('frameleaf_prints_picker_too_small')}</small>
               {:else if Math.max(photo.width, photo.height) < smallPixels}<small
                   >{$t('frameleaf_prints_picker_small')}</small

@@ -39,6 +39,8 @@ export type AuthDto = {
   oauthApp?: AuthOAuthApp;
   sharedLink?: AuthSharedLink;
   session?: AuthSession;
+  /** FL-2038: scoped non-elevatable grant for Desktop Keep offline and Offline albums. */
+  desktopOfflineGrant?: true;
   hideNsfwAssets?: boolean;
   hiddenContent?: HiddenContentFilter;
   suppressedContent?: HiddenContentFilter;

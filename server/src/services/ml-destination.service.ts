@@ -617,7 +617,11 @@ export class MlDestinationService extends BaseService {
     const rows = await this.mlDestinationRepository.getAll();
     for (const row of rows) {
       if (row.enabled) {
-        await this.probeRow(row);
+        try {
+          await this.probeRow(row);
+        } catch (error) {
+          this.logger.warn(`Could not probe machine-learning destination ${row.name}: ${error}`);
+        }
       }
     }
   }

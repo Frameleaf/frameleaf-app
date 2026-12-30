@@ -52,6 +52,7 @@ import type {
   UploadSkipListResponseDto,
   UserAdminResponseDto,
   UserChildPasswordDto,
+  UserChildResponseDto,
   UserMeResponseDto,
   UserPlaceCreateDto,
   UserPlaceResponseDto,
@@ -253,6 +254,16 @@ export function getMyCalendarHeatmap({
       to,
       "type": $type,
     })}`, {
+    ...opts,
+  }));
+}
+
+/** List my children */
+export function getMyChildren(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: UserChildResponseDto[];
+  }>("/users/me/children", {
     ...opts,
   }));
 }
@@ -748,6 +759,37 @@ export function setChildPassword({
     ...opts,
     method: "PUT",
     body: userChildPasswordDto,
+  })));
+}
+
+/** Get a child's preferences */
+export function getChildPreferences({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: UserPreferencesResponseDto;
+  }>(`/users/${encodeURIComponent(id)}/child-preferences`, {
+    ...opts,
+  }));
+}
+
+/** Update a child's preferences */
+export function updateChildPreferences({
+  id, userPreferencesUpdateDto,
+}: {
+  id: string;
+  userPreferencesUpdateDto: UserPreferencesUpdateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: UserPreferencesResponseDto;
+  }>(`/users/${encodeURIComponent(id)}/child-preferences`, jsonRequest({
+    ...opts,
+    method: "PUT",
+    body: userPreferencesUpdateDto,
   })));
 }
 

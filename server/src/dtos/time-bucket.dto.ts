@@ -15,6 +15,7 @@ import {
   TimeBucketDateTypeSchema,
 } from 'src/enum.js';
 import { TimelineDatesToCheck } from 'src/utils/date-sanity.js';
+import { isValidIanaTimeZone } from 'src/utils/icloud-schedule.js';
 import { stringToBool } from 'src/validation.js';
 
 // ============================================================================
@@ -152,6 +153,16 @@ const TimeBucketQueryBaseSchema = z
     dateType: TimeBucketDateTypeSchema.optional().describe(
       'Date source for timeline bucket grouping. Defaults to taken date.',
     ),
+    timeZone: z
+      .string()
+      .trim()
+      .max(100)
+      .refine((zone) => !/^[+-]/.test(zone), 'Use an IANA time zone name, not a numeric offset')
+      .refine(isValidIanaTimeZone, 'Invalid time zone')
+      .optional()
+      .describe(
+        'IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.',
+      ),
     datesToCheck: TimelineDatesToCheckSchema.optional().describe(
       'Photos whose date cannot be right: one that has not happened yet (more than a day ahead), or a camera reset date (1 January 1970, 1980 or 2000), unless somebody set that date by hand. `exclude` leaves them out, so they never lead a timeline; `only` returns just them, to show apart and offer for fixing. Omitted, every photo is returned.',
     ),

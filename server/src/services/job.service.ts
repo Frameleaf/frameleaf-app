@@ -393,10 +393,15 @@ export class JobService extends BaseService {
       return;
     }
 
-    this.websocketRepository.clientSend('VideoEditVersionFailedV1', asset.ownerId, {
-      assetId: asset.id,
-      versionId: job.data.versionId ?? null,
-    });
+    const audience = await this.getOwnAssetAudience(asset.ownerId, [asset]);
+    this.websocketRepository.clientSend(
+      'VideoEditVersionFailedV1',
+      audience.withheld.has(asset.id) ? audience.elevatedSessionIds : asset.ownerId,
+      {
+        assetId: asset.id,
+        versionId: job.data.versionId ?? null,
+      },
+    );
   }
 
   /** Emits JobError without letting a listener error mask the original handler error. */
@@ -611,7 +616,12 @@ export class JobService extends BaseService {
         await afterJobCommit(async () => {
           const record = await this.assetRepository.getById(data.id);
           if (record) {
-            this.websocketRepository.clientSend('AssetHdrReadyV1', record.ownerId, record.id);
+            const audience = await this.getOwnAssetAudience(record.ownerId, [record]);
+            this.websocketRepository.clientSend(
+              'AssetHdrReadyV1',
+              audience.withheld.has(record.id) ? audience.elevatedSessionIds : record.ownerId,
+              record.id,
+            );
           }
         });
       }

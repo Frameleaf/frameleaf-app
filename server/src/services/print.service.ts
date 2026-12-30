@@ -1904,8 +1904,14 @@ export class PrintService extends BaseService {
           ? 'A photo in this order is Locked and was not unlocked in time. Nothing was sent to the print lab.'
           : 'The print files could not be made. Nothing was sent to the print lab.';
       // Recorded first, so a report that doesn't get through is made again later.
-      await this.printRepository.updateOrder(order.id, { items, fulfilment: 'failed', failure });
+      const failed = await this.printRepository.updateOrder(
+        order.id,
+        { items, fulfilment: 'failed', failure },
+        undefined,
+        true,
+      );
       await this.removeOrderFiles(order);
+      if (!failed) return JobStatus.Failed;
       if (await this.reportCannotSupply(order)) return JobStatus.Success;
       await this.notify(order, 'print-order-failed');
       return JobStatus.Failed;
@@ -2256,7 +2262,7 @@ export class PrintService extends BaseService {
     const added = this.projectFacts({ kind: project.kind, productId, pages: document }).photoIds.filter(
       (photoId) => !before.has(photoId),
     );
-    if (added.length > 0) await this.requireAccess({ auth, permission: Permission.AssetView, ids: added });
+    if (added.length > 0) await this.printableFacts(auth, added);
     const updated = await this.printRepository.updateProject(id, dto.revision, {
       title: dto.title,
       productId,

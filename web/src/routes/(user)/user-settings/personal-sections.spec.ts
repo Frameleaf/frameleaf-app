@@ -13,7 +13,7 @@ describe('personalSections', () => {
   });
 
   it('leaves out what the server refuses a child account (FL-2513)', () => {
-    const refused = ['shared-link-defaults', 'legacy-contact', 'frameleaf-account'];
+    const refused = ['shared-link-defaults', 'legacy-contact', 'frameleaf-account', 'children'];
     const keysFor = (accountKind: AccountKind) => {
       authManager.setUser(userAdminFactory.build({ accountKind }));
       authManager.setPreferences(preferencesFactory.build());

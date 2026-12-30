@@ -38,15 +38,15 @@ import {
   invoiceTotals,
 } from 'src/utils/photography-invoice.js';
 import { localeOf } from 'src/utils/preferences.js';
+import { calendarDayInZone, serverTimeZone } from 'src/utils/server-time-zone.js';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
-const today = () => new Date().toISOString().slice(0, 10);
 const iso = (value: Date | string | null) => (value ? new Date(value).toISOString() : null);
 const unavailable = () => new NotFoundException('This invoice link is unavailable');
 type Status = 'draft' | 'sent' | 'part' | 'paid' | 'void';
 type Delivery = Awaited<ReturnType<PhotographyCampaignService['delivery']>>;
 
-export const invoiceView = (row: InvoiceRow) => {
+export const invoiceView = (row: InvoiceRow, today = calendarDayInZone('UTC')) => {
   const next = ['sent', 'part'].includes(row.status) ? invoiceNext(row.schedule, row.paid) : null;
   return {
     id: row.id,
@@ -64,7 +64,7 @@ export const invoiceView = (row: InvoiceRow) => {
     reminders: row.reminders,
     status: row.status as Status,
     paid: row.paid,
-    overdue: !!next && next.dueOn < today(),
+    overdue: !!next && next.dueOn < today,
     sentAt: iso(row.sentAt),
     createdAt: iso(row.createdAt)!,
   };
@@ -88,17 +88,26 @@ export class PhotographyInvoiceService extends BaseService implements OnModuleIn
     this.payments.onPayment('invoice', (event) => this.paymentEvent(event));
   }
 
+  private async timeZone() {
+    return serverTimeZone((await this.getConfig({ withCache: true })).server);
+  }
+  private async today() {
+    return calendarDayInZone(await this.timeZone());
+  }
+
   async list(auth: AuthDto) {
     const ownerId = this.workflow.studioOwner(auth);
-    const [rows, delivery, paymentsReady] = await Promise.all([
+    const [rows, delivery, paymentsReady, day] = await Promise.all([
       this.invoices.list(ownerId),
       this.campaigns.delivery(),
       this.payments.ready(ownerId),
+      this.today(),
     ]);
-    return { items: rows.map((row) => invoiceView(row)), mailReady: delivery.ready, paymentsReady };
+    return { items: rows.map((row) => invoiceView(row, day)), mailReady: delivery.ready, paymentsReady };
   }
   async get(auth: AuthDto, id: string) {
-    return invoiceView(await this.invoices.get(this.workflow.studioOwner(auth), id));
+    const [row, day] = await Promise.all([this.invoices.get(this.workflow.studioOwner(auth), id), this.today()]);
+    return invoiceView(row, day);
   }
   private values(dto: PhotographyInvoiceSaveDto) {
     const totals = invoiceTotals(dto.lines, dto.taxBasisPoints);
@@ -122,7 +131,7 @@ export class PhotographyInvoiceService extends BaseService implements OnModuleIn
   async create(auth: AuthDto, dto: PhotographyInvoiceSaveDto) {
     const ownerId = this.workflow.studioOwner(auth);
     const id = await this.invoices.create(ownerId, this.values(dto));
-    return invoiceView(await this.invoices.get(ownerId, id));
+    return invoiceView(await this.invoices.get(ownerId, id), await this.today());
   }
   async update(auth: AuthDto, id: string, dto: PhotographyInvoiceSaveDto) {
     const ownerId = this.workflow.studioOwner(auth);
@@ -130,7 +139,7 @@ export class PhotographyInvoiceService extends BaseService implements OnModuleIn
       await this.invoices.get(ownerId, id);
       throw new ConflictException('An invoice with a payment, or a paid or voided one, can’t be changed');
     }
-    return invoiceView(await this.invoices.get(ownerId, id));
+    return invoiceView(await this.invoices.get(ownerId, id), await this.today());
   }
   async delete(auth: AuthDto, id: string) {
     const ownerId = this.workflow.studioOwner(auth);
@@ -166,7 +175,7 @@ export class PhotographyInvoiceService extends BaseService implements OnModuleIn
       heading: invoiceLabel(row.number),
       url: `${delivery.baseUrl}/photography/invoice/${token}`,
     });
-    return invoiceView(row);
+    return invoiceView(row, await this.today());
   }
   async void(auth: AuthDto, id: string) {
     const ownerId = this.workflow.studioOwner(auth);
@@ -174,7 +183,7 @@ export class PhotographyInvoiceService extends BaseService implements OnModuleIn
       await this.invoices.get(ownerId, id);
       throw new ConflictException('A paid or voided invoice can’t be voided');
     }
-    return invoiceView(await this.invoices.get(ownerId, id));
+    return invoiceView(await this.invoices.get(ownerId, id), await this.today());
   }
   /** Records money received outside Frameleaf (cash, transfer). More than the balance is refused. */
   async markPaid(auth: AuthDto, id: string, amount: number) {
@@ -182,7 +191,7 @@ export class PhotographyInvoiceService extends BaseService implements OnModuleIn
     if (!(await this.invoices.recordManual(ownerId, id, amount))) {
       throw new ConflictException('That is more than the balance, or the invoice isn’t open');
     }
-    return invoiceView(await this.invoices.get(ownerId, id));
+    return invoiceView(await this.invoices.get(ownerId, id), await this.today());
   }
   async pdf(auth: AuthDto, id: string) {
     const row = await this.invoices.get(this.workflow.studioOwner(auth), id);
@@ -300,7 +309,7 @@ export class PhotographyInvoiceService extends BaseService implements OnModuleIn
   async remind() {
     const delivery = await this.campaigns.delivery();
     if (!delivery.ready) return;
-    const day = today();
+    const day = await this.today();
     for (const row of await this.invoices.remindable(day)) {
       const next = invoiceNext(row.schedule, row.paid);
       if (!next || !invoiceReminderDue(next.dueOn, day)) continue;
@@ -352,7 +361,7 @@ export class PhotographyInvoiceService extends BaseService implements OnModuleIn
     return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(value));
   }
   private async renderPdf(row: InvoiceRow) {
-    const studio = await this.studio(row.ownerId);
+    const [studio, timeZone] = await Promise.all([this.studio(row.ownerId), this.timeZone()]);
     return renderInvoicePdf({
       row,
       label: invoiceLabel(row.number),
@@ -360,12 +369,14 @@ export class PhotographyInvoiceService extends BaseService implements OnModuleIn
       locale: studio.locale,
       money: (amount) => this.money(amount, row.currency, studio.locale),
       date: (value) => this.date(value, studio.locale),
-      // A moment rather than a calendar date, so it takes the server's time zone (TZ), not UTC.
+      // A moment rather than a calendar date, so it takes the server's time zone, not UTC.
       // A draft hasn't been issued; one settled without being emailed counts from when it was made.
       issued:
         row.status === 'draft'
           ? undefined
-          : new Intl.DateTimeFormat(studio.locale, { dateStyle: 'long' }).format(new Date(row.sentAt ?? row.createdAt)),
+          : new Intl.DateTimeFormat(studio.locale, { dateStyle: 'long', timeZone }).format(
+              new Date(row.sentAt ?? row.createdAt),
+            ),
     });
   }
   private async studio(ownerId: string) {

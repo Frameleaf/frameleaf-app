@@ -29,6 +29,7 @@ export function newAccessRepositoryMock(): IAccessRepositoryMock {
     },
     album: {
       checkOwnerAccess: resolvedEmptySet(),
+      checkUnlockedOwnerAccess: resolvedEmptySet(),
       checkSharedAlbumAccess: resolvedEmptySet(),
       checkSharedLinkAccess: resolvedEmptySet(),
     },

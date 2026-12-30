@@ -640,6 +640,8 @@ describe(PrintService.name, () => {
             fulfilment: 'failed',
             failure: expect.stringMatching(/locked, hidden, unshared or moved to the trash/),
           }),
+          undefined,
+          true,
         );
       }
       expect(prints.getPrintSource).not.toHaveBeenCalled();
@@ -653,7 +655,12 @@ describe(PrintService.name, () => {
       mocks.user.get.mockResolvedValue({ id: ME, metadata: [] } as never);
       mocks.notification.create.mockResolvedValue({ id: 'n' } as never);
       const failed = () =>
-        expect(prints.updateOrder).toHaveBeenLastCalledWith(ORDER, expect.objectContaining({ fulfilment: 'failed' }));
+        expect(prints.updateOrder).toHaveBeenLastCalledWith(
+          ORDER,
+          expect.objectContaining({ fulfilment: 'failed' }),
+          undefined,
+          true,
+        );
 
       prints.getOrder.mockResolvedValue(orderRow({ items }));
       vi.mocked(sut.checkAccess).mockResolvedValueOnce(new Set());
@@ -692,7 +699,12 @@ describe(PrintService.name, () => {
       mocks.user.get.mockResolvedValue({ id: ME, metadata: [] } as never);
       mocks.notification.create.mockResolvedValue({ id: 'n' } as never);
       await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
-      expect(prints.updateOrder).toHaveBeenLastCalledWith(ORDER, expect.objectContaining({ fulfilment: 'failed' }));
+      expect(prints.updateOrder).toHaveBeenLastCalledWith(
+        ORDER,
+        expect.objectContaining({ fulfilment: 'failed' }),
+        undefined,
+        true,
+      );
 
       // nor is it printed from the small picture a camera keeps inside a RAW file
       prints.getPrintSource.mockResolvedValue({ path: '/library/does-not-exist.dng', revisionId: null });
@@ -701,7 +713,42 @@ describe(PrintService.name, () => {
       expect(prints.updateOrder).toHaveBeenLastCalledWith(
         ORDER,
         expect.objectContaining({ fulfilment: 'failed', failure: expect.stringContaining('RAW') }),
+        undefined,
+        true,
       );
+    });
+
+    it('cleans up files without re-reporting or re-notifying when a failed order was already stopped', async () => {
+      prints.getOrder.mockResolvedValue(
+        orderRow({
+          cloudOrderId: 'cl-order-1',
+          items: [
+            { ...line, revisionId: null, projectId: null, crop: null, title: 'Print', detail: '', unitPrice: 129 },
+          ],
+        }),
+      );
+      prints.getPrintSource.mockResolvedValue(undefined);
+      prints.updateOrder.mockResolvedValue(undefined);
+      const removeFiles = vi.spyOn(
+        sut as unknown as { removeOrderFiles: (order: unknown) => Promise<void> },
+        'removeOrderFiles',
+      );
+      const reportSpy = vi.spyOn(
+        sut as unknown as { reportCannotSupply: (order: unknown) => Promise<boolean> },
+        'reportCannotSupply',
+      );
+
+      await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+
+      expect(prints.updateOrder).toHaveBeenLastCalledWith(
+        ORDER,
+        expect.objectContaining({ fulfilment: 'failed' }),
+        undefined,
+        true,
+      );
+      expect(removeFiles).toHaveBeenCalledTimes(1);
+      expect(reportSpy).not.toHaveBeenCalled();
+      expect(mocks.notification.create).not.toHaveBeenCalled();
     });
   });
 
@@ -745,7 +792,12 @@ describe(PrintService.name, () => {
 
     prints.getOrder.mockResolvedValue(orderRow({ createdAt: new Date(Date.now() - 4 * 86_400_000) }));
     await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
-    expect(prints.updateOrder).toHaveBeenCalledWith(ORDER, expect.objectContaining({ fulfilment: 'failed' }));
+    expect(prints.updateOrder).toHaveBeenCalledWith(
+      ORDER,
+      expect.objectContaining({ fulfilment: 'failed' }),
+      undefined,
+      true,
+    );
   });
 
   it('re-queues orders interrupted while being prepared', async () => {
@@ -879,6 +931,76 @@ describe(PrintService.name, () => {
       expect(shown).toMatchObject({ book, revision: 3, warnings: [{ id: 'few' }] });
       await sut.updateProject(auth, ORDER, save);
       expect(prints.updateProject).toHaveBeenCalled();
+    });
+
+    it('refuses adding a partner’s Locked photo to a book or calendar, even after the PIN, while allowing own Locked photos (FL-2517)', async () => {
+      const PARTNER_LOCKED = '5b1c0d2e-0000-4000-8000-0000000000a3';
+      const OWN_LOCKED = '5b1c0d2e-0000-4000-8000-0000000000a4';
+      const openBook = {
+        sizeId: '28x21',
+        cover: 'hard',
+        pages: 24,
+        coverId: PHOTO,
+        title: 'Summer',
+        spreads: [spread('s1', [PHOTO], 'Day one')],
+      };
+      const openCalendar = {
+        year: 2027,
+        start: 0,
+        region: 'No holidays',
+        weekStart: 0,
+        sizeId: 'wall-a4',
+        months: Array.from({ length: 12 }, (_, month) => ({ month, year: 2027, photoId: PHOTO })),
+      };
+      prints.getAssetFacts.mockImplementation((ids) =>
+        Promise.resolve(
+          [
+            facts(),
+            facts({ id: PARTNER_LOCKED, locked: true, partnerCopy: true }),
+            facts({ id: OWN_LOCKED, locked: true, partnerCopy: false }),
+          ].filter(({ id }) => ids.includes(id)),
+        ),
+      );
+      prints.getHiddenFromSession.mockResolvedValue(new Set());
+
+      // Book: refuses partner's Locked photo even when unlocked (elevated)
+      prints.getProject.mockResolvedValue(stored({ kind: 'book', pages: openBook }));
+      await expect(
+        sut.updateProject(unlocked, ORDER, {
+          revision: 3,
+          title: 'Summer',
+          book: { ...openBook, coverId: PARTNER_LOCKED },
+        } as never),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prints.updateProject).not.toHaveBeenCalled();
+
+      // Calendar: refuses partner's Locked photo even when unlocked (elevated)
+      prints.getProject.mockResolvedValue(stored({ kind: 'calendar', productId: 'wall-a4', pages: openCalendar }));
+      await expect(
+        sut.updateProject(unlocked, ORDER, {
+          revision: 3,
+          title: '2027',
+          calendar: {
+            ...openCalendar,
+            months: openCalendar.months.map((entry, idx) =>
+              idx === 0 ? { ...entry, photoId: PARTNER_LOCKED } : entry,
+            ),
+          },
+        } as never),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prints.updateProject).not.toHaveBeenCalled();
+
+      // Book: allows the owner's own Locked photo after the PIN
+      prints.getProject.mockResolvedValue(stored({ kind: 'book', pages: openBook }));
+      prints.updateProject.mockResolvedValue(
+        stored({ kind: 'book', revision: 4, pages: { ...openBook, coverId: OWN_LOCKED } }),
+      );
+      await sut.updateProject(unlocked, ORDER, {
+        revision: 3,
+        title: 'Summer',
+        book: { ...openBook, coverId: OWN_LOCKED },
+      } as never);
+      expect(prints.updateProject).toHaveBeenCalledTimes(1);
     });
 
     it.each([false, true])(

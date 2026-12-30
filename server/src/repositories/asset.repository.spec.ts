@@ -1,7 +1,7 @@
 import { DummyDriver, Kysely, PostgresDialect } from 'kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DB } from 'src/schema/index.js';
-import { AssetLockReason, AssetType, AssetVisibility } from 'src/enum.js';
+import { AssetLockReason, AssetOrderBy, AssetType, AssetVisibility, TimeBucketDateType } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { TimelineDatesToCheck } from 'src/utils/date-sanity.js';
@@ -257,6 +257,79 @@ describe('calendar page SQL bounds', () => {
       expect(limit, 'the database must bound the selection, not slice a full response').not.toBeNull();
       expect(query.parameters[Number(limit![1]) - 1]).toBe(2);
       expect(query.sql.indexOf('limit ')).toBeLessThan(query.sql.indexOf('"agg" as'));
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it('groups added-date buckets and days in the requested IANA time zone (FL-2514)', async () => {
+    const { db, queries } = scriptedKysely((query) => {
+      if (query.sql.includes('to_json(agg)')) {
+        return { rows: [{ assets: '{"id":[]}' }] };
+      }
+      if (query.sql.includes('timeline_summary')) {
+        return { rows: [] };
+      }
+      if (query.sql.includes('with ranked')) {
+        return {
+          rows: [
+            {
+              timeBucket: '2026-12-01',
+              count: 1,
+              page: 0,
+              after: null,
+              firstAssetId: '00000000-0000-4000-8000-000000000010',
+              lastAssetId: '00000000-0000-4000-8000-000000000010',
+              days: [{ day: 29, count: 1 }],
+              fingerprint: '1:0:u1',
+            },
+          ],
+        };
+      }
+      if (query.sql.includes('fingerprint')) {
+        return { rows: [{ timeBucket: '2026-12-01', fingerprint: '1:0:u1' }] };
+      }
+      return { rows: [] };
+    });
+    try {
+      const auth = { user: { id: '00000000-0000-4000-8000-000000000001' } } as import('src/dtos/auth.dto.js').AuthDto;
+      const repo = new AssetRepository(db);
+
+      await repo.getTimeBuckets(
+        { userIds: [auth.user.id], dateType: TimeBucketDateType.Added, timeZone: 'America/Edmonton' },
+        auth,
+      );
+      const unpaged = queries.at(-1)!;
+      expect(unpaged.parameters).toContain('America/Edmonton');
+      expect(unpaged.sql).toContain('asset."createdAt" AT TIME ZONE $');
+
+      await repo.getTimeBuckets(
+        { userIds: [auth.user.id], dateType: TimeBucketDateType.Added, timeZone: 'America/Edmonton' },
+        auth,
+        { pageSize: 100 },
+      );
+      const paged = queries.findLast((query) => query.sql.includes('with ranked'))!;
+      expect(paged.parameters.filter((value) => value === 'America/Edmonton').length).toBeGreaterThanOrEqual(2);
+
+      await repo.getTimeBucket(
+        '2026-12-01T00:00:00.000Z',
+        { userIds: [auth.user.id], orderBy: AssetOrderBy.CreatedAt, timeZone: 'America/Edmonton' },
+        auth,
+        { take: 10 },
+      );
+      const bucket = queries.at(-1)!;
+      expect(bucket.parameters).toContain('America/Edmonton');
+
+      // Omitting timeZone keeps UTC for older clients; capture-date views ignore timeZone.
+      await repo.getTimeBuckets({ userIds: [auth.user.id], dateType: TimeBucketDateType.Added }, auth);
+      expect(queries.at(-1)!.parameters).not.toContain('America/Edmonton');
+      expect(queries.at(-1)!.sql).toContain('asset."createdAt" AT TIME ZONE \'UTC\'');
+
+      await repo.getTimeBuckets(
+        { userIds: [auth.user.id], dateType: TimeBucketDateType.Taken, timeZone: 'America/Edmonton' },
+        auth,
+      );
+      expect(queries.at(-1)!.parameters).not.toContain('America/Edmonton');
     } finally {
       await db.destroy();
     }

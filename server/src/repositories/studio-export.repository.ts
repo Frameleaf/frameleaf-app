@@ -206,6 +206,7 @@ export type StudioExportLibrarySave = Pick<
   | 'contentType'
   | 'assetType'
   | 'originalFileName'
+  | 'timeZone'
 > & { files?: NonNullable<StudioExportPublication['files']> & { sourcePath: string } };
 type StudioExportAssetInput = Pick<
   StudioExportPublication,

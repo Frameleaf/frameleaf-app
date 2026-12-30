@@ -183,6 +183,10 @@ const mapSnapshot = (operation: MediaOperation): Record<string, unknown> => {
     const { findingIds, ...rest } = snapshot;
     return Array.isArray(findingIds) ? { ...rest, findingCount: findingIds.length } : rest;
   }
+  if (operation.kind === MediaOperationKind.StudioExport || operation.kind === MediaOperationKind.StudioExportPublish) {
+    const { sourceEpochs, ...rest } = snapshot;
+    return Array.isArray(sourceEpochs) ? { ...rest, sourceCount: sourceEpochs.length } : rest;
+  }
   if (operation.kind !== MediaOperationKind.Bulk) {
     return snapshot;
   }
@@ -240,6 +244,17 @@ const UUID_PATTERN = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/
 
 const unlessHidden = (id: string | null, hidden: ReadonlySet<string>) => (id && hidden.has(id) ? null : id);
 
+const sourceEpochAssetIds = (operation: Pick<MediaOperation, 'snapshot'>): string[] => {
+  const sourceEpochs = asObject(operation.snapshot).sourceEpochs;
+  if (!Array.isArray(sourceEpochs)) {
+    return [];
+  }
+  return sourceEpochs.flatMap((entry) => {
+    const assetId = asObject(entry).assetId;
+    return typeof assetId === 'string' ? [assetId] : [];
+  });
+};
+
 /**
  * Whether a job is about one of the caller's Locked items that this session may not see (FL-43,
  * FL-34). Its label is that item's file name and its snapshot names the item, so both are withheld;
@@ -248,9 +263,13 @@ const unlessHidden = (id: string | null, hidden: ReadonlySet<string>) => (id && 
  * The published result counts too: a job whose output was moved to Locked after it finished — or
  * whose source was deleted, leaving only the result — would otherwise still name it.
  */
-const isWithheld = (operation: Pick<MediaOperation, 'assetId' | 'resultAssetId'>, hidden: ReadonlySet<string>) =>
+const isWithheld = (
+  operation: Pick<MediaOperation, 'assetId' | 'resultAssetId' | 'snapshot'>,
+  hidden: ReadonlySet<string>,
+) =>
   (!!operation.assetId && hidden.has(operation.assetId)) ||
-  (!!operation.resultAssetId && hidden.has(operation.resultAssetId));
+  (!!operation.resultAssetId && hidden.has(operation.resultAssetId)) ||
+  sourceEpochAssetIds(operation).some((id) => hidden.has(id));
 
 const REFUSAL_REASONS: ReadonlySet<string> = new Set(Object.values(RenderWorkerRefusalReason));
 const NO_ADMISSION_REFUSAL = { lastAdmissionRefusalReason: null, lastAdmissionRefusedAt: null };
@@ -1186,6 +1205,7 @@ export class MediaOperationService {
         operation.resultAssetId,
         ...bulkItems(operation).map(({ id }) => id),
         ...mapBulkRetryPending(operation),
+        ...sourceEpochAssetIds(operation),
       ];
       for (const id of candidates) {
         // stored results are data, not a contract: only well-formed ids reach the uuid lookup

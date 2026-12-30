@@ -17,6 +17,7 @@ import { UTILITY_ACTIVITY_RETENTION_DAYS } from 'src/repositories/trash.reposito
 import { DB } from 'src/schema/index.js';
 import { UserGuardianTables } from 'src/schema/tables/user-guardian.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
+import { AccountKind } from 'src/utils/account-kind.js';
 import { cloudProcessingOptOuts } from 'src/utils/cloud-processing-choice.js';
 import { bestPhotoRank, getBestPhotoScoreTable } from 'src/utils/cover-references.js';
 import { asUuid, isNotLockedAsset, nsfwAssetIdExists } from 'src/utils/database.js';
@@ -771,6 +772,21 @@ export class UserRepository {
       .where('guardianId', '=', guardianId)
       .executeTakeFirst();
     return Boolean(row);
+  }
+
+  /** Lists non-deleted child accounts for which `guardianId` is a guardian, ordered by name. */
+  getChildrenOfGuardian(guardianId: string) {
+    return this.guardianDb()
+      .selectFrom('user_guardian')
+      .innerJoin('user', 'user.id', 'user_guardian.childId')
+      .select(columns.user)
+      .select('user.username')
+      .where('user_guardian.guardianId', '=', guardianId)
+      .where('user.accountKind', '=', AccountKind.Child)
+      .where('user.deletedAt', 'is', null)
+      .orderBy('user.name', 'asc')
+      .orderBy('user.id', 'asc')
+      .execute();
   }
 
   /** Replaces a child account's guardian list transactionally and returns added and removed ids. */

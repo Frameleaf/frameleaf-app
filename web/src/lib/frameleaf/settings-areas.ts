@@ -220,6 +220,8 @@ export const SETTINGS_AREAS: readonly SettingsAreaDefinition[] = Object.freeze([
       'shared-link-defaults',
       'cloud-processing',
       'frameleaf-account',
+      // FL-2515: guardians manage their own children's settings and password.
+      'children',
       'user-usage-info',
       'user-purchase-settings',
     ],
@@ -404,6 +406,8 @@ export const PAGE_DESCRIPTIONS: Readonly<Record<string, Translations>> = Object.
   'account-activity': 'frameleaf_account_activity_page_description',
   // FL-833: Legacy contact.
   'legacy-contact': 'frameleaf_legacy_page_description',
+  // FL-2515: Guardian child settings and password reset.
+  children: 'frameleaf_children_page_description',
   // Sign-in methods (SignInMethods.jsx): "How people may sign in to this server, and how to get back in."
   authentication: 'frameleaf_signin_page_description',
   'frameleaf-signin': 'frameleaf_signin_frameleaf_page_description',
@@ -869,6 +873,7 @@ const DIRECTORY_GROUPS: Partial<Record<SettingsAreaId, Record<string, DirectoryG
   },
   preferences: {
     account: 'account',
+    children: 'account',
     'user-usage-info': 'account',
     'user-purchase-settings': 'account',
     'frameleaf-account': 'account',

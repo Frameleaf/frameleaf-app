@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import PDFDocument from 'pdfkit';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PhotographyInvoiceService } from 'src/services/photography-invoice.service.js';
+import { calendarDayInZone, systemTimeZone } from 'src/utils/server-time-zone.js';
 import { factory } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
@@ -191,17 +192,41 @@ describe(PhotographyInvoiceService.name, () => {
   });
 
   it('sends a reminder only when one is due, once a day', async () => {
+    const today = calendarDayInZone(systemTimeZone());
     invoices.remindable.mockResolvedValue([
-      { ...invoice, id: 'due', schedule: [{ dueOn: new Date().toISOString().slice(0, 10), amount: 31_500 }] },
+      { ...invoice, id: 'due', schedule: [{ dueOn: today, amount: 31_500 }] },
       { ...invoice, id: 'later', schedule: [{ dueOn: '2999-01-01', amount: 31_500 }] },
     ]);
     invoices.claimReminder.mockResolvedValue(true);
     invoices.send.mockResolvedValue(true);
     await sut.remind();
-    expect(invoices.claimReminder).toHaveBeenCalledExactlyOnceWith('due', expect.any(String));
+    expect(invoices.claimReminder).toHaveBeenCalledExactlyOnceWith('due', today);
     expect(invoices.send).toHaveBeenCalledWith(invoice.ownerId, 'due', expect.any(String));
     expect(mocks.email.sendEmail).toHaveBeenCalledOnce();
     expect(mocks.email.sendEmail.mock.calls[0][0].html).toMatch(/photography\/invoice\/[a-f\d]{64}/);
+  });
+
+  it('uses the server time zone for overdue and reminder dates in the evening (FL-2514)', async () => {
+    vi.useFakeTimers();
+    try {
+      // 6:56 PM on Dec 29 in Calgary (America/Edmonton) is already Dec 30 in UTC.
+      vi.setSystemTime(new Date('2026-12-30T01:56:00Z'));
+      mocks.systemMetadata.get.mockResolvedValue({ server: { timeZone: 'America/Edmonton' } } as never);
+      const dueToday = { ...invoice, id: 'due-local', schedule: [{ dueOn: '2026-12-29', amount: 31_500 }] };
+      invoices.get.mockResolvedValue(dueToday);
+
+      const view = await sut.get(auth, 'due-local');
+      expect(view.overdue).toBe(false);
+
+      invoices.remindable.mockResolvedValue([dueToday]);
+      invoices.claimReminder.mockResolvedValue(true);
+      invoices.send.mockResolvedValue(true);
+      await sut.remind();
+      expect(invoices.remindable).toHaveBeenCalledWith('2026-12-29');
+      expect(invoices.claimReminder).toHaveBeenCalledExactlyOnceWith('due-local', '2026-12-29');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renders the invoice PDF', async () => {
