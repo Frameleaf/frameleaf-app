@@ -467,6 +467,9 @@ describe('bundled worker executor: edited HDR10 and HLG exports', { skip }, () =
       // Both transfers render every frame of the range, once.
       assert.deepEqual(signals.map((pass) => pass.target), [transfer]);
       assert.ok(signals.every((pass) => pass.bounds.inPoint === 0 && pass.bounds.outPoint === FRAMES));
+      // The total is announced once and never changes; the server draws its percentage from it.
+      const totals = server.calls.filter((call) => call.route.endsWith('/progress')).map((call) => call.body.totalUnits);
+      assert.deepEqual([...new Set(totals)], [FRAMES]);
       // The engine's ordinary render only supplied the sound, at the smallest picture (never upscaled).
       assert.equal(renders.length, 1);
       assert.deepEqual(renders[0].settings.resolution, { width: W, height: H });
