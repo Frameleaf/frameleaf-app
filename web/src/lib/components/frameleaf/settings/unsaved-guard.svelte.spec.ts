@@ -123,19 +123,19 @@ describe('guardUnsavedChanges (FL-2520)', () => {
     flushSync();
 
     const cleanEvent = new Event('beforeunload', { cancelable: true });
-    globalThis.dispatchEvent(cleanEvent);
+    dispatchEvent(cleanEvent);
     expect(cleanEvent.defaultPrevented).toBe(false);
 
     dirty = true;
     flushSync();
     const dirtyEvent = new Event('beforeunload', { cancelable: true });
-    globalThis.dispatchEvent(dirtyEvent);
+    dispatchEvent(dirtyEvent);
     expect(dirtyEvent.defaultPrevented).toBe(true);
 
     dirty = false;
     flushSync();
     const revertedEvent = new Event('beforeunload', { cancelable: true });
-    globalThis.dispatchEvent(revertedEvent);
+    dispatchEvent(revertedEvent);
     expect(revertedEvent.defaultPrevented).toBe(false);
   });
 });
