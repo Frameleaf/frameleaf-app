@@ -207,6 +207,7 @@ export class TimelineManager extends VirtualScrollManager {
   );
 
   #grouping: TimelineGrouping = $state('days');
+  #plainAll = $state(false);
   #calendarPaged = $state(false);
   #scrollableElement: HTMLElement | undefined = $state();
   #physicalScrollTop = $state(0);
@@ -284,6 +285,19 @@ export class TimelineManager extends VirtualScrollManager {
       return;
     }
     this.#grouping = value;
+    this.refreshLayout();
+  }
+
+  /** Whether the undivided "All" starts straight with its photos, without a heading over them (2.0 Everyday). */
+  get plainAll(): boolean {
+    return this.#plainAll && this.#grouping === 'all';
+  }
+
+  set plainAll(value: boolean) {
+    if (this.#plainAll === value) {
+      return;
+    }
+    this.#plainAll = value;
     this.refreshLayout();
   }
 

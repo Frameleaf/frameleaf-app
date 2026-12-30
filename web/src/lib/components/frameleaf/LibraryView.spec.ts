@@ -1612,6 +1612,18 @@ describe('the 2.0 Library (FL-2482)', () => {
     sessionAccess.isElevated = false;
   });
 
+  it('shows Everyday as one wall without a heading', async () => {
+    const day = fromISODateTimeUTCToObject('2024-03-05T12:00:00.000Z');
+    sdkMock.getTimeBucket.mockResolvedValue(
+      toResponseDto(timelineAssetFactory.build({ localDateTime: day, fileCreatedAt: day })),
+    );
+    const subscribe = vi.spyOn(TimelineManager.prototype, 'onRemoved');
+    await show(LookView.Everyday, { options: { visibility: AssetVisibility.Timeline } });
+    const manager = subscribe.mock.contexts.at(-1) as TimelineManager;
+    await waitFor(() => expect(manager.plainAll).toBe(true));
+    expect(screen.queryByTestId('frameleaf-group')).toBeNull();
+  });
+
   it('leaves a public page exactly as it was', async () => {
     const preferences = preferencesFactory.build();
     authManager.setPreferences({ ...preferences, look: { ...preferences.look!, design: LookDesign.V2 } });

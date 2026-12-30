@@ -668,10 +668,10 @@
   }
 }
 @container fl-timeline (max-width: 700px) {
-  .fl2-library-row .fl2-tool-label {
+  .fl-library[data-look2='advanced'] .fl2-library-row .fl2-tool-label {
     display: none;
   }
-  .fl2-tools .fl-tool.fl-view-button {
+  .fl-library[data-look2='advanced'] .fl2-tools .fl-tool.fl-view-button {
     width: 40px;
     font-size: 0;
     gap: 0;

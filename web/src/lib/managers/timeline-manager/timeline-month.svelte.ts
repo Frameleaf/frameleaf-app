@@ -251,7 +251,7 @@ export class TimelineMonth {
   get groupHeaderHeight(): number {
     const manager = this.timelineManager;
     if (this.startsGroup) {
-      return manager.headerHeight;
+      return manager.plainAll && !this.toCheck ? manager.gap : manager.headerHeight;
     }
     return manager.continuousGroups && !manager.cells ? manager.justifiedLayoutOptions.spacing : manager.gap;
   }

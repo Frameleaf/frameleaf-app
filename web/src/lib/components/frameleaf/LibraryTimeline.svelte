@@ -106,6 +106,8 @@
      * headers show; Browse, which has none, keeps its day flow.
      */
     grouping?: TimelineGrouping;
+    /** The undivided "All" has no heading of its own: the page's title and count already say it. */
+    plainAll?: boolean;
     /** Show the grouping control and accept ⌘/Ctrl+wheel and pinch; called with the new grouping. */
     onGroupingChange?: (grouping: TimelineGrouping) => void;
     /** Restore the scroll position from the URL's asset and from the session's scroll anchor. */
@@ -176,6 +178,7 @@
     inPanelId = null,
     onThumbnailSizeChange,
     grouping = 'days',
+    plainAll = false,
     onGroupingChange,
     enableRouting = false,
     onOpen,
@@ -604,6 +607,9 @@
   );
   $effect(() => {
     timelineManager.grouping = effectiveGrouping;
+  });
+  $effect(() => {
+    timelineManager.plainAll = plainAll;
   });
 
   const groupable = $derived(!!onGroupingChange && showDayHeaders);
@@ -1749,7 +1755,7 @@
           the prototype's header opens its <section>. The band spans every month of the group so the
           header sticks through all of them; only the header takes the pointer.
         -->
-          {#if group && bandHosts.get(group.key) === month.viewId}
+          {#if group && bandHosts.get(group.key) === month.viewId && (group.toCheck || !timelineManager.plainAll)}
             {@const first = group.months[0]}
             {@const last = group.months.at(-1)!}
             <div
@@ -1797,7 +1803,11 @@
             <div
               class="fl-month"
               role={group && regionHosts.get(group.key) === month.viewId ? 'region' : undefined}
-              aria-labelledby={group && regionHosts.get(group.key) === month.viewId ? groupHeadingId(group) : undefined}
+              aria-labelledby={group &&
+              regionHosts.get(group.key) === month.viewId &&
+              (group.toCheck || !timelineManager.plainAll)
+                ? groupHeadingId(group)
+                : undefined}
               style:height="{month.height}px"
               style:transform={`translate3d(0,${month.top - timelineManager.scrollOffset}px,0)`}
               style:--fl-month-top="{month.top - timelineManager.scrollOffset}px"
