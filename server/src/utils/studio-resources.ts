@@ -1043,6 +1043,38 @@ const walk = (
     }
   }
 
+  // FL-1624: an image-sequence clip references numbered DPX/EXR/TIFF frames by media or import id.
+  if (Array.isArray(node.frameMediaIds)) {
+    for (const [index, entry] of node.frameMediaIds.entries()) {
+      if (typeof entry === 'string' && entry.length > 0) {
+        if (isExternalLocator(entry) || !isStudioIdentifier(entry)) {
+          pushIdViolation(state, `${graphPath}/frameMediaIds/${index}`, 'frameMediaIds', entry);
+        } else {
+          pushReference(state, seen, {
+            kind: StudioResourceKind.LibraryAsset,
+            id: entry,
+            graphPath: `${graphPath}/frameMediaIds/${index}`,
+          });
+        }
+      }
+    }
+  }
+  if (Array.isArray(node.frameImportIds)) {
+    for (const [index, entry] of node.frameImportIds.entries()) {
+      if (typeof entry === 'string' && entry.length > 0) {
+        if (isExternalLocator(entry) || !isStudioIdentifier(entry)) {
+          pushIdViolation(state, `${graphPath}/frameImportIds/${index}`, 'frameImportIds', entry);
+        } else {
+          pushReference(state, seen, {
+            kind: StudioResourceKind.ProjectImport,
+            id: entry,
+            graphPath: `${graphPath}/frameImportIds/${index}`,
+          });
+        }
+      }
+    }
+  }
+
   const musicId = readId(state, node, 'musicId', graphPath);
   if (musicId) {
     pushReference(state, seen, { kind: StudioResourceKind.Audio, id: musicId, graphPath, source: 'catalog' });

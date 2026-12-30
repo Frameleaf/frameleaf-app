@@ -20,6 +20,7 @@ export const SUPPORTED_ITEM_TYPES = new Set([
   'video',
   'audio',
   'image',
+  'image-sequence',
   'text',
   'shape',
   'subtitle',
@@ -29,7 +30,89 @@ export const SUPPORTED_ITEM_TYPES = new Set([
 ]);
 
 /** Item types that need media bytes from a claim input (`item.mediaId`). */
-export const MEDIA_ITEM_TYPES = new Set(['video', 'audio', 'image', 'lottie']);
+export const MEDIA_ITEM_TYPES = new Set(['video', 'audio', 'image', 'image-sequence', 'lottie']);
+
+const IMAGE_SEQUENCE_FORMATS = new Set(['dpx', 'exr', 'tiff']);
+
+/**
+ * FL-1624: extract validated image-sequence clip descriptors (DPX/EXR/TIFF numbered frames at a
+ * rational frame rate) from a project graph.
+ */
+export const imageSequenceClipsOf = (graph) => {
+  const clips = new Map();
+  for (const timeline of timelinesOf(graph)) {
+    for (const item of timeline?.items ?? []) {
+      if (item.type !== 'image-sequence') continue;
+      const seq = item.imageSequence;
+      if (!seq || typeof seq !== 'object') {
+        refuse('invalid_graph', 'An image-sequence clip is missing its sequence metadata.');
+      }
+      if (!IMAGE_SEQUENCE_FORMATS.has(seq.format)) {
+        refuse('unsupported_resource', `Unsupported image-sequence format: ${String(seq.format ?? 'unknown')}.`);
+      }
+      const frameRate = seq.frameRate;
+      if (
+        !frameRate ||
+        !Number.isSafeInteger(frameRate.num) ||
+        !Number.isSafeInteger(frameRate.den) ||
+        frameRate.num <= 0 ||
+        frameRate.den <= 0 ||
+        frameRate.num / frameRate.den > 240
+      ) {
+        refuse('invalid_graph', 'An image-sequence clip has an invalid frame rate.');
+      }
+      if (!Array.isArray(seq.frameMediaIds) || seq.frameMediaIds.length === 0) {
+        refuse('missing_media', 'An image-sequence clip lists no numbered frames.');
+      }
+      for (const frameId of seq.frameMediaIds) {
+        if (typeof frameId !== 'string' || frameId.length === 0) {
+          refuse('missing_media', 'An image-sequence clip has an invalid frame media id.');
+        }
+      }
+      if (typeof item.mediaId !== 'string' || item.mediaId.length === 0) {
+        refuse('missing_media', 'An image-sequence clip names no clip media id.');
+      }
+      if (!clips.has(item.mediaId)) {
+        clips.set(item.mediaId, {
+          mediaId: item.mediaId,
+          format: seq.format,
+          frameRate: { num: frameRate.num, den: frameRate.den },
+          frameMediaIds: [...seq.frameMediaIds],
+        });
+      }
+    }
+  }
+  return [...clips.values()];
+};
+
+/**
+ * FL-1624: produce a shallow graph copy where `image-sequence` clips are rewritten to `video`
+ * clips backed by their decoded frame-accurate `.mov` so the Chromium engine renders them directly.
+ */
+export const normalizeImageSequenceGraph = (graph) => {
+  const rewriteTimeline = (timeline) => {
+    if (!timeline || !Array.isArray(timeline.items)) return timeline;
+    const hasSeq = timeline.items.some((item) => item?.type === 'image-sequence');
+    if (!hasSeq) return timeline;
+    return {
+      ...timeline,
+      items: timeline.items.map((item) =>
+        item?.type === 'image-sequence' ? { ...item, type: 'video' } : item,
+      ),
+    };
+  };
+  const nextTimeline = rewriteTimeline(graph.timeline);
+  const compositions = Array.isArray(graph.timeline?.compositions)
+    ? graph.timeline.compositions.map(rewriteTimeline)
+    : undefined;
+  return {
+    ...graph,
+    timeline: {
+      ...nextTimeline,
+      ...(compositions !== undefined && { compositions }),
+    },
+  };
+};
 
 /** How deep compositions may nest: the server resolver's `STUDIO_MAX_SEQUENCE_DEPTH`. */
 export const MAX_COMPOSITION_DEPTH = 16;
@@ -182,6 +265,18 @@ export const graphMedia = (graph, { drawsEffects }) => {
         );
       }
       if (MEDIA_ITEM_TYPES.has(item.type) && !isCompositionSound(item)) {
+        if (item.type === 'image-sequence' && Array.isArray(item.imageSequence?.frameMediaIds)) {
+          if (item.imageSequence.frameMediaIds.length === 0) {
+            refuse('missing_media', 'An image-sequence clip lists no numbered frames.');
+          }
+          for (const frameId of item.imageSequence.frameMediaIds) {
+            if (typeof frameId !== 'string' || frameId.length === 0) {
+              refuse('missing_media', 'An image-sequence clip names an invalid frame id.');
+            }
+            mediaIds.add(frameId);
+          }
+          continue;
+        }
         if (typeof item.mediaId !== 'string' || item.mediaId.length === 0) {
           refuse('missing_media', `A ${item.type} clip names no library media.`);
         }
@@ -429,6 +524,7 @@ export const bundledRecipe = (claim, { drawsEffects, writers }) => {
   const timeBase = parseRational(claim.snapshot?.timing?.timeBase);
   if (!cadence || !timeBase) refuse('invalid_timing', 'The export snapshot declares no exact cadence and time base.');
 
+  const imageSequenceClips = imageSequenceClipsOf(graph);
   const mediaIds = graphMedia(graph, { drawsEffects });
   const videoIds = new Set(
     [...timelinesOf(graph)].flatMap((timeline) => timeline?.items ?? []).flatMap((item) => (item.type === 'video' ? [item.mediaId] : [])),
@@ -509,6 +605,7 @@ export const bundledRecipe = (claim, { drawsEffects, writers }) => {
     contractAudio: contract.audio ?? null,
     mediaIds,
     videoIds,
+    imageSequenceClips,
     frames,
     bounds,
     timebase: claim.snapshot.timing.timeBase,

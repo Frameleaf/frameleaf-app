@@ -27,6 +27,15 @@ export type MediaReference =
       sourceIsTimecode?: boolean;
       /** What the editor knew of the file, for matching and for a placeholder's size. */
       facts?: { kind?: 'video' | 'audio' | 'image'; width?: number; height?: number; hasAudio?: boolean };
+      /** FL-1624: numbered DPX/EXR/TIFF image-sequence metadata when imported from an editor sequence reference. */
+      imageSequence?: {
+        prefix: string;
+        suffix: string;
+        startFrame: number;
+        frameStep: number;
+        rate?: number;
+        zeroPadding: number;
+      };
     }
   | { kind: 'missing'; name: string }
   | { kind: 'generator'; generator: 'title' | 'solid' | 'other'; name: string };

@@ -11,9 +11,9 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { prepareClaimFonts } from './bundled-worker-fonts.mjs';
 import { VERIFY_TIMEOUT_MS, holdLease } from './bundled-worker-client.mjs';
-import { audioPlan, encodeArgs, readableVideo, runFfmpeg } from './bundled-worker-formats.mjs';
+import { audioPlan, decodeImageSequence, encodeArgs, readableVideo, runFfmpeg } from './bundled-worker-formats.mjs';
 import { writeHdrMaster } from './bundled-worker-hdr.mjs';
-import { BundledRefusal, bundledRecipe, outputMismatch } from './bundled-worker-recipe.mjs';
+import { BundledRefusal, bundledRecipe, normalizeImageSequenceGraph, outputMismatch } from './bundled-worker-recipe.mjs';
 
 const MEDIA_INPUT_KINDS = new Set(['library-asset', 'project-import']);
 /**
@@ -303,6 +303,35 @@ async function renderClaim(claim, recipe, context) {
     files.set(id, read);
     await rm(file, { force: true });
   }
+  // FL-1624: decode DPX/EXR/TIFF image-sequence clips at their exact rational frame rate.
+  for (const clip of recipe.imageSequenceClips ?? []) {
+    const frameFiles = clip.frameMediaIds.map((frameId) => {
+      const resolved = files.get(frameId);
+      if (!resolved) {
+        throw new BundledRefusal('missing_media', 'An image-sequence clip reads a frame this export was not granted.');
+      }
+      return resolved;
+    });
+    const decoded = path.join(inputs, `seq-${clip.mediaId}.mov`);
+    try {
+      await decodeImageSequence(frameFiles, {
+        format: clip.format,
+        frameRate: clip.frameRate,
+        output: decoded,
+        ffmpeg,
+        signal: lease.signal,
+      });
+    } catch (error) {
+      if (lease.signal?.aborted || anywhereRefusal(error)) throw error;
+      throw new BundledRefusal(
+        'unsupported_resource',
+        'An image-sequence clip could not be decoded; nothing was exported.',
+      );
+    }
+    files.set(clip.mediaId, decoded);
+  }
+  const renderGraph =
+    (recipe.imageSequenceClips?.length ?? 0) > 0 ? normalizeImageSequenceGraph(recipe.graph) : recipe.graph;
   let reported = 0;
   let reportedStage = 'preparing';
   let lastReportedAt = Date.now();
@@ -359,13 +388,16 @@ async function renderClaim(claim, recipe, context) {
   };
   const engineOutput = path.join(folder, recipe.pass === 'engine' ? 'export.mp4' : 'master.mp4');
   if (recipe.pass === 'hdr') {
-    const outputPath = await renderHdrMaster(recipe, {
-      ...context,
-      files,
-      fonts,
-      engineOutput,
-      report,
-    });
+    const outputPath = await renderHdrMaster(
+      { ...recipe, graph: renderGraph },
+      {
+        ...context,
+        files,
+        fonts,
+        engineOutput,
+        report,
+      },
+    );
     await finalising();
     onBytes((await stat(outputPath)).size);
     const mismatch = outputMismatch(recipe, await probe(outputPath, { signal: lease.signal }));
@@ -374,7 +406,7 @@ async function renderClaim(claim, recipe, context) {
   }
   await renderer.render({
     fonts,
-    project: recipe.graph,
+    project: renderGraph,
     files,
     settings: recipe.settings,
     bounds: recipe.bounds,

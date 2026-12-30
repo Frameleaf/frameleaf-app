@@ -96,11 +96,121 @@ export const loadStudioProjectImports = async (
   ];
 };
 
+/** Files above 2 GiB switch automatically to the resumable chunked import protocol (FL-1624). */
+export const STUDIO_IMPORT_DIRECT_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+const RESUMABLE_MAX_RETRIES = 3;
+
+type ResumableSessionResponse = {
+  uploadId: string;
+  receivedBytes: number;
+  chunkSizeBytes: number;
+};
+
+/**
+ * FL-1624: upload a project-kept media file (especially > 2 GiB) using the resumable chunked
+ * endpoints with automatic offset recovery on transient network failures.
+ */
+export const uploadStudioProjectImportResumable = async (
+  projectId: string,
+  upload: StudioProjectImportUpload,
+  signal?: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
+): Promise<StudioProjectImportRef> => {
+  const base = `/api/studio/projects/${encodeURIComponent(projectId)}/imports/resumable`;
+  const createRes = await fetchImpl(base, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    signal,
+    body: JSON.stringify({
+      importId: upload.id,
+      fileName: upload.fileName,
+      sizeBytes: upload.file.size,
+      ...(upload.file.type && { contentType: upload.file.type }),
+      ...(upload.publicationId !== undefined && { publicationId: upload.publicationId }),
+      ...(upload.processingProvenance !== undefined && {
+        processingProvenance: JSON.stringify(upload.processingProvenance),
+      }),
+    }),
+  });
+  if (!createRes.ok) {
+    throw new Error(`Could not start resumable import (${createRes.status})`);
+  }
+  const session = (await createRes.json()) as ResumableSessionResponse;
+  const sessionUrl = `${base}/${encodeURIComponent(session.uploadId)}`;
+  let offset = session.receivedBytes;
+  const chunkSize = Math.max(1, session.chunkSizeBytes);
+
+  while (offset < upload.file.size) {
+    const end = Math.min(upload.file.size, offset + chunkSize);
+    const slice = upload.file.slice(offset, end);
+    let sent = false;
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= RESUMABLE_MAX_RETRIES; attempt++) {
+      try {
+        const patchRes = await fetchImpl(sessionUrl, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'Upload-Offset': String(offset),
+          },
+          credentials: 'include',
+          signal,
+          body: slice,
+        });
+        if (patchRes.status === 409) {
+          const expected = Number(patchRes.headers.get('Upload-Offset'));
+          if (Number.isSafeInteger(expected) && expected >= 0) {
+            offset = expected;
+            sent = true;
+            break;
+          }
+        }
+        if (!patchRes.ok) {
+          throw new Error(`Resumable import chunk failed (${patchRes.status})`);
+        }
+        const updated = (await patchRes.json()) as ResumableSessionResponse;
+        offset = updated.receivedBytes;
+        sent = true;
+        break;
+      } catch (error) {
+        lastError = error;
+        if (signal?.aborted || attempt === RESUMABLE_MAX_RETRIES) break;
+        const statusRes = await fetchImpl(sessionUrl, { method: 'GET', credentials: 'include', signal }).catch(
+          () => null,
+        );
+        if (statusRes?.ok) {
+          const current = (await statusRes.json()) as ResumableSessionResponse;
+          offset = current.receivedBytes;
+          break;
+        }
+      }
+    }
+    if (!sent && lastError) {
+      throw lastError;
+    }
+  }
+
+  const completeRes = await fetchImpl(`${sessionUrl}/complete`, {
+    method: 'POST',
+    credentials: 'include',
+    signal,
+  });
+  if (!completeRes.ok) {
+    throw new Error(`Could not complete resumable import (${completeRes.status})`);
+  }
+  const dto = (await completeRes.json()) as StudioProjectImportDto;
+  return toStudioProjectImport(projectId, dto);
+};
+
 export const uploadStudioProjectImport = async (
   projectId: string,
   upload: StudioProjectImportUpload,
   signal?: AbortSignal,
 ): Promise<StudioProjectImportRef> => {
+  if (upload.file.size > STUDIO_IMPORT_DIRECT_MAX_BYTES) {
+    return uploadStudioProjectImportResumable(projectId, upload, signal);
+  }
   const file = new File([upload.file], upload.fileName, { type: upload.file.type });
   const dto = await importStudioProjectFile(
     {

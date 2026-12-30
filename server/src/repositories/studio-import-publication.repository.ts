@@ -30,7 +30,11 @@ import { canonicalJson } from 'src/utils/object.js';
 import { type KnownDigests, digestOf } from 'src/utils/studio-import-durability.js';
 import { RetainedProcessingProvenanceSchema, sameProvenance } from 'src/utils/studio-import-provenance.js';
 import { type ReleasingPublicationRole, journalOwnsPath } from 'src/utils/studio-import-reference-roles.js';
-import { STUDIO_IMPORT_MAX_BYTES, STUDIO_IMPORT_MAX_PER_PROJECT, studioImportKind } from 'src/utils/studio-imports.js';
+import {
+  STUDIO_IMPORT_MAX_PER_PROJECT,
+  STUDIO_IMPORT_RESUMABLE_MAX_BYTES,
+  studioImportKind,
+} from 'src/utils/studio-imports.js';
 import { isStudioUuid } from 'src/utils/studio-resources.js';
 
 type Journal = {
@@ -82,7 +86,7 @@ const validateFile = (file: PreparedImport) => {
     !/^[a-f0-9]{64}$/.test(declaration.checksum) ||
     !Number.isSafeInteger(declaration.sizeBytes) ||
     declaration.sizeBytes < 1 ||
-    declaration.sizeBytes > STUDIO_IMPORT_MAX_BYTES ||
+    declaration.sizeBytes > STUDIO_IMPORT_RESUMABLE_MAX_BYTES ||
     declaration.sizeBytes !== file.identity.size ||
     !/^\d+$/.test(file.identity.dev) ||
     !/^\d+$/.test(file.identity.ino) ||
