@@ -24,7 +24,7 @@
 
 <section class="card mt16">
   <div class="card-header">
-    <div><h2>External folders</h2><p class="meta">Already keep photos somewhere else on this server? Add the folder and Frameleaf can show them without moving or copying them.{later ? ' You can do this later too.' : ''}</p></div>
+    <div><h2>External Folders</h2><p class="meta">Already keep photos somewhere else on this server? Add the folder and Frameleaf can show them without moving or copying them.{later ? ' You can do this later too.' : ''}</p></div>
     <button type="button" class="button" onclick={() => (browsing = true)}>Add a folder…</button>
   </div>
   {#if folders.length}

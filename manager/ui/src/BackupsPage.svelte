@@ -48,7 +48,7 @@
 </section>
 
 <section class="card mt16" aria-labelledby="bk-where-title">
-  <div class="card-header"><h2 id="bk-where-title">Where they’re kept</h2></div>
+  <div class="card-header"><h2 id="bk-where-title">Where They’re Kept</h2></div>
   <div class="list-row">
     <Icon name="folder" />
     <div><strong>{backupRoot}</strong><p>{place?.availableBytes != null ? `${formatBytes(place.availableBytes)} free on this drive.` : ''} Each recovery point is encrypted and holds only the database: albums, people, edits and settings.</p></div>
@@ -67,7 +67,7 @@
 </section>
 
 <section class="card mt16" aria-labelledby="bk-list-title">
-  <div class="card-header"><h2 id="bk-list-title">Recovery points</h2><button class="button quiet" {disabled} onclick={refresh}>Refresh</button></div>
+  <div class="card-header"><h2 id="bk-list-title">Recovery Points</h2><button class="button quiet" {disabled} onclick={refresh}>Refresh</button></div>
   {#each shown as item, i (item.id)}
     <div class="list-row">
       <Icon name={i === 0 ? 'check-circle' : 'clock'} />

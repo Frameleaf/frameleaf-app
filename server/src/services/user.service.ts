@@ -124,8 +124,8 @@ export const describePreferenceChanges = (
   before: FrameleafUserPreferences,
   after: FrameleafUserPreferences,
 ): Array<{ path: string; before: string | null; after: string | null; protected?: boolean }> => {
-  const lockedBefore = omit(mapPreferences(before, 'locked'), 'revision');
-  const lockedAfter = omit(mapPreferences(after, 'locked'), 'revision');
+  const lockedBefore = omit(mapPreferences(before, 'locked'), 'revision', 'look.noteSeen');
+  const lockedAfter = omit(mapPreferences(after, 'locked'), 'revision', 'look.noteSeen');
 
   const diffEntries: Array<{ path: string; before: string | null; after: string | null; protected?: boolean }> =
     describeObjectChanges(lockedBefore, lockedAfter).map((item) => ({

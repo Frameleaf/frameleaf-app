@@ -76,10 +76,10 @@
 
 {#if next}
   <section class="card mt16" aria-labelledby="up-next-title">
-    <div class="card-header"><div><h2 id="up-next-title">What’s new in {version(next.tag)}</h2><p class="meta">Released {when(next.publishedAt).replace(/^(Today|Last night|Yesterday)/, (w) => w.toLowerCase())}</p></div></div>
+    <div class="card-header"><div><h2 id="up-next-title">What’s New in {version(next.tag)}</h2><p class="meta">Released {when(next.publishedAt).replace(/^(Today|Last night|Yesterday)/, (w) => w.toLowerCase())}</p></div></div>
     {#if next.notes}<div class="card-body up-notes">{releaseNotesText(next.notes)}</div>{/if}
     <div class="card-body up-steps-wrap">
-      <h3>What happens when you install it</h3>
+      <h3>What Happens When You Install It</h3>
       <ol class="up-steps">
         <li><span>1</span><div><strong>Manager makes a recovery point</strong><p>So the database can go back exactly as it is now.</p></div></li>
         <li><span>2</span><div><strong>It downloads and checks {version(next.tag)}</strong><p>Only signed versions made for this server are installed.</p></div></li>

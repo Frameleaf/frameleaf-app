@@ -63,6 +63,9 @@
   margin: 0;
   color: var(--fl-muted);
 }
+.fl2-me-quiet + .fl2-al-group {
+  margin-top: var(--fl-space-6);
+}
 
 /* ---- Sections ---- */
 .fl2-me-section {
@@ -232,7 +235,7 @@
 /* ---- Advanced: every memory as a table ---- */
 .fl2-me-table {
   /* The Albums table pushes its second column past an arrow; there is none here. */
-  thead th:nth-child(2) {
+  &.fl2-al-table thead th:nth-child(2) {
     padding-inline-start: 0;
   }
   .is-type {
@@ -276,7 +279,7 @@
 
 @media (min-width: 701px) {
   /* The Albums table drops its fifth column earlier than this one needs to. */
-  .fl2-albums .fl2-me-table .is-items {
+  .fl2-albums .fl2-me-table :is(td, th).is-items {
     display: table-cell;
   }
 }

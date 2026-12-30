@@ -21,6 +21,7 @@
   import { onMount, tick } from "svelte";
   import { acquireCandidate, mediaOrigin, MediaFailure } from "./acquisition";
   import { hasMediaAccess, watchMediaAccess } from "./platform";
+  import { pointTo } from "./point";
   import {
     candidateFormat,
     filterCandidates,
@@ -44,6 +45,12 @@
   let albumId = $state("");
   let tagIds = $state<string[]>([]);
   let note = $state("");
+  let detailsOpen = $state(false);
+  const tagNames = $derived(
+    (connection?.catalog?.tags ?? [])
+      .filter((tag) => tagIds.includes(tag.id))
+      .map((tag) => tag.value),
+  );
   let sourcePage = $state("");
   let bookmarkTarget = $state("");
   let bookmarkQueued = $state(false);
@@ -158,7 +165,10 @@
       });
     }
   }
-  async function loadThumbnail(candidate: CaptureCandidate, signal: AbortSignal) {
+  async function loadThumbnail(
+    candidate: CaptureCandidate,
+    signal: AbortSignal,
+  ) {
     try {
       const origin = mediaOrigin(candidate.url);
       if (origin && !approvedOrigins.has(origin)) {
@@ -202,7 +212,7 @@
       loading = false;
       error =
         failure === "whole"
-          ? "The whole page wasn’t captured. The page was put back as it was, and nothing was saved. Keep the same tab open and focused, then try again, or choose What you can see."
+          ? "The whole page wasn’t captured. The page was put back as it was, and nothing was saved. Keep the same tab open and focused, then try again, or choose What You Can See."
           : failure === "screenshot"
             ? "The screenshot wasn’t taken. Go back to the same tab, check the connection and try again. Nothing was saved."
             : "Could not read that page or image. Go back to the page and try again, or save the page link from the toolbar.";
@@ -231,7 +241,10 @@
         queuedAny = false;
         sourceTitle = (nextPreview?.discovery.title ?? "").slice(0, 2000);
         // FL-1729: Save selection starts the note as the quoted text; you can change it first.
-        if (nextPreview?.discovery.note) note = nextPreview.discovery.note;
+        if (nextPreview?.discovery.note) {
+          note = nextPreview.discovery.note;
+          detailsOpen = true;
+        }
       }
       // A reload can land before the background has released what was just queued; keep it gone.
       if (nextPreview && savedCandidates.size)
@@ -285,8 +298,7 @@
   async function prepareScreenshot(current: CapturePreview) {
     const shot = current.screenshot;
     if (!shot?.dataUrl) {
-      error =
-        "This screenshot was cleared. Take it again from the toolbar.";
+      error = "This screenshot was cleared. Take it again from the toolbar.";
       return;
     }
     preparingScreenshot = true;
@@ -329,7 +341,7 @@
       screenshotDone ||
       connection?.status !== "connected" ||
       busy ||
-      !albumId
+      !nothingMissing()
     )
       return;
     const id = preview.id;
@@ -388,8 +400,7 @@
       !preview ||
       connection?.status !== "connected" ||
       busy ||
-      !selected.length ||
-      !albumId
+      !nothingMissing()
     )
       return;
     if (!sanitizeSourceUrl(sourcePage)) {
@@ -496,8 +507,8 @@
       !preview ||
       connection?.status !== "connected" ||
       busy ||
-      !albumId ||
-      bookmarkQueued
+      bookmarkQueued ||
+      !nothingMissing()
     )
       return;
     const previewId = preview.id;
@@ -623,6 +634,23 @@
     if (checked) void showDestination();
   }
   let destinationBox = $state<HTMLDivElement>();
+  /** What Save was pressed without, until it is there. */
+  let missing = $state<"images" | "collection" | null>(null);
+  let imageBox = $state<HTMLElement>();
+  $effect(() => {
+    if (
+      (missing === "images" && selected.length) ||
+      (missing === "collection" && albumId)
+    )
+      missing = null;
+  });
+  function nothingMissing() {
+    missing =
+      imageBox && !selected.length ? "images" : albumId ? null : "collection";
+    if (missing)
+      void pointTo(() => (missing === "images" ? imageBox : destinationBox));
+    return !missing;
+  }
   let nudged = false;
   let nudging = $state(false);
   /** The first pick on a page with no collection chosen brings the collection picker into view, once. */
@@ -700,7 +728,12 @@
 </script>
 
 {#snippet destination()}
-  <div class="destination" class:nudge={nudging} bind:this={destinationBox}>
+  <div
+    class="destination"
+    class:nudge={nudging}
+    data-missing={missing === "collection"}
+    bind:this={destinationBox}
+  >
     <CollectionPicker
       {collections}
       bind:value={albumId}
@@ -710,46 +743,66 @@
       onRefresh={refreshCollections}
     />
   </div>
-  <TagPicker
-    tags={connection?.catalog?.tags ?? []}
-    bind:selected={tagIds}
-    disabled={busy}
-  />
-  <div class="field">
-    <label for="note">Note</label><textarea
-      id="note"
-      rows="2"
-      maxlength="20000"
-      placeholder="Optional"
-      disabled={busy}
-      bind:value={note}></textarea>
-  </div>
+  {#if missing === "collection"}<p class="error" role="alert">
+      Choose a collection first.
+    </p>{/if}
+  <details class="fold" bind:open={detailsOpen}>
+    <summary
+      >Tags and Note <span
+        >{[
+          ...tagNames,
+          ...(note.trim() ? [tagNames.length ? "a note" : "A note"] : []),
+        ].join(", ") || "None yet"}</span
+      ></summary
+    >
+    <div class="fold-body">
+      <TagPicker
+        tags={connection?.catalog?.tags ?? []}
+        bind:selected={tagIds}
+        disabled={busy}
+      />
+      <div class="field">
+        <label for="note">Note</label><textarea
+          id="note"
+          rows={preview?.discovery.note ? 3 : 2}
+          maxlength="20000"
+          placeholder="Optional"
+          disabled={busy}
+          bind:value={note}></textarea>
+      </div>
+    </div>
+  </details>
 {/snippet}
 
 {#snippet source(includeTitle: boolean)}
-  <details class="source">
-    <summary>Where it came from</summary>
-    {#if includeTitle}<div class="field">
-        <label for="source-title">Source title</label><input
-          id="source-title"
-          maxlength="2000"
+  <details class="fold">
+    <summary
+      >Where It Came From <span>{sourcePage ? siteName(sourcePage) : ""}</span
+      ></summary
+    >
+    <div class="fold-body">
+      {#if includeTitle}<div class="field">
+          <label for="source-title">Source title</label><input
+            id="source-title"
+            maxlength="2000"
+            disabled={busy}
+            bind:value={sourceTitle}
+          />
+        </div>{/if}
+      <div class="field">
+        <label for="source-page">Source page</label><input
+          id="source-page"
+          type="url"
+          maxlength="8192"
           disabled={busy}
-          bind:value={sourceTitle}
+          bind:value={sourcePage}
+          aria-describedby="source-help"
         />
-      </div>{/if}
-    <div class="field">
-      <label for="source-page">Source page</label><input
-        id="source-page"
-        type="url"
-        maxlength="8192"
-        disabled={busy}
-        bind:value={sourcePage}
-        aria-describedby="source-help"
-      />
-      <small class="hint" id="source-help"
-        >Saved with it as where you found it. Anything after “?” or “#” is
-        removed.</small
-      >
+        <small class="hint" id="source-help"
+          >Saved with it as where you found it. Anything after “?” or “#” is
+          removed.</small
+        >
+      </div>
     </div>
   </details>
 {/snippet}
@@ -759,34 +812,39 @@
     origin={connection?.status === "connected"
       ? connection.binding.origin
       : null}
+    name={connection?.binding.userName}
     onSettings={() => void openOptions()}
   />
   <div class="sheet-body">
-    <h2 class="mode-title">
+    <h2>
       {preview?.screenshot
         ? "Screenshot"
         : preview?.discovery.bookmarkUrl
-          ? "Save this page"
-          : "Save images"}
+          ? "Save This Page"
+          : "Save Images"}
     </h2>
-    {#if loading}<p role="status">Reading the page…</p>{/if}
+    {#if loading}<p class="looking" role="status">
+        <Icon name="loading" size={18} />Reading the page…
+      </p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if notice}<p class="notice-line" role="status">
-        <Icon name="checkCircle" />{notice}
+        <Icon name="checkCircle" size={18} />{notice}
       </p>{/if}
     {#if queuedAny}<p class="hint">
-        You can close this tab. Saving carries on in the background, even if
-        you close the browser.
+        You can close this tab. Saving carries on in the background, even if you
+        close the browser.
       </p>
-      <details class="progress">
-        <summary>See progress</summary>
-        <QueuePanel {collections} bind:items={queueItems} />
+      <details class="fold">
+        <summary>See Progress</summary>
+        <div class="fold-body">
+          <QueuePanel {collections} bind:items={queueItems} />
+        </div>
       </details>{/if}
     {#if preview}
       {#if preview.screenshot}
         <section aria-label="Screenshot preview" class="stack">
-          {#if preparingScreenshot}<p role="status">
-              Preparing the screenshot…
+          {#if preparingScreenshot}<p class="looking" role="status">
+              <Icon name="loading" size={18} />Preparing the screenshot…
             </p>{:else if screenshotUrl && wholeInfo}<figure class="shot">
               <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
               <div
@@ -806,9 +864,7 @@
                   onload={showCut}
                 />
                 {#if wholeInfo.cut}<div class="whole-cut">
-                    <span
-                      >Cut here at {px(WHOLE_PAGE_LIMIT)} px · the page goes on</span
-                    >
+                    Cut here at {px(WHOLE_PAGE_LIMIT)} px. The page goes on.
                   </div>{:else}<div class="whole-end">
                     <Icon name="check" size={14} /> End of the page
                   </div>{/if}
@@ -827,7 +883,7 @@
                   One picture holds up to {px(WHOLE_PAGE_LIMIT)} px. This one stops
                   {px(wholeInfo.pageHeight - wholeInfo.height)} px before the end
                   of the page, and is saved as cut short. For the rest, scroll down
-                  and use Select an area.
+                  and use Select an Area.
                 </span>
               </div>{:else}<p class="hint">
                 Joined from {wholeInfo.screens}
@@ -866,7 +922,7 @@
         <section aria-label="Page link" class="stack">
           <div class="page-card">
             <span class="page-card-icon" aria-hidden="true"
-              ><Icon name="linkVariant" size={20} /></span
+              ><Icon name="linkVariant" size={24} /></span
             >
             <span>
               <strong>{preview.discovery.title || "Untitled page"}</strong>
@@ -946,7 +1002,7 @@
           </div>
           <div class="selection-bar">
             <p role="status">
-              {selected.length} of 100 selected · {visible.length} shown
+              {selected.length} of 100 selected, {visible.length} shown
             </p>
             {#if selected.length}<button
                 type="button"
@@ -964,7 +1020,11 @@
               No images on this page match. Try a smaller width or another
               format.
             </p>{/if}
-          <ul class="candidate-list">
+          <ul
+            class="candidate-list"
+            bind:this={imageBox}
+            data-missing={missing === "images"}
+          >
             {#each visible as candidate (candidate.id)}
               {@const thumbnail = thumbnails[candidate.id]}
               <li
@@ -1003,6 +1063,9 @@
               </li>
             {/each}
           </ul>
+          {#if missing === "images"}<p class="error" role="alert">
+              Choose at least one image to save.
+            </p>{/if}
           <p class="hint">
             Icons and tracking pixels are left out. Images are saved at full
             size, up to 100 MB each.
@@ -1024,7 +1087,7 @@
         <button
           class="primary"
           type="button"
-          disabled={busy || !screenshotBlob || screenshotDone || !albumId}
+          disabled={busy || !screenshotBlob || screenshotDone}
           onclick={() => void saveScreenshot()}
           >{saving
             ? "Saving…"
@@ -1036,7 +1099,7 @@
         <button
           type="button"
           class="primary"
-          disabled={busy || !albumId || bookmarkQueued}
+          disabled={busy || bookmarkQueued}
           onclick={() => void saveBookmark()}
           >{bookmarkSaved
             ? "Link saved"
@@ -1048,7 +1111,7 @@
         <button
           class="primary"
           type="button"
-          disabled={busy || !selected.length || !albumId}
+          disabled={busy || !preview.discovery.candidates.length}
           onclick={() => void saveSelected()}
           >{saving
             ? "Saving…"

@@ -1,8 +1,9 @@
 <script lang="ts">
   // FL-1476: every container's settings after install, kept through updates, restores and library moves.
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import FolderPicker from './FolderPicker.svelte';
+  import { blocked } from './point';
   import {
     CATALOG,
     CONTAINERS,
@@ -99,11 +100,34 @@
   const open = $derived(dismissed.includes(tab) || text !== null ? [] : suggestions.filter((s) => valueNow(s.name) !== s.value));
   const mountIssues = $derived(current.mounts.map((m, i) => mountIssue(m, current.mounts.filter((_, j) => j !== i))));
   const textErrors = $derived(text === null ? [] : fromText(text, tab).errors);
-  const invalid = $derived(
-    CONTAINERS.some((c) => draft[c.id].environment.some(([name, value]) => valueIssue(name, value, draft[c.id].environment) || ['invalid', 'reserved'].includes(nameStatus(name, c.id).status))) ||
-      CONTAINERS.some((c) => draft[c.id].mounts.some((m, i) => mountIssue(m, draft[c.id].mounts.filter((_, j) => j !== i)))) ||
-      textErrors.length > 0,
-  );
+  // Everything a save would refuse, in every container, with the part of the page it is on.
+  const envIssue = (d: Draft, id: ContainerId, name: string, value: string) => {
+    const status = nameStatus(name, id);
+    return valueIssue(name, value, d.environment) ?? (['invalid', 'reserved'].includes(status.status) ? (status.message ?? 'Manager can’t save this name.') : null);
+  };
+  const problems = $derived([
+    ...textErrors.slice(0, 1).map((why) => ({ id: tab, part: '.cs [data-issue=text]', name: 'Settings as text', why })),
+    ...CONTAINERS.flatMap(({ id }) => [
+      ...draft[id].environment.flatMap(([name, value], i) => {
+        const why = envIssue(draft[id], id, name, value);
+        return why ? [{ id, part: `.cs [data-issue=env-${i}]`, name: catalogEntry(name)?.label ?? name, why }] : [];
+      }),
+      ...draft[id].mounts.flatMap((m, i) => {
+        const why = mountIssue(m, draft[id].mounts.filter((_, j) => j !== i));
+        return why ? [{ id, part: `.cs [data-issue=mount-${i}]`, name: m.source, why }] : [];
+      }),
+    ]),
+  ]);
+  async function reviewChanges() {
+    const at = (problems.find((p) => p.id === tab) ?? problems[0])?.id;
+    if (at && at !== tab) {
+      if (text !== null) toggleText(); // keeps what was typed; there is no mistake in it, or it would be the first problem
+      tab = at;
+      await tick();
+    }
+    const where = CONTAINERS.find((c) => c.id === at)?.label;
+    if (!blocked(() => problems.filter((p) => p.id === at).map((p) => [true, p.part, `Fix “${p.name}” in ${where} before saving.`]))) reviewing = true;
+  }
   const derivedRows = $derived(effectiveEnvironment(current).filter(([name]) => !current.environment.some(([n]) => n === name)));
   const limits = $derived(limitIssues(tab, current, host));
   const found = $derived(outside[tab]);
@@ -225,7 +249,7 @@
     {#if managed.facts.length}
       <section class="card" aria-labelledby="cs-run-title">
         <div class="card-header spread">
-          <div><h2 id="cs-run-title">How Manager runs it</h2><p class="meta">Set up by Manager for {label}. Shown so you know what’s already there before adding anything.</p></div>
+          <div><h2 id="cs-run-title">How Manager Runs It</h2><p class="meta">Set up by Manager for {label}. Shown so you know what’s already there before adding anything.</p></div>
           <button class="button quiet" onclick={() => (composeOpen = true)}><Icon name="document" />View in compose.json</button>
         </div>
         <div class="cs-facts">
@@ -244,7 +268,7 @@
     {#if open.length}
       <section class="card cs-suggest" aria-labelledby="cs-suggest-title">
         <div class="card-header">
-          <div class="cs-head-icon"><Icon name="bulb" /><div><h2 id="cs-suggest-title">Suggested for this server</h2><p class="meta">Manager found {host!.cores} cores and {host!.memoryGb} GB{host!.gpu === 'intel' ? ', Intel graphics' : host!.gpu === 'nvidia' ? ', an NVIDIA card' : ''}. {open.length === 1 ? 'This setting suits it' : 'These settings suit it'} better than the defaults.</p></div></div>
+          <div class="cs-head-icon"><Icon name="bulb" /><div><h2 id="cs-suggest-title">Suggested for This Server</h2><p class="meta">Manager found {host!.cores} cores and {host!.memoryGb} GB{host!.gpu === 'intel' ? ', Intel graphics' : host!.gpu === 'nvidia' ? ', an NVIDIA card' : ''}. {open.length === 1 ? 'This setting suits it' : 'These settings suit it'} better than the defaults.</p></div></div>
         </div>
         {#each open as s (s.name)}
           {@const entry = catalogEntry(s.name)!}
@@ -271,7 +295,7 @@
         <button class="button quiet" onclick={toggleText}>{text === null ? 'Edit as text' : 'Done'}</button>
       </div>
       {#if text !== null}
-        <div class="card-body">
+        <div class="card-body" data-issue="text">
           <textarea class="settings-editor" rows="8" spellcheck="false" aria-label="Settings as text" bind:value={text}></textarea>
           {#if textErrors.length}<ul class="field-error cs-errors" role="alert">{#each textErrors as message}<li>{message}</li>{/each}</ul>{/if}
           <p class="meta">One NAME=value per line. Lines starting with # are ignored.</p>
@@ -284,7 +308,7 @@
           {@const suggestion = suggestions.find((s) => s.name === name)}
           {@const joined = (Object.entries(PURPOSE_VARIABLE) as [Purpose, [string, string]][]).find(([, [v]]) => v === name)?.[0]}
           {@const fromFolders = joined ? current.mounts.filter((m) => m.purpose === joined).map((m) => m.target) : []}
-          <div class="cs-row">
+          <div class="cs-row" data-issue="env-{i}">
             <div class="cs-name">
               <strong id="cs-{tab}-{i}">{entry?.label ?? name}</strong>
               {#if entry}<code>{name}</code>{/if}
@@ -334,7 +358,7 @@
         <div class="card-body cs-add"><button class="button quiet" {disabled} onclick={() => (adding = true)}><Icon name="plus" />Add a setting…</button></div>
       {/if}
       {#if managed.environment.length}
-        <details class="cs-managed" open>
+        <details class="cs-managed">
           <summary><Icon name="lock" />Set by Manager · {managed.environment.length}<Icon name="chevron-down" /></summary>
           {#each managed.environment as row (row.name)}
             <div class="cs-row cs-locked-row">
@@ -363,7 +387,7 @@
       <div class="card-header"><div><h2 id="cs-folders-title">Folders</h2><p class="meta">Folders on this server that {label} can see. It only sees the folders you add.</p></div></div>
       {#each current.mounts as mount, i (mount.source + i)}
         {@const joins = PURPOSE_VARIABLE[mount.purpose]?.[0]}
-        <div class="cs-row cs-folder">
+        <div class="cs-row cs-folder" data-issue="mount-{i}">
           <div class="cs-name">
             <strong class="cs-path"><Icon name="folder" />{mount.source}</strong>
             <label class="field"><span>Inside Frameleaf</span><input spellcheck="false" value={mount.target} aria-invalid={!!mountIssues[i]} oninput={(e) => set({ mounts: current.mounts.map((m, j) => (j === i ? { ...m, target: e.currentTarget.value } : m)) })} /></label>
@@ -385,7 +409,7 @@
       {/each}
       <div class="card-body cs-add"><button class="button quiet" {disabled} onclick={() => (picking = true)}><Icon name="folder" />Add a folder…</button></div>
 {#if managed.mounts.length}
-        <details class="cs-managed" open>
+        <details class="cs-managed">
           <summary><Icon name="lock" />Set by Manager · {managed.mounts.length}<Icon name="chevron-down" /></summary>
           {#each managed.mounts as m (m.target)}
             <div class="cs-row cs-locked-row">
@@ -433,7 +457,7 @@
         <span>{diff.list.length} {diff.list.length === 1 ? 'change' : 'changes'} · restarts {diff.restarts.map((c) => c.label).join(', ')}</span>
         <span class="actions">
           <button class="button quiet" onclick={() => { draft = structuredClone($state.snapshot(saved)); text = null; }}>Discard</button>
-          <button class="button primary" disabled={disabled || invalid} onclick={() => (reviewing = true)}>Review and save…</button>
+          <button class="button primary" {disabled} onclick={reviewChanges}>Review and save…</button>
         </span>
       </div>
     {/if}
@@ -443,7 +467,7 @@
 {#if adding}
   <dialog use:modal class="cs-dialog wide" aria-labelledby="cs-add-title" oncancel={(e) => { e.preventDefault(); adding = false; }}>
     <div class="modal-body">
-      <h2 id="cs-add-title">Add a setting</h2>
+      <h2 id="cs-add-title">Add a Setting</h2>
       <button class="button quiet modal-close" aria-label="Close" onclick={() => (adding = false)}><Icon name="close" /></button>
       <!-- Owner rule: a picker opens with the cursor in its search field. showModal() honours autofocus. -->
       <!-- svelte-ignore a11y_autofocus -->
@@ -463,7 +487,7 @@
           {/if}
         {/each}
         {#if elsewhere.length}
-          <h3>On another page</h3>
+          <h3>On Another Page</h3>
           {#each elsewhere as item (item.label)}
             <button class="cs-catalog-item" onclick={() => leaveFor(item.page)}>
               <span><strong>{item.label}</strong><code>{item.names[0]}</code><small>{item.about}</small></span>
@@ -473,7 +497,7 @@
         {/if}
         {#if !offered.length && !elsewhere.length}<p class="meta">No listed setting matches “{query}”. You can still add it below.</p>{/if}
       </div>
-      <h3>A variable that isn’t listed</h3>
+      <h3>A Variable That Isn’t Listed</h3>
       <div class="cs-custom">
         <input aria-label="Variable name" placeholder="NAME" spellcheck="false" value={customName} oninput={(e) => (customName = e.currentTarget.value.toUpperCase().replace(/\s/g, '_'))} />
         <span>=</span>
@@ -521,7 +545,7 @@
 {#if leaving}
   <dialog use:modal aria-labelledby="cs-leave-title" oncancel={(e) => { e.preventDefault(); leaving = null; }}>
     <div class="modal-body">
-      <h2 id="cs-leave-title">Leave without saving?</h2>
+      <h2 id="cs-leave-title">Leave Without Saving?</h2>
       <p>Your changes to the container settings will be lost.</p>
     </div>
     <div class="modal-footer">
@@ -556,10 +580,10 @@
 
 <style>
   .cs { display: grid; gap: 16px; padding-bottom: 80px; }
-  .cs code, dialog code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .cs code, dialog code { font-family: inherit; }
   .cs-tabs { flex-wrap: wrap; }
   .cs-tabs button { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; }
-  .cs-tabs button[aria-selected='true'] { background: var(--raised); color: var(--text); box-shadow: 0 1px 4px #0002; }
+  .cs-tabs button[aria-selected='true'] { background: var(--raised); color: var(--text); }
   .cs-tabs :global(svg) { width: 16px; height: 16px; }
   .cs-count { min-width: 20px; padding: 0 6px; border-radius: 10px; font-size: 11px; line-height: 20px; text-align: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
   .card-header h2 { font-size: 16px; }
@@ -647,7 +671,7 @@
   .cs-catalog-item .cs-suggested { display: inline-flex; gap: 6px; align-items: center; color: var(--accent); }
   .cs-catalog-item :global(svg) { width: 16px; height: 16px; }
   .cs-custom { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
-  .cs-custom input { font-family: ui-monospace, SFMono-Regular, monospace; }
+  .cs-custom input { font-family: inherit; }
   .cs-review-head { margin-top: 20px !important; }
   .cs-review { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
   .cs-review li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 12px; font-size: 14px; }

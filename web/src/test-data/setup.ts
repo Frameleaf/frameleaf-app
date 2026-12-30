@@ -129,6 +129,9 @@ const patchSelectCheckedSelector = (): void => {
   } as typeof HTMLSelectElement.prototype.querySelectorAll;
 };
 
+// FL-2499: most specs describe the classic look, so it is this browser's choice unless a spec makes another one.
+localStorage.setItem('frameleaf-look', 'original everyday');
+
 installAnimationStandIn();
 installPartTokenListPolyfill();
 installMatchMediaStub();

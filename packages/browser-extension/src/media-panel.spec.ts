@@ -61,37 +61,37 @@ describe('what the media half of the Page tab is, from the page’s address', ()
   it.each([
     [
       'https://www.youtube.com/@maraellis',
-      'Follow this channel',
+      'Follow This Channel',
       'Save what they post on YouTube',
     ],
     [
       'https://x.com/northtimber',
-      'Follow this account',
+      'Follow This Account',
       'Save what they post on X',
     ],
     [
       'https://www.pinterest.com/valleylight',
-      'Follow this profile',
+      'Follow This Profile',
       'Save what they post on Pinterest',
     ],
     [
       'https://www.facebook.com/alpinelodge',
-      'Follow this page',
+      'Follow This Page',
       'Save what they post on Facebook',
     ],
     [
       'https://www.reddit.com/r/woodworking',
-      'Follow this subreddit',
+      'Follow This Subreddit',
       'Save what they post on Reddit',
     ],
     [
       'https://www.redgifs.com/users/someone',
-      'Follow this profile',
+      'Follow This Profile',
       'Save what they post on RedGIFs',
     ],
     [
       'https://northtimber.tumblr.com/',
-      'Follow this blog',
+      'Follow This Blog',
       'Save what they post on Tumblr',
     ],
   ])(
@@ -104,14 +104,14 @@ describe('what the media half of the Page tab is, from the page’s address', ()
   );
 
   it.each([
-    ['https://www.youtube.com/watch?v=loft3', 'Download this video'],
-    ['https://www.youtube.com/shorts/abc', 'Download this short'],
-    ['https://www.youtube.com/playlist?list=PL1', 'Download this playlist'],
-    ['https://x.com/northtimber/status/184', 'Download this post'],
-    ['https://www.pinterest.com/pin/123/', 'Download this pin'],
-    ['https://www.instagram.com/reel/C1abc/', 'Download this reel'],
-    ['https://clips.twitch.tv/CalmLarch', 'Download this clip'],
-    ['https://imgur.com/a/AbC12', 'Download this album'],
+    ['https://www.youtube.com/watch?v=loft3', 'Download This Video'],
+    ['https://www.youtube.com/shorts/abc', 'Download This Short'],
+    ['https://www.youtube.com/playlist?list=PL1', 'Download This Playlist'],
+    ['https://x.com/northtimber/status/184', 'Download This Post'],
+    ['https://www.pinterest.com/pin/123/', 'Download This Pin'],
+    ['https://www.instagram.com/reel/C1abc/', 'Download This Reel'],
+    ['https://clips.twitch.tv/CalmLarch', 'Download This Clip'],
+    ['https://imgur.com/a/AbC12', 'Download This Album'],
   ])(
     'one video or post is downloaded, never followed: %s',
     (address, title) => {
@@ -137,7 +137,7 @@ describe('what the media half of the Page tab is, from the page’s address', ()
     expect(pageChoice(address)).toEqual(
       expect.objectContaining({
         kind: 'other',
-        title: 'Download its media',
+        title: 'Download Its Media',
         hint: 'Video, pictures and sound',
       }),
     );

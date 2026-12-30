@@ -531,12 +531,9 @@
     if (current.id === 'account' && setup.flow === 'new' && !choices.accountCreated) {
       const email = choices.adminEmail.trim();
       busyWith = 'account';
-      // The new account starts out in the classic look: setup begun in 2.0 stays in 2.0, and so does the server's
-      // first administrator afterwards.
-      const chosen = look.isV2 ? { design: LookDesign.V2, view: look.view } : undefined;
-      if (chosen) {
-        void look.set(chosen);
-      }
+      // The new account keeps the look setup is in: changing it half way would redraw the page.
+      const chosen = { design: look.isV2 ? LookDesign.V2 : LookDesign.Classic, view: look.view };
+      void look.set(chosen);
       await signUpAdmin({
         signUpDto: {
           email,
@@ -572,9 +569,7 @@
       // The server config first: the redrawn page reads it to send this administrator on to setup.
       await serverConfigManager.loadServerConfig();
       await authManager.load();
-      if (chosen) {
-        void look.set(chosen);
-      }
+      void look.set(chosen);
       await loadServerData();
       return false;
     }
