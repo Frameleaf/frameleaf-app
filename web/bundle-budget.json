@@ -115,7 +115,7 @@
     "messages/prints": 9985,
     "messages/rest": 29035,
     "messages/settings": 334734,
-    "messages/setup": 6859,
+    "messages/setup": 7527,
     "messages/studio": 16954
   },
   "raises": [
@@ -1385,6 +1385,17 @@
       "removed": 0,
       "routes": {
         "messages/setup": 459
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 668,
+      "date": "2026-12-30",
+      "raised": 1,
+      "reason": "FL-2381: second sign-in step strings on the new-server admin account step (passkey, authenticator app, Not now)",
+      "removed": 0,
+      "routes": {
+        "messages/setup": 668
       }
     }
   ]

@@ -123,6 +123,11 @@ export type ProcessingChoice = 'local' | 'cloud' | 'later' | 'desktop';
 /** FL-2378: where the Desktop step stands: waiting for a sign-in, connected, first scan held for it, or skipped. */
 export const desktopStates = ['waiting', 'connected', 'hold', 'skip'] as const;
 export type DesktopState = (typeof desktopStates)[number];
+/** FL-2381: the admin's second sign-in step: a passkey (recommended over HTTPS), an authenticator app, or none for now. */
+export const adminSecurityModes = ['passkey', 'authenticator', 'later'] as const;
+export type AdminSecurityChoice = (typeof adminSecurityModes)[number];
+export const defaultAdminSecurity = (passkeyAvailable: boolean): AdminSecurityChoice =>
+  passkeyAvailable ? 'passkey' : 'authenticator';
 
 /**
  * The search (CLIP) and face models each tier uses; a model outside the list reads as the default
@@ -392,6 +397,8 @@ export type SetupChoices = {
   restore: 'restore' | 'fresh' | null;
   adminName: string;
   adminEmail: string;
+  /** FL-2381: second sign-in step chosen on the admin account step (never holds a code or secret). */
+  adminSecurity: AdminSecurityChoice;
   /** FL-2382: household members to create accounts for when setup finishes (up to 8). */
   household: HouseholdPerson[];
   layout: string;
@@ -424,7 +431,7 @@ export type SetupContext = {
   storageWritable?: boolean | null;
 };
 
-export const createSetup = (flow: SetupFlow = 'new'): SetupState => {
+export const createSetup = (flow: SetupFlow = 'new', passkeyAvailable = true): SetupState => {
   const existing = flow === 'existing';
   return {
     version: 1,
@@ -442,6 +449,7 @@ export const createSetup = (flow: SetupFlow = 'new'): SetupState => {
       restore: null,
       adminName: '',
       adminEmail: '',
+      adminSecurity: defaultAdminSecurity(passkeyAvailable),
       household: [],
       layout: existing ? KEEP_LAYOUT : 'year-month',
       model: DEFAULT_TIER,
@@ -754,6 +762,7 @@ export const parseSetup = (raw: unknown, flow: SetupFlow, context: SetupContext 
       restore: choices.restore === 'restore' || choices.restore === 'fresh' ? choices.restore : null,
       adminName: text(choices.adminName),
       adminEmail: text(choices.adminEmail),
+      adminSecurity: oneOf(choices.adminSecurity, adminSecurityModes, defaults.adminSecurity),
       household: cleanPeople(choices.household),
       layout: oneOf(choices.layout, [KEEP_LAYOUT, ...layoutPresets.map((entry) => entry.id)], defaults.layout),
       model:

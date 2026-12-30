@@ -54,6 +54,7 @@ describe('first-run progress save ownership', () => {
             signedIn: false,
             adminName: '',
             adminEmail: '',
+            adminSecurity: 'passkey',
             layout: 'keep',
             model: 'balanced',
             modelChosen: false,

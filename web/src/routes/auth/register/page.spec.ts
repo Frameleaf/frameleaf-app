@@ -54,6 +54,8 @@ describe('new server setup (FL-176)', () => {
     await fireEvent.input(screen.getByLabelText(en.frameleaf_auth_confirm_password), {
       target: { value: 'Correct-Horse-9' },
     });
+    // FL-2381: choose "Not now" so Continue creates the admin and advances straight to Frameleaf account.
+    await fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${en.frameleaf_setup_security_later}`) }));
     await fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
 
     await waitFor(() =>

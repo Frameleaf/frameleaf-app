@@ -269,6 +269,26 @@
     border-radius: 14px;
     background: none;
   }
+  /* FL-2381: keep the second sign-in step flat with hairline dividers instead of nested cards. */
+  .frs-security .frs-radio {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    outline: none;
+  }
+  .frs-security .frs-radio:not(:first-child) {
+    border-top: 1px solid var(--fl-border);
+  }
+  .frs-security .frs-radio:hover,
+  .frs-security .frs-radio.checked {
+    background: none;
+    outline: none;
+  }
+  .frs-security .frs-radio:has(input:focus-visible) {
+    outline: var(--fl-focus-ring);
+    outline-offset: var(--fl-focus-offset);
+    border-radius: var(--fl-radius-xs);
+  }
   :is(.frs-choice, .frs-radio) {
     outline: 2px solid transparent;
     outline-offset: -2px;
@@ -276,7 +296,7 @@
   .frs-choice {
     padding: var(--fl-space-5);
   }
-  :is(.frs-choice, .frs-radio):not(.disabled):hover {
+  :is(.frs-choice, .frs-radio):not(.disabled, [data-disabled]):hover {
     background: var(--fl-raised);
   }
   :is(.frs-choice, .frs-radio).checked {

@@ -739,6 +739,34 @@ describe('Frameleaf Desktop step (FL-2378)', () => {
       );
     }
   });
+
+  it('saves adminSecurity (passkey, authenticator, later) without ever storing codes or secrets (FL-2381)', () => {
+    expect(createSetup('new', true).choices.adminSecurity).toBe('passkey');
+    expect(createSetup('new', false).choices.adminSecurity).toBe('authenticator');
+
+    for (const mode of ['passkey', 'authenticator', 'later'] as const) {
+      const state = { ...createSetup('new'), choices: { ...createSetup('new').choices, adminSecurity: mode } };
+      const progress = toProgress(state);
+      expect(progress.choices).toMatchObject({ adminSecurity: mode });
+      expect(Object.keys(progress.choices)).not.toContain('code');
+      expect(Object.keys(progress.choices)).not.toContain('secret');
+      expect(Object.keys(progress.choices)).not.toContain('recoveryCodes');
+      expect(parseSetup({ ...progress, flow: 'new' }, 'new')?.choices.adminSecurity).toBe(mode);
+    }
+
+    // unknown value falls back to default
+    const invalid = {
+      version: 1,
+      flow: 'new',
+      step: 'account',
+      reached: 1,
+      choices: { adminSecurity: 'sms', code: '123456', secret: 'JBSWY3DPEHPK3PXP' },
+    };
+    const parsed = parseSetup(invalid, 'new');
+    expect(parsed?.choices.adminSecurity).toBe('passkey');
+    expect('code' in (parsed?.choices ?? {})).toBe(false);
+    expect('secret' in (parsed?.choices ?? {})).toBe(false);
+  });
 });
 
 describe('Your household step (FL-2382)', () => {

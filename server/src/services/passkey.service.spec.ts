@@ -216,6 +216,83 @@ describe(PasskeyService.name, () => {
         hasPasskeys: false,
       });
     });
+
+    it('works on the active free home HTTPS address (FL-2371 / FL-2381) even before linking to Cloud', async () => {
+      const homeState = {
+        status: 'off',
+        updatedAt: new Date().toISOString(),
+        localHttps: {
+          status: 'ready',
+          reason: null,
+          suffix: 'u225vlzhsdlhwh4l.frameleaf.net',
+          port: 8443,
+          certificateExpiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+          addresses: ['192.168.1.10'],
+        },
+      };
+      mocks.systemMetadata.get.mockImplementation((key) => {
+        if (key === SystemMetadataKey.SystemConfig) {
+          return Promise.resolve({
+            server: { externalDomain: '' },
+            frameleafCloud: { localHttps: { enabled: true } },
+          } as never);
+        }
+        if (key === SystemMetadataKey.FrameleafRemoteAccess) {
+          return Promise.resolve(homeState as never);
+        }
+        return Promise.resolve(null);
+      });
+      clearConfigCache();
+
+      const homeOrigin = 'https://192-168-1-10.u225vlzhsdlhwh4l.frameleaf.net:8443';
+      await expect(sut.getLoginOptions(headers(homeOrigin), details)).resolves.toMatchObject({
+        passkeysAvailable: true,
+        options: { rpId: '192-168-1-10.u225vlzhsdlhwh4l.frameleaf.net', userVerification: 'required' },
+      });
+      await expect(
+        sut.getRegistrationOptions(auth, { password: 'password' }, headers(homeOrigin), details),
+      ).resolves.toMatchObject({
+        passkeysAvailable: true,
+        options: { rp: { id: '192-168-1-10.u225vlzhsdlhwh4l.frameleaf.net' } },
+      });
+      // an address not in the home listener's list is still refused
+      await expect(
+        sut.getLoginOptions(headers('https://192-168-1-99.u225vlzhsdlhwh4l.frameleaf.net:8443'), details),
+      ).resolves.toMatchObject({ passkeysAvailable: false, reason: 'address' });
+    });
+
+    it('refuses the home HTTPS address when localHttps is disabled or not ready', async () => {
+      const homeOrigin = 'https://192-168-1-10.u225vlzhsdlhwh4l.frameleaf.net:8443';
+      mocks.systemMetadata.get.mockImplementation((key) => {
+        if (key === SystemMetadataKey.SystemConfig) {
+          return Promise.resolve({
+            server: { externalDomain: '' },
+            frameleafCloud: { localHttps: { enabled: false } },
+          } as never);
+        }
+        if (key === SystemMetadataKey.FrameleafRemoteAccess) {
+          return Promise.resolve({
+            status: 'off',
+            updatedAt: new Date().toISOString(),
+            localHttps: {
+              status: 'ready',
+              reason: null,
+              suffix: 'u225vlzhsdlhwh4l.frameleaf.net',
+              port: 8443,
+              certificateExpiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+              addresses: ['192.168.1.10'],
+            },
+          } as never);
+        }
+        return Promise.resolve(null);
+      });
+      clearConfigCache();
+
+      await expect(sut.getLoginOptions(headers(homeOrigin), details)).resolves.toMatchObject({
+        passkeysAvailable: false,
+        reason: 'address',
+      });
+    });
   });
 
   describe('secure transport (FL-836 review)', () => {
