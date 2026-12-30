@@ -701,7 +701,7 @@ describe('Create (FL-1080)', () => {
       const crashed = {
         ...claimed({
           ...confirmed(),
-          phase: 'finished',
+          phase: CloudMlJobPhase.Finished,
           create: {
             items: [
               {
