@@ -22,6 +22,15 @@ const report = {
       ],
     },
     {
+      target: 'aaf',
+      fileName: 'Lake day.aaf',
+      staysBehind: [
+        { code: 'titles', clips: ['Lake day'] },
+        { code: 'effects', clips: ['Kayak'] },
+        { code: 'picture-moves', clips: ['Kayak'] },
+      ],
+    },
+    {
       target: 'edl',
       fileName: 'Lake day.edl',
       staysBehind: [
@@ -50,17 +59,31 @@ describe('Studio send to another editor dialog', () => {
     await waitFor(() => expect(screen.getByText('Kayak')).toBeInTheDocument());
   };
 
-  it('offers the four editors, Premiere Pro first, with what its file leaves behind', async () => {
+  it('offers the five editors, Premiere Pro first, with what its file leaves behind', async () => {
     await open();
 
     expect(sdkMock.getStudioSendBack).toHaveBeenCalledWith({ id: projectId });
     expect(screen.getByRole('radio', { name: /Premiere Pro/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /DaVinci Resolve/ })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Final Cut Pro XML/ })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Media Composer, Pro Tools/ })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /frameleaf_studio_send_back_any_editor/ })).toBeInTheDocument();
     expect(screen.getByText('frameleaf_studio_send_back_effects')).toBeInTheDocument();
-    // No row for Media Composer: there is no AAF writer yet.
-    expect(screen.queryByText(/AAF/)).toBeNull();
+  });
+
+  it('downloads AAF for Media Composer and Pro Tools and lists titles and picture moves that stay behind', async () => {
+    await open();
+    await fireEvent.click(screen.getByRole('radio', { name: /Media Composer, Pro Tools/ }));
+    expect(screen.getByText('frameleaf_studio_send_back_titles')).toBeInTheDocument();
+    expect(screen.getByText('frameleaf_studio_send_back_picture_moves')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: /frameleaf_studio_send_back_download/ }));
+
+    await waitFor(() => expect(utils.downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'Lake day.aaf'));
+    expect(sdkMock.downloadStudioSendBack).toHaveBeenCalledWith({
+      id: projectId,
+      studioSendBackFileDto: { target: 'aaf' },
+    });
+    expect(screen.getByText('frameleaf_studio_send_back_how_aaf')).toBeInTheDocument();
   });
 
   it('downloads the file for the chosen editor and says how to open it', async () => {

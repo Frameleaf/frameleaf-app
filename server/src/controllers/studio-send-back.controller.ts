@@ -38,7 +38,7 @@ export class StudioSendBackController {
   @Endpoint({
     summary: 'Download a Studio project for another editor',
     description:
-      'Owner only. Writes the saved project as Final Cut Pro 7 XML (Premiere Pro), OpenTimelineIO (DaVinci Resolve), Final Cut Pro XML or an edit decision list. Files are named by their file name; the other editor finds them on its own disk. The project is not changed.',
+      'Owner only. Writes the saved project as Final Cut Pro 7 XML (Premiere Pro), OpenTimelineIO (DaVinci Resolve), Final Cut Pro XML, AAF (Media Composer, Pro Tools) or an edit decision list. Files are named by their file name; the other editor finds them on its own disk. The project is not changed.',
     history: new HistoryBuilder().added('v3.5.0').beta('v3.5.0'),
   })
   async downloadStudioSendBack(

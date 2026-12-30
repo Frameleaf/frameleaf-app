@@ -12,6 +12,7 @@ import {
 } from 'src/services/studio-send-back.service.js';
 import { InterchangeMedia, mapInterchangeTimeline } from 'src/utils/studio-interchange/map.js';
 import { Timeline } from 'src/utils/studio-interchange/model.js';
+import { readAaf } from 'src/utils/studio-interchange/readers/aaf.js';
 import { readEdl } from 'src/utils/studio-interchange/readers/edl.js';
 import { readFcp7Xml } from 'src/utils/studio-interchange/readers/fcp7.js';
 import { readFcpxml } from 'src/utils/studio-interchange/readers/fcpxml.js';
@@ -89,13 +90,14 @@ const setup = (options: { withhold?: string[]; locked?: string[]; hidden?: strin
   return { sut, projects, repository, originals, all, added, zip };
 };
 
-const text = async (stream: Readable) => {
+const bytesOf = async (stream: Readable) => {
   const chunks: Buffer[] = [];
   for await (const chunk of stream) {
     chunks.push(chunk as Buffer);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
 };
+const text = async (stream: Readable) => (await bytesOf(stream)).toString('utf8');
 
 const mediaNames = (timeline: Timeline) =>
   timeline.tracks
@@ -117,6 +119,7 @@ describe(StudioSendBackService.name, () => {
       ['premiere', 'Lake day one.xml'],
       ['resolve', 'Lake day one.otio'],
       ['finalcut', 'Lake day one.fcpxml'],
+      ['aaf', 'Lake day one.aaf'],
       ['edl', 'Lake day one.edl'],
     ]);
     const edl = report.targets.find((item) => item.target === 'edl')!;
@@ -125,16 +128,17 @@ describe(StudioSendBackService.name, () => {
   });
 
   it.each([
-    ['premiere', (written: string) => readFcp7Xml(written)],
-    ['resolve', (written: string) => readOtio(written)],
-    ['finalcut', (written: string) => readFcpxml(written)],
-    ['edl', (written: string) => readEdl(written, { rate: { num: 25, den: 1 } })],
+    ['premiere', (written: Buffer) => readFcp7Xml(written.toString('utf8'))],
+    ['resolve', (written: Buffer) => readOtio(written.toString('utf8'))],
+    ['finalcut', (written: Buffer) => readFcpxml(written.toString('utf8'))],
+    ['aaf', (written: Buffer) => readAaf(written)],
+    ['edl', (written: Buffer) => readEdl(written.toString('utf8'), { rate: { num: 25, den: 1 } })],
   ] as const)('writes the %s file, which reads back with the project’s files by name', async (target, read) => {
     const { sut, originals } = setup();
     const file = await sut.file(authStub.user1, projectId, target);
-    const written = await text(file.stream);
+    const written = await bytesOf(file.stream);
 
-    expect(file.length).toBe(Buffer.byteLength(written));
+    expect(file.length).toBe(written.length);
     expect(file.disposition).toContain("filename*=UTF-8''Lake%20day%20one.");
     const names = mediaNames(read(written).timelines[0]);
     expect(names.length).toBeGreaterThan(0);
@@ -162,9 +166,10 @@ describe(StudioSendBackService.name, () => {
       // Its bytes are never asked for either.
       expect(repository.getOriginals.mock.calls[0][1]).toHaveLength(report.media.files);
 
-      for (const target of ['premiere', 'resolve', 'finalcut', 'edl'] as const) {
-        const written = await text((await sut.file(authStub.user1, projectId, target)).stream);
-        expect(written).not.toContain('Kayak');
+      for (const target of ['premiere', 'resolve', 'finalcut', 'aaf', 'edl'] as const) {
+        const raw = await bytesOf((await sut.file(authStub.user1, projectId, target)).stream);
+        expect(raw.toString('utf8')).not.toContain('Kayak');
+        expect(raw.toString('utf16le')).not.toContain('Kayak');
       }
       await sut.archive(authStub.user1, projectId);
       expect(added.map((entry) => entry.name).join('\n')).not.toContain('Kayak');

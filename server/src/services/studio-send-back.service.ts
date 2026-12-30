@@ -18,6 +18,7 @@ const TARGET_FORMATS: Record<StudioSendBackTarget, SendBackFormat> = {
   premiere: 'fcp7',
   resolve: 'otio',
   finalcut: 'fcpxml',
+  aaf: 'aaf',
   edl: 'edl',
 };
 
@@ -200,10 +201,11 @@ export class StudioSendBackService {
   async file(auth: AuthDto, id: string, target: StudioSendBackTarget): Promise<ReadStreamResponse> {
     const { name, graph, originals } = await this.read(auth, id);
     const { extension, mediaType, write } = SEND_BACK_FILES[TARGET_FORMATS[target]];
-    const bytes = Buffer.from(write(this.timeline(name, graph, originals)), 'utf8');
+    const out = write(this.timeline(name, graph, originals));
+    const bytes = Buffer.isBuffer(out) ? out : Buffer.from(out, 'utf8');
     return {
       stream: Readable.from([bytes]),
-      type: `${mediaType}; charset=utf-8`,
+      type: Buffer.isBuffer(out) ? mediaType : `${mediaType}; charset=utf-8`,
       length: bytes.length,
       disposition: attachment(`${studioSendBackStem(name)}.${extension}`),
     };

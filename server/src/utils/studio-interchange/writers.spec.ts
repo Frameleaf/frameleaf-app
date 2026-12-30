@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { InterchangeMedia, mapInterchangeTimeline } from 'src/utils/studio-interchange/map.js';
 import { Clip, Stack, Timeline, Track, seconds } from 'src/utils/studio-interchange/model.js';
+import { readAaf } from 'src/utils/studio-interchange/readers/aaf.js';
 import { readEdl } from 'src/utils/studio-interchange/readers/edl.js';
 import { readFcp7Xml } from 'src/utils/studio-interchange/readers/fcp7.js';
 import { readFcpxml } from 'src/utils/studio-interchange/readers/fcpxml.js';
@@ -38,11 +39,12 @@ const layout = (timeline: Timeline, kind?: Track['kind']) =>
     })
     .filter((track) => track.length > 0);
 
-const readBack: Record<SendBackFormat, (text: string) => Timeline> = {
-  otio: (text) => readOtio(text).timelines[0],
-  fcpxml: (text) => readFcpxml(text).timelines[0],
-  fcp7: (text) => readFcp7Xml(text).timelines[0],
-  edl: (text) => readEdl(text, { rate: { num: 25, den: 1 } }).timelines[0],
+const readBack: Record<SendBackFormat, (data: string | Buffer) => Timeline> = {
+  otio: (data) => readOtio(data as string).timelines[0],
+  fcpxml: (data) => readFcpxml(data as string).timelines[0],
+  fcp7: (data) => readFcp7Xml(data as string).timelines[0],
+  aaf: (data) => readAaf(data as Buffer).timelines[0],
+  edl: (data) => readEdl(data as string, { rate: { num: 25, den: 1 } }).timelines[0],
 };
 
 describe('writers', () => {
@@ -60,7 +62,7 @@ describe('writers', () => {
     expect(written).not.toContain('Clip%20#2');
   });
 
-  it.each(['otio', 'fcpxml', 'fcp7'] as const)(
+  it.each(['otio', 'fcpxml', 'fcp7', 'aaf'] as const)(
     'writes %s that reads back to the same clips in the same places',
     (format) => {
       const written = SEND_BACK_FILES[format].write(lake);
@@ -71,6 +73,47 @@ describe('writers', () => {
       expect(back.tracks.some((track) => track.children.some((child) => child.type === 'transition'))).toBe(true);
     },
   );
+
+  it('writes an AAF that preserves speed, audio gain, fades, markers and #/? in file names', () => {
+    const timeline = project([
+      {
+        kind: 'video',
+        name: 'V1',
+        children: [clip({ speed: 2 }, 10, 'Clip #2?.mov')],
+      },
+      {
+        kind: 'audio',
+        name: 'A1',
+        children: [
+          {
+            type: 'clip',
+            name: 'Campfire',
+            sourceRange: range(2, 6),
+            mediaReference: { kind: 'external', key: 'Campfire.wav', name: 'Campfire.wav', facts: { kind: 'audio' } },
+            frameleaf: { volumeDb: -6, fadeInSeconds: 0.4, fadeOutSeconds: 0.8 },
+          },
+        ],
+      },
+    ]);
+    timeline.markers = [{ name: 'Chapter 1', markedRange: range(3, 0) }];
+
+    const bytes = SEND_BACK_FILES.aaf.write(timeline) as Buffer;
+    expect(Buffer.isBuffer(bytes)).toBe(true);
+    const parsed = readAaf(bytes);
+    expect(parsed.source).toBe('aaf');
+    expect(parsed.sourceVersion).toContain('Frameleaf Studio');
+    const [back] = parsed.timelines;
+    const videoClip = firstChild(back, 'video');
+    expect(videoClip.mediaReference).toMatchObject({ kind: 'external', name: 'Clip #2?.mov' });
+    expect(videoClip.frameleaf?.speed).toBe(2);
+    expect(seconds(videoClip.sourceRange.startTime)).toBeCloseTo(10);
+    const audioClip = firstChild(back, 'audio');
+    expect(audioClip.frameleaf?.volumeDb).toBeCloseTo(-6, 1);
+    expect(audioClip.frameleaf?.fadeInSeconds).toBeCloseTo(0.4, 2);
+    expect(audioClip.frameleaf?.fadeOutSeconds).toBeCloseTo(0.8, 2);
+    expect(back.markers).toHaveLength(1);
+    expect(back.markers?.[0].name).toBe('Chapter 1');
+  });
 
   it('writes an EDL of the first picture track and the sound, which reads back', () => {
     const back = readBack.edl(SEND_BACK_FILES.edl.write(lake));
@@ -116,7 +159,7 @@ describe('writers', () => {
   const firstChild = (timeline: Timeline, kind: Track['kind'] = 'video') =>
     timeline.tracks.find((track) => track.kind === kind)!.children.at(0) as unknown as Child;
 
-  it.each(['otio', 'fcpxml', 'fcp7'] as const)('plays the same part of a retimed or reversed clip in %s', (format) => {
+  it.each(['otio', 'fcpxml', 'fcp7', 'aaf'] as const)('plays the same part of a retimed or reversed clip in %s', (format) => {
     for (const speed of [2, 0.5, -1, -2]) {
       const back = firstChild(
         readBack[format](
@@ -193,6 +236,13 @@ describe('writers', () => {
       ]),
     );
     expect(sendBackReport(lake, 'otio').map((note) => note.code)).toEqual(['effects', 'picture-moves']);
+    expect(sendBackReport(lake, 'aaf')).toEqual(
+      expect.arrayContaining([
+        { code: 'titles', clips: ['Lake day'] },
+        { code: 'effects', clips: ['Lake morning', 'Kayak'] },
+        { code: 'nests', clips: ['Ridge pan'] },
+      ]),
+    );
   });
 });
 
