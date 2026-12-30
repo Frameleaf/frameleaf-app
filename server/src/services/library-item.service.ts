@@ -104,7 +104,10 @@ export class LibraryItemService {
     ]);
     await markHiddenByRules(
       auth,
-      [...items.values()].flatMap((item) => (item.kind === 'asset' ? [item.asset] : [])),
+      items
+        .values()
+        .flatMap((item) => (item.kind === 'asset' ? [item.asset] : []))
+        .toArray(),
       (ids, options) => this.assets.getHiddenContentAssetIds(ids, options),
     );
     if (page.some(({ id, kind }) => !items.has(`${kind}:${id}`)))
