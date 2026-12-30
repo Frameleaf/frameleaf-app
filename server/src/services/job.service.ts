@@ -511,7 +511,11 @@ export class JobService extends BaseService {
 
       case JobName.StorageTemplateMigrationSingle: {
         if (job.data.source === 'upload' || job.data.source === 'copy') {
-          await this.jobRepository.queue({ name: JobName.AssetGenerateThumbnails, data: job.data });
+          if (await this.assetRepository.getForOnDemandThumbnail(job.data.id)) {
+            await this.handleThumbnailsGenerated(job.data, JobStatus.Skipped);
+          } else {
+            await this.jobRepository.queue({ name: JobName.AssetGenerateThumbnails, data: job.data });
+          }
         }
         break;
       }
@@ -604,6 +608,11 @@ export class JobService extends BaseService {
     const eventName = hydrated.libraryScope === LibraryScope.Design ? 'LibraryAssetUpdateV1' : 'on_asset_update';
     const enriched = await this.withNamedPlace(await this.withLandmarks(mapAssetForOwner(hydrated)), hydrated.ownerId);
     this.sendOwnAssetEvent(audience, eventName, hydrated.id, enriched);
+  }
+
+  @OnEvent({ name: 'OnDemandAssetReady' })
+  async onOnDemandAssetReady(data: ArgOf<'OnDemandAssetReady'>): Promise<void> {
+    await this.handleThumbnailsGenerated(data, JobStatus.Skipped);
   }
 
   private async handleThumbnailsGenerated(

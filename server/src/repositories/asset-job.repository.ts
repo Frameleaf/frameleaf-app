@@ -15,6 +15,7 @@ import {
   AssetVisibility,
   JobName,
   LibraryScope,
+  LibraryThumbnailMode,
   PetObservationState,
   QueueName,
   UserMetadataKey,
@@ -83,7 +84,7 @@ import { HDR_RENDITION_RENDERER_VERSION } from 'src/utils/image-rendition.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { effectiveVisibility, getLockedOwnerId, isLocked, isNotLocked, notLockedOrOwnedBy } from 'src/utils/locked.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
-import { thumbnailsMadeAhead } from 'src/utils/thumbnail-mode.js';
+import { inOnDemandLibrary, thumbnailsMadeAhead } from 'src/utils/thumbnail-mode.js';
 
 type ProcessingFailureStep = ProcessingFailureActionDto['items'][number]['step'];
 
@@ -138,7 +139,6 @@ export class AssetJobRepository {
       queue: QueueName;
       fullsizeEnabled: boolean;
       videoPolicy: string;
-      previewsRead?: boolean;
       after?: string | null;
     },
   ) {
@@ -202,7 +202,7 @@ export class AssetJobRepository {
 
   private buildUnfinishedBaseSelection(
     name: ReconciledJob,
-    options: { fullsizeEnabled: boolean; videoPolicy: string; previewsRead?: boolean },
+    options: { fullsizeEnabled: boolean; videoPolicy: string },
   ) {
     switch (name) {
       case JobName.AssetExtractMetadata: {
@@ -213,7 +213,6 @@ export class AssetJobRepository {
           force: false,
           fullsizeEnabled: options.fullsizeEnabled,
           hdrBackfill: true,
-          previewsRead: options.previewsRead,
         });
       }
       case JobName.AssetEncodeVideo: {
@@ -519,12 +518,7 @@ export class AssetJobRepository {
     return this.selectionForThumbnailJob(options).stream();
   }
 
-  selectionForThumbnailJob(options: {
-    force: boolean | undefined;
-    fullsizeEnabled: boolean;
-    hdrBackfill?: boolean;
-    previewsRead?: boolean;
-  }) {
+  selectionForThumbnailJob(options: { force: boolean | undefined; fullsizeEnabled: boolean; hdrBackfill?: boolean }) {
     return this.db
       .selectFrom('asset')
       .select(['asset.id', 'asset.isEdited'])
@@ -538,7 +532,7 @@ export class AssetJobRepository {
           .where(rawSensorNotGivenUp)
           .where(pictureNotGivenUp)
           .where(sql<boolean>`NOT ${waitsForSourceThumbnails}`)
-          .where(thumbnailsMadeAhead(options.previewsRead))
+          .where(thumbnailsMadeAhead)
           .where(({ exists, selectFrom }) =>
             exists(selectFrom('asset_exif').select('assetId').whereRef('asset_exif.assetId', '=', 'asset.id')),
           )
@@ -694,13 +688,16 @@ export class AssetJobRepository {
       .where('asset.deletedAt', 'is', null)
       .innerJoin('asset_job_status as job_status', 'assetId', 'asset.id')
       .where((eb) =>
-        eb.exists((qb) =>
-          qb
-            .selectFrom('asset_file')
-            .whereRef('assetId', '=', 'asset.id')
-            .where('asset_file.type', '=', AssetFileType.Preview)
-            .$if(uneditedOnly, (q) => q.where('asset_file.isEdited', '=', sql.lit(false))),
-        ),
+        eb.or([
+          eb.exists((qb) =>
+            qb
+              .selectFrom('asset_file')
+              .whereRef('assetId', '=', 'asset.id')
+              .where('asset_file.type', '=', AssetFileType.Preview)
+              .$if(uneditedOnly, (q) => q.where('asset_file.isEdited', '=', sql.lit(false))),
+          ),
+          inOnDemandLibrary,
+        ]),
       );
   }
 
@@ -1570,9 +1567,10 @@ export class AssetJobRepository {
           SELECT 1 FROM public.asset_origin origin JOIN public.asset source ON source.id = origin."sourceAssetId"
           WHERE origin."assetId" = a.id AND source."deletedAt" IS NULL AND source.status = ${AssetStatus.Active}
         )
-        AND EXISTS (SELECT 1 FROM public.asset_file f WHERE f."assetId" = a.id AND f.type = ${AssetFileType.Preview})`.execute(
-      this.db,
-    );
+        AND (
+          EXISTS (SELECT 1 FROM public.asset_file f WHERE f."assetId" = a.id AND f.type = ${AssetFileType.Preview})
+          OR EXISTS (SELECT 1 FROM public.library l WHERE l.id = a."libraryId" AND l."thumbnailMode" = ${LibraryThumbnailMode.OnDemand})
+        )`.execute(this.db);
     const row = rows[0];
     return {
       search: [row.search, row.all],

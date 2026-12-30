@@ -264,6 +264,11 @@ export class StorageTemplateService extends BaseService {
     const { storageTemplate } = await this.getConfig({ withCache: true });
     if (!storageTemplate.enabled) {
       if (source === 'upload' || source === 'copy') {
+        // FL-2033: on-demand libraries skip queueing thumbnail jobs during import and proceed straight to follow-ups.
+        if (await this.assetRepository.getForOnDemandThumbnail(assetId)) {
+          await this.eventRepository.emit('OnDemandAssetReady', { id: assetId, source });
+          return;
+        }
         await this.jobRepository.queue({ name: JobName.AssetGenerateThumbnails, data: { source, id: assetId } });
       }
       return;

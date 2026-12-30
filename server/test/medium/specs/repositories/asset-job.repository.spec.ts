@@ -720,7 +720,7 @@ describe(AssetJobRepository.name, () => {
       return asset;
     }
 
-    it('defers on-demand library thumbnails until first view unless previews are needed by ML', async () => {
+    it('defers on-demand library thumbnails until first view while ML selections still include them (FL-980, FL-2033)', async () => {
       const { ctx, repo } = createJobHarness(await openIsolatedDatabase());
       const { user } = await ctx.newUser();
 
@@ -735,12 +735,11 @@ describe(AssetJobRepository.name, () => {
       );
       expect(catchupRows.map(({ id }) => id).toSorted()).toEqual([aheadAsset.id, uploadedAsset.id].toSorted());
 
-      const previewsReadRows = await repo
-        .selectionForThumbnailJob({ force: false, fullsizeEnabled: false, previewsRead: true })
-        .execute();
-      expect(previewsReadRows.map(({ id }) => id).toSorted()).toEqual(
-        [onDemandAsset.id, aheadAsset.id, uploadedAsset.id].toSorted(),
-      );
+      // FL-2033: ML selections include on-demand library assets even without a stored preview.
+      const clipRows = await repo.selectionForEncodeClip(false).execute();
+      expect(clipRows.map(({ id }) => id)).toEqual([onDemandAsset.id]);
+      const faceRows = await repo.selectionForDetectFacesJob(false).execute();
+      expect(faceRows.map(({ id }) => id)).toEqual([onDemandAsset.id]);
 
       await expect(repo.getForGenerateThumbnailJob(onDemandAsset.id)).resolves.toMatchObject({
         libraryThumbnailMode: LibraryThumbnailMode.OnDemand,

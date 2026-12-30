@@ -229,7 +229,6 @@ describe('MediaService', () => {
           force: false,
           fullsizeEnabled: false,
           hdrBackfill: true,
-          previewsRead: true,
         });
       } finally {
         vi.unstubAllEnvs();
@@ -247,7 +246,6 @@ describe('MediaService', () => {
           force,
           fullsizeEnabled: false,
           hdrBackfill: true,
-          previewsRead: true,
         });
         expect(mocks.job.queueSelection).toHaveBeenCalledWith(JobName.AssetGenerateThumbnails, query);
         expect(mocks.job.queueSelection).toHaveBeenCalledWith(JobName.AssetEditThumbnailGeneration, query);
@@ -1032,13 +1030,13 @@ describe('MediaService', () => {
         expect(mocks.media.generateImageThumbnails).not.toHaveBeenCalled();
       });
 
-      it('makes them while smart search or faces read the preview, which neither makes itself', async () => {
+      it('skips thumbnail generation during import even when smart search and faces are on (FL-2033)', async () => {
         // the default settings have both on
         const asset = AssetFactory.from().exif().build();
         mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(onDemand(asset));
 
-        expect(await sut.handleGenerateThumbnails({ id: asset.id, source: 'upload' })).toEqual(JobStatus.Success);
-        expect(mocks.media.generateImageThumbnails).toHaveBeenCalledOnce();
+        expect(await sut.handleGenerateThumbnails({ id: asset.id, source: 'upload' })).toEqual(JobStatus.Skipped);
+        expect(mocks.media.generateImageThumbnails).not.toHaveBeenCalled();
       });
     });
 

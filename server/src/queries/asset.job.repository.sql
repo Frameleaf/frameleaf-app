@@ -739,13 +739,24 @@ where
   "asset"."type" != 'OTHER'
   and "asset"."visibility" != $1
   and "asset"."deletedAt" is null
-  and exists (
-    select
-    from
-      "asset_file"
-    where
-      "assetId" = "asset"."id"
-      and "asset_file"."type" = $2
+  and (
+    exists (
+      select
+      from
+        "asset_file"
+      where
+        "assetId" = "asset"."id"
+        and "asset_file"."type" = $2
+    )
+    or exists (
+      select
+        1
+      from
+        library
+      where
+        library.id = asset."libraryId"
+        and library."thumbnailMode" = 'on-demand'
+    )
   )
   and not exists (
     select
@@ -1618,14 +1629,25 @@ where
   "asset"."type" != 'OTHER'
   and "asset"."visibility" != $1
   and "asset"."deletedAt" is null
-  and exists (
-    select
-    from
-      "asset_file"
-    where
-      "assetId" = "asset"."id"
-      and "asset_file"."type" = $2
-      and "asset_file"."isEdited" = false
+  and (
+    exists (
+      select
+      from
+        "asset_file"
+      where
+        "assetId" = "asset"."id"
+        and "asset_file"."type" = $2
+        and "asset_file"."isEdited" = false
+    )
+    or exists (
+      select
+        1
+      from
+        library
+      where
+        library.id = asset."libraryId"
+        and library."thumbnailMode" = 'on-demand'
+    )
   )
   and "asset"."libraryScope" in ($3, $4)
   and not exists (
@@ -1678,13 +1700,24 @@ where
   "asset"."type" != 'OTHER'
   and "asset"."visibility" != $1
   and "asset"."deletedAt" is null
-  and exists (
-    select
-    from
-      "asset_file"
-    where
-      "assetId" = "asset"."id"
-      and "asset_file"."type" = $2
+  and (
+    exists (
+      select
+      from
+        "asset_file"
+      where
+        "assetId" = "asset"."id"
+        and "asset_file"."type" = $2
+    )
+    or exists (
+      select
+        1
+      from
+        library
+      where
+        library.id = asset."libraryId"
+        and library."thumbnailMode" = 'on-demand'
+    )
   )
   and "asset"."visibility" in ('archive', 'timeline')
   and "asset"."type" in ('IMAGE', 'VIDEO')
@@ -1758,13 +1791,24 @@ where
   "asset"."type" != 'OTHER'
   and "asset"."visibility" != $1
   and "asset"."deletedAt" is null
-  and exists (
-    select
-    from
-      "asset_file"
-    where
-      "assetId" = "asset"."id"
-      and "asset_file"."type" = $2
+  and (
+    exists (
+      select
+      from
+        "asset_file"
+      where
+        "assetId" = "asset"."id"
+        and "asset_file"."type" = $2
+    )
+    or exists (
+      select
+        1
+      from
+        library
+      where
+        library.id = asset."libraryId"
+        and library."thumbnailMode" = 'on-demand'
+    )
   )
   and "asset"."type" = 'IMAGE'
   and "asset"."visibility" in ('archive', 'timeline')

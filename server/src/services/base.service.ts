@@ -102,6 +102,7 @@ import { VideoStreamRepository } from 'src/repositories/video-stream.repository.
 import { ViewRepository } from 'src/repositories/view-repository.js';
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { WorkflowRepository } from 'src/repositories/workflow.repository.js';
+import { type MlPreviewResult, withMlPreview } from 'src/services/base/ml-preview.helper.js';
 import {
   trackSharedLinkActivity,
   writeAccountActivityEvent,
@@ -796,6 +797,24 @@ export class BaseService {
       auth,
       kind,
       visitor,
+    );
+  }
+
+  protected withMlPreview<T>(
+    assetId: string,
+    storedPreviewPath: string | null | undefined,
+    fn: (previewPath: string, ephemeral: boolean) => Promise<T>,
+  ): Promise<MlPreviewResult<T>> {
+    return withMlPreview(
+      {
+        assetRepository: this.assetRepository,
+        mediaRepository: this.mediaRepository,
+        getConfig: (options) => this.getConfig(options),
+        logger: this.logger,
+      },
+      assetId,
+      storedPreviewPath,
+      fn,
     );
   }
 
