@@ -47,7 +47,20 @@ import { StudioProjectImportService, studioImportStagePath } from 'src/services/
 import { ZipByteSource, ZipEntry, digestZipEntry } from 'src/utils/studio-bundle.js';
 import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
 import { studioBundledFontFamilies } from 'src/utils/studio-fonts.js';
-import { InterchangeLoss, InterchangeMedia, mapInterchangeTimeline } from 'src/utils/studio-interchange/map.js';
+import {
+  InterchangeLoss,
+  InterchangeMedia,
+  InterchangeStandInCandidate,
+  InterchangeStandInPlacement,
+  applyStandInsToGraph,
+  mapInterchangeTimeline,
+} from 'src/utils/studio-interchange/map.js';
+import {
+  MAX_STAND_INS,
+  MatchCheckResult,
+  compareTimelineWithMovie,
+  extractStandInClip,
+} from 'src/utils/studio-interchange/match-check.js';
 import {
   InterchangeCandidate,
   InterchangeMatch,
@@ -103,8 +116,8 @@ const VIDEO_EXTENSIONS = new Set([
   '.mpg',
   '.mpeg',
 ]);
-/** Progress through a job: reading, finding media, building, checking. */
-const PROGRESS = { reading: 0, media: 30, building: 60, checking: 90 } as const;
+/** Progress through a job: reading, finding media, building, checking, comparing. */
+const PROGRESS = { reading: 0, media: 30, building: 60, checking: 90, comparing: 95 } as const;
 /** Codes that depend on the media the person picks; the check leaves them to the media list. */
 const MEDIA_CODES = new Set(['media-missing', 'media-shorter']);
 
@@ -133,6 +146,9 @@ export const studioEditorImportStep = (
 ): StudioEditorImportDto['step'] => {
   if (status === MediaOperationStatus.Completed) {
     return 'done';
+  }
+  if (progress >= PROGRESS.comparing) {
+    return 'comparing';
   }
   if (progress >= PROGRESS.checking) {
     return 'checking';
@@ -941,10 +957,35 @@ export class StudioEditorImportService {
       }
 
       await step(PROGRESS.building);
-      const { graph, losses } = mapInterchangeTimeline(
+      const mapped = mapInterchangeTimeline(
         timeline,
         this.mapOptions(project, `editor-import:${operation.id}`, (reference) => facts.get(reference.key) ?? null),
       );
+      let graph = mapped.graph;
+      let losses = mapped.losses;
+
+      // FL-1565: if the person gave a movie of the original, cut out stand-in stretches for
+      // closed-engine clips (After Effects, Fusion, Motion templates, plug-ins) before saving.
+      const movieUpload = snapshot.movieUploadId
+        ? await this.getImportUpload(auth.user.id, snapshot.movieUploadId, 'movie').catch(() => null)
+        : null;
+      const standInPlacements: InterchangeStandInPlacement[] = [];
+      if (movieUpload && mapped.standInCandidates.length > 0) {
+        const placements = await this.keepingClaim(
+          () => step(PROGRESS.building),
+          () => this.createStandIns(auth, movieUpload.path, mapped.standInCandidates),
+        );
+        for (const placement of placements) {
+          standInPlacements.push(placement);
+          added.push(placement.assetId);
+        }
+        if (standInPlacements.length > 0) {
+          const applied = applyStandInsToGraph(graph, losses, standInPlacements, `editor-import:${operation.id}`);
+          graph = applied.graph;
+          losses = applied.losses;
+        }
+      }
+
       const envelope = {
         schemaVersion: STUDIO_ENVELOPE_SCHEMA_VERSION,
         engine: STUDIO_ENGINE,
@@ -986,6 +1027,55 @@ export class StudioEditorImportService {
         });
       }
       const fps = graph.metadata.fps;
+      let matchCheck: MatchCheckResult | null = null;
+      if (movieUpload) {
+        await step(PROGRESS.comparing);
+        matchCheck = await this.keepingClaim(
+          () => step(PROGRESS.comparing),
+          async () => {
+            const mediaIds = [
+              ...new Set(
+                graph.timeline.items
+                  .map((item) => (typeof item.mediaId === 'string' ? item.mediaId : null))
+                  .filter((id): id is string => Boolean(id)),
+              ),
+            ];
+            const originals = await this.repository.getOriginals(auth.user.id, mediaIds).catch(() => new Map());
+            const assetPaths = new Map<string, string>();
+            for (const [assetId, info] of originals) {
+              assetPaths.set(assetId, info.path);
+            }
+            return compareTimelineWithMovie({
+              movieName: movieUpload.originalFileName,
+              moviePath: movieUpload.path,
+              fps,
+              items: graph.timeline.items,
+              losses,
+              standIns: standInPlacements.map(({ candidate }) => ({
+                clip: candidate.clip,
+                atSeconds: candidate.atSeconds,
+                what: candidate.what,
+              })),
+              standInAssetIds: new Set(standInPlacements.map((p) => p.assetId)),
+              assetPaths,
+            });
+          },
+        ).catch((error: unknown) => {
+          this.logger.warn(`Editor import ${operation.id}: match check failed: ${error}`);
+          return {
+            movieName: movieUpload.originalFileName,
+            clips: 0,
+            close: 0,
+            low: [],
+            standIns: standInPlacements.map(({ candidate }) => ({
+              clip: candidate.clip,
+              atSeconds: candidate.atSeconds,
+              what: candidate.what,
+            })),
+            unavailable: true,
+          };
+        });
+      }
       const build: StudioEditorImportBuild = {
         projectId: saved.id,
         name,
@@ -995,6 +1085,7 @@ export class StudioEditorImportService {
         notes: notesOf(losses, fps),
         notices: project.notices ?? [],
         media: counts,
+        ...(matchCheck && { matchCheck }),
       };
       return StudioEditorImportBuildSchema.parse(build) as unknown as Record<string, unknown>;
     });
@@ -1071,6 +1162,78 @@ export class StudioEditorImportService {
     } catch {
       return fallback;
     }
+  }
+
+  /**
+   * FL-1565: cut out the matching stretch of the uploaded movie for each closed-engine clip and
+   * upload it to the owner's library as a stand-in asset, respecting storage quota.
+   */
+  private async createStandIns(
+    auth: AuthDto,
+    moviePath: string,
+    candidates: readonly InterchangeStandInCandidate[],
+  ): Promise<InterchangeStandInPlacement[]> {
+    const placements: InterchangeStandInPlacement[] = [];
+    for (const candidate of candidates.slice(0, MAX_STAND_INS)) {
+      const safeName = candidate.clip.replace(/[^\w.-]+/g, '_').slice(0, 80) || 'stand-in';
+      const fileName = `${safeName} (stand-in).mp4`;
+      const destination = StorageCore.getNestedPath(StorageFolder.Upload, auth.user.id, `${randomUUID()}.mp4`);
+      this.storage.mkdirSync(StorageCore.getNestedFolder(StorageFolder.Upload, auth.user.id, destination));
+      try {
+        const dimensions = await extractStandInClip(
+          moviePath,
+          candidate.atSeconds,
+          candidate.durationSeconds,
+          destination,
+        );
+        if (!dimensions) {
+          await this.storage.unlink(destination).catch(() => {});
+          continue;
+        }
+        const stats = await this.storage.stat(destination);
+        const { quotaSizeInBytes, quotaUsageInBytes } = auth.user;
+        if (
+          quotaSizeInBytes !== null &&
+          quotaSizeInBytes !== undefined &&
+          quotaUsageInBytes + stats.size > quotaSizeInBytes
+        ) {
+          await this.storage.unlink(destination).catch(() => {});
+          continue;
+        }
+        const sha256 = createHash('sha256');
+        const sha1 = createHash('sha1');
+        for await (const chunk of createReadStream(destination)) {
+          sha256.update(chunk as Buffer);
+          sha1.update(chunk as Buffer);
+        }
+        const now = new Date();
+        const response = await this.assetMedia.uploadAsset(
+          auth,
+          { filename: fileName, fileCreatedAt: now, fileModifiedAt: now },
+          {
+            uuid: randomUUID(),
+            checksum: sha256.digest(),
+            legacyChecksum: sha1.digest(),
+            originalPath: destination,
+            originalName: fileName,
+            size: stats.size,
+          },
+        );
+        if (response.status === AssetMediaStatus.CREATED) {
+          auth.user.quotaUsageInBytes += stats.size;
+        }
+        placements.push({
+          candidate,
+          assetId: response.id,
+          width: dimensions.width,
+          height: dimensions.height,
+        });
+      } catch (error) {
+        await this.storage.unlink(destination).catch(() => {});
+        this.logger.warn(`Editor import: stand-in for ${candidate.clip} could not be created: ${error}`);
+      }
+    }
+    return placements;
   }
 
   /** Media carried inside the archive, added to the library the way a Takeout import adds a photo. */

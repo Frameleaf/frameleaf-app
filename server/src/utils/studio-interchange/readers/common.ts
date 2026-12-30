@@ -74,6 +74,39 @@ export const kindFromName = (name: string): 'video' | 'audio' | 'image' | undefi
   return AUDIO_EXTENSIONS.has(extension) ? 'audio' : undefined;
 };
 
+const AFTER_EFFECTS_RE = /\.aepx?(?:$|[?#])|after\s*effects|dynamic\s*link/i;
+const FUSION_RE = /\bfusion\b/i;
+const MOTION_TEMPLATE_RE = /\.(?:motn|moti|moef|motr|mogrt)(?:$|[?#])|motion\s*template|essential\s*graphics/i;
+
+/**
+ * FL-1565: identify clips computed by a closed engine (After Effects or Fusion compositions,
+ * Motion templates, third-party plug-ins) so a movie of the original can stand in for them.
+ */
+export const detectClosedEngine = (info: {
+  name?: string;
+  key?: string;
+  generator?: string;
+  effects?: readonly { name: string; fromPlugin?: boolean }[];
+}): string | undefined => {
+  const fields = [info.key, info.name, info.generator, ...(info.effects ?? []).map((effect) => effect.name)].filter(
+    (value): value is string => Boolean(value),
+  );
+  if (fields.some((value) => AFTER_EFFECTS_RE.test(value))) {
+    return 'After Effects composition';
+  }
+  if (fields.some((value) => FUSION_RE.test(value))) {
+    return 'Fusion composition';
+  }
+  if (fields.some((value) => MOTION_TEMPLATE_RE.test(value))) {
+    return 'Motion template';
+  }
+  const plugin = (info.effects ?? []).find((effect) => effect.fromPlugin);
+  if (plugin) {
+    return /plug-?in/i.test(plugin.name) ? plugin.name : `${plugin.name} plug-in`;
+  }
+  return undefined;
+};
+
 /** A version the readers were checked against, or a notice that it was not. */
 export const versionNotice = (
   format: string,

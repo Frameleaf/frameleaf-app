@@ -81,7 +81,13 @@ export const chooseEditorImportFiles = (files: readonly File[]): EditorImportCho
 };
 
 /** Notes Studio cannot carry at all; everything else came over differently. */
-const CANT_CODES = new Set(['media-missing', 'effect-dropped', 'generator-dropped', 'transition-dropped']);
+const CANT_CODES = new Set([
+  'media-missing',
+  'effect-dropped',
+  'generator-dropped',
+  'transition-dropped',
+  'closed-engine',
+]);
 const NOTE_CODES = new Set([
   'frame-rate',
   'media-missing',
@@ -96,6 +102,8 @@ const NOTE_CODES = new Set([
   'font-missing',
   'effect-dropped',
   'generator-dropped',
+  'closed-engine',
+  'stand-in',
   'marker-range',
   'grade-approximated',
 ]);
@@ -285,6 +293,33 @@ export const sumEditorImportMedia = (
     sum.placeholders += media.placeholders;
   }
   return sum;
+};
+
+/** Aggregate match check results across built timelines (FL-1565). */
+export const sumEditorImportMatchCheck = (
+  builds: readonly {
+    matchCheck?: {
+      movieName: string;
+      clips: number;
+      close: number;
+      low: readonly { clip: string; atSeconds: number; score: number; reasonCode?: string | null }[];
+      standIns: readonly { clip: string; atSeconds: number; what: string }[];
+      unavailable?: boolean;
+    } | null;
+  }[],
+) => {
+  const checks = builds.flatMap((build) => (build.matchCheck ? [build.matchCheck] : []));
+  if (checks.length === 0) {
+    return null;
+  }
+  return {
+    movieName: checks[0].movieName,
+    clips: checks.reduce((sum, item) => sum + item.clips, 0),
+    close: checks.reduce((sum, item) => sum + item.close, 0),
+    low: checks.flatMap((item) => item.low),
+    standIns: checks.flatMap((item) => item.standIns),
+    unavailable: checks.every((item) => item.unavailable),
+  };
 };
 
 /** A timeline time as the editor shows it: m:ss, or h:mm:ss past an hour. */

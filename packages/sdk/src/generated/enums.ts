@@ -6280,12 +6280,13 @@ export enum StudioEditorImportStage {
   Build = "build",
 }
 
-/** What the job is doing: reading the file, finding media, building the project, checking it */
+/** What the job is doing: reading the file, finding media, building the project, checking it, or comparing with the original movie */
 export enum StudioEditorImportStep {
   Reading = "reading",
   Media = "media",
   Building = "building",
   Checking = "checking",
+  Comparing = "comparing",
   Done = "done",
 }
 

@@ -28136,8 +28136,32 @@ export type StudioEditorImportDto = {
   step: StudioEditorImportStep;
 };
 
+export type StudioEditorImportMatchLow = {
+  atSeconds: number;
+  clip: string;
+  reasonCode?: string | null;
+  score: number;
+};
+
+export type StudioEditorImportStandIn = {
+  atSeconds: number;
+  clip: string;
+  what: string;
+};
+
+export type StudioEditorImportMatchCheck = {
+  clips: number;
+  close: number;
+  low: StudioEditorImportMatchLow[];
+  movieName: string;
+  standIns: StudioEditorImportStandIn[];
+  unavailable?: boolean;
+};
+
 export type StudioEditorImportBuildDto = {
   fileName: string;
+  /** Frame-by-frame match against the uploaded movie of the original, and stand-ins placed (FL-1565) */
+  matchCheck?: StudioEditorImportMatchCheck | null;
   media: StudioEditorImportMediaTotals;
   name: string;
   /** What came over differently or could not come over */

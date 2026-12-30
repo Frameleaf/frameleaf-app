@@ -56,6 +56,8 @@ export type ClipFrameleaf = {
   title?: { text: string; font?: string; size?: number; color?: string; align?: 'left' | 'center' | 'right' };
   /** Effects the reader found, by the editor's own name. The mapper reports the ones Studio has no match for. */
   effects?: { name: string; fromPlugin?: boolean }[];
+  /** FL-1565: a closed engine computes this clip (After Effects, Fusion, Motion template, plug-in). */
+  closedEngine?: string;
   /** A grade the file or a sidecar carries (FL-1547). */
   grade?: ClipGrade;
 };
