@@ -76,9 +76,9 @@
   });
 
   const offered = $derived(
-    DRIVE_IDS.filter((id) => providers.includes(id) && (!DRIVE_SOURCES[id].signIn || canSignIn.has(id))).map(
-      (id) => DRIVE_SOURCES[id],
-    ),
+    DRIVE_IDS.filter(
+      (id) => !DRIVE_SOURCES[id].service && providers.includes(id) && (!DRIVE_SOURCES[id].signIn || canSignIn.has(id)),
+    ).map((id) => DRIVE_SOURCES[id]),
   );
 
   type ServiceTile = {
@@ -90,7 +90,16 @@
     carries: Translations[];
     kept: Translations;
   };
-  const services: ServiceTile[] = [
+  const smugmugTile: ServiceTile = {
+    id: 'smugmug',
+    href: cloudDriveUrl({ source: 'smugmug', step: 'connect' }),
+    icon: DRIVE_SOURCES.smugmug.icon,
+    title: DRIVE_SOURCES.smugmug.name,
+    body: DRIVE_SOURCES.smugmug.blurbKey,
+    carries: DRIVE_SOURCES.smugmug.carries,
+    kept: 'frameleaf_drive_kept',
+  };
+  const services = $derived<ServiceTile[]>([
     {
       id: 'flickr',
       href: exportPageUrl('flickr'),
@@ -105,6 +114,7 @@
       ],
       kept: 'frameleaf_export_unchanged',
     },
+    ...(providers.includes('smugmug') ? [smugmugTile] : []),
     {
       id: 'chats',
       href: exportPageUrl('chat-export'),
@@ -114,7 +124,7 @@
       carries: ['frameleaf_chat_carries_albums', 'frameleaf_chat_carries_dates'],
       kept: 'frameleaf_export_unchanged',
     },
-  ];
+  ]);
   const drives = $derived(connections.filter((connection) => isDriveId(connection.provider)));
 
   const day = (value: string) => formatDate(new Date(value), { day: 'numeric', month: 'long' }, $locale);
@@ -142,7 +152,10 @@
       let note: string | undefined;
       if (attention) {
         tone = 'warn';
-        status = source.signIn ? $t('frameleaf_drive_row_sign_in') : $t('frameleaf_drive_row_password');
+        status =
+          source.signIn || source.id === 'smugmug'
+            ? $t('frameleaf_drive_row_sign_in')
+            : $t('frameleaf_drive_row_password');
         note = last ? $t('frameleaf_drive_row_stale', { values: { date: day(last) } }) : undefined;
       } else if (last && connection.dailyCheck) {
         tone = 'good';

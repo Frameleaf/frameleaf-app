@@ -22,6 +22,7 @@
   import DriveReview from '$lib/components/frameleaf/settings/imports/drives/DriveReview.svelte';
   import DriveSignIn from '$lib/components/frameleaf/settings/imports/drives/DriveSignIn.svelte';
   import DriveStepper from '$lib/components/frameleaf/settings/imports/drives/DriveStepper.svelte';
+  import SmugMugConnectForm from '$lib/components/frameleaf/settings/imports/drives/SmugMugConnectForm.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import PageHeading from '$lib/components/frameleaf/settings/kit/PageHeading.svelte';
@@ -450,7 +451,11 @@
       {$t('frameleaf_drive_missing_body')}
     </Notice>
   {:else if view === 'connect'}
-    {#if source.signIn}
+    {#if source.id === 'smugmug'}
+      {#key connection?.id}
+        <SmugMugConnectForm {connection} onConnected={(id) => signedIn(id, !!connection)} />
+      {/key}
+    {:else if source.signIn}
       <!-- Another drive's sign-in starts afresh: the one left behind must not go on waiting here. -->
       {#key `${source.id} ${connection?.id}`}
         <DriveSignIn {source} connectionId={connection?.id} onConnected={(id) => signedIn(id, !!connection)} />

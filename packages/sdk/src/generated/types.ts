@@ -16501,8 +16501,14 @@ export type ImportSignInAvailabilityResponseDto = {
 };
 
 export type ImportSignInStartDto = {
+  /** Provider API key for self-supplied OAuth 1.0a (SmugMug) */
+  apiKey?: string;
+  /** Provider API secret for self-supplied OAuth 1.0a (SmugMug) */
+  apiSecret?: string;
   /** The connection to sign in to again; leave out for a new one */
   connectionId?: string;
+  /** Put hidden photos and photos in non-public galleries into Locked (SmugMug) */
+  lockPrivate?: boolean;
 };
 
 export type ImportSignInStartResponseDto = {
@@ -16523,6 +16529,8 @@ export type ImportSignInCompleteDto = {
   roots?: string[];
   /** The value the start of this sign-in returned */
   signInToken: string;
+  /** Verification code shown by the provider after authorizing (SmugMug) */
+  verifier?: string;
 };
 
 export type ImportSignInCompleteResponseDto = {

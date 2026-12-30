@@ -40,6 +40,9 @@ export const smugmugEnabled = (env: Record<string, string | undefined> = process
   ['1', 'true'].includes(env[SMUGMUG_FLAG]?.trim().toLowerCase() ?? '');
 
 const API = 'https://api.smugmug.com';
+const OAUTH_REQUEST_TOKEN = 'https://secure.smugmug.com/services/oauth/1.0a/getRequestToken';
+const OAUTH_AUTHORIZE = 'https://secure.smugmug.com/services/oauth/1.0a/authorize';
+const OAUTH_ACCESS_TOKEN = 'https://secure.smugmug.com/services/oauth/1.0a/getAccessToken';
 const PAGE_SIZE = 100;
 const BATCH_SIZE = 500;
 const MAX_DEPTH = 32;
@@ -69,6 +72,13 @@ export type SmugMugOptions = ProviderHttpOptions & {
 export const oauthPercentEncode = (value: string) =>
   encodeURIComponent(value).replaceAll(/[!'()*]/g, (c) => `%${c.codePointAt(0)!.toString(16).toUpperCase()}`);
 
+export type SmugMugOAuthCredentials = {
+  apiKey: string;
+  apiSecret: string;
+  accessToken?: string;
+  accessTokenSecret?: string;
+};
+
 /**
  * The OAuth 1.0a `Authorization` header for one request (RFC 5849, HMAC-SHA1). The address's query
  * and `body` (a form-encoded body's fields) are signed with the protocol's own parameters.
@@ -76,16 +86,22 @@ export const oauthPercentEncode = (value: string) =>
 export const oauth1Header = (
   method: string,
   address: string,
-  credentials: SmugMugCredentials,
-  { nonce, timestamp, body = [] }: { nonce: string; timestamp: number; body?: Array<[string, string]> },
+  credentials: SmugMugOAuthCredentials,
+  {
+    nonce,
+    timestamp,
+    body = [],
+    extra = [],
+  }: { nonce: string; timestamp: number; body?: Array<[string, string]>; extra?: Array<[string, string]> },
 ) => {
   const url = new URL(address);
   const oauth: Array<[string, string]> = [
+    ...extra,
     ['oauth_consumer_key', credentials.apiKey],
     ['oauth_nonce', nonce],
     ['oauth_signature_method', 'HMAC-SHA1'],
     ['oauth_timestamp', String(timestamp)],
-    ['oauth_token', credentials.accessToken],
+    ...(credentials.accessToken ? ([['oauth_token', credentials.accessToken]] as Array<[string, string]>) : []),
     ['oauth_version', '1.0'],
   ];
   const parameters = [...url.searchParams, ...body, ...oauth]
@@ -97,7 +113,7 @@ export const oauth1Header = (
   const base = [method.toUpperCase(), `${url.origin}${url.pathname}`, parameters]
     .map((part) => oauthPercentEncode(part))
     .join('&');
-  const key = `${oauthPercentEncode(credentials.apiSecret)}&${oauthPercentEncode(credentials.accessTokenSecret)}`;
+  const key = `${oauthPercentEncode(credentials.apiSecret)}&${oauthPercentEncode(credentials.accessTokenSecret ?? '')}`;
   const signature = createHmac('sha1', key).update(base).digest('base64');
   return `OAuth ${[...oauth, ['oauth_signature', signature]]
     .map(([name, value]) => `${name}="${oauthPercentEncode(value)}"`)
@@ -584,17 +600,135 @@ const NAMES: Array<[keyof SmugMugCredentials, string]> = [
   ['accessTokenSecret', 'access token secret'],
 ];
 
+const validateSecret = (value: unknown, label: string, fail: (label: string) => Error) => {
+  const trimmed = text(value).trim();
+  if (trimmed.length < SECRET_MIN || trimmed.length > SECRET_MAX || !/^[!-~]+$/.test(trimmed)) {
+    throw fail(label);
+  }
+  return trimmed;
+};
+
 /** The four values, or a message that names the one that is wrong without repeating any of them. */
 const readCredentials = (input: Record<string, unknown>, fail: (label: string) => Error): SmugMugCredentials => {
   const values = {} as SmugMugCredentials;
   for (const [key, label] of NAMES) {
-    const value = text(input[key]).trim();
-    if (value.length < SECRET_MIN || value.length > SECRET_MAX || !/^[!-~]+$/.test(value)) {
-      throw fail(label);
-    }
-    values[key] = value;
+    values[key] = validateSecret(input[key], label, fail);
   }
   return values;
+};
+
+const readOAuthForm = async (response: Response, authMessage: string, failMessage: string) => {
+  if (response.status === 401 || response.status === 403) {
+    await discard(response);
+    throw new RemoteSourceError(authMessage);
+  }
+  if (!response.ok) {
+    await discard(response);
+    throw new RemoteSourceError(failMessage);
+  }
+  const params = new URLSearchParams(await response.text());
+  const token = params.get('oauth_token')?.trim() ?? '';
+  const tokenSecret = params.get('oauth_token_secret')?.trim() ?? '';
+  if (!token || !tokenSecret) {
+    throw new RemoteSourceError(failMessage);
+  }
+  return { token, tokenSecret };
+};
+
+/**
+ * Step 1 of OAuth 1.0a PIN-based authorization with the owner's own SmugMug API key and secret (FL-1047).
+ * Requests a temporary token with `oauth_callback=oob` and returns SmugMug's read-only authorize URL.
+ */
+export const smugmugRequestToken = async (
+  rawApiKey: string,
+  rawApiSecret: string,
+  options: SmugMugOptions = {},
+): Promise<{ requestToken: string; requestTokenSecret: string; authorizationUrl: string }> => {
+  const apiKey = validateSecret(rawApiKey, 'API key', (label) => new RemoteSourceError(`Enter a valid SmugMug ${label}`));
+  const apiSecret = validateSecret(
+    rawApiSecret,
+    'API secret',
+    (label) => new RemoteSourceError(`Enter a valid SmugMug ${label}`),
+  );
+  const http = options.http ?? ((url, init) => fetch(url, init));
+  const now = options.now ?? Date.now;
+  const nonce = options.nonce ?? (() => randomBytes(16).toString('hex'));
+  let response: Response;
+  try {
+    response = await http(OAUTH_REQUEST_TOKEN, {
+      method: 'POST',
+      headers: {
+        Authorization: oauth1Header(
+          'POST',
+          OAUTH_REQUEST_TOKEN,
+          { apiKey, apiSecret },
+          { nonce: nonce(), timestamp: Math.floor(now() / 1000), extra: [['oauth_callback', 'oob']] },
+        ),
+      },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw new RemoteSourceError('Could not reach SmugMug. Try again in a moment.');
+  }
+  const { token: requestToken, tokenSecret: requestTokenSecret } = await readOAuthForm(
+    response,
+    'SmugMug did not accept that API key and secret. Check them and try again.',
+    'SmugMug could not start signing in. Try again in a moment.',
+  );
+  const authorizationUrl = `${OAUTH_AUTHORIZE}?oauth_token=${encodeURIComponent(requestToken)}&Access=Full&Permissions=Read`;
+  return { requestToken, requestTokenSecret, authorizationUrl };
+};
+
+/**
+ * Step 2 of OAuth 1.0a PIN-based authorization (FL-1047): exchanges the temporary token and the
+ * 6-digit verification code from SmugMug for a read-only access token and secret.
+ */
+export const smugmugAccessToken = async (
+  rawApiKey: string,
+  rawApiSecret: string,
+  requestToken: string,
+  requestTokenSecret: string,
+  rawVerifier: string,
+  options: SmugMugOptions = {},
+): Promise<{ accessToken: string; accessTokenSecret: string }> => {
+  const apiKey = validateSecret(rawApiKey, 'API key', (label) => new RemoteSourceError(`Enter a valid SmugMug ${label}`));
+  const apiSecret = validateSecret(
+    rawApiSecret,
+    'API secret',
+    (label) => new RemoteSourceError(`Enter a valid SmugMug ${label}`),
+  );
+  const verifier = text(rawVerifier).trim();
+  if (!verifier || verifier.length > 128 || !/^[!-~]+$/.test(verifier)) {
+    throw new RemoteSourceError('Enter the verification code shown by SmugMug');
+  }
+  const http = options.http ?? ((url, init) => fetch(url, init));
+  const now = options.now ?? Date.now;
+  const nonce = options.nonce ?? (() => randomBytes(16).toString('hex'));
+  let response: Response;
+  try {
+    response = await http(OAUTH_ACCESS_TOKEN, {
+      method: 'POST',
+      headers: {
+        Authorization: oauth1Header(
+          'POST',
+          OAUTH_ACCESS_TOKEN,
+          { apiKey, apiSecret, accessToken: requestToken, accessTokenSecret: requestTokenSecret },
+          { nonce: nonce(), timestamp: Math.floor(now() / 1000), extra: [['oauth_verifier', verifier]] },
+        ),
+      },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw new RemoteSourceError('Could not reach SmugMug. Try again in a moment.');
+  }
+  const { token: accessToken, tokenSecret: accessTokenSecret } = await readOAuthForm(
+    response,
+    'SmugMug did not accept that verification code. Check the code and try again.',
+    'SmugMug could not finish signing in. Start again.',
+  );
+  return { accessToken, accessTokenSecret };
 };
 
 /**

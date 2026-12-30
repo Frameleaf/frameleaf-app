@@ -15,6 +15,24 @@ export class ImportSignInStartDto extends createZodDto(
   z
     .object({
       connectionId: z.uuid().optional().describe('The connection to sign in to again; leave out for a new one'),
+      apiKey: z
+        .string()
+        .trim()
+        .min(1)
+        .max(512)
+        .optional()
+        .describe('Provider API key for self-supplied OAuth 1.0a (SmugMug)'),
+      apiSecret: z
+        .string()
+        .trim()
+        .min(1)
+        .max(512)
+        .optional()
+        .describe('Provider API secret for self-supplied OAuth 1.0a (SmugMug)'),
+      lockPrivate: z
+        .boolean()
+        .optional()
+        .describe('Put hidden photos and photos in non-public galleries into Locked (SmugMug)'),
     })
     .meta({ id: 'ImportSignInStartDto' }),
 ) {}
@@ -23,6 +41,13 @@ export class ImportSignInCompleteDto extends createZodDto(
   z
     .object({
       signInToken: z.string().min(1).max(4096).describe('The value the start of this sign-in returned'),
+      verifier: z
+        .string()
+        .trim()
+        .min(1)
+        .max(128)
+        .optional()
+        .describe('Verification code shown by the provider after authorizing (SmugMug)'),
       displayName: z.string().trim().min(1).max(200).optional().describe('What to call a new connection'),
       roots: z.array(z.string().max(4096)).max(1000).default([]).describe('Folders for a new connection'),
       dailyCheck: z.boolean().default(false).describe('Look for new photos once a day, for a new connection'),

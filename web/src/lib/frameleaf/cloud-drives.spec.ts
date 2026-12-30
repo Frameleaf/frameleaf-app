@@ -17,9 +17,10 @@ import {
 import { driveConnection, driveRun } from '@test-data/frameleaf/cloud-drives';
 
 describe('cloud drives (FL-1016)', () => {
-  it('knows the four kinds of drive', () => {
-    expect(Object.keys(DRIVE_SOURCES)).toEqual(['webdav', 'dropbox', 'onedrive', 'google-drive']);
+  it('knows the cloud drives and SmugMug connector', () => {
+    expect(Object.keys(DRIVE_SOURCES)).toEqual(['webdav', 'dropbox', 'onedrive', 'google-drive', 'smugmug']);
     expect(isDriveId('dropbox')).toBe(true);
+    expect(isDriveId('smugmug')).toBe(true);
     expect(isDriveId('fake')).toBe(false);
   });
 

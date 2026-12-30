@@ -16,6 +16,12 @@ import { dropboxRemoteSourceProvider } from 'src/import-connectors/dropbox.sourc
 import { googleDriveRemoteSourceProvider } from 'src/import-connectors/google-drive.source.js';
 import { onedriveRemoteSourceProvider } from 'src/import-connectors/onedrive.source.js';
 import {
+  SMUGMUG_PROVIDER,
+  SmugMugSource,
+  smugmugAccessToken,
+  smugmugRequestToken,
+} from 'src/import-connectors/smugmug.source.js';
+import {
   RemoteSourceError,
   type RemoteSourceProvider,
   remoteSourceProvider,
@@ -28,10 +34,29 @@ import { ImportConnectorRepository } from 'src/repositories/import-connector.rep
 import { InstanceIdentityRepository } from 'src/repositories/instance-identity.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
-import { importConnectionPickToken, readImportCredentials, sealImportCredentials } from 'src/utils/import-connector.js';
+import {
+  importConnectionPickToken,
+  openImportSignIn,
+  readImportCredentials,
+  sealImportCredentials,
+  sealImportSignIn,
+} from 'src/utils/import-connector.js';
 
 /** The most roots a connection holds (`ImportConnectionRootsDto`). */
 const MAX_ROOTS = 1000;
+/** How long an in-progress SmugMug OAuth 1.0a authorization stays valid. */
+const SMUGMUG_SIGN_IN_TTL_MS = 10 * 60_000;
+
+type SmugMugPendingSignIn = {
+  provider: typeof SMUGMUG_PROVIDER;
+  apiKey: string;
+  apiSecret: string;
+  requestToken: string;
+  requestTokenSecret: string;
+  connectionId?: string;
+  lockPrivate: boolean;
+  expiresAt: number;
+};
 
 /**
  * Connecting a file provider by signing in (FL-959). Generic over the provider: one that sets
@@ -77,6 +102,10 @@ export class ImportSignInService {
   }
 
   async availability(provider: string): Promise<ImportSignInAvailabilityResponseDto> {
+    if (provider === SMUGMUG_PROVIDER) {
+      const offered = !!remoteSourceProvider(SMUGMUG_PROVIDER);
+      return { available: offered, reason: offered ? null : 'not-offered', picks: false, picker: null };
+    }
     const signIn = this.signInOf(provider);
     return { ...(await this.broker.availability(signIn.service)), picks: !!signIn.pick, picker: null };
   }
@@ -135,6 +164,9 @@ export class ImportSignInService {
 
   async start(auth: AuthDto, provider: string, dto: ImportSignInStartDto): Promise<ImportSignInStartResponseDto> {
     this.requireSession(auth);
+    if (provider === SMUGMUG_PROVIDER) {
+      return this.startSmugMug(auth, dto);
+    }
     const { service } = this.signInOf(provider);
     if (dto.connectionId) {
       await this.findOwned(auth, dto.connectionId, provider);
@@ -148,6 +180,9 @@ export class ImportSignInService {
     dto: ImportSignInCompleteDto,
   ): Promise<ImportSignInCompleteResponseDto> {
     this.requireSession(auth);
+    if (provider === SMUGMUG_PROVIDER) {
+      return this.completeSmugMug(auth, dto);
+    }
     const source = remoteSourceProvider(provider);
     const { service, label, account } = this.signInOf(provider);
     return this.answering(async () => {
@@ -194,6 +229,95 @@ export class ImportSignInService {
         await this.giveBack(source, grant);
         throw error;
       }
+    });
+  }
+
+  private async startSmugMug(auth: AuthDto, dto: ImportSignInStartDto): Promise<ImportSignInStartResponseDto> {
+    if (!remoteSourceProvider(SMUGMUG_PROVIDER)) {
+      throw new BadRequestException('SmugMug import is not available on this server');
+    }
+    if (dto.connectionId) {
+      await this.findOwned(auth, dto.connectionId, SMUGMUG_PROVIDER);
+    }
+    return this.answering(async () => {
+      const apiKey = dto.apiKey?.trim() ?? '';
+      const apiSecret = dto.apiSecret?.trim() ?? '';
+      const { requestToken, requestTokenSecret, authorizationUrl } = await smugmugRequestToken(apiKey, apiSecret);
+      const expiresAt = Date.now() + SMUGMUG_SIGN_IN_TTL_MS;
+      const pending: SmugMugPendingSignIn = {
+        provider: SMUGMUG_PROVIDER,
+        apiKey,
+        apiSecret,
+        requestToken,
+        requestTokenSecret,
+        connectionId: dto.connectionId,
+        lockPrivate: dto.lockPrivate === true,
+        expiresAt,
+      };
+      const signInToken = await sealImportSignIn(this.sealDeps, auth.user.id, pending);
+      return { authorizationUrl, expiresAt: new Date(expiresAt).toISOString(), signInToken };
+    });
+  }
+
+  private async completeSmugMug(
+    auth: AuthDto,
+    dto: ImportSignInCompleteDto,
+  ): Promise<ImportSignInCompleteResponseDto> {
+    if (!remoteSourceProvider(SMUGMUG_PROVIDER)) {
+      throw new BadRequestException('SmugMug import is not available on this server');
+    }
+    return this.answering(async () => {
+      const pending = await openImportSignIn<SmugMugPendingSignIn>(this.sealDeps, auth.user.id, dto.signInToken);
+      if (!pending || pending.provider !== SMUGMUG_PROVIDER || Date.now() >= pending.expiresAt) {
+        return { state: 'expired', connectionId: null };
+      }
+      const { accessToken, accessTokenSecret } = await smugmugAccessToken(
+        pending.apiKey,
+        pending.apiSecret,
+        pending.requestToken,
+        pending.requestTokenSecret,
+        dto.verifier ?? '',
+      );
+      const account = await new SmugMugSource(
+        { apiKey: pending.apiKey, apiSecret: pending.apiSecret, accessToken, accessTokenSecret },
+        pending.apiKey,
+      ).account(AbortSignal.timeout(60_000));
+      const credentials = {
+        apiKey: pending.apiKey,
+        apiSecret: pending.apiSecret,
+        accessToken,
+        accessTokenSecret,
+        accountId: account.nick,
+        lockPrivate: pending.lockPrivate,
+      };
+
+      if (pending.connectionId) {
+        const connection = await this.findOwned(auth, pending.connectionId, SMUGMUG_PROVIDER);
+        const current = await readImportCredentials(this.sealDeps, connection);
+        if (current && current.accountId && current.accountId !== account.nick) {
+          throw new RemoteSourceError(
+            'That is a different SmugMug account. Sign in with the one this connection uses.',
+          );
+        }
+        await this.repository.update(connection.id, {
+          sealedCredentials: await sealImportCredentials(this.sealDeps, connection.id, credentials),
+        });
+        this.logger.log(`Import connection ${connection.id} (${SMUGMUG_PROVIDER}) signed in again`);
+        return { state: 'connected', connectionId: connection.id };
+      }
+
+      const id = this.cryptoRepository.randomUUID();
+      await this.repository.create({
+        id,
+        ownerId: auth.user.id,
+        provider: SMUGMUG_PROVIDER,
+        displayName: dto.displayName ?? `SmugMug (${account.name || account.nick})`.slice(0, 200),
+        sealedCredentials: await sealImportCredentials(this.sealDeps, id, credentials),
+        roots: dto.roots,
+        dailyCheck: dto.dailyCheck,
+      });
+      this.logger.log(`Import connection ${id} (${SMUGMUG_PROVIDER}) created by signing in`);
+      return { state: 'connected', connectionId: id };
     });
   }
 
