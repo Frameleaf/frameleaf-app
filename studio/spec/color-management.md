@@ -26,13 +26,14 @@ When a clip declares an active `inputColorSpace` (not `"auto"` and not identity 
    - `red-log3g10`: `a = 0.224282`, `b = 155.975327`, `c = 0.01`, `g = 15.1927`; for `y < 0`, `y / g - c`; else `(10^(y / a) - 1) / b - c`.
    - `bmd-film-gen5`: `a = 0.08692876065491224`, `b = 0.005494072432257808`, `c = 0.5300133392291939`, `d = 8.283605932402494`, `e = 0.09246575342465753`, `cut = d * 0.005 + e`; for `y < cut`, `(y - e) / d`; else `exp((y - c) / a) - b`.
    - `davinci-intermediate`: `a = 0.0075`, `b = 7.0`, `c = 0.07329248`, `m = 10.44426855`, `logCut = 0.02740668`; for `y <= logCut`, `y / m`; else `2^(y / c - b) - a`.
-   - `rec709` / `srgb` / `display-p3` / `rec2020-sdr`: extended sRGB inverse (`hdr.md` H5).
-   - `rec2020-pq`: `PQ⁻¹(y) / W` (`hdr.md` H6, with `W = referenceWhiteNits`, default 203).
-   - `rec2020-hlg`: `HLG_OOTF(HLG⁻¹(y)) / W` (`hdr.md` H7).
+   - `rec709` / `rec2020-sdr`: BT.709 inverse OETF (`y < 0.081 ? y / 4.5 : ((y + 0.099) / 1.099)^(1/0.45)`).
+   - `srgb` / `display-p3`: extended sRGB inverse (`hdr.md` H5).
+   - `rec2020-pq`: `PQ⁻¹(y) / W` (`hdr.md` H6, with `W = referenceWhiteNits`, default 203). Skipped when the clip is already decoded by the HDR video/raster ingest path.
+   - `rec2020-hlg`: `HLG_OOTF(HLG⁻¹(y)) / W` (`hdr.md` H7). Skipped when the clip is already decoded by the HDR video/raster ingest path.
 3. **Gamut matrix (SMPTE RP 177, D65 -> BT.709)**: 3×3 primary conversion from the clip's gamut (`rec709`, `display-p3`, `rec2020`, `s-gamut3`, `s-gamut3-cine`, `v-gamut`, `cinema-gamut`, `d-gamut`, `awg3`, `awg4`, `red-wide-gamut`, `bmd-wide-gamut`, `davinci-wide-gamut`) to linear BT.709.
 4. **Working-space output**:
    - **HDR working space:** pass linear BT.709 values directly (preserving highlights > 1 and wide-gamut negative components).
-   - **SDR working space:** apply the filmic highlight shoulder (`knee = 0.6`, `x <= 0.6 ? max(0, x) : 0.6 + (x - 0.6) / (1 + (x - 0.6) / 0.4)`), then BT.709 OETF clamped to `[0, 1]`.
+   - **SDR working space:** for camera log, PQ, and HLG inputs, apply the filmic highlight shoulder (`knee = 0.6`, `x <= 0.6 ? max(0, x) : 0.6 + (x - 0.6) / (1 + (x - 0.6) / 0.4)`); for all other active inputs (such as `display-p3` and `rec2020-sdr`), clamp linear BT.709 directly to `[0, 1]` so neutral white stays at `1.0`. Then encode with sRGB (`hdr.md` H5) and clamp to `[0, 1]`.
 
 ## Project colour settings (`metadata.colorManagement`)
 
@@ -41,4 +42,8 @@ Extends `hdr.md` H1/H2:
 | Field | Values | Meaning |
 | --- | --- | --- |
 | `workingSpace` | `"srgb-bt709"`, `"linear-bt709"`, `"davinci-wide-gamut"` | Project working colour space. `"linear-bt709"` and `"davinci-wide-gamut"` select the linear HDR working range. Default `"linear-bt709"` when HDR, else `"srgb-bt709"`. |
-| `outputColorSpace` | `"rec709"`, `"display-p3"`, `"rec2020-pq"`, `"rec2020-hlg"` | Default project output/delivery colour space. Default `"rec2020-pq"` when HDR, else `"rec709"`. |
+| `outputColorSpace` | `"rec709"`, `"display-p3"`, `"rec2020-pq"`, `"rec2020-hlg"` | Advisory project target colour space metadata (used by clients/UI for preset selection). Consistent with `hdr.md` H14, each export or signal request still explicitly names its delivery target rather than inheriting it from the project record. Default `"rec2020-pq"` when HDR, else `"rec709"`. |
+
+## Host rendition note
+
+The engine decode pass assumes the incoming texture carries the signal declared by `item.inputColorSpace`. When a host serves a library playback rendition that already baked a Log-to-Rec.709 LUT (for example, a transcoded `/video/playback` copy of a detected Log original), preview parity requires either serving an un-baked rendition or skipping the log decode pass on that pre-converted rendition; export reads the original file directly.

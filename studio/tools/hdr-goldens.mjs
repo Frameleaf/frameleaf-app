@@ -332,8 +332,10 @@ const HDR_TRANSFERS = ['pq', 'hlg', 'hdr'];
 function resolveRecord(record, sourceRange) {
   const white = isPositive(record?.referenceWhiteNits) ? record.referenceWhiteNits : 203;
   const peak = isPositive(record?.masteringPeakNits) ? record.masteringPeakNits : 1000;
+  const workingSpaceImpliesHdr =
+    record?.workingSpace === 'linear-bt709' || record?.workingSpace === 'davinci-wide-gamut';
   return {
-    workingRange: record?.workingRange === 'hdr' || sourceRange === 'hdr' ? 'hdr' : 'sdr',
+    workingRange: record?.workingRange === 'hdr' || workingSpaceImpliesHdr || sourceRange === 'hdr' ? 'hdr' : 'sdr',
     referenceWhiteNits: white,
     masteringPeakNits: peak < white ? white : peak,
     sdrMonitoring: record?.sdrMonitoring === 'none' ? 'none' : 'bt2390',

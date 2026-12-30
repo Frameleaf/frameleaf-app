@@ -14,7 +14,7 @@ Where the engine's behaviour is accidental, the page says **implementation-defin
 | --- | --- | --- |
 | `workingRange` | `"sdr"`, `"hdr"` | `"hdr"` forces an HDR project. Any other value, `"sdr"` included, forces nothing: the sources still decide (H3). |
 | `workingSpace` | `"srgb-bt709"`, `"linear-bt709"`, `"davinci-wide-gamut"` | Optional (FL-1618). `"linear-bt709"` and `"davinci-wide-gamut"` select linear HDR working range; defaults to `"linear-bt709"` when HDR else `"srgb-bt709"`. |
-| `outputColorSpace` | `"rec709"`, `"display-p3"`, `"rec2020-pq"`, `"rec2020-hlg"` | Optional (FL-1618). Default export/delivery colour space; defaults to `"rec2020-pq"` when HDR else `"rec709"`. |
+| `outputColorSpace` | `"rec709"`, `"display-p3"`, `"rec2020-pq"`, `"rec2020-hlg"` | Optional (FL-1618). Advisory project target colour space metadata (consistent with H14, each export request still explicitly names its delivery target); defaults to `"rec2020-pq"` when HDR else `"rec709"`. |
 | `referenceWhiteNits` | number > 0 | W, the luminance in cd/m² of working value 1.0 in an HDR project. Default 203. |
 | `masteringPeakNits` | number > 0 | P, the source peak of the SDR tone map (H12, H13). Default 1000. It has no other use: it is not the HLG nominal peak (H7) and it is not delivery metadata (H15). |
 | `sdrMonitoring` | `"bt2390"`, `"none"` | How an HDR project is converted for an SDR display (H13). Default `"bt2390"`. |
@@ -23,7 +23,7 @@ The record holds no transfer function, no primaries and no bit depth. The workin
 
 **[H2] Resolution.** Every frame, the engine resolves the record together with the source range s of H3 into four values:
 
-- range = `hdr` if `workingRange` is exactly the string `"hdr"`, or s is `hdr`; otherwise `sdr`.
+- range = `hdr` if `workingRange` is exactly the string `"hdr"`, or `workingSpace` is `"linear-bt709"` or `"davinci-wide-gamut"`, or s is `hdr`; otherwise `sdr`.
 - W = `referenceWhiteNits` if it is a finite number greater than 0; otherwise 203.
 - P = `masteringPeakNits` if it is a finite number greater than 0, otherwise 1000; then P = max(W, P).
 - policy = `none` if `sdrMonitoring` is exactly `"none"`; otherwise `bt2390`.

@@ -492,7 +492,7 @@ export function validateBaseRaster(capture, envelope, binding) {
             '9b2d4cb83669e417149be6baa819b56661cf57cff2f48810c1208c69acbb15ce' ||
           // FL-1618: per-clip input colour space / log decode and project colour settings; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '69cf5a827c041dacdf65eff51573f096d3e2d70fa7d3f6374c5206ae055be6e6')),
+            '88d7f96606689cc11a0cb6a28440aaceb10f8e50a51c16aab526614bfc80110b')),
     'SOURCE_BROWSER',
   )
   check(

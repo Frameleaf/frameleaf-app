@@ -217,14 +217,14 @@ export function compositionSourcesFor(sourceSha256) {
       'src/features/export/utils/client-render-engine.ts':
         '4de6d9b3439f58809c7b0ef571d109cd555ab719e33ee43038919b80a90cb59b',
     }
-  // FL-1618: per-clip input colour space / log decode (prepends gpu-input-color-space-v1 in gpu.ts); raster producer unchanged.
-  if (sourceSha256 === '69cf5a827c041dacdf65eff51573f096d3e2d70fa7d3f6374c5206ae055be6e6')
+  // FL-1618: per-clip input colour space / log decode (prepends gpu-input-color-space-v1 in gpu.ts, wires referenceWhiteNits in client-render-engine.ts); raster producer unchanged.
+  if (sourceSha256 === '88d7f96606689cc11a0cb6a28440aaceb10f8e50a51c16aab526614bfc80110b')
     return {
       ...COMPOSITION_SOURCES,
       'src/features/export/utils/canvas-item-renderer/gpu.ts':
-        '9e6937cb67a697000f34d30e3a96e9e0fdb79800d5e46e7c846cd35966962908',
+        '41e868915415058143d0bb4aa694c469bae0c2171b996d07840dfd780582468a',
       'src/features/export/utils/client-render-engine.ts':
-        '4de6d9b3439f58809c7b0ef571d109cd555ab719e33ee43038919b80a90cb59b',
+        'de9573a68f6cb1f58394828e22dcbcb15dd1e922e10a39e0600028419db55d3c',
     }
   // FL-639 Cut out the subject: client-render-engine.ts refuses cut-outs on the linear HDR route; raster unchanged.
   if (

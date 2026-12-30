@@ -467,7 +467,13 @@ export const buildStudioExportContract = (
   const range = settings.range ? resolveStudioExportRange(graph, settings.range) : undefined;
   if (['sdr-jpeg', 'hdr-jpeg', 'hdr-heic'].includes(settings.format)) {
     const metadata = asRecord(asRecord(graph).metadata);
-    const outputIntent = asRecord(metadata.colorManagement).workingRange === 'hdr' ? 'hdr' : 'sdr';
+    const colorManagement = asRecord(metadata.colorManagement);
+    const outputIntent =
+      colorManagement.workingRange === 'hdr' ||
+      colorManagement.workingSpace === 'linear-bt709' ||
+      colorManagement.workingSpace === 'davinci-wide-gamut'
+        ? 'hdr'
+        : 'sdr';
     if (settings.color !== 'preserve' || settings.mastering !== undefined)
       throw new StudioExportImageError('Still exports use their explicit SDR/HDR format and document color intent');
     if (range && range.outPoint - range.inPoint !== 1)

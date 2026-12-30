@@ -2164,10 +2164,16 @@
 <StudioExportDialog
   bind:open={videoExportOpen}
   sequenceName={project.name}
-  outputIntent={(project.graph as { metadata?: { colorManagement?: { workingRange?: string } } } | null)?.metadata
-    ?.colorManagement?.workingRange === 'hdr'
-    ? 'hdr'
-    : 'sdr'}
+  outputIntent={(() => {
+    const cm = (
+      project.graph as { metadata?: { colorManagement?: { workingRange?: string; workingSpace?: string } } } | null
+    )?.metadata?.colorManagement;
+    return cm?.workingRange === 'hdr' ||
+      cm?.workingSpace === 'linear-bt709' ||
+      cm?.workingSpace === 'davinci-wide-gamut'
+      ? 'hdr'
+      : 'sdr';
+  })()}
   busy={exporting}
   {deliveryResults}
   retryPending={pendingDeliveries !== null}

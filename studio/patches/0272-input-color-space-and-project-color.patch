@@ -1,5 +1,5 @@
 diff --git a/src/features/export/utils/canvas-effects.test.ts b/src/features/export/utils/canvas-effects.test.ts
-index e487e61bd1..e7c396fb24 100644
+index e487e61..5281c77 100644
 --- a/src/features/export/utils/canvas-effects.test.ts
 +++ b/src/features/export/utils/canvas-effects.test.ts
 @@ -1,5 +1,5 @@
@@ -18,7 +18,7 @@ index e487e61bd1..e7c396fb24 100644
    renderEffectsFromMaskedSource,
    type AdjustmentLayerWithTrackOrder,
  } from './canvas-effects'
-@@ -189,3 +191,53 @@ describe('renderEffectsFromMaskedSource', () => {
+@@ -189,3 +191,111 @@ describe('renderEffectsFromMaskedSource', () => {
      })
    })
  })
@@ -53,7 +53,7 @@ index e487e61bd1..e7c396fb24 100644
 +  it('prepends gpu-input-color-space-v1 before user effects for log or wide-gamut clips', () => {
 +    const userEffect = createGpuEffect('user-1', 0.5)
 +    const result = prependInputColorSpaceEffect(
-+      { ...baseVideo, inputColorSpace: { transfer: 's-log3', range: 'tv' } },
++      { ...baseVideo, inputColorSpace: { transfer: 's-log3' } },
 +      [userEffect],
 +    )
 +    expect(result).toHaveLength(2)
@@ -64,6 +64,7 @@ index e487e61bd1..e7c396fb24 100644
 +        transfer: 's-log3',
 +        gamut: 's-gamut3-cine',
 +        range: 'tv',
++        referenceWhiteNits: 203,
 +      },
 +    })
 +    expect(result[1]).toBe(userEffect)
@@ -71,12 +72,69 @@ index e487e61bd1..e7c396fb24 100644
 +    const gpuInstances = getGpuEffectInstances(result)
 +    expect(gpuInstances[0]!.type).toBe('gpu-input-color-space-v1')
 +  })
++
++  it('defaults video clips to tv range, stills to pc range, and preserves explicit range', () => {
++    const imageItem = {
++      ...baseVideo,
++      id: 'img-1',
++      type: 'image' as const,
++      src: 'still.png',
++      inputColorSpace: { transfer: 's-log3' as const },
++    }
++    const imageResult = prependInputColorSpaceEffect(imageItem, [])
++    expect((imageResult[0]!.effect as { params: Record<string, unknown> }).params.range).toBe('pc')
++
++    const explicitPcVideo = prependInputColorSpaceEffect(
++      { ...baseVideo, inputColorSpace: { transfer: 's-log3', range: 'pc' } },
++      [],
++    )
++    expect((explicitPcVideo[0]!.effect as { params: Record<string, unknown> }).params.range).toBe(
++      'pc',
++    )
++  })
++
++  it('forwards custom project referenceWhiteNits into effect params', () => {
++    const result = prependInputColorSpaceEffect(
++      { ...baseVideo, inputColorSpace: { transfer: 'rec2020-pq' } },
++      [],
++      { referenceWhiteNits: 100 },
++    )
++    expect(
++      (result[0]!.effect as { params: Record<string, unknown> }).params.referenceWhiteNits,
++    ).toBe(100)
++  })
++
++  it('skips redundant PQ and HLG decode when HDR ingest already decoded the source', () => {
++    const userEffect = createGpuEffect('user-1', 0.5)
++    for (const transfer of ['rec2020-pq', 'rec2020-hlg'] as const) {
++      const explicit = prependInputColorSpaceEffect(
++        { ...baseVideo, inputColorSpace: { transfer } },
++        [userEffect],
++        { hdrIngestDecoded: true, referenceWhiteNits: 203 },
++      )
++      const auto = prependInputColorSpaceEffect(
++        { ...baseVideo, inputColorSpace: { transfer: 'auto' } },
++        [userEffect],
++        { hdrIngestDecoded: true, referenceWhiteNits: 203 },
++      )
++      expect(explicit).toEqual(auto)
++      expect(explicit).toEqual([userEffect])
++    }
++
++    // Camera log clips are still decoded even if hdrIngestDecoded is passed.
++    const logResult = prependInputColorSpaceEffect(
++      { ...baseVideo, inputColorSpace: { transfer: 's-log3' } },
++      [userEffect],
++      { hdrIngestDecoded: true, referenceWhiteNits: 203 },
++    )
++    expect(logResult).toHaveLength(2)
++  })
 +})
 diff --git a/src/features/export/utils/canvas-effects.ts b/src/features/export/utils/canvas-effects.ts
-index 13fb221556..822298903e 100644
+index 13fb221..d5146ca 100644
 --- a/src/features/export/utils/canvas-effects.ts
 +++ b/src/features/export/utils/canvas-effects.ts
-@@ -10,6 +10,11 @@ import type { AdjustmentItem, TimelineItem } from '@/types/timeline'
+@@ -10,9 +10,15 @@ import type { AdjustmentItem, TimelineItem } from '@/types/timeline'
  import { createLogger } from '@/shared/logging/logger'
  import type { EffectsPipeline, GpuEffectInstance } from '@/infrastructure/gpu-effects'
  import { resolveLutReferenceEffect } from '@/infrastructure/gpu-effects/lut/lut-references'
@@ -85,21 +143,73 @@ index 13fb221556..822298903e 100644
 +  isIdentityInputColorSpace,
 +  resolveInputColorSpace,
 +} from '@/shared/graphics/color/input-color-space'
++import { DEFAULT_REFERENCE_WHITE_NITS } from '@/shared/graphics/color/managed-color'
  import { applyMasks, type MaskCanvasSettings } from './canvas-masks'
  import type { CanvasPool } from './canvas-pool'
- import { HdrRenderUnavailableError } from './hdr-video-sources'
-@@ -210,6 +215,43 @@ export function getAdjustmentLayerEffects(
+-import { HdrRenderUnavailableError } from './hdr-video-sources'
++import { HdrRenderUnavailableError, isHdrVideoSource } from './hdr-video-sources'
+ import { resolveAnimatedColorEffects } from '@/features/export/deps/keyframes'
+ 
+ const log = createLogger('CanvasEffects')
+@@ -210,6 +216,92 @@ export function getAdjustmentLayerEffects(
      })
  }
  
++export interface InputColorSpaceEffectOptions {
++  /** Project reference white in cd/m² (defaults to DEFAULT_REFERENCE_WHITE_NITS). */
++  referenceWhiteNits?: number
++  /**
++   * True when the item's pixels are already decoded into linear working space by
++   * the HDR video/raster ingest path. Skips redundant PQ/HLG decoding so explicit
++   * `rec2020-pq` / `rec2020-hlg` tags do not double-decode.
++   */
++  hdrIngestDecoded?: boolean
++}
++
++/**
++ * FL-1618: Determine whether an item's source texture is already decoded into
++ * linear HDR working space by HDR video/raster ingest.
++ */
++export function isHdrIngestDecodedItem(
++  item: TimelineItem,
++  rctx: {
++    hdrVideo?: unknown | null
++    hdrRaster?: { has(mediaId: string | undefined): boolean } | null
++  },
++): boolean {
++  if (item.type === 'video') {
++    return Boolean(rctx.hdrVideo && isHdrVideoSource(item.mediaId))
++  }
++  if (item.type === 'image') {
++    return Boolean(rctx.hdrRaster?.has(item.mediaId))
++  }
++  return false
++}
++
 +/**
 + * FL-1618: Build the execution-only input colour space decode effect for a video
 + * or image clip when it declares a non-auto/non-identity `inputColorSpace`.
 + */
-+export function createInputColorSpaceEffect(item: TimelineItem): ItemEffect | null {
++export function createInputColorSpaceEffect(
++  item: TimelineItem,
++  options?: InputColorSpaceEffectOptions,
++): ItemEffect | null {
 +  if (item.type !== 'video' && item.type !== 'image') return null
 +  if (isIdentityInputColorSpace(item.inputColorSpace)) return null
-+  const resolved = resolveInputColorSpace(item.inputColorSpace)
++  const defaultRange = item.type === 'video' ? 'tv' : 'pc'
++  const resolved = resolveInputColorSpace(item.inputColorSpace, defaultRange)
++  if (
++    options?.hdrIngestDecoded &&
++    (resolved.transfer === 'rec2020-pq' || resolved.transfer === 'rec2020-hlg')
++  ) {
++    return null
++  }
++  const referenceWhiteNits =
++    typeof options?.referenceWhiteNits === 'number' &&
++    Number.isFinite(options.referenceWhiteNits) &&
++    options.referenceWhiteNits > 0
++      ? options.referenceWhiteNits
++      : DEFAULT_REFERENCE_WHITE_NITS
 +  return {
 +    id: `${item.id}::input-color-space`,
 +    enabled: true,
@@ -110,6 +220,7 @@ index 13fb221556..822298903e 100644
 +        transfer: resolved.transfer,
 +        gamut: resolved.gamut,
 +        range: resolved.range,
++        referenceWhiteNits,
 +      },
 +    },
 +  }
@@ -123,8 +234,9 @@ index 13fb221556..822298903e 100644
 +export function prependInputColorSpaceEffect(
 +  item: TimelineItem,
 +  effects: ItemEffect[],
++  options?: InputColorSpaceEffectOptions,
 +): ItemEffect[] {
-+  const decodeEffect = createInputColorSpaceEffect(item)
++  const decodeEffect = createInputColorSpaceEffect(item, options)
 +  if (!decodeEffect) return effects
 +  return [decodeEffect, ...effects]
 +}
@@ -133,18 +245,19 @@ index 13fb221556..822298903e 100644
   * Combine item's own effects with adjustment layer effects.
   * Adjustment effects are applied first, then item effects.
 diff --git a/src/features/export/utils/canvas-item-renderer/composition.ts b/src/features/export/utils/canvas-item-renderer/composition.ts
-index 0bb38145e8..6eb1b08f65 100644
+index 0bb3814..9829184 100644
 --- a/src/features/export/utils/canvas-item-renderer/composition.ts
 +++ b/src/features/export/utils/canvas-item-renderer/composition.ts
-@@ -14,6 +14,7 @@ import {
+@@ -14,6 +14,8 @@ import {
    renderEffectsFromMaskedSource,
    getAdjustmentLayerEffects,
    combineEffects,
++  isHdrIngestDecodedItem,
 +  prependInputColorSpaceEffect,
    type AdjustmentLayerWithTrackOrder,
  } from '../canvas-effects'
  import { applyMasks, buildPreparedMask, type MaskCanvasSettings } from '../canvas-masks'
-@@ -195,7 +196,10 @@ export async function renderCompositionItem(
+@@ -195,7 +197,14 @@ export async function renderCompositionItem(
            (itemId) => subData.keyframesMap.get(itemId),
            subCanvasSettings.fps,
          )
@@ -152,15 +265,19 @@ index 0bb38145e8..6eb1b08f65 100644
 +        const combinedEffects = prependInputColorSpaceEffect(
 +          subItem,
 +          combineEffects(itemEffects, adjEffects),
++          {
++            referenceWhiteNits: rctx.referenceWhiteNits,
++            hdrIngestDecoded: isHdrIngestDecodedItem(subItem, rctx),
++          },
 +        )
          const hasEffects = combinedEffects.length > 0
  
          if (!hasEffects && applicableMasks.length === 0) {
 diff --git a/src/features/export/utils/canvas-item-renderer/gpu.ts b/src/features/export/utils/canvas-item-renderer/gpu.ts
-index 5cc92ec467..7b945b3670 100644
+index 5cc92ec..86e2b20 100644
 --- a/src/features/export/utils/canvas-item-renderer/gpu.ts
 +++ b/src/features/export/utils/canvas-item-renderer/gpu.ts
-@@ -43,7 +43,12 @@ import {
+@@ -43,7 +43,13 @@ import {
    scaleShapeItemForCanvas,
    scaleTextItemForCanvas,
  } from '../canvas-render-scale'
@@ -169,33 +286,38 @@ index 5cc92ec467..7b945b3670 100644
 +  combineEffects,
 +  getAdjustmentLayerEffects,
 +  getGpuEffectInstances,
++  isHdrIngestDecodedItem,
 +  prependInputColorSpaceEffect,
 +} from '../canvas-effects'
  import {
    getItemRenderTimelineSpan,
    resolveCompositionSourceFrame,
-@@ -1162,7 +1167,7 @@ async function renderGpuSubCompChildrenToTexture(
+@@ -1162,7 +1168,10 @@ async function renderGpuSubCompChildrenToTexture(
          (itemId) => subData.keyframesMap.get(itemId),
          subData.fps,
        )
 -      const effects = combineEffects(itemEffects, adjEffects)
-+      const effects = prependInputColorSpaceEffect(item, combineEffects(itemEffects, adjEffects))
++      const effects = prependInputColorSpaceEffect(item, combineEffects(itemEffects, adjEffects), {
++        referenceWhiteNits: rctx.referenceWhiteNits,
++        hdrIngestDecoded: isHdrIngestDecodedItem(item, rctx),
++      })
        if (
          effects.some((effect) => effect.enabled && effect.effect.type !== 'gpu-effect') ||
          (effects.some((effect) => effect.enabled) && !rctx.gpuPipeline)
 diff --git a/src/features/export/utils/canvas-item-renderer/transition.ts b/src/features/export/utils/canvas-item-renderer/transition.ts
-index 007a5ad7fe..ee8659cb8d 100644
+index 949d11d..33d2752 100644
 --- a/src/features/export/utils/canvas-item-renderer/transition.ts
 +++ b/src/features/export/utils/canvas-item-renderer/transition.ts
-@@ -16,6 +16,7 @@ import {
+@@ -16,6 +16,8 @@ import {
    renderEffectsFromMaskedSource,
    getGpuEffectInstances,
    combineEffects,
++  isHdrIngestDecodedItem,
 +  prependInputColorSpaceEffect,
    getAdjustmentLayerEffects,
    type EffectSourceMask,
  } from '../canvas-effects'
-@@ -692,7 +693,10 @@ function resolveParticipantRenderStateForSpan<TItem extends TimelineItem>(
+@@ -718,7 +720,14 @@ function resolveParticipantRenderStateForSpan<TItem extends TimelineItem>(
    return {
      item: effectiveClip,
      transform,
@@ -203,23 +325,54 @@ index 007a5ad7fe..ee8659cb8d 100644
 +    effects: prependInputColorSpaceEffect(
 +      effectiveClip,
 +      combineEffects(itemEffects, adjustmentEffects),
++      {
++        referenceWhiteNits: rctx.referenceWhiteNits,
++        hdrIngestDecoded: isHdrIngestDecodedItem(effectiveClip, rctx),
++      },
 +    ),
      renderSpan,
    }
  }
+diff --git a/src/features/export/utils/canvas-item-renderer/types.ts b/src/features/export/utils/canvas-item-renderer/types.ts
+index aadf29b..cf43ff1 100644
+--- a/src/features/export/utils/canvas-item-renderer/types.ts
++++ b/src/features/export/utils/canvas-item-renderer/types.ts
+@@ -218,6 +218,9 @@ export interface ItemRenderContext {
+     ): Promise<{ texture: GPUTexture; width: number; height: number } | null>
+   } | null
+ 
++  /** FL-1618: Project reference white in cd/m² for per-clip PQ/HLG input colour decode. */
++  referenceWhiteNits?: number
++
+   // GPU media blend renderer for non-normal subcomp layer blending.
+   gpuMediaBlendPipeline?: MediaBlendPipeline | null
+ 
+diff --git a/src/features/export/utils/client-render-engine.ts b/src/features/export/utils/client-render-engine.ts
+index e75c94d..a43a225 100644
+--- a/src/features/export/utils/client-render-engine.ts
++++ b/src/features/export/utils/client-render-engine.ts
+@@ -2518,6 +2518,7 @@ export async function createCompositionRenderer(
+         itemRenderContext.gpuMaskCombinePipeline = gpu.maskCombine
+       }
+       itemRenderContext.hdrVideo = hdrWorking && useGpuCompositor ? hdrVideo : null
++      itemRenderContext.referenceWhiteNits = colorManagement.referenceWhiteNits
+       const gpuCompositeOutput = useGpuCompositor
+         ? gpu.ensureCompositeOutput(canvasSettings.width, canvasSettings.height)
+         : null
 diff --git a/src/features/export/utils/frame-render-tasks.ts b/src/features/export/utils/frame-render-tasks.ts
-index 833ca3d7bd..57345b7f38 100644
+index 833ca3d..2f60f1a 100644
 --- a/src/features/export/utils/frame-render-tasks.ts
 +++ b/src/features/export/utils/frame-render-tasks.ts
-@@ -9,6 +9,7 @@ import { resolveAnimatedColorEffects } from '@/features/export/deps/keyframes'
+@@ -9,6 +9,8 @@ import { resolveAnimatedColorEffects } from '@/features/export/deps/keyframes'
  import {
    combineEffects,
    getAdjustmentLayerEffects,
++  isHdrIngestDecodedItem,
 +  prependInputColorSpaceEffect,
    renderEffectsFromMaskedSource,
    type AdjustmentLayerWithTrackOrder,
  } from './canvas-effects'
-@@ -152,7 +153,10 @@ export async function renderItemWithEffects(
+@@ -152,7 +154,14 @@ export async function renderItemWithEffects(
      getCurrentKeyframes,
      canvasSettings.fps,
    )
@@ -227,12 +380,16 @@ index 833ca3d7bd..57345b7f38 100644
 +  const combinedEffects = prependInputColorSpaceEffect(
 +    effectiveItem,
 +    combineEffects(itemEffects, adjEffects),
++    {
++      referenceWhiteNits: itemRenderContext.referenceWhiteNits,
++      hdrIngestDecoded: isHdrIngestDecodedItem(effectiveItem, itemRenderContext),
++    },
 +  )
    const applicableMasks = activeMasks.filter((mask) =>
      doesMaskAffectTrack(mask.trackOrder, trackOrder),
    )
 diff --git a/src/features/preview/hooks/use-gpu-effects-overlay.ts b/src/features/preview/hooks/use-gpu-effects-overlay.ts
-index 417518cd7b..067d7e1a5b 100644
+index 5e1ff6d..393620d 100644
 --- a/src/features/preview/hooks/use-gpu-effects-overlay.ts
 +++ b/src/features/preview/hooks/use-gpu-effects-overlay.ts
 @@ -18,11 +18,17 @@ import { hasCornerPin } from '@/features/preview/deps/composition-runtime'
@@ -269,7 +426,7 @@ index 417518cd7b..067d7e1a5b 100644
      if (hasRenderableBlendMode(item)) return true
      if (hasCornerPin(item.cornerPin)) return true
      if (hasTextMotionSpec(item)) return true
-@@ -242,6 +250,7 @@ export function shouldForceContinuousPreviewOverlayFromIndex(
+@@ -246,6 +254,7 @@ export function shouldForceContinuousPreviewOverlayFromIndex(
      }
      const effectiveEffects = previewEffectsByItemId?.get(item.id) ?? item.effects
      if (hasEnabledGpuEffect(effectiveEffects)) return true
@@ -277,7 +434,7 @@ index 417518cd7b..067d7e1a5b 100644
      if (hasRenderableBlendMode(item)) return true
      if (hasCornerPin(item.cornerPin)) return true
      if (hasCanvasTitlePaint(item)) return true
-@@ -374,6 +383,7 @@ export function shouldForceContinuousPreviewOverlayInWindow(
+@@ -382,6 +391,7 @@ export function shouldForceContinuousPreviewOverlayInWindow(
      }
      const effectiveEffects = previewEffectsByItemId?.get(item.id) ?? item.effects
      if (hasEnabledGpuEffect(effectiveEffects)) return true
@@ -286,7 +443,7 @@ index 417518cd7b..067d7e1a5b 100644
      if (hasCornerPin(item.cornerPin)) return true
      if (hasCanvasTitlePaint(item)) return true
 diff --git a/src/features/project-bundle/schemas/project-schema.ts b/src/features/project-bundle/schemas/project-schema.ts
-index 4786c67c71..c727ef65f0 100644
+index 3ca6bc5..1252a2d 100644
 --- a/src/features/project-bundle/schemas/project-schema.ts
 +++ b/src/features/project-bundle/schemas/project-schema.ts
 @@ -7,6 +7,10 @@
@@ -322,7 +479,7 @@ index 4786c67c71..c727ef65f0 100644
    })
    .passthrough()
  
-@@ -744,6 +756,15 @@ const timelineSchema = z
+@@ -748,6 +760,15 @@ const timelineSchema = z
  // Project Resolution Schema
  // ============================================================================
  
@@ -338,7 +495,7 @@ index 4786c67c71..c727ef65f0 100644
  const projectResolutionSchema = z.object({
    width: z.number().int().min(320).max(7680),
    height: z.number().int().min(240).max(4320),
-@@ -752,6 +773,7 @@ const projectResolutionSchema = z.object({
+@@ -756,6 +777,7 @@ const projectResolutionSchema = z.object({
      .string()
      .regex(/^#[0-9A-Fa-f]{6}$/)
      .optional(),
@@ -346,12 +503,12 @@ index 4786c67c71..c727ef65f0 100644
  })
  
  // ============================================================================
-diff --git a/Users/adamtaylor/Github/immich-worktrees/fl-1618-colour-space-log-decode/studio/engine/src/infrastructure/gpu-effects/effects/input-color-space.test.ts b/src/infrastructure/gpu-effects/effects/input-color-space.test.ts
+diff --git a/src/infrastructure/gpu-effects/effects/input-color-space.test.ts b/src/infrastructure/gpu-effects/effects/input-color-space.test.ts
 new file mode 100644
-index 0000000000..a00d7c1112
+index 0000000..40e6b22
 --- /dev/null
 +++ b/src/infrastructure/gpu-effects/effects/input-color-space.test.ts
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,61 @@
 +// @vitest-environment node
 +import { describe, expect, it } from 'vite-plus/test'
 +import { GPU_EFFECT_REGISTRY, getGpuEffect, isLinearHdrEffectType } from '../registry'
@@ -404,14 +561,21 @@ index 0000000000..a00d7c1112
 +      expect(uniforms[13]).toBeCloseTo(m[2][1], 5)
 +      expect(uniforms[14]).toBeCloseTo(m[2][2], 5)
 +    }
++
++    const customWhite = effect.packUniforms(
++      { transfer: 'rec2020-pq', gamut: 'rec2020', range: 'pc', referenceWhiteNits: 100 },
++      1920,
++      1080,
++    )!
++    expect(customWhite[3]).toBe(100)
 +  })
 +})
-diff --git a/Users/adamtaylor/Github/immich-worktrees/fl-1618-colour-space-log-decode/studio/engine/src/infrastructure/gpu-effects/effects/input-color-space.ts b/src/infrastructure/gpu-effects/effects/input-color-space.ts
+diff --git a/src/infrastructure/gpu-effects/effects/input-color-space.ts b/src/infrastructure/gpu-effects/effects/input-color-space.ts
 new file mode 100644
-index 0000000000..38b7704dd0
+index 0000000..dc909d9
 --- /dev/null
 +++ b/src/infrastructure/gpu-effects/effects/input-color-space.ts
-@@ -0,0 +1,394 @@
+@@ -0,0 +1,405 @@
 +import type { GpuEffectDefinition } from '../types'
 +import {
 +  DEFAULT_GAMUT_FOR_TRANSFER,
@@ -777,6 +941,14 @@ index 0000000000..38b7704dd0
 +    transfer: { type: 'text', label: 'Transfer', default: 'auto' },
 +    gamut: { type: 'text', label: 'Gamut', default: 'rec709' },
 +    range: { type: 'text', label: 'Range', default: 'pc' },
++    referenceWhiteNits: {
++      type: 'number',
++      label: 'Reference White (nits)',
++      default: DEFAULT_REFERENCE_WHITE_NITS,
++      min: 1,
++      max: 10000,
++      step: 1,
++    },
 +  },
 +  packUniforms: (p) => {
 +    const transfer = parseTransfer(p.transfer)
@@ -785,12 +957,15 @@ index 0000000000..38b7704dd0
 +    const usesShoulder =
 +      isLogTransfer(transfer) || transfer === 'rec2020-pq' || transfer === 'rec2020-hlg' ? 1 : 0
 +    const transferId = TRANSFER_SHADER_IDS[transfer]
++    const rawRefWhite = typeof p.referenceWhiteNits === 'number' ? p.referenceWhiteNits : NaN
++    const refWhite =
++      Number.isFinite(rawRefWhite) && rawRefWhite > 0 ? rawRefWhite : DEFAULT_REFERENCE_WHITE_NITS
 +    const m = getInputColorSpaceMatrix(gamut)
 +    return new Float32Array([
 +      transferId,
 +      isTv,
 +      usesShoulder,
-+      DEFAULT_REFERENCE_WHITE_NITS,
++      refWhite,
 +      m[0][0],
 +      m[0][1],
 +      m[0][2],
@@ -807,7 +982,7 @@ index 0000000000..38b7704dd0
 +  },
 +}
 diff --git a/src/infrastructure/gpu-effects/registry.ts b/src/infrastructure/gpu-effects/registry.ts
-index da4d391373..3f9e87b508 100644
+index da4d391..3f9e87b 100644
 --- a/src/infrastructure/gpu-effects/registry.ts
 +++ b/src/infrastructure/gpu-effects/registry.ts
 @@ -7,6 +7,7 @@ import * as distortEffects from './effects/distort'
@@ -850,12 +1025,12 @@ index da4d391373..3f9e87b508 100644
  ])
  
  export function isLinearHdrEffectType(type: string): boolean {
-diff --git a/Users/adamtaylor/Github/immich-worktrees/fl-1618-colour-space-log-decode/studio/engine/src/shared/graphics/color/input-color-space.test.ts b/src/shared/graphics/color/input-color-space.test.ts
+diff --git a/src/shared/graphics/color/input-color-space.test.ts b/src/shared/graphics/color/input-color-space.test.ts
 new file mode 100644
-index 0000000000..fa15b97c8c
+index 0000000..fc8d85c
 --- /dev/null
 +++ b/src/shared/graphics/color/input-color-space.test.ts
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,227 @@
 +// @vitest-environment node
 +import { describe, expect, it } from 'vite-plus/test'
 +import {
@@ -1053,10 +1228,20 @@ index 0000000000..fa15b97c8c
 +    const p3WhiteSdr = decodeInputColorSpace([1, 1, 1], { transfer: 'display-p3' }, 'sdr')
 +    p3WhiteSdr.forEach((v) => expect(v).toBeCloseTo(1, 5))
 +
-+    // PQ 203 nits maps to 1.0 in HDR linear BT.709
++    // PQ 203 nits maps to 1.0 in HDR linear BT.709 (default referenceWhiteNits)
 +    const pqRef = pqEncode(203)
 +    const pqHdr = decodeInputColorSpace([pqRef, pqRef, pqRef], { transfer: 'rec2020-pq' }, 'hdr')
 +    pqHdr.forEach((v) => expect(v).toBeCloseTo(1, 3))
++
++    // PQ 100 nits maps to 1.0 when project referenceWhiteNits is 100
++    const pq100 = pqEncode(100)
++    const pqHdr100 = decodeInputColorSpace(
++      [pq100, pq100, pq100],
++      { transfer: 'rec2020-pq' },
++      'hdr',
++      100,
++    )
++    pqHdr100.forEach((v) => expect(v).toBeCloseTo(1, 3))
 +
 +    // HLG reference white (75%) maps to ~1.0 in HDR linear BT.709
 +    const hlgRef = workingToSignal([1, 1, 1], 'hlg')
@@ -1073,12 +1258,12 @@ index 0000000000..fa15b97c8c
 +    })
 +  })
 +})
-diff --git a/Users/adamtaylor/Github/immich-worktrees/fl-1618-colour-space-log-decode/studio/engine/src/shared/graphics/color/input-color-space.ts b/src/shared/graphics/color/input-color-space.ts
+diff --git a/src/shared/graphics/color/input-color-space.ts b/src/shared/graphics/color/input-color-space.ts
 new file mode 100644
-index 0000000000..6f700f2eb8
+index 0000000..277481f
 --- /dev/null
 +++ b/src/shared/graphics/color/input-color-space.ts
-@@ -0,0 +1,628 @@
+@@ -0,0 +1,629 @@
 +/**
 + * FL-1618: Per-clip input colour space and log decode.
 + *
@@ -1593,10 +1778,11 @@ index 0000000000..6f700f2eb8
 +
 +export function resolveInputColorSpace(
 +  spec: ClipInputColorSpace | undefined,
++  defaultRange: InputColorRange = 'pc',
 +): ResolvedClipInputColorSpace {
 +  const transfer: InputColorTransfer = spec?.transfer ?? 'auto'
 +  const gamut: InputColorGamut = spec?.gamut ?? DEFAULT_GAMUT_FOR_TRANSFER[transfer]
-+  const range: InputColorRange = spec?.range ?? 'pc'
++  const range: InputColorRange = spec?.range ?? defaultRange
 +  return { transfer, gamut, range }
 +}
 +
@@ -1629,6 +1815,8 @@ index 0000000000..6f700f2eb8
 +  rgb: Rgb,
 +  spec: ClipInputColorSpace | undefined,
 +  workingRange: WorkingRange = 'sdr',
++  referenceWhiteNits: number = DEFAULT_REFERENCE_WHITE_NITS,
++  defaultRange: InputColorRange = 'pc',
 +): [number, number, number] {
 +  if (!spec || spec.transfer === 'auto') {
 +    if (workingRange === 'hdr') {
@@ -1641,7 +1829,13 @@ index 0000000000..6f700f2eb8
 +    return [rgb[0], rgb[1], rgb[2]]
 +  }
 +
-+  const { transfer, gamut, range } = resolveInputColorSpace(spec)
++  const refWhite =
++    typeof referenceWhiteNits === 'number' &&
++    Number.isFinite(referenceWhiteNits) &&
++    referenceWhiteNits > 0
++      ? referenceWhiteNits
++      : DEFAULT_REFERENCE_WHITE_NITS
++  const { transfer, gamut, range } = resolveInputColorSpace(spec, defaultRange)
 +  let linear: [number, number, number]
 +  let usesFilmicShoulder = false
 +
@@ -1659,19 +1853,11 @@ index 0000000000..6f700f2eb8
 +    ]
 +  } else if (transfer === 'rec2020-pq') {
 +    usesFilmicShoulder = true
-+    linear = [
-+      pqDecode(rgb[0]) / DEFAULT_REFERENCE_WHITE_NITS,
-+      pqDecode(rgb[1]) / DEFAULT_REFERENCE_WHITE_NITS,
-+      pqDecode(rgb[2]) / DEFAULT_REFERENCE_WHITE_NITS,
-+    ]
++    linear = [pqDecode(rgb[0]) / refWhite, pqDecode(rgb[1]) / refWhite, pqDecode(rgb[2]) / refWhite]
 +  } else if (transfer === 'rec2020-hlg') {
 +    usesFilmicShoulder = true
 +    const nits = hlgOotf([hlgInverseOetf(rgb[0]), hlgInverseOetf(rgb[1]), hlgInverseOetf(rgb[2])])
-+    linear = [
-+      nits[0] / DEFAULT_REFERENCE_WHITE_NITS,
-+      nits[1] / DEFAULT_REFERENCE_WHITE_NITS,
-+      nits[2] / DEFAULT_REFERENCE_WHITE_NITS,
-+    ]
++    linear = [nits[0] / refWhite, nits[1] / refWhite, nits[2] / refWhite]
 +  } else if (transfer === 'rec709' || transfer === 'rec2020-sdr') {
 +    linear = [
 +      bt709InverseOetf(rgb[0]),
@@ -1708,42 +1894,35 @@ index 0000000000..6f700f2eb8
 +  ]
 +}
 diff --git a/src/shared/graphics/color/managed-color.test.ts b/src/shared/graphics/color/managed-color.test.ts
-index dab1f2c966..186c2abe31 100644
+index dab1f2c..cfdb8f7 100644
 --- a/src/shared/graphics/color/managed-color.test.ts
 +++ b/src/shared/graphics/color/managed-color.test.ts
-@@ -26,6 +26,8 @@ describe('managed colour reference transforms (FL-97)', () => {
-   it('makes a project HDR only when it places a PQ or HLG source (owner decision)', () => {
-     expect(resolveColorManagement(undefined)).toEqual({
-       workingRange: 'sdr',
-+      workingSpace: 'srgb-bt709',
-+      outputColorSpace: 'rec709',
-       referenceWhiteNits: 203,
-       masteringPeakNits: 1000,
-       sdrMonitoring: 'bt2390',
-@@ -34,6 +36,8 @@ describe('managed colour reference transforms (FL-97)', () => {
+@@ -13,6 +13,7 @@ import {
+   pqDecode,
+   pqEncode,
+   resolveColorManagement,
++  resolveProjectColorSpaces,
+   signalToWorking,
+   transferOfColorSpace,
+   workingRangeOfSources,
+@@ -34,6 +35,10 @@ describe('managed colour reference transforms (FL-97)', () => {
      expect(workingRangeOfSources(['sdr', 'hlg'])).toBe('hdr')
      expect(workingRangeOfSources(['pq'])).toBe('hdr')
      expect(resolveColorManagement(undefined, 'hdr').workingRange).toBe('hdr')
-+    expect(resolveColorManagement(undefined, 'hdr').workingSpace).toBe('linear-bt709')
-+    expect(resolveColorManagement(undefined, 'hdr').outputColorSpace).toBe('rec2020-pq')
++    expect(resolveProjectColorSpaces(undefined, 'hdr')).toEqual({
++      workingSpace: 'linear-bt709',
++      outputColorSpace: 'rec2020-pq',
++    })
      // A stored range cannot turn a project with HDR sources back to SDR.
      expect(resolveColorManagement({ workingRange: 'sdr' }, 'hdr').workingRange).toBe('hdr')
      expect(
-@@ -44,12 +48,48 @@ describe('managed colour reference transforms (FL-97)', () => {
-       }),
-     ).toEqual({
-       workingRange: 'hdr',
-+      workingSpace: 'linear-bt709',
-+      outputColorSpace: 'rec2020-pq',
-       referenceWhiteNits: 203,
-       masteringPeakNits: 203,
-       sdrMonitoring: 'bt2390',
+@@ -50,6 +55,50 @@ describe('managed colour reference transforms (FL-97)', () => {
      })
    })
  
 +  it('resolves project workingSpace and outputColorSpace settings (FL-1618)', () => {
-+    expect(resolveColorManagement({ workingSpace: 'linear-bt709' })).toMatchObject({
-+      workingRange: 'hdr',
++    expect(resolveColorManagement({ workingSpace: 'linear-bt709' }).workingRange).toBe('hdr')
++    expect(resolveProjectColorSpaces({ workingSpace: 'linear-bt709' })).toEqual({
 +      workingSpace: 'linear-bt709',
 +      outputColorSpace: 'rec2020-pq',
 +    })
@@ -1751,9 +1930,14 @@ index dab1f2c966..186c2abe31 100644
 +      resolveColorManagement({
 +        workingSpace: 'davinci-wide-gamut',
 +        outputColorSpace: 'rec2020-hlg',
++      }).workingRange,
++    ).toBe('hdr')
++    expect(
++      resolveProjectColorSpaces({
++        workingSpace: 'davinci-wide-gamut',
++        outputColorSpace: 'rec2020-hlg',
 +      }),
-+    ).toMatchObject({
-+      workingRange: 'hdr',
++    ).toEqual({
 +      workingSpace: 'davinci-wide-gamut',
 +      outputColorSpace: 'rec2020-hlg',
 +    })
@@ -1761,15 +1945,20 @@ index dab1f2c966..186c2abe31 100644
 +      resolveColorManagement({
 +        workingSpace: 'srgb-bt709',
 +        outputColorSpace: 'display-p3',
++      }).workingRange,
++    ).toBe('sdr')
++    expect(
++      resolveProjectColorSpaces({
++        workingSpace: 'srgb-bt709',
++        outputColorSpace: 'display-p3',
 +      }),
-+    ).toMatchObject({
-+      workingRange: 'sdr',
++    ).toEqual({
 +      workingSpace: 'srgb-bt709',
 +      outputColorSpace: 'display-p3',
 +    })
 +    // HDR sources still upgrade workingRange & workingSpace even if stored as srgb-bt709.
-+    expect(resolveColorManagement({ workingSpace: 'srgb-bt709' }, 'hdr')).toMatchObject({
-+      workingRange: 'hdr',
++    expect(resolveColorManagement({ workingSpace: 'srgb-bt709' }, 'hdr').workingRange).toBe('hdr')
++    expect(resolveProjectColorSpaces({ workingSpace: 'srgb-bt709' }, 'hdr')).toEqual({
 +      workingSpace: 'linear-bt709',
 +      outputColorSpace: 'rec2020-pq',
 +    })
@@ -1779,7 +1968,7 @@ index dab1f2c966..186c2abe31 100644
      expect(transferOfColorSpace({ transfer: 'pq' })).toBe('pq')
      expect(transferOfColorSpace({ transfer: 'hlg' })).toBe('hlg')
 diff --git a/src/shared/graphics/color/managed-color.ts b/src/shared/graphics/color/managed-color.ts
-index 04ba76d8ab..e07066a35a 100644
+index 04ba76d..debe3e9 100644
 --- a/src/shared/graphics/color/managed-color.ts
 +++ b/src/shared/graphics/color/managed-color.ts
 @@ -29,6 +29,8 @@
@@ -1804,16 +1993,22 @@ index 04ba76d8ab..e07066a35a 100644
    /** cd/m² represented by working value 1.0 in an HDR project. */
    referenceWhiteNits?: number
    /** Assumed mastering peak for monitoring/tone mapping and HLG's nominal display. */
-@@ -63,6 +69,8 @@ export const HLG_NOMINAL_PEAK_NITS = 1000
+@@ -68,8 +74,13 @@ export interface ResolvedColorManagement {
+   sdrMonitoring: ToneMapPolicy
+ }
  
- export interface ResolvedColorManagement {
-   workingRange: WorkingRange
++export interface ResolvedProjectColorSpaces {
 +  workingSpace: WorkingColorSpace
 +  outputColorSpace: OutputColorSpace
-   referenceWhiteNits: number
-   masteringPeakNits: number
-   sdrMonitoring: ToneMapPolicy
-@@ -80,8 +88,24 @@ export function resolveColorManagement(
++}
++
+ /**
+- * The project's colour management. `sourceRange` is derived from the placed media
++ * The project's colour management (H2). `sourceRange` is derived from the placed media
+  * ({@link workingRangeOfSources}); a project with no HDR source and no stored range
+  * is SDR, so every existing SDR project keeps its pixels.
+  */
+@@ -80,8 +91,14 @@ export function resolveColorManagement(
    const positive = (value: number | undefined, fallback: number) =>
      typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback
    const referenceWhiteNits = positive(settings?.referenceWhiteNits, DEFAULT_REFERENCE_WHITE_NITS)
@@ -1823,6 +2018,25 @@ index 04ba76d8ab..e07066a35a 100644
 +    settings?.workingRange === 'hdr' || workingSpaceImpliesHdr || sourceRange === 'hdr'
 +      ? 'hdr'
 +      : 'sdr'
+   return {
+-    workingRange: settings?.workingRange === 'hdr' || sourceRange === 'hdr' ? 'hdr' : 'sdr',
++    workingRange,
+     referenceWhiteNits,
+     masteringPeakNits: Math.max(
+       referenceWhiteNits,
+@@ -91,6 +108,26 @@ export function resolveColorManagement(
+   }
+ }
+ 
++/**
++ * FL-1618: Resolve the project's declared working and advisory output colour spaces
++ * without altering the 4-field H2 record returned by {@link resolveColorManagement}.
++ */
++export function resolveProjectColorSpaces(
++  settings: ProjectColorManagement | undefined,
++  sourceRange: WorkingRange = 'sdr',
++): ResolvedProjectColorSpaces {
++  const { workingRange } = resolveColorManagement(settings, sourceRange)
 +  const workingSpace: WorkingColorSpace =
 +    settings?.workingSpace === 'linear-bt709' || settings?.workingSpace === 'davinci-wide-gamut'
 +      ? settings.workingSpace
@@ -1831,16 +2045,14 @@ index 04ba76d8ab..e07066a35a 100644
 +        : 'srgb-bt709'
 +  const outputColorSpace: OutputColorSpace =
 +    settings?.outputColorSpace ?? (workingRange === 'hdr' ? 'rec2020-pq' : 'rec709')
-   return {
--    workingRange: settings?.workingRange === 'hdr' || sourceRange === 'hdr' ? 'hdr' : 'sdr',
-+    workingRange,
-+    workingSpace,
-+    outputColorSpace,
-     referenceWhiteNits,
-     masteringPeakNits: Math.max(
-       referenceWhiteNits,
++  return { workingSpace, outputColorSpace }
++}
++
+ /** A decoder colour description (WebCodecs VideoColorSpaceInit) → source transfer. */
+ export function transferOfColorSpace(
+   colorSpace: { transfer?: string | null } | null | undefined,
 diff --git a/src/types/timeline.ts b/src/types/timeline.ts
-index 5728beca40..2f58b30097 100644
+index 5728bec..2f58b30 100644
 --- a/src/types/timeline.ts
 +++ b/src/types/timeline.ts
 @@ -9,6 +9,7 @@ import type { TextMotionSpec } from './text-motion'
