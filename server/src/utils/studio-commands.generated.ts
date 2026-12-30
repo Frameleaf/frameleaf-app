@@ -15,7 +15,7 @@
 export const STUDIO_COMMAND_SCHEMA_VERSION = 1;
 export const STUDIO_ENGINE_REVISION = '4d62e8082c5eb387a96275bcbd323d28f6e41a62';
 /** The adapted engine source with every patch (`studio/engine-build.json`): what this release's own workers report. */
-export const STUDIO_ENGINE_SOURCE = '0c228ee199ff348d620d1ed2ecde2382d9e760f299cbafa6dbabb3971ed0196c';
+export const STUDIO_ENGINE_SOURCE = 'f27890b3ec1a26837320ac40c89a17045a26d558f289bc15068d86f9c321b8d2';
 
 export type StudioCommandScope =
   | 'clip'
