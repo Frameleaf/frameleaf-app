@@ -275,35 +275,39 @@
           <span class="fl2-tool-label">{$t(selecting ? 'done' : 'select')}</span>
         </button>
       {/if}
-      <BarPopover label={$t('frameleaf_library_view')} icon={mdiEyeOutline}>
-        <div class="fl2-view-row">
-          <span id="fl2-results-size">{$menuName('size')}</span>
-          <div class="fl-view-segmented" role="group" aria-labelledby="fl2-results-size">
-            {#each VIEW_SIZES as entry (entry.id)}
-              <button
-                type="button"
-                aria-pressed={nearestViewSize(libraryGridPreferences.thumbnailSize) === entry.id}
-                onclick={() => (libraryGridPreferences.thumbnailSize = entry.size)}
-              >
-                {$t(`frameleaf_library_view_size_${entry.id}`)}
-              </button>
-            {/each}
-          </div>
-        </div>
-        {#if everyday}
-          <div class="fl2-view-row">
-            <span id="fl2-results-as">{$menuName('frameleaf_library_show_as')}</span>
-            <div class="fl-view-segmented" role="group" aria-labelledby="fl2-results-as">
-              <button type="button" aria-pressed={layout !== 'list'} onclick={() => onLayout('timeline')}>
-                {$t('photos')}
-              </button>
-              <button type="button" aria-pressed={layout === 'list'} onclick={() => onLayout('list')}>
-                {$t('list')}
-              </button>
+      {#if query.mode !== 'speech' && (everyday || layout !== 'list')}
+        <BarPopover label={$t('frameleaf_library_view')} icon={mdiEyeOutline}>
+          {#if layout !== 'list'}
+            <div class="fl2-view-row">
+              <span id="fl2-results-size">{$menuName('size')}</span>
+              <div class="fl-view-segmented" role="group" aria-labelledby="fl2-results-size">
+                {#each VIEW_SIZES as entry (entry.id)}
+                  <button
+                    type="button"
+                    aria-pressed={nearestViewSize(libraryGridPreferences.thumbnailSize) === entry.id}
+                    onclick={() => (libraryGridPreferences.thumbnailSize = entry.size)}
+                  >
+                    {$t(`frameleaf_library_view_size_${entry.id}`)}
+                  </button>
+                {/each}
+              </div>
             </div>
-          </div>
-        {/if}
-      </BarPopover>
+          {/if}
+          {#if everyday}
+            <div class="fl2-view-row">
+              <span id="fl2-results-as">{$menuName('frameleaf_library_show_as')}</span>
+              <div class="fl-view-segmented" role="group" aria-labelledby="fl2-results-as">
+                <button type="button" aria-pressed={layout !== 'list'} onclick={() => onLayout('timeline')}>
+                  {$t('photos')}
+                </button>
+                <button type="button" aria-pressed={layout === 'list'} onclick={() => onLayout('list')}>
+                  {$t('list')}
+                </button>
+              </div>
+            </div>
+          {/if}
+        </BarPopover>
+      {/if}
       {#if onSave}
         <button
           type="button"

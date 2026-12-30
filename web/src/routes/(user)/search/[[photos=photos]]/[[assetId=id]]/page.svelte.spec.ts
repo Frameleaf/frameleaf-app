@@ -959,6 +959,15 @@ describe('2.0 counting a search by filters alone (FL-2499)', () => {
     await waitFor(() => expect(screen.getByTestId('search-count')).toHaveTextContent('39'));
   });
 
+  it('says how many are loaded when the number cannot be had', async () => {
+    vi.mocked(searchAssets).mockResolvedValue(result(['a', 'b', 'c'], 'next'));
+    paletteCount.load = () => Promise.reject(new Error('offline'));
+    const query = { ...emptyDiscoveryQuery(), filter: { isFavorite: { eq: true } } };
+    state.url = new URL(discoveryUrl(query), 'http://localhost');
+    render(SearchPage);
+    await waitFor(() => expect(screen.getByTestId('search-count')).toHaveTextContent('3+'));
+  });
+
   it('asks for the number again when something left the results before it arrived', async () => {
     vi.mocked(searchAssets).mockResolvedValue(result(['a', 'b', 'c'], 'next'));
     let first!: (count: { total: number; capped: boolean }) => void;

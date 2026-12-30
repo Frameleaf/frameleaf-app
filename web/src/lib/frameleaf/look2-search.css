@@ -1060,25 +1060,30 @@
     padding-inline: var(--fl-space-2);
   }
 }
-/* Info stands the full height of the page at its edge, as in the Library. */
-.search-page.fl2-search-page.has-info {
-  padding-inline-end: 336px; /* fl-tokens-allow: the width of Info beside the photos */
+/*
+ * Info stands the full height of the page at its edge, as in the Library. On a smaller window it keeps its
+ * place beside the photos: the row of tools needs the whole width there.
+ */
+@media (min-width: 1400px) {
+  .search-page.fl2-search-page.has-info {
+    padding-inline-end: 336px; /* fl-tokens-allow: the width of Info beside the photos */
 
-  .search-grid.is-flush {
-    margin-inline-end: calc(-1 * var(--fl2-bleed));
-  }
-  .search-panel {
-    position: fixed;
-    z-index: 6;
-    top: var(--fl-topbar-height);
-    bottom: 0;
-    inset-inline-end: 0;
-    width: 320px; /* fl-tokens-allow: the width of Info beside the photos */
-    max-height: none;
-    box-sizing: border-box;
-    border-width: 0;
-    border-inline-start-width: 1px;
-    border-radius: 0;
+    .search-grid.is-flush {
+      margin-inline-end: calc(-1 * var(--fl2-bleed));
+    }
+    .search-panel {
+      position: fixed;
+      z-index: 6;
+      top: var(--fl-topbar-height);
+      bottom: 0;
+      inset-inline-end: 0;
+      width: 320px; /* fl-tokens-allow: the width of Info beside the photos */
+      max-height: none;
+      box-sizing: border-box;
+      border-width: 0;
+      border-inline-start-width: 1px;
+      border-radius: 0;
+    }
   }
 }
 .search-page.fl2-search-page.has-filters {

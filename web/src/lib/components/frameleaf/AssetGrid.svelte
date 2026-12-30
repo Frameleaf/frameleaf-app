@@ -408,6 +408,11 @@
               showFileName={preferences === libraryGridPreferences
                 ? libraryView.value.workNames
                 : preferences.showFileNames}
+              showTime={!look2 ||
+                !cells ||
+                tileLayout === 'list' ||
+                tileLayout === 'timeline' ||
+                captionsFor(libraryView.value, tileLayout).time}
               onOpen={handleOpen}
               onToggleSelect={toggleSelect}
               onFocus={(focused) => session.setScrollAnchor(focused.id)}

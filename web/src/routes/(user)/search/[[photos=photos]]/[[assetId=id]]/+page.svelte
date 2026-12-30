@@ -619,12 +619,14 @@
   let picking = $state(false);
   let filterSection = $state<DiscoveryFilterSection>();
   let filterOnlyCount = $state.raw<PaletteCount | null>(null);
+  let countFailed = $state(false);
   let countAgain = $state(0);
 
   // How many match, before every page of them is loaded.
   $effect(() => {
     void countAgain;
     filterOnlyCount = null;
+    countFailed = false;
     if (!look.isV2 || !discovery || everywhere || discovery.mode === 'speech') {
       return;
     }
@@ -633,7 +635,9 @@
     loadPaletteCount(body, visualSearchActive && isSmartBody(body), controller.signal)
       .then((count) => !controller.signal.aborted && (filterOnlyCount = count))
       .catch(() => {
-        // The results say how many are loaded instead.
+        if (!controller.signal.aborted) {
+          countFailed = true;
+        }
       });
     return () => controller.abort();
   });
@@ -643,7 +647,11 @@
         ? null
         : { total: session.count, capped: session.countCapped }
       : (filterOnlyCount ??
-          (moreResultsAvailable || loading || initialLoadFailed ? null : { total: assets.length, capped: false })),
+          (countFailed && assets.length > 0
+            ? { total: assets.length, capped: moreResultsAvailable }
+            : moreResultsAvailable || loading || initialLoadFailed
+              ? null
+              : { total: assets.length, capped: false })),
   );
 
   const openQuery = (query: DiscoveryQuery, replaceState = false) => {
