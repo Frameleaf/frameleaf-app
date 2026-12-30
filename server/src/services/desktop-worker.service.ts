@@ -60,6 +60,7 @@ import {
   stripDesktopV3ConfigEnvelope,
 } from 'src/utils/desktop-gpu-policy.js';
 import { type DesktopV3ModelProfile, loadDesktopV3ModelProfilesByKey } from 'src/utils/desktop-model-catalogue.js';
+import { parseDesktopWorkloadRates, recordJobRate } from 'src/utils/desktop-rate.js';
 import { logDesktopNotAccepted, logDesktopRefusals } from 'src/utils/desktop-refusal-log.js';
 import { assertDesktopResult } from 'src/utils/desktop-result.js';
 import { DESKTOP_CANCELS_BEFORE_FAILURE, DESKTOP_FAILURES_BEFORE_WITHDRAWAL } from 'src/utils/desktop-worker-timing.js';
@@ -284,21 +285,23 @@ export class DesktopWorkerService {
   private async attempt(
     grant: DesktopWorkerGrant,
     id: string,
-  ): Promise<{ label: string; modelKey?: string; taskId?: string }> {
+  ): Promise<{ label: string; modelKey?: string; taskId?: string; createdAt?: Date }> {
     let modelKey: string | undefined;
     let taskId: string | undefined;
+    let createdAt: Date | undefined;
     try {
       if (typeof this.broker.attemptTaskInfo === 'function') {
         const info = await this.broker.attemptTaskInfo(grant, id);
         modelKey = info?.modelKey;
         taskId = info?.taskId;
+        createdAt = info?.createdAt;
       } else {
         modelKey = await this.broker.attemptModelKey(grant, id);
       }
     } catch {
       // The log line goes without the model key; the refusal itself is unchanged.
     }
-    return { label: `attempt ${id}${modelKey ? `, ${modelKey}` : ''}`, modelKey, taskId };
+    return { label: `attempt ${id}${modelKey ? `, ${modelKey}` : ''}`, modelKey, taskId, createdAt };
   }
 
   registerReady(
@@ -815,7 +818,7 @@ export class DesktopWorkerService {
   ): Promise<DesktopWorkerAckDto> {
     return this.logged('result', authorization, proof, `result:${id}`, payload, async (grant, note) => {
       const request = parse(DesktopResultSchema, payload, 12 * 1024 * 1024);
-      const { label, modelKey, taskId } = await this.attempt(grant, id);
+      const { label, modelKey, taskId, createdAt } = await this.attempt(grant, id);
       note(label);
       const workload = modelKey?.split(':', 1)[0];
       const isLegacyWorkload = workload !== undefined && ['clip', 'ocr', 'face', 'description'].includes(workload);
@@ -851,9 +854,48 @@ export class DesktopWorkerService {
         throw error;
       }
       if (!accepted) logDesktopNotAccepted(this.logger, 'result', `device ${grant.deviceId}, ${label}`);
-      else if (modelKey) await this.broker.clearFailures(grant, modelKey);
+      else if (modelKey) {
+        await this.broker.clearFailures(grant, modelKey);
+        if (workload && createdAt) {
+          const elapsedMs = Date.now() - new Date(createdAt).getTime();
+          await this.recordJobThroughput(grant.deviceId, workload, modelKey, elapsedMs);
+        }
+      }
       return { accepted };
     });
+  }
+
+  private async recordJobThroughput(
+    deviceId: string,
+    workload: string,
+    modelKey: string,
+    elapsedMs: number,
+  ): Promise<void> {
+    if (!this.systemMetadataRepository?.get || !Number.isFinite(elapsedMs) || elapsedMs < 1) return;
+    try {
+      const raw = (await this.systemMetadataRepository
+        .get(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey)
+        .catch(() => null)) as { devices?: Record<string, Record<string, unknown>> } | null;
+      const existingEntry = raw?.devices?.[deviceId];
+      const existingRates = parseDesktopWorkloadRates(existingEntry?.workloadRates);
+      const updated = recordJobRate(existingRates, { workload, modelKey, durationMs: elapsedMs });
+      if (!updated?.shouldPersist) return;
+      const patch = { workloadRates: updated.rates, updatedAt: new Date().toISOString() };
+      if (typeof this.systemMetadataRepository.mergeEntry === 'function') {
+        const merged = await this.systemMetadataRepository
+          .mergeEntry(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey, 'devices', deviceId, patch)
+          .catch(() => false);
+        if (merged) return;
+      }
+      await this.systemMetadataRepository.setEntry?.(
+        DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey,
+        'devices',
+        deviceId,
+        { ...existingEntry, ...patch },
+      );
+    } catch {
+      // Best-effort throughput recording; never fail task completion.
+    }
   }
 
   private async cleanupExpiredStagedArtifacts(): Promise<void> {

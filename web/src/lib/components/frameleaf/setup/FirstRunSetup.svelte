@@ -57,6 +57,8 @@
     reindexHours,
     saveLocalSetup,
     scanComparison,
+    serverEmbeddingMs,
+    serverHardwareSummary,
     setDesktop,
     setLinked,
     signedInDesktop,
@@ -753,7 +755,10 @@
   /** The tier this hardware is recommended (A2); shown as such on the tier step whatever is chosen. */
   const recommendedTierId = $derived(recommendedTier(hardware));
   const gpu = $derived(!!hardware && hardware.ml.backend !== HardwareBackend.Cpu && hardware.ml.reachable);
-  const perHour = $derived(itemsPerHour(gpu, hardware?.benchmark?.embeddingMs));
+  const embeddingMs = $derived(serverEmbeddingMs(hardware));
+  const serverMeasured = $derived(embeddingMs !== null);
+  const perHour = $derived(itemsPerHour(gpu, embeddingMs));
+  const serverSpecs = $derived(serverHardwareSummary(hardware?.server));
   const existing = $derived(setup.flow === 'existing');
   const items = $derived(library?.items ?? 0);
   /** Whether the file records were read: never show "0 of 0 healthy" for a check that has no data. */
@@ -766,13 +771,22 @@
   const counter = $derived(chapterCount(current.chapter));
   const fieldErrors = $derived(['name', 'email', 'password', 'confirm'].filter((field) => errors[field]).length);
   const options = $derived(processingOptions(setup));
-  // FL-2378: the first scan here and on a computer with a GPU, and which of the two is doing it.
+  // FL-2378 / FL-2380: the first scan here and on a computer with a GPU, and which of the two is doing it.
   const onDesktop = $derived(choices.processing === 'desktop');
+  const desktopPerHour = $derived(computer?.perHour ?? null);
+  const desktopMeasured = $derived(typeof desktopPerHour === 'number' && desktopPerHour > 0);
   const serverHours = $derived(reindexHours(items, choices.model, perHour));
-  const desktopHours = $derived(reindexHours(items, choices.model, DESKTOP_ITEMS_PER_HOUR));
+  const desktopHours = $derived(reindexHours(items, choices.model, desktopPerHour ?? DESKTOP_ITEMS_PER_HOUR));
   const hours = $derived(onDesktop ? desktopHours : serverHours);
+  const activeMeasured = $derived(onDesktop ? desktopMeasured : serverMeasured);
   const comparison = $derived(
-    scanComparison(setup.flow, { items, serverPerHour: perHour, serverTier: recommendedTierId }),
+    scanComparison(setup.flow, {
+      items,
+      serverPerHour: perHour,
+      serverTier: recommendedTierId,
+      serverMeasured,
+      desktopPerHour,
+    }),
   );
   const computerName = $derived(computer?.name ?? $t('frameleaf_setup_desktop_title'));
   const computerGpu = $derived(computer?.hardwareProfile?.gpus?.[0]?.name ?? '');
@@ -1570,6 +1584,7 @@
                       })
                     : $t('frameleaf_setup_desktop_library_new', { values: { count: formatCount(comparison.items) } })}
                   serverGpu={gpu ? hardwareName(hardware?.ml) : ''}
+                  {serverSpecs}
                   address={globalThis.location?.origin ?? ''}
                   {computer}
                   onset={(status) => (setup = setDesktop(setup, status))}
@@ -1601,6 +1616,9 @@
                   </header>
                   {#if hardware}
                     {@render facts([
+                      ...(serverSpecs
+                        ? [[$t('frameleaf_setup_hardware_processor_memory'), serverSpecs] as [string, string]]
+                        : []),
                       [
                         $t('frameleaf_setup_hardware_ml'),
                         hardwareName(hardware.ml) || $t('frameleaf_setup_hardware_cpu'),
@@ -1675,10 +1693,20 @@
                     <Icon icon={mdiTimerSandComplete} size="18" aria-hidden={true} />
                     <span>
                       {onDesktop
-                        ? $t('frameleaf_setup_reindex_estimate_desktop', {
-                            values: { count: formatCount(items), hours, name: computerName },
-                          })
-                        : $t('frameleaf_setup_reindex_estimate', { values: { count: formatCount(items), hours } })}
+                        ? $t(
+                            activeMeasured
+                              ? 'frameleaf_setup_reindex_estimate_desktop'
+                              : 'frameleaf_setup_reindex_estimate_desktop_rough',
+                            {
+                              values: { count: formatCount(items), hours, name: computerName },
+                            },
+                          )
+                        : $t(
+                            activeMeasured
+                              ? 'frameleaf_setup_reindex_estimate'
+                              : 'frameleaf_setup_reindex_estimate_rough',
+                            { values: { count: formatCount(items), hours } },
+                          )}
                     </span>
                   </p>
                 {/if}
@@ -1708,9 +1736,14 @@
                     >
                       <span>
                         {existing && !keepModel
-                          ? $t('frameleaf_setup_where_desktop_body_hours', {
-                              values: { hours: desktopHours, name: computerName },
-                            })
+                          ? $t(
+                              desktopMeasured
+                                ? 'frameleaf_setup_where_desktop_body_hours'
+                                : 'frameleaf_setup_where_desktop_body_hours_rough',
+                              {
+                                values: { hours: desktopHours, name: computerName },
+                              },
+                            )
                           : $t('frameleaf_setup_where_desktop_body', { values: { name: computerName } })}
                       </span>
                     </SetupChoiceCard>
@@ -1725,7 +1758,12 @@
                   >
                     <span>
                       {existing && !keepModel
-                        ? $t('frameleaf_setup_where_here_body', { values: { hours: serverHours } })
+                        ? $t(
+                            serverMeasured
+                              ? 'frameleaf_setup_where_here_body'
+                              : 'frameleaf_setup_where_here_body_rough',
+                            { values: { hours: serverHours } },
+                          )
                         : $t('frameleaf_setup_where_local_only_body')}
                     </span>
                   </SetupChoiceCard>

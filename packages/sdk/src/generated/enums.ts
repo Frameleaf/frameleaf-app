@@ -1796,6 +1796,11 @@ export enum DesktopPlatform {
   Linux = "linux",
 }
 
+export enum Source2 {
+  Qualification = "qualification",
+  Jobs = "jobs",
+}
+
 export enum DesktopWithdrawnWorkload {
   Clip = "clip",
   Face = "face",
@@ -1928,10 +1933,6 @@ export enum LibraryItemKind {
   Bookmark = "bookmark",
 }
 
-export enum LibraryAssetItemKind {
-  Asset = "asset",
-}
-
 export enum DynamicRange {
   Unknown = "unknown",
   Sdr = "sdr",
@@ -1966,6 +1967,10 @@ export enum LocationInsightRelation {
 export enum PartnerLockedEncryptionReason {
   NotReady = "not-ready",
   OwnerPassphrase = "owner-passphrase",
+}
+
+export enum LibraryAssetItemKind {
+  Asset = "asset",
 }
 
 export enum LibraryBookmarkItemKind {

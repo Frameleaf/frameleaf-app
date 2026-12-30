@@ -22,7 +22,7 @@
   /** Where Frameleaf Desktop is downloaded; shown as text for a computer other than this one. */
   const DESKTOP_DOWNLOAD = 'frameleaf.app/desktop';
 
-  type Scan = { tier: ModelTier; hours: number };
+  type Scan = { tier: ModelTier; hours: number; measured?: boolean };
   type Props = {
     flow: SetupFlow;
     status: DesktopState;
@@ -32,6 +32,8 @@
     library: string;
     /** This server's graphics card, or empty when it has none. */
     serverGpu: string;
+    /** This server's processor and memory (e.g. "Intel Celeron J4125 · 8 GB"), or empty when unknown. */
+    serverSpecs?: string;
     /** The address Desktop signs in to. */
     address: string;
     /** The Desktop that signed in, once one has. */
@@ -40,7 +42,18 @@
     /** "Use another computer": pass over the connected one and wait again. */
     onanother: () => void;
   };
-  const { flow, status, comparison, library, serverGpu, address, computer, onset, onanother }: Props = $props();
+  const {
+    flow,
+    status,
+    comparison,
+    library,
+    serverGpu,
+    serverSpecs = '',
+    address,
+    computer,
+    onset,
+    onanother,
+  }: Props = $props();
 
   const tierLabel = (id: ModelTier) => $t(modelTiers.find((entry) => entry.id === id)!.label);
   const about = (hours: number) => {
@@ -48,6 +61,16 @@
     return $t(key, { values });
   };
   const computerGpu = $derived(computer?.hardwareProfile?.gpus?.[0]?.name ?? '');
+  const serverLine = $derived(
+    serverGpu
+      ? [serverGpu, serverSpecs].filter(Boolean).join(' · ')
+      : serverSpecs
+        ? `${serverSpecs} · ${$t('frameleaf_setup_desktop_no_gpu')}`
+        : $t('frameleaf_setup_desktop_no_gpu'),
+  );
+  const desktopLine = $derived(
+    computer ? [computer.name, computerGpu].filter(Boolean).join(' · ') : $t('frameleaf_setup_desktop_same_network'),
+  );
 </script>
 
 <p class="frs-lead">
@@ -64,7 +87,10 @@
         values: { tier: tierLabel(comparison.server.tier) },
       })}
     </span>
-    <small>{serverGpu || $t('frameleaf_setup_desktop_no_gpu')}</small>
+    <small>{serverLine}</small>
+    {#if !comparison.server.measured}
+      <small>{$t('frameleaf_setup_estimate_rough_guide')}</small>
+    {/if}
   </div>
   <div class="frs-compare-card best">
     <span class="frs-compare-who">
@@ -75,10 +101,20 @@
     <span>
       {$t('frameleaf_setup_desktop_computer_models', { values: { tier: tierLabel(comparison.desktop.tier) } })}
     </span>
-    <small>{$t('frameleaf_setup_desktop_same_network')}</small>
+    <small>{desktopLine}</small>
+    {#if !comparison.desktop.measured}
+      <small>{$t('frameleaf_setup_estimate_rough_guide')}</small>
+    {/if}
   </div>
 </div>
-<p class="auth-note frs-compare-note">{$t('frameleaf_setup_desktop_estimate_note', { values: { library } })}</p>
+<p class="auth-note frs-compare-note">
+  {$t(
+    comparison.server.measured && comparison.desktop.measured
+      ? 'frameleaf_setup_desktop_estimate_note'
+      : 'frameleaf_setup_desktop_estimate_note_rough',
+    { values: { library } },
+  )}
+</p>
 
 {#if status === 'connected'}
   <section class="frs-desktop-done" aria-live="polite">

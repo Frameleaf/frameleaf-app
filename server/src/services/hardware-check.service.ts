@@ -279,7 +279,7 @@ export class HardwareCheckService extends BaseService {
               workload: matched.workload,
               modelName: matched.modelName,
               provider: defaultProvider,
-              perHour: null,
+              perHour: helper.workloadRates?.[matched.workload]?.perHour ?? null,
             };
           }
           const [workload, remainder] = entry.includes(':') ? entry.split(':', 2) : [entry, ''];
@@ -287,7 +287,7 @@ export class HardwareCheckService extends BaseService {
             workload,
             modelName: remainder || null,
             provider: defaultProvider,
-            perHour: null,
+            perHour: helper.workloadRates?.[workload]?.perHour ?? null,
           };
         }),
       };

@@ -47,6 +47,10 @@ export type HostFacts = {
   groups: number[];
   /** The process runs as root, which opens any device node regardless of its group. */
   root: boolean;
+  /** Processor model name reported by the container host, or null when unavailable. */
+  cpuModel?: string | null;
+  /** Total system memory reported by the container host in bytes, or null when unavailable. */
+  memoryBytes?: number | null;
 };
 
 /** What the server container read about itself. */
@@ -127,6 +131,10 @@ export type ContainerCheck = {
   backend: HardwareBackend;
   test: ContainerTest | null;
   gpu: GpuFacts;
+  /** Processor model name on this container's host, or null when not reported. */
+  cpuModel?: string | null;
+  /** Total system memory on this container's host in GiB, or null when not reported. */
+  memoryGb?: number | null;
 };
 
 export type HardwareContainer = 'server' | 'ml';
@@ -270,6 +278,8 @@ export const serverCheckFrom = (facts: ServerHardwareFacts): ContainerCheck => {
       }
     : null;
   const gpu = serverGpuFacts(facts);
+  const cpuModel = facts.host?.cpuModel ?? null;
+  const memoryGb = gb(facts.host?.memoryBytes);
   if (facts.nvidia) {
     return {
       reachable: true,
@@ -281,6 +291,8 @@ export const serverCheckFrom = (facts: ServerHardwareFacts): ContainerCheck => {
       backend,
       test,
       gpu,
+      cpuModel,
+      memoryGb,
     };
   }
   return {
@@ -293,6 +305,8 @@ export const serverCheckFrom = (facts: ServerHardwareFacts): ContainerCheck => {
     backend,
     test,
     gpu,
+    cpuModel,
+    memoryGb,
   };
 };
 

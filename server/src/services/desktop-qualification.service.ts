@@ -51,6 +51,7 @@ import {
 import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
 import { selectDesktopModelInventory, selectDesktopV3ModelInventory } from 'src/utils/desktop-model-inventory.js';
 import { DesktopQualificationReceipt } from 'src/utils/desktop-qualification.js';
+import { parseDesktopWorkloadRates, recordQualificationRate } from 'src/utils/desktop-rate.js';
 import { logDesktopNotAccepted, logDesktopRefusals } from 'src/utils/desktop-refusal-log.js';
 import { desktopRuntimeMinimumEpoch, verifyDesktopRuntimeAttestation } from 'src/utils/desktop-runtime-attestation.js';
 import { isCloudOnly } from 'src/utils/ml-destination.js';
@@ -191,6 +192,43 @@ export class DesktopQualificationService {
       ...existing,
       ...patch,
     });
+  }
+
+  /**
+   * Records the throughput measured during qualification for this device and workload, without
+   * overwriting an established job-based rate for the same model key.
+   */
+  private async recordQualificationThroughput(
+    deviceId: string,
+    workload: string,
+    modelKey: string,
+    durationMs: number | null,
+  ): Promise<void> {
+    if (!durationMs || !this.systemMetadataRepository?.get) return;
+    try {
+      const raw = (await this.systemMetadataRepository
+        .get(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey)
+        .catch(() => null)) as { devices?: Record<string, Record<string, unknown>> } | null;
+      const existingEntry = raw?.devices?.[deviceId];
+      const existingRates = parseDesktopWorkloadRates(existingEntry?.workloadRates);
+      const updated = recordQualificationRate(existingRates, { workload, modelKey, durationMs });
+      if (!updated) return;
+      const patch = { workloadRates: updated, updatedAt: new Date().toISOString() };
+      if (typeof this.systemMetadataRepository.mergeEntry === 'function') {
+        const merged = await this.systemMetadataRepository
+          .mergeEntry(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey, 'devices', deviceId, patch)
+          .catch(() => false);
+        if (merged) return;
+      }
+      await this.systemMetadataRepository.setEntry?.(
+        DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey,
+        'devices',
+        deviceId,
+        { ...existingEntry, ...patch },
+      );
+    } catch {
+      // Best-effort rate recording; never fail qualification acceptance.
+    }
   }
 
   /**
@@ -461,6 +499,12 @@ export class DesktopQualificationService {
         else await this.activation.activateModel(grant, qualification, profile.modelKey, current);
         // Granted again: a model that had been taken away from this computer is its own once more.
         await this.broker.clearWithdrawal(grant.deviceId, profile.modelKey);
+        await this.recordQualificationThroughput(
+          grant.deviceId,
+          profile.workload,
+          profile.modelKey,
+          receipt.durationMs,
+        );
         return { accepted: true };
       },
     );

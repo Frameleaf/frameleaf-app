@@ -53,6 +53,13 @@ const ContainerCheckSchema = z
     backend: HardwareBackendSchema,
     test: ContainerTestSchema.nullable(),
     gpu: GpuFactsSchema,
+    cpuModel: z.string().nullable().optional().describe('Processor model name on this host, or null when unknown'),
+    memoryGb: z
+      .number()
+      .meta({ format: 'double' })
+      .nullable()
+      .optional()
+      .describe('Total system memory on this host in GiB, or null when unknown'),
   })
   .meta({ id: 'HardwareContainerCheckDto' });
 

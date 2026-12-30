@@ -45,6 +45,7 @@ import {
   type DesktopProGpuPackStatus,
   type DesktopSleepState,
 } from 'src/utils/desktop-gpu-policy.js';
+import { type DesktopWorkloadRatesMap, desktopScanPerHour, parseDesktopWorkloadRates } from 'src/utils/desktop-rate.js';
 import {
   desktopTranscodeClaimantDevice,
   desktopTranscodeEnabled,
@@ -107,6 +108,10 @@ export type DesktopHelperRow = {
   linkedRenderWorkerId?: string | null;
   protocolVersion?: number;
   qualifiedWorkloads?: string[];
+  /** FL-2380: per-workload measured throughput rates (from qualification or completed jobs). */
+  workloadRates?: DesktopWorkloadRatesMap;
+  /** FL-2380: overall measured first-scan items per hour on this computer, or null before measurement. */
+  perHour?: number | null;
 };
 export type MlCloudModelChoiceRow = Selectable<MlCloudModelChoiceTable>;
 export type MlWorkloadRouteRow = Selectable<MlWorkloadRouteTable>;
@@ -609,6 +614,7 @@ export class MlDestinationRepository {
               protocolVersion?: number;
               sleepState?: DesktopSleepState;
               sleepingSince?: string | null;
+              workloadRates?: unknown;
             }
           >;
         } | null
@@ -651,6 +657,8 @@ export class MlDestinationRepository {
           telemetry?.sleepState ?? (ready ? 'awake' : lastSeenAt ? 'sleeping' : 'offline');
         const sleeping = sleepState === 'sleeping' || sleepState === 'offline' || !ready;
         const sleepingSince = sleeping && telemetry?.sleepingSince ? new Date(telemetry.sleepingSince) : null;
+        const workloadRates = parseDesktopWorkloadRates(telemetry?.workloadRates);
+        const perHour = desktopScanPerHour(workloadRates);
         return {
           id,
           name,
@@ -674,6 +682,8 @@ export class MlDestinationRepository {
           linkedRenderWorkerId: renderLinksByDevice[id]?.renderWorkerId ?? null,
           protocolVersion: telemetry?.protocolVersion ?? 1,
           qualifiedWorkloads: qualifiedWorkloads ?? [],
+          workloadRates,
+          perHour,
         };
       });
   }
