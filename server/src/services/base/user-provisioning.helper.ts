@@ -10,6 +10,7 @@ import type { LoggingRepository } from 'src/repositories/logging.repository.js';
 import type { UserRepository } from 'src/repositories/user.repository.js';
 import type { UserTable } from 'src/schema/tables/user.table.js';
 import { SALT_ROUNDS } from 'src/constants.js';
+import { UserMetadataKey } from 'src/enum.js';
 import { usernameProblem } from 'src/validation.js';
 
 export interface UserProvisioningDeps {
@@ -107,6 +108,16 @@ export async function provisionUserAccount(
 
   const clusterGroup = await deps.clusterGroupRepository.create();
   const user = await deps.userRepository.create({ ...payload, clusterGroupId: clusterGroup.id });
+  // Frameleaf 2.0 is all this account has known, so it never gets the note about the new look.
+  // The account is already stored, so a failure here must not fail its creation: the note would merely show once.
+  try {
+    await deps.userRepository.upsertMetadata(user.id, {
+      key: UserMetadataKey.Preferences,
+      value: { look: { noteSeen: true } },
+    });
+  } catch (error) {
+    deps.logger.warn(`Unable to mark the note about the new look as seen for a new account: ${error}`);
+  }
 
   await deps.eventRepository.emit('UserCreate', user);
 

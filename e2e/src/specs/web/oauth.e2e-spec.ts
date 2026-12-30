@@ -81,10 +81,11 @@ test.describe('Sign in with the administrator’s OAuth provider (FL-80)', () =>
 
     // an existing, onboarded account the provider's verified email links to
     const email = `${sub}@frameleaf.test`;
-    await createUserAdmin(
+    const { id } = await createUserAdmin(
       { userAdminCreateDto: { email, password: 'account-password', name: 'OAuth Web', shouldChangePassword: false } },
       options,
     );
+    await utils.useClassicLook(admin.accessToken, id);
     const session = await login({ loginCredentialDto: { email, password: 'account-password' } });
     await setUserOnboarding({ onboardingDto: { isOnboarded: true } }, { headers: asBearerAuth(session.accessToken) });
     await logout({ headers: asBearerAuth(session.accessToken) });

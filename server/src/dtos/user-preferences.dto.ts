@@ -1009,6 +1009,12 @@ const LookResponseSchema = z
       .object({ everyday: LookLayoutResponseSchema, advanced: LookLayoutResponseSchema })
       .describe('How each view of Frameleaf 2.0 is arranged')
       .meta({ id: 'LookLayoutsResponse' }),
+    noteSeen: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether the note about the new look is done with. Choosing a design answers it; new accounts never get it',
+      ),
   })
   .meta({ id: 'LookResponse' });
 

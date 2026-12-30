@@ -143,8 +143,8 @@ describe('FrameleafAccountSection (FL-158)', () => {
       const view = render(FrameleafAccountSection, { view: 'row' });
       await waitFor(() => expect(sdkMock.getFrameleafAccountLink).toHaveBeenCalled());
       await tick();
-      expect(screen.queryByRole('button')).not.toBeInTheDocument();
-      expect(screen.queryByText('Frameleaf account')).not.toBeInTheDocument();
+      expect(view.container.querySelector('button')).toBeNull();
+      expect(view.container).toHaveTextContent('');
       view.unmount();
 
       sdkMock.getFrameleafAccountLink.mockResolvedValueOnce({
@@ -154,12 +154,13 @@ describe('FrameleafAccountSection (FL-158)', () => {
         linkedAt: '2026-09-20T10:00:00.000Z',
       });
       sdkMock.unlinkFrameleafAccount.mockResolvedValue(undefined as never);
-      render(FrameleafAccountSection, { view: 'row' });
-      const buttons = await screen.findAllByRole('button');
+      const { container } = render(FrameleafAccountSection, { view: 'row' });
+      await waitFor(() => expect(container.querySelector('button')).not.toBeNull());
+      const buttons = container.querySelectorAll('button');
       expect(buttons).toHaveLength(1);
       await fireEvent.click(buttons[0]);
       await waitFor(() => expect(sdkMock.unlinkFrameleafAccount).toHaveBeenCalled());
-      await waitFor(() => expect(screen.queryByRole('button')).not.toBeInTheDocument());
+      await waitFor(() => expect(container.querySelector('button')).toBeNull());
     } finally {
       authManager.reset();
     }

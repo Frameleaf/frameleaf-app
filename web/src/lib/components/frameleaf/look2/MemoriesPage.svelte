@@ -596,6 +596,12 @@
           {#if groups.length > 1}<header><h2>{group.name}</h2></header>{/if}
           {#if $view.layout === 'list'}
             <table class="fl2-al-table fl2-me-table">
+              <!-- The widths are the columns' own: a heading row that is only read out sets none. -->
+              <colgroup>
+                {#each ['is-name', 'is-type', 'is-with', 'is-date', 'is-items', 'is-movie', 'is-end'] as column (column)}
+                  <col class={column} />
+                {/each}
+              </colgroup>
               <!-- The columns are named once, over the first group; the other tables name them for a screen reader. -->
               <thead class:sr-only={index > 0}>
                 <tr>

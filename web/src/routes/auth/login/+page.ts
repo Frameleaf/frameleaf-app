@@ -1,4 +1,4 @@
-import { getPublicConfig } from '@frameleaf/sdk';
+import { getPublicConfig, getUserOnboarding } from '@frameleaf/sdk';
 import { redirect } from '@sveltejs/kit';
 import { getOAuthContinue, isReauthenticationCallback } from '$lib/frameleaf/auth-session-preference';
 import { takeExtensionContinue } from '$lib/frameleaf/extension-sign-in';
@@ -18,6 +18,13 @@ export const load = (async ({ parent, url }) => {
   const continueUrl = isProviderCallback ? getOAuthContinue(baseContinue) : baseContinue;
 
   if (authManager.authenticated && !(isProviderCallback && isReauthenticationCallback(url.href))) {
+    // Right after a sign-in this load can run again and overtake the page's own way on to account setup, so
+    // it must lead to the same place.
+    const { isOnboarded } = await getUserOnboarding().catch(() => ({ isOnboarded: true }));
+    if (!isOnboarded) {
+      const next = Route.setupContinue(continueUrl, url.href);
+      redirect(307, Route.onboarding({ continue: next === Route.photos() ? undefined : next }));
+    }
     redirect(307, continueUrl);
   }
 
