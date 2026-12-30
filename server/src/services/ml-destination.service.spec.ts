@@ -1983,4 +1983,30 @@ describe(MlDestinationService.name, () => {
       expect(mocks.mlDestination.create).not.toHaveBeenCalled();
     });
   });
+
+  describe('probeAll', () => {
+    it('continues probing remaining enabled destinations when one throws', async () => {
+      const quarantined = { ...mlDestinationStub.local, id: 'dest-quarantined', name: 'Quarantined' };
+      const healthy = { ...mlDestinationStub.lan, id: 'dest-healthy', name: 'Healthy LAN', enabled: true };
+      mocks.mlDestination.getAll.mockResolvedValue([quarantined, healthy]);
+      mocks.mlDestination.assertRecoveryAuthority
+        .mockRejectedValueOnce(new Error('destination is quarantined'))
+        .mockResolvedValueOnce(undefined);
+      mocks.machineLearning.probe.mockResolvedValue(mlProbeStub.healthy);
+      mocks.mlDestination.recordProbe.mockResolvedValue(undefined);
+
+      await (sut as unknown as { probeAll: () => Promise<void> }).probeAll();
+
+      expect(mocks.mlDestination.assertRecoveryAuthority).toHaveBeenCalledTimes(2);
+      expect(mocks.machineLearning.probe).toHaveBeenCalledTimes(1);
+      expect(mocks.mlDestination.recordProbe).toHaveBeenCalledWith(
+        healthy.id,
+        expect.objectContaining({ health: MlDestinationHealth.Healthy }),
+        healthy,
+      );
+      expect(mocks.logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining('Could not probe machine-learning destination Quarantined'),
+      );
+    });
+  });
 });
