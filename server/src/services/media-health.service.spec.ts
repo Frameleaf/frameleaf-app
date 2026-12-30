@@ -6212,7 +6212,19 @@ describe(MediaHealthService.name, () => {
             reason: 'restored_from_untracked_file',
             finding: {
               evidence: { fixState: 'found-again' },
-              steps: [{ step: 'put-back', outcome: 'ok', facts: { foundOnDrive: true } }],
+              steps: [
+                {
+                  step: 'put-back',
+                  outcome: 'ok',
+                  facts: { foundOnDrive: true },
+                  undo: {
+                    kind: 'relink',
+                    previousPath: asset.originalPath,
+                    originalPath: copy,
+                    checksum: sha1.toString('hex'),
+                  },
+                },
+              ],
             },
           },
           'trx',
@@ -6427,7 +6439,19 @@ describe(MediaHealthService.name, () => {
               sizeInBytes,
               finding: {
                 evidence: { fixState: 'found-again' },
-                steps: [{ step: 'put-back', outcome: 'ok', facts: { fromUnusedFiles: true } }],
+                steps: [
+                  {
+                    step: 'put-back',
+                    outcome: 'ok',
+                    facts: { fromUnusedFiles: true },
+                    undo: {
+                      kind: 'relink',
+                      previousPath: asset.originalPath,
+                      originalPath: target,
+                      checksum: sha1.toString('hex'),
+                    },
+                  },
+                ],
               },
             }),
             'trx',

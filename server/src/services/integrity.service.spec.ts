@@ -1302,11 +1302,11 @@ function runIntegrityServiceSpecs() {
   describe('remakeMissingDerivedFiles (FL-2466)', () => {
     it('queues thumbnail and video conversion jobs and skips troubled originals and unreachable folders', async () => {
       mocks.library.getAll.mockResolvedValue([{ name: 'External', importPaths: ['/mnt/offline'] }] as never);
-      mocks.storage.stat.mockImplementation(async (target: string) => {
+      mocks.storage.stat.mockImplementation((target: string) => {
         if (target === '/mnt/offline') {
-          throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+          return Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
         }
-        return {} as never;
+        return Promise.resolve({} as never);
       });
       mocks.integrityReport.getRemakeableMissingFiles.mockResolvedValue([
         {

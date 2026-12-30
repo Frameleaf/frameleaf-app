@@ -333,7 +333,6 @@ const UNDO_CHANGED = "This photo changed since Frameleaf fixed it, so it can't b
 const UNDO_LOCKED = "This photo is locked, so this fix can't be undone.";
 /** FL-2160: another photo now shares the restored file via Universal Storage. */
 const UNDO_DUPLICATE = "Another photo in this library is the same file, so this can't be undone.";
-const UNDO_SHARED = "Another photo shares this file now, so this restore can't be undone.";
 /** Task 11b: the damaged file a repair kept, for its owner to download. */
 const NO_KEPT_FILE = "Frameleaf didn't keep a damaged file for this photo.";
 const KEPT_FILE_LOCKED = "This photo is locked, so the damaged file Frameleaf kept can't be downloaded.";
