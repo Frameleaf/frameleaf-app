@@ -556,6 +556,11 @@ const CloudBackupStatusSchema = z
       .object({ objects: z.int(), bytes: z.int() })
       .nullable()
       .describe('What the newest backup holds: its files and their size (managed storage: what is stored)'),
+    bytesSaved: z
+      .int()
+      .nonnegative()
+      .optional()
+      .describe('FL-2020: bytes saved in the newest backup by storing JPEG photos more compactly'),
     activeRun: CloudBackupActiveRunSchema.nullable(),
     activeRestore: CloudBackupActiveRestoreSchema.nullable(),
     lastRestore: CloudBackupLastRestoreSchema.nullable(),

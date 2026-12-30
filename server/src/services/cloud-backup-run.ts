@@ -69,9 +69,13 @@ type RunFile = {
 
 type AssetRunFile = RunFile & { assetId: string };
 
-/** FL-1033: a JPEG original is offered to the engine as lossless JPEG XL when that is switched on. */
-const mayRecompress = (file: RunFile) =>
-  cloudBackupJxlEnabled() && file.role === 'original' && /\.jpe?g$/i.test(file.path);
+/** FL-1033 / FL-2020: a JPEG original is offered to the engine as lossless JPEG XL when that is switched on. */
+const mayRecompress = (file: RunFile, compactPhotos: boolean) =>
+  compactPhotos && file.role === 'original' && /\.jpe?g$/i.test(file.path);
+
+/** FL-2020: bytes saved by storing one file more compactly (`size - storedSize`, never negative). */
+const fileBytesSaved = (file: Pick<CloudBackupManifestFile, 'size' | 'storedSize'>) =>
+  file.storedSize !== undefined && file.storedSize < file.size ? file.size - file.storedSize : 0;
 
 const assetFileSuffix = (file: AssetRunFile) => (file.role === 'original' ? 'original' : `${file.role}:${file.path}`);
 
@@ -85,6 +89,8 @@ export type CloudBackupRunSummary = {
   assets: number;
   files: number;
   bytes: number;
+  /** FL-2020: bytes saved across files stored with a smaller transform (`sum(size - storedSize)`). */
+  bytesSaved: number;
   /** Every item whose original is in the backup, with the hash of what was stored. */
   originals: Array<{ assetId: string; sha256: string }>;
   database: { key: string; sha256: string; size: number } | null;
@@ -156,6 +162,7 @@ export const summarizeCatalog = (catalog: CloudBackupManifest): CloudBackupRunSu
     assets: Object.keys(catalog.assets).length,
     files: files.length,
     bytes: files.reduce((total, file) => total + file.size, 0),
+    bytesSaved: files.reduce((total, file) => total + fileBytesSaved(file), 0),
     originals: Object.entries(catalog.assets).flatMap(([assetId, asset]) => {
       const original = asset.files.find((file) => file.role === 'original');
       return original ? [{ assetId, sha256: original.sha256 }] : [];
@@ -211,6 +218,8 @@ export class CloudBackupRunner {
     /** The dump made for this run (`.sql.gz`); stored uncompressed, so that daily dumps share most chunks. */
     dump: string;
     include: { thumbs: boolean; encodedVideo: boolean };
+    /** FL-2020: store JPEG originals as lossless JPEG XL. Defaults to `cloudBackupJxlEnabled()` when omitted. */
+    compactPhotos?: boolean;
     /** FL-362: the run's own decision, when it has one; otherwise everything `mayUpload` allows. */
     decisionRunId?: string;
     mayUpload: (ownerId: string | null) => boolean;
@@ -220,6 +229,7 @@ export class CloudBackupRunner {
     onProgress?: (progress: { files: number; filesTotal: number; bytes: number; storedBytes: number }) => void;
   }): Promise<CloudBackupRunOutcome> {
     const { repository, signal } = options;
+    const compactPhotos = options.compactPhotos ?? cloudBackupJxlEnabled();
     const outcome = {
       uploaded: 0,
       skipped: 0,
@@ -271,11 +281,11 @@ export class CloudBackupRunner {
         yield { treePath: tree.split('/'), path };
       }
     };
-    // FL-1033: JPEG originals as lossless JPEG XL, when switched on; anything else as it is
+    // FL-1033 / FL-2020: JPEG originals as lossless JPEG XL, when switched on; anything else as it is
     const librarySourceFiles = function* (): Generator<BackupSourceFile> {
       for (const file of assetFiles) {
         const { path, tree } = file;
-        yield mayRecompress(file)
+        yield mayRecompress(file, compactPhotos)
           ? { treePath: tree.split('/'), path, recompress: true }
           : { treePath: tree.split('/'), path };
       }
@@ -684,7 +694,7 @@ export class CloudBackupRunner {
         if (before?.size === listed.size) {
           read = before;
           transform = manifestFileTransform(before);
-        } else if (before?.transform || mayRecompress(file)) {
+        } else if (before?.transform || mayRecompress(file, options.compactPhotos ?? cloudBackupJxlEnabled())) {
           // FL-1033: storage may hold this file as JPEG XL, and the last catalog does not say (a run that left
           // it out, say). Hashing the file on disk would describe bytes storage may not hold, so what storage
           // holds is read and compared instead; a file it does not truly hold is reported as not backed up.
@@ -719,10 +729,11 @@ export class CloudBackupRunner {
     /** FL-738: an original kept from the last backup keeps the checksum recorded for it there, or none. */
     const keptOriginals = new Map<string, Pick<CloudBackupAssetRecord, 'checksum' | 'checksumAlgorithm'>>();
 
-    const summary: CloudBackupRunSummary = { assets: 0, files: 0, bytes: 0, originals: [], database };
+    const summary: CloudBackupRunSummary = { assets: 0, files: 0, bytes: 0, bytesSaved: 0, originals: [], database };
     const count = (file: CloudBackupManifestFile) => {
       summary.files++;
       summary.bytes += file.size;
+      summary.bytesSaved += fileBytesSaved(file);
     };
     const lockedKeys: string[] = [];
     // the key files first: an encrypted file kept from the last backup needs its key file in this one

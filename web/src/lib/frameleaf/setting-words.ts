@@ -303,6 +303,8 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   // Access & security › Sign in with Frameleaf
   'frameleafCloud.signIn.showOnLocalLogin': { label: 'frameleaf_signin_offer_home' },
   'frameleafCloud.signIn.buttonText': { label: 'frameleaf_signin_words' },
+  // Backup › Cloud Backup › Also backed up (FL-2020)
+  'frameleafCloud.cloudBackup.compactPhotos': { label: 'frameleaf_cloud_backup_compact_photos' },
   // Backup › Schedule › Cloud Backup uploads (FL-1677)
   'frameleafCloud.cloudBackup.uploadHours.enabled': { label: 'frameleaf_backup_schedule_upload_hours_switch' },
   'frameleafCloud.cloudBackup.uploadHours.start': { label: 'frameleaf_backup_schedule_upload_hours_start' },

@@ -36,6 +36,7 @@ ffmpeg.threads | editing/video-transcoding | editing | link and search
 ffmpeg.tonemap | editing/video-transcoding | editing | link and search
 ffmpeg.transcode | editing/video-transcoding | editing | link and search
 ffmpeg.twoPass | editing/video-transcoding | editing | link and search
+frameleafCloud.cloudBackup.compactPhotos | backups/cloud | backup | listed
 frameleafCloud.cloudBackup.enabled | backups/cloud | backup | listed
 frameleafCloud.cloudBackup.escrow | backups/cloud | backup | listed
 frameleafCloud.cloudBackup.include.encodedVideo | backups/cloud | backup | listed

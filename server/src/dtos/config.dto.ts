@@ -325,6 +325,7 @@ const frameleafCloudDefaults = {
     s3: { endpoint: '', region: '', bucket: '', accessKeyId: '', secretAccessKey: '' },
     keyMode: 'server' as 'server' | 'own-stored' | 'own-memory',
     include: { thumbs: false, encodedVideo: false },
+    compactPhotos: false,
     schedule: { cronExpression: '0 3 * * *' },
     retention: { keepDaily: 7, keepWeekly: 4, keepMonthly: 12 },
     verifyWeekly: true,
@@ -763,6 +764,9 @@ const AdminConfigFrameleafCloudSchema = z
             encodedVideo: configBool.describe('Also back up transcoded videos'),
           })
           .meta({ id: 'AdminConfigFrameleafCloudBackupIncludeDto' }),
+        compactPhotos: configBool
+          .default(frameleafCloudDefaults.cloudBackup.compactPhotos)
+          .describe('Store JPEG originals more compactly as lossless JPEG XL (exact originals are restored)'),
         schedule: z
           .object({ cronExpression: cronExpressionSchema.describe('When scheduled backup runs start') })
           .meta({ id: 'AdminConfigFrameleafCloudBackupScheduleDto' }),

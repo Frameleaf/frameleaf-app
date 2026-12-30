@@ -1459,6 +1459,8 @@ export type FrameleafCloudBackup = {
   lastRun?: FrameleafCloudBackupRun;
   lastSuccessAt?: string;
   lastManifestKey?: string;
+  /** FL-2020: bytes saved in the newest completed backup (`sum(size - storedSize)`). */
+  bytesSaved?: number;
   lastCheckAt?: string;
   lastVerify?: FrameleafCloudBackupVerification;
   lastFullVerifyAt?: string;

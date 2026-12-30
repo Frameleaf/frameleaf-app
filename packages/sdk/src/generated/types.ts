@@ -1469,6 +1469,8 @@ export type CloudBackupStatusResponseDto = {
   activeRestore: CloudBackupActiveRestoreDto | null;
   activeRun: CloudBackupActiveRunDto | null;
   bucket: string | null;
+  /** FL-2020: bytes saved in the newest backup by storing JPEG photos more compactly */
+  bytesSaved?: number;
   claimedAt: string | null;
   /** A bucket is claimed and cloud backup is on */
   configured: boolean;
@@ -2891,6 +2893,8 @@ export type AdminConfigFrameleafCloudDto = {
 };
 
 export type AdminConfigFrameleafCloudBackupDto = {
+  /** Store JPEG originals more compactly as lossless JPEG XL (exact originals are restored) */
+  compactPhotos?: boolean;
   /** Back up to the claimed bucket (set up from Settings › Frameleaf Cloud › Cloud backup) */
   enabled: boolean;
   /** Keep a passphrase-wrapped copy of the bucket key with Frameleaf Cloud (server key mode only) */

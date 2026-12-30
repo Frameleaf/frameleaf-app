@@ -450,6 +450,8 @@ export type CloudBackupRunResult = {
   sealedKeyIds: string[];
   /** FL-1676: what storage answered for the stored backup, which its signed record names. */
   stored?: { versionId: string | null; ciphertextSha256: string };
+  /** FL-2020: bytes saved across files stored more compactly (`sum(size - storedSize)`). */
+  bytesSaved?: number;
 };
 
 export const emptyRunResult = (): CloudBackupRunResult => ({
@@ -531,6 +533,7 @@ export const parseRunResult = (value: unknown): CloudBackupRunResult => {
     lockedKeyIds: ids(result.lockedKeyIds),
     sealedKeyIds: ids(result.sealedKeyIds),
     ...(stored && { stored }),
+    ...(result.bytesSaved !== undefined && { bytesSaved: count(result.bytesSaved) }),
   };
 };
 

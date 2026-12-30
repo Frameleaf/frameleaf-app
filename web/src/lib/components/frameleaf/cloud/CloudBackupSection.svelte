@@ -65,6 +65,7 @@
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
+    mdiArrowCollapseAll,
     mdiCheckCircleOutline,
     mdiClose,
     mdiCloudOutline,
@@ -92,6 +93,7 @@
   let setupOpen = $state(false);
   let unlockOpen = $state(false);
   let turnOffOpen = $state(false);
+  let compactConfirmOpen = $state(false);
   let escrowOpen = $state(false);
   let escrowPassphrase = $state({ first: '', second: '' });
   let escrowFailure = $state('');
@@ -146,6 +148,8 @@
   const include = $derived(settingsDraft?.draft.frameleafCloud?.cloudBackup?.include);
   // FL-164: the schedule and retention are ordinary settings too
   const backupDraft = $derived(settingsDraft?.draft.frameleafCloud?.cloudBackup);
+  const bytesSaved = $derived(status?.bytesSaved ?? 0);
+  const showCompactSaved = $derived(backupDraft ? backupDraft.compactPhotos : bytesSaved > 0);
   const configDisabled = $derived(featureFlagsManager.value.configFile);
 
   const linked = $derived(cloudManager.status?.state === 'linked');
@@ -540,6 +544,23 @@
           max={$t('frameleaf_backup_storage_of', { values: { limit: getByteUnitString(allowance, $locale) } })}
           fraction={allowance > 0 ? used / allowance : undefined}
         />
+        {#if showCompactSaved}
+          <p class="fc-muted compact-saved">
+            <Icon icon={mdiArrowCollapseAll} size="18" />
+            <span>
+              {#if bytesSaved > 0}
+                <strong>
+                  {$t('frameleaf_cloud_backup_compact_saved_amount', {
+                    values: { size: getByteUnitString(bytesSaved, $locale) },
+                  })}
+                </strong>
+                {$t('frameleaf_cloud_backup_compact_saved_suffix')}
+              {:else}
+                {$t('frameleaf_cloud_backup_compact_saved_pending')}
+              {/if}
+            </span>
+          </p>
+        {/if}
         {#if managed.extraBlocks}
           <p class="fc-muted">
             {$t('frameleaf_cloud_backup_extra_blocks', { values: { count: managed.extraBlocks } })}
@@ -547,10 +568,45 @@
         {/if}
       </div>
     {:else if status.usage}
-      <p class="fc-muted under">
-        {$t('frameleaf_cloud_backup_storage_used', {
-          values: { size: getByteUnitString(status.usage.bytes, $locale), files: status.usage.objects },
-        })}
+      <div class="under">
+        <p class="fc-muted">
+          {$t('frameleaf_cloud_backup_storage_used', {
+            values: { size: getByteUnitString(status.usage.bytes, $locale), files: status.usage.objects },
+          })}
+        </p>
+        {#if showCompactSaved}
+          <p class="fc-muted compact-saved">
+            <Icon icon={mdiArrowCollapseAll} size="18" />
+            <span>
+              {#if bytesSaved > 0}
+                <strong>
+                  {$t('frameleaf_cloud_backup_compact_saved_amount', {
+                    values: { size: getByteUnitString(bytesSaved, $locale) },
+                  })}
+                </strong>
+                {$t('frameleaf_cloud_backup_compact_saved_suffix')}
+              {:else}
+                {$t('frameleaf_cloud_backup_compact_saved_pending')}
+              {/if}
+            </span>
+          </p>
+        {/if}
+      </div>
+    {:else if showCompactSaved}
+      <p class="fc-muted under compact-saved">
+        <Icon icon={mdiArrowCollapseAll} size="18" />
+        <span>
+          {#if bytesSaved > 0}
+            <strong>
+              {$t('frameleaf_cloud_backup_compact_saved_amount', {
+                values: { size: getByteUnitString(bytesSaved, $locale) },
+              })}
+            </strong>
+            {$t('frameleaf_cloud_backup_compact_saved_suffix')}
+          {:else}
+            {$t('frameleaf_cloud_backup_compact_saved_pending')}
+          {/if}
+        </span>
       </p>
     {/if}
     {#if lastRunNote}
@@ -633,6 +689,30 @@
           onChange={(value) => (include.encodedVideo = value)}
         />
       </Row>
+      {#if backupDraft}
+        <Row
+          label={$t('frameleaf_cloud_backup_compact_photos')}
+          help={$t('frameleaf_cloud_backup_compact_photos_description')}
+        >
+          <Toggle
+            label={$t('frameleaf_cloud_backup_compact_photos')}
+            bind:checked={
+              () => backupDraft.compactPhotos,
+              (value) => {
+                if (value) {
+                  compactConfirmOpen = true;
+                } else {
+                  backupDraft.compactPhotos = false;
+                  notice = $t('frameleaf_cloud_backup_compact_off_notice');
+                }
+              }
+            }
+            disabled={configDisabled}
+            onLabel={$t('frameleaf_kit_on')}
+            offLabel={$t('frameleaf_kit_off')}
+          />
+        </Row>
+      {/if}
     </Section>
   {/if}
 
@@ -866,6 +946,31 @@
   {/snippet}
 </Dialog>
 
+<Dialog
+  bind:open={compactConfirmOpen}
+  title={$t('frameleaf_cloud_backup_compact_confirm_title')}
+  closeLabel={$t('close')}
+>
+  <div class="compact-dialog-copy">
+    <p>{$t('frameleaf_cloud_backup_compact_confirm_body_1')}</p>
+    <p>{$t('frameleaf_cloud_backup_compact_confirm_body_2')}</p>
+  </div>
+  {#snippet actions()}
+    <Button onclick={() => (compactConfirmOpen = false)}>{$t('frameleaf_cloud_backup_compact_not_now')}</Button>
+    <Button
+      variant="primary"
+      onclick={() => {
+        if (backupDraft) {
+          backupDraft.compactPhotos = true;
+        }
+        compactConfirmOpen = false;
+      }}
+    >
+      {$t('frameleaf_cloud_backup_compact_turn_on')}
+    </Button>
+  {/snippet}
+</Dialog>
+
 <Dialog bind:open={turnOffOpen} title={$t('frameleaf_cloud_backup_turn_off_confirm_title')} closeLabel={$t('close')}>
   <p>
     {status?.keyMode === CloudBackupKeyMode.Server
@@ -888,6 +993,23 @@
   .under {
     margin: 0;
     padding: 0 0 var(--fl-space-5);
+  }
+  .compact-saved {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    margin: var(--fl-space-2) 0 0;
+  }
+  .compact-saved :global(svg) {
+    flex: none;
+    color: var(--fl-accent);
+  }
+  .compact-dialog-copy {
+    display: grid;
+    gap: var(--fl-space-3);
+  }
+  .compact-dialog-copy p {
+    margin: 0;
   }
   .always {
     color: var(--fl-muted);
