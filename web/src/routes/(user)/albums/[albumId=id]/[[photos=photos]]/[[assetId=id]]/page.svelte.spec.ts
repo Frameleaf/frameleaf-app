@@ -128,7 +128,7 @@ beforeEach(() => {
 
 const data = (value: AlbumResponseDto) => ({ album: value });
 
-it("reads the album again after the PIN in 2.0, for a cover that may be a Locked photo (FL-2499)", async () => {
+it('reads the album again after the PIN in 2.0, for a cover that may be a Locked photo (FL-2499)', async () => {
   const v2 = vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
   const album = albumFactory.build({ id: 'locked-cover', kind: AlbumKind.Collection, albumThumbnailAssetId: 'open' });
   render(AlbumPage, { data: data(album) as never });

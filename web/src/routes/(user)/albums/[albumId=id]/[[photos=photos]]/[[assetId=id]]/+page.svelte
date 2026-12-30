@@ -1130,7 +1130,9 @@
     >
       {#snippet children(head)}
         <SurfaceTheme theme={surfaceTheme}>
-          <section class={look.shell && !isDesignWorkspace ? '' : 'pt-2'}>{@render albumHeaderBlock(null, undefined, false, head)}</section>
+          <section class={look.shell && !isDesignWorkspace ? '' : 'pt-2'}>
+            {@render albumHeaderBlock(null, undefined, false, head)}
+          </section>
         </SurfaceTheme>
       {/snippet}
 
