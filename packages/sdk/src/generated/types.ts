@@ -812,6 +812,7 @@ import type {
   ToneMapping,
   TranscodeHWAccel,
   TranscodePolicy,
+  TranslateModel,
   TrashBookmarkFilter,
   TrashItemSort,
   TrashReviewAction,
@@ -3416,7 +3417,7 @@ export type AdminConfigStudioAudioDto = {
   /** Enable Studio caption translation */
   translateCaptions: boolean;
   /** Studio caption translation model (m2m100-418m default; translategemma-4b on GPU workers) */
-  translateModel?: 'm2m100-418m' | 'translategemma-4b';
+  translateModel?: TranslateModel;
   /** Enable DeepFilterNet3 Studio voice cleanup */
   voiceCleanup: boolean;
 };

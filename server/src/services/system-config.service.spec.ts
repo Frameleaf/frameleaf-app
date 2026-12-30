@@ -294,7 +294,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     videoUnderstanding: { enabled: false },
     petRecognition: { enabled: false },
     speech: { modelName: 'parakeet-auto' },
-    studioAudio: { translateCaptions: false, voiceCleanup: false, movieMusic: false },
+    studioAudio: { translateCaptions: false, translateModel: 'm2m100-418m', voiceCleanup: false, movieMusic: false },
   },
   map: {
     enabled: true,
