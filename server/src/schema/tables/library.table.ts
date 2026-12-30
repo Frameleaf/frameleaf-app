@@ -43,6 +43,10 @@ export class LibraryTable {
   @sql.Column({ type: 'text', default: LibraryThumbnailMode.Ahead })
   thumbnailMode!: sql.Generated<LibraryThumbnailMode>;
 
+  /** Evicts unviewed on-demand thumbnails and previews after 90 days when enabled (FL-2034). */
+  @sql.Column({ type: 'boolean', default: false })
+  evictUnusedPreviews!: sql.Generated<boolean>;
+
   @sql.Column({ type: 'timestamp with time zone', default: () => 'now()' })
   createdAt!: sql.Generated<sql.Timestamp>;
 

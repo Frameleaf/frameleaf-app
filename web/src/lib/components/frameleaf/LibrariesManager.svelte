@@ -434,6 +434,16 @@
             ),
             $t('frameleaf_libraries_error_save'),
           )}
+        onEvictUnusedPreviews={(evictUnusedPreviews) =>
+          run(
+            () => updateLibrary({ id: selected.id, updateLibraryDto: { evictUnusedPreviews } }),
+            $t(
+              evictUnusedPreviews
+                ? 'frameleaf_library_on_demand_evict_done_on'
+                : 'frameleaf_library_on_demand_evict_done_off',
+            ),
+            $t('frameleaf_libraries_error_save'),
+          )}
       />
     {/key}
   </div>

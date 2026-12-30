@@ -79,6 +79,12 @@ const CreateLibrarySchema = z
       'Which folders become albums. Left out: an album for every folder.',
     ),
     thumbnailMode: LibraryThumbnailModeSchema.optional(),
+    evictUnusedPreviews: z
+      .boolean()
+      .optional()
+      .describe(
+        'For on-demand libraries: remove thumbnails and previews not viewed for 90 days (made again on next view). Off when left out.',
+      ),
   })
   .meta({ id: 'CreateLibraryDto' });
 
@@ -108,6 +114,12 @@ const UpdateLibrarySchema = z
         'When folderAlbumOptions changes: match (the default) changes the albums made so far to match, keeping those the owner renamed, added photos to or shared, moved inside their new album; newOnly leaves them as they are. Photos are never deleted.',
       ),
     thumbnailMode: LibraryThumbnailModeSchema.optional(),
+    evictUnusedPreviews: z
+      .boolean()
+      .optional()
+      .describe(
+        'For on-demand libraries: remove thumbnails and previews not viewed for 90 days (made again on next view).',
+      ),
   })
   .meta({ id: 'UpdateLibraryDto' });
 
@@ -188,6 +200,10 @@ const LibraryResponseSchema = z
     folderAlbums: z.boolean().describe('The library keeps an album for each of its folders, in sync after every scan'),
     folderAlbumOptions: FolderAlbumOptionsSchema.describe('Which folders become albums'),
     thumbnailMode: LibraryThumbnailModeSchema.optional(),
+    evictUnusedPreviews: z
+      .boolean()
+      .optional()
+      .describe('Whether unviewed on-demand previews are removed after 90 days'),
     name: z.string().describe('Library name'),
     assetCount: z.int().describe('Number of assets'),
     importPaths: z.array(z.string()).describe('Import paths'),
@@ -368,6 +384,7 @@ export function mapLibrary(entity: Library, scan: LibraryScanResponseDto | null 
     folderAlbums: entity.folderAlbums ?? false,
     folderAlbumOptions: resolveFolderAlbumOptions(entity.folderAlbumOptions),
     thumbnailMode: entity.thumbnailMode ?? LibraryThumbnailMode.Ahead,
+    evictUnusedPreviews: entity.evictUnusedPreviews ?? false,
     name: entity.name,
     createdAt: entity.createdAt,
     updatedAt: entity.updatedAt,

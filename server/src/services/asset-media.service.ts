@@ -22,6 +22,7 @@ import type { FrameleafVia } from 'src/utils/frameleaf-sign-in.js';
 import type { SharedLinkVisitor } from 'src/utils/shared-link-activity.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { Asset, AuthSharedLink, type LockableProperty, lockableProperties } from 'src/database.js';
+import { OnEvent } from 'src/decorators.js';
 import {
   AssetBulkUploadCheckResponseDto,
   AssetMediaResponseDto,
@@ -50,6 +51,7 @@ import {
   ImageFormat,
   JobName,
   LibraryScope,
+  LibraryThumbnailMode,
   Permission,
   StorageFolder,
 } from 'src/enum.js';
@@ -120,6 +122,9 @@ const ON_DEMAND_BUDGET_MS = 5000;
 /** FL-980: at most this many first-view thumbnails are made at once in this process; the rest go to the job. */
 const ON_DEMAND_CONCURRENCY = 4;
 let onDemandRenders = 0;
+/** FL-2034: how long on-demand thumbnail/preview views buffer before a single batched upsert, and max batch size. */
+const ON_DEMAND_VIEW_FLUSH_MS = 10_000;
+const ON_DEMAND_VIEW_BATCH_SIZE = 500;
 /** FL-2120: how long a visitor is told a new photo is getting ready; one that can't be shown then says so. */
 const JUST_ADDED_MS = 15 * 60_000;
 
@@ -149,6 +154,55 @@ type PreparedUploadOriginal = {
 
 @Injectable()
 export class AssetMediaService extends BaseService {
+  private readonly pendingPreviewViews = new Map<string, Date>();
+  private previewViewFlushTimer?: NodeJS.Timeout;
+  private previewViewFlushPromise: Promise<void> = Promise.resolve();
+
+  @OnEvent({ name: 'AppShutdown' })
+  async onShutdown(): Promise<void> {
+    await this.flushOnDemandPreviewViews();
+  }
+
+  /**
+   * FL-2034: records that an on-demand asset's thumbnail or preview was served, without issuing a query per tile.
+   * Deduplicates repeated views in memory and flushes in one batched upsert on a timer or when the batch fills.
+   */
+  private recordOnDemandPreviewView(assetId: string): void {
+    this.pendingPreviewViews.set(assetId, new Date());
+    if (this.pendingPreviewViews.size >= ON_DEMAND_VIEW_BATCH_SIZE) {
+      void this.flushOnDemandPreviewViews();
+      return;
+    }
+    if (!this.previewViewFlushTimer) {
+      this.previewViewFlushTimer = setTimeout(() => {
+        this.previewViewFlushTimer = undefined;
+        void this.flushOnDemandPreviewViews();
+      }, ON_DEMAND_VIEW_FLUSH_MS);
+      this.previewViewFlushTimer.unref();
+    }
+  }
+
+  async flushOnDemandPreviewViews(): Promise<void> {
+    if (this.previewViewFlushTimer) {
+      clearTimeout(this.previewViewFlushTimer);
+      this.previewViewFlushTimer = undefined;
+    }
+    if (this.pendingPreviewViews.size === 0) {
+      return this.previewViewFlushPromise;
+    }
+    const batch = [...this.pendingPreviewViews.entries()].map(([assetId, viewedAt]) => ({ assetId, viewedAt }));
+    this.pendingPreviewViews.clear();
+    const run = this.previewViewFlushPromise.then(async () => {
+      try {
+        await this.assetRepository.recordPreviewViews(batch);
+      } catch (error) {
+        this.logger.warn(`Unable to record ${batch.length} on-demand preview view(s): ${error}`);
+      }
+    });
+    this.previewViewFlushPromise = run;
+    return run;
+  }
+
   async getUploadAssetIdByChecksum(auth: AuthDto, checksum?: string): Promise<AssetMediaResponseDto | undefined> {
     requireUploadAccess(auth);
     if (auth.sharedLink || !checksum) {
@@ -1698,7 +1752,11 @@ export class AssetMediaService extends BaseService {
 
     const requestedType = (dto.size ?? AssetMediaSize.THUMBNAIL) as unknown as AssetFileType;
     const thumbnailInfo = await this.assetRepository.getForThumbnail(id, requestedType, dto.edited ?? false);
-    const { ownerId, originalPath, originalFileName, imageEncoding, isEdited, thumbhash } = thumbnailInfo;
+    const { ownerId, originalPath, originalFileName, imageEncoding, isEdited, thumbhash, libraryThumbnailMode } =
+      thumbnailInfo;
+    const trackOnDemandView =
+      libraryThumbnailMode === LibraryThumbnailMode.OnDemand &&
+      (requestedType === AssetFileType.Thumbnail || requestedType === AssetFileType.Preview);
     let resolvedPath = thumbnailInfo.path;
 
     const isOwner = !auth.sharedLink && auth.user.id === ownerId;
@@ -1722,6 +1780,9 @@ export class AssetMediaService extends BaseService {
         isOwner,
       );
       if (developResponse) {
+        if (trackOnDemandView) {
+          this.recordOnDemandPreviewView(id);
+        }
         return developResponse;
       }
     }
@@ -1738,6 +1799,9 @@ export class AssetMediaService extends BaseService {
       const hdrType = requestedType === AssetFileType.FullSize ? AssetFileType.HdrFullSize : AssetFileType.HdrPreview;
       const hdrRecord = await this.assetRepository.getForThumbnail(id, hdrType, dto.edited ?? false);
       if (hdrRecord.path && hdrRecord.renditionIdentity && /^[a-f0-9]{64}$/.test(hdrRecord.renditionIdentity)) {
+        if (trackOnDemandView) {
+          this.recordOnDemandPreviewView(id);
+        }
         return new FileDownloadResponse({
           path: hdrRecord.path,
           fileName: `${baseFileName}_${hdrType}.jpg`,
@@ -1777,6 +1841,9 @@ export class AssetMediaService extends BaseService {
     if (!resolvedPath && (requestedType === AssetFileType.Thumbnail || requestedType === AssetFileType.Preview)) {
       const rendered = await this.makeThumbnailOnDemand(id, requestedType);
       if (rendered instanceof ThumbnailPendingResponse) {
+        if (trackOnDemandView) {
+          this.recordOnDemandPreviewView(id);
+        }
         return rendered;
       }
       resolvedPath = rendered ?? null;
@@ -1787,6 +1854,10 @@ export class AssetMediaService extends BaseService {
 
     if (!resolvedPath) {
       throw new NotFoundException('Asset media not found');
+    }
+
+    if (trackOnDemandView) {
+      this.recordOnDemandPreviewView(id);
     }
 
     const awaitingHdr =

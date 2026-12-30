@@ -81,6 +81,8 @@
   let readOnly = $state(true);
   /** FL-980: previews made when someone first scrolls to a photo, for a very large folder. */
   let onDemand = $state(false);
+  /** FL-2034: remove unviewed previews after 90 days when on-demand previews are enabled. */
+  let evictUnusedPreviews = $state(false);
   let saving = $state(false);
   let error = $state('');
 
@@ -192,6 +194,7 @@
           folderAlbums,
           folderAlbumOptions: folderAlbums ? folderAlbumOptions : undefined,
           thumbnailMode: onDemand ? LibraryThumbnailMode.OnDemand : undefined,
+          evictUnusedPreviews: onDemand && evictUnusedPreviews ? true : undefined,
         },
       });
       let scanning = false;
@@ -380,7 +383,17 @@
     <Row label={$t('frameleaf_addfolder_nightly')} help={$t('frameleaf_addfolder_nightly_help')}>
       <Button onclick={onOpenChecks}>{$t('frameleaf_addfolder_checks')}</Button>
     </Row>
-    <LibraryPreviewsAdvanced checked={onDemand} onChange={(value) => (onDemand = value)} />
+    <LibraryPreviewsAdvanced
+      checked={onDemand}
+      {evictUnusedPreviews}
+      onChange={(value) => {
+        onDemand = value;
+        if (!value) {
+          evictUnusedPreviews = false;
+        }
+      }}
+      onEvictUnusedPreviews={(value) => (evictUnusedPreviews = value)}
+    />
     {#if ready && estimate}
       <div class="example" role="status">
         <p>

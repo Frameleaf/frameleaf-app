@@ -1828,6 +1828,7 @@ export enum JobName {
   LibraryScanQueueAll = 'LibraryScanQueueAll',
   LibraryScanRun = 'LibraryScanRun',
   LibraryFolderAlbumSync = 'LibraryFolderAlbumSync',
+  LibraryPreviewEviction = 'LibraryPreviewEviction',
   HlsSessionCleanup = 'HlsSessionCleanup',
 
   // Memories, geolocation, album curation & date/location doctors

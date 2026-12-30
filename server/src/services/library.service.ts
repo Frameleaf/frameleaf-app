@@ -44,6 +44,7 @@ import {
 } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { FolderAlbumService } from 'src/services/folder-album.service.js';
+import { executionSignal } from 'src/utils/execution-signal.js';
 import { resolveFolderAlbumOptions } from 'src/utils/folder-albums.js';
 import {
   DEFAULT_LIBRARY_EXCLUSION_PATTERNS,
@@ -61,6 +62,7 @@ import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, findOrFail, handlePromiseError } from 'src/utils/misc.js';
 import { tryPromise } from 'src/utils/promise.js';
 import { ScheduleLock } from 'src/utils/schedule-lock.js';
+import { previewIsRead } from 'src/utils/thumbnail-mode.js';
 
 const MAX_BROWSED_FOLDERS = 500;
 const ESTIMATE_FILE_CAP = 50_000;
@@ -68,6 +70,10 @@ const ESTIMATE_TIME_BUDGET_MS = 8000;
 const WATCH_WRITE_STABILITY_MS = 5000;
 const WATCH_WRITE_POLL_MS = 1000;
 const REMOVAL_TOKEN_LENGTH = 48;
+/** FL-2034: unviewed previews in on-demand libraries with eviction enabled are removed after this many days. */
+export const PREVIEW_EVICTION_DAYS = 90;
+const PREVIEW_EVICTION_BATCH_SIZE = 200;
+const PREVIEW_EVICTION_BATCH_PAUSE_MS = 50;
 
 const buildLibraryAuditEntry = (
   auth: AuthDto | undefined,
@@ -256,6 +262,69 @@ export class LibraryService extends BaseService {
     return JobStatus.Success;
   }
 
+  /**
+   * FL-2034: paced nightly sweep that removes unedited thumbnail, preview and thumbhash for assets in on-demand
+   * libraries with `evictUnusedPreviews` enabled that have not been viewed for 90 days. Never touches uploaded
+   * assets or ahead-mode libraries.
+   */
+  @OnJob({ name: JobName.LibraryPreviewEviction, queue: QueueName.BackgroundTask })
+  async handlePreviewEviction(): Promise<JobStatus> {
+    const config = await this.getConfig({ withCache: false });
+    const onlyOther = previewIsRead(config.machineLearning);
+    const cutoff = new Date(Date.now() - PREVIEW_EVICTION_DAYS * 86_400_000);
+
+    let totalAssets = 0;
+    let totalFiles = 0;
+
+    while (true) {
+      const signal = executionSignal();
+      signal?.throwIfAborted();
+
+      const staleIds = await this.assetRepository.findStaleOnDemandPreviews({
+        cutoff,
+        limit: PREVIEW_EVICTION_BATCH_SIZE,
+        onlyOther,
+      });
+      if (staleIds.length === 0) {
+        break;
+      }
+
+      const deletedPaths = await this.assetRepository.evictOnDemandPreviews(staleIds);
+      if (deletedPaths.length > 0) {
+        await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: deletedPaths } });
+      }
+
+      totalAssets += staleIds.length;
+      totalFiles += deletedPaths.length;
+
+      if (staleIds.length < PREVIEW_EVICTION_BATCH_SIZE || deletedPaths.length === 0) {
+        break;
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(signal.reason);
+          return;
+        }
+        const timer = setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, PREVIEW_EVICTION_BATCH_PAUSE_MS);
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(signal!.reason);
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+
+    if (totalFiles > 0) {
+      this.logger.log(`Evicted ${totalFiles} unused preview file(s) across ${totalAssets} on-demand asset(s)`);
+    }
+
+    return JobStatus.Success;
+  }
+
   async create(dto: CreateLibraryDto, auth?: AuthDto): Promise<LibraryResponseDto> {
     const owner = await this.userRepository.get(dto.ownerId, { withDeleted: true });
     if (!owner || owner.deletedAt || owner.status !== UserStatus.Active) {
@@ -278,6 +347,7 @@ export class LibraryService extends BaseService {
       folderAlbums: dto.folderAlbums ?? false,
       folderAlbumOptions: dto.folderAlbumOptions ?? null,
       thumbnailMode: dto.thumbnailMode,
+      evictUnusedPreviews: dto.evictUnusedPreviews ?? false,
     });
 
     await this.recordAdminEvents([buildLibraryAuditEntry(auth, created, AdminAuditAction.LibraryCreated)]);
@@ -481,6 +551,7 @@ export class LibraryService extends BaseService {
       folderAlbums: dto.folderAlbums,
       folderAlbumOptions: dto.folderAlbumOptions,
       thumbnailMode: dto.thumbnailMode,
+      evictUnusedPreviews: dto.evictUnusedPreviews,
     };
 
     if (patch.exclusionPatterns) {

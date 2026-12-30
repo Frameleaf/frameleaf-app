@@ -93,6 +93,8 @@ export type LibraryRow = {
   folderAlbumOptions?: FolderAlbumOptionsDto;
   /** FL-980: whether its previews are made when first viewed; left out by servers from before, ahead. */
   thumbnailMode?: LibraryThumbnailMode;
+  /** FL-2034: whether unviewed on-demand previews are removed after 90 days. */
+  evictUnusedPreviews?: boolean;
 };
 
 export const libraryKey = (id: string) => `library:${id}`;
@@ -181,6 +183,7 @@ export const buildLibraryRows = ({
       folderAlbums: library.folderAlbums,
       folderAlbumOptions: library.folderAlbumOptions,
       thumbnailMode: library.thumbnailMode,
+      evictUnusedPreviews: library.evictUnusedPreviews,
     };
   });
 

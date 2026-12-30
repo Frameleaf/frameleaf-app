@@ -77,6 +77,8 @@
     onFolderAlbumOptions?: (options: FolderAlbumOptionsDto, existing: FolderAlbumExisting) => Promise<void>;
     /** FL-980: "Make previews when first viewed" turned on or off. */
     onThumbnailMode?: (mode: LibraryThumbnailMode) => void;
+    /** FL-2034: "Remove previews not viewed for 90 days" turned on or off. */
+    onEvictUnusedPreviews?: (on: boolean) => void;
   };
 
   let {
@@ -91,6 +93,7 @@
     onFolderAlbums,
     onFolderAlbumOptions,
     onThumbnailMode,
+    onEvictUnusedPreviews,
   }: Props = $props();
 
   const external = $derived(row.kind === 'external');
@@ -339,8 +342,10 @@
       >
         <LibraryPreviewsAdvanced
           checked={row.thumbnailMode === LibraryThumbnailMode.OnDemand}
+          evictUnusedPreviews={row.evictUnusedPreviews ?? false}
           held={busy}
           onChange={(on) => onThumbnailMode(on ? LibraryThumbnailMode.OnDemand : LibraryThumbnailMode.Ahead)}
+          {onEvictUnusedPreviews}
         />
       </Section>
     {/if}

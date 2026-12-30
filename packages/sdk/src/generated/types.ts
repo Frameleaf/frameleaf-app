@@ -16888,6 +16888,8 @@ export type LibraryResponseDto = {
   createdAt: string;
   /** When removal was confirmed; set while removal is in progress */
   deletedAt: string | null;
+  /** Whether unviewed on-demand previews are removed after 90 days */
+  evictUnusedPreviews?: boolean;
   /** Exclusion patterns */
   exclusionPatterns: string[];
   /** Which folders become albums */
@@ -16969,6 +16971,8 @@ export type LibraryScanResponseDto = {
 };
 
 export type CreateLibraryDto = {
+  /** For on-demand libraries: remove thumbnails and previews not viewed for 90 days (made again on next view). Off when left out. */
+  evictUnusedPreviews?: boolean;
   /** Exclusion patterns (max 128) */
   exclusionPatterns?: string[];
   /** Which folders become albums. Left out: an album for every folder. */
@@ -17019,6 +17023,8 @@ export type ManagedUploadsStatsResponseDto = {
 };
 
 export type UpdateLibraryDto = {
+  /** For on-demand libraries: remove thumbnails and previews not viewed for 90 days (made again on next view). */
+  evictUnusedPreviews?: boolean;
   /** Exclusion patterns (max 128) */
   exclusionPatterns?: string[];
   /** When folderAlbumOptions changes: match (the default) changes the albums made so far to match, keeping those the owner renamed, added photos to or shared, moved inside their new album; newOnly leaves them as they are. Photos are never deleted. */

@@ -201,6 +201,8 @@ export type Library = {
   folderAlbumOptions?: FolderAlbumOptions | null;
   /** Thumbnail generation strategy for this library (FL-980). */
   thumbnailMode?: LibraryThumbnailMode;
+  /** Evicts unviewed on-demand thumbnails and previews after 90 days when enabled (FL-2034). */
+  evictUnusedPreviews?: boolean;
   id: string;
   ownerId: string;
   createdAt: Date;
