@@ -160,6 +160,39 @@ describe('bundled worker formats: every combination, encoded and probed', () => 
     assert.deepEqual(await make('plain.mkv', '-c:v', 'libx264', '-c:a', 'libopus'), [true, 'matroska', 'h264', 'opus']);
   });
 
+  it('FL-2511 starts a clip at its first picture, as the editor does', { skip: !encoders.has('libx265') && 'this ffmpeg has no HEVC' }, async () => {
+    const h265 = ['-c:v', 'libx265', '-x265-params', 'log-level=error', '-c:a', 'aac'];
+    const h264 = ['-c:v', 'libx264', '-c:a', 'aac'];
+    const packets = async (file, kind) => {
+      // prettier-ignore
+      const { stdout } = await execFileAsync('ffprobe', ['-v', 'error', '-select_streams', kind, '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file]);
+      return stdout.split('\n').map(Number.parseFloat).filter(Number.isFinite).sort((a, b) => a - b);
+    };
+    for (const [name, picture, ...args] of [
+      ['phone.ts', 'encoded', ...h265],
+      ['hour.ts', 'encoded', ...h265, '-output_ts_offset', '3600'],
+      ['disc.mpg', 'encoded', '-c:v', 'mpeg2video', '-c:a', 'mp2'],
+      ['disc.vob', 'encoded', '-c:v', 'mpeg2video', '-c:a', 'pcm_dvd'],
+      ['camcorder.ts', 'copied', ...h264],
+      ['camcorder.mts', 'copied', ...h264, '-f', 'mpegts', '-mpegts_m2ts_mode', '1'],
+      ['late.mkv', 'copied', ...h264, '-output_ts_offset', '1.5'],
+      ['late.mov', 'encoded', ...h265, '-output_ts_offset', '1.5'],
+    ]) {
+      const file = path.join(folder, name);
+      // prettier-ignore
+      await execFileAsync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=64x64:r=30:d=1', '-f', 'lavfi', '-i', 'sine=d=1:r=48000', ...args, file]);
+      const read = await readableVideo(file);
+      const [before, after, sound, soundAfter] = [await packets(file, 'v'), await packets(read, 'v'), await packets(file, 'a'), await packets(read, 'a')];
+      assert.ok(before[0] > 0.4, `${name} starts late`);
+      assert.ok(after[0] >= 0 && after[0] < 0.04, `${name} starts at ${after[0]}`);
+      // The picture and the sound move together.
+      assert.ok(Math.abs(after[0] - soundAfter[0] - (before[0] - sound[0])) < 0.002, `${name} keeps its sound in time`);
+      assert.equal(after.length, 30, name);
+      const size = async (of) => (await execFileAsync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=has_b_frames', '-of', 'csv=p=0', of])).stdout.trim();
+      if (picture === 'copied') assert.notEqual(Number.parseInt(await size(read)), 0, `${name} is not encoded again`);
+    }
+  });
+
   it('FL-2511 keeps the sound the film uses, whatever other sound track is in the file', { skip: !encoders.has('libx265') && 'this ffmpeg has no HEVC' }, async () => {
     // The second track as an iPhone 16 writes its spatial sound: a sample entry ffmpeg has no decoder for.
     const make = async (name, unknown, ...dispositions) => {
