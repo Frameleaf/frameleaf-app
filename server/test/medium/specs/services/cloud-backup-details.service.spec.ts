@@ -597,4 +597,169 @@ describe(CloudBackupDetailsService.name, () => {
     // a deleted album the backup does not describe cannot be made again
     await expect(sut.restoreAlbum({ albumId: randomUUID(), album: undefined, memberIds: [] })).resolves.toBeNull();
   });
+
+  // FL-2014: two owners sharing one person group each keep and restore their own name and profile
+  it('restores each owner’s own name and profile when two owners share a person group', async () => {
+    const { ctx, sut, index } = setup();
+    const { user: first } = await ctx.newUser();
+    const { user: second } = await ctx.newUser({ clusterGroupId: first.clusterGroupId });
+    const { asset: firstAsset } = await ctx.newAsset({ ownerId: first.id });
+    const { asset: secondAsset } = await ctx.newAsset({ ownerId: second.id });
+    const { person: firstPerson } = await ctx.newPerson({ ownerId: first.id, name: 'Mom' });
+    const personId = firstPerson.personGroupId!;
+    const personRepo = ctx.get(PersonRepository);
+    await personRepo.create({
+      ownerId: second.id,
+      personGroupId: personId,
+      name: 'Linda',
+      birthDate: '1954-04-12',
+      isHidden: false,
+      isFavorite: true,
+    });
+    await personRepo.upsertProfile(
+      { ownerId: first.id, personGroupId: personId },
+      { deathDate: '2021-06-01', notes: 'First owner private notes', birthDatePrecision: null, deathDatePrecision: 'month' },
+    );
+    await personRepo.upsertProfile(
+      { ownerId: second.id, personGroupId: personId },
+      { deathDate: '2021-06-15', notes: 'Second owner private notes', birthDatePrecision: 'year', deathDatePrecision: null },
+    );
+    await ctx.newAssetFace({
+      assetId: firstAsset.id,
+      personGroupId: personId,
+      boundingBoxX1: 1,
+      boundingBoxY1: 2,
+      boundingBoxX2: 30,
+      boundingBoxY2: 40,
+      imageWidth: 100,
+      imageHeight: 80,
+    });
+    await ctx.newAssetFace({
+      assetId: secondAsset.id,
+      personGroupId: personId,
+      boundingBoxX1: 5,
+      boundingBoxY1: 6,
+      boundingBoxX2: 35,
+      boundingBoxY2: 45,
+      imageWidth: 100,
+      imageHeight: 80,
+    });
+
+    const firstBackup = (await index.getAssetDetails([firstAsset.id])).get(firstAsset.id)!;
+    const secondBackup = (await index.getAssetDetails([secondAsset.id])).get(secondAsset.id)!;
+    const people = Object.fromEntries(
+      await index.getPersonRecords([
+        { ownerId: first.id, personId },
+        { ownerId: second.id, personId },
+      ]),
+    );
+    expect(Object.keys(people)).toHaveLength(2);
+
+    await defaultDatabase.deleteFrom('asset').where('id', 'in', [firstAsset.id, secondAsset.id]).execute();
+    await defaultDatabase.deleteFrom('person').where('personGroupId', '=', personId).execute();
+    await defaultDatabase.deleteFrom('person_group').where('id', '=', personId).execute();
+
+    await expect(
+      sut.recreate({
+        assetId: firstAsset.id,
+        ownerId: first.id,
+        record: firstBackup.record,
+        details: firstBackup.details,
+        sha256: sha('shared-first'),
+        size: 10,
+        originalPath: firstAsset.originalPath,
+        sidecarPath: null,
+        people,
+      }),
+    ).resolves.toEqual({ status: 'created', assetId: firstAsset.id });
+
+    await expect(
+      sut.recreate({
+        assetId: secondAsset.id,
+        ownerId: second.id,
+        record: secondBackup.record,
+        details: secondBackup.details,
+        sha256: sha('shared-second'),
+        size: 10,
+        originalPath: secondAsset.originalPath,
+        sidecarPath: null,
+        people,
+      }),
+    ).resolves.toEqual({ status: 'created', assetId: secondAsset.id });
+
+    await expect(personRepo.getByGroupId({ ownerId: first.id, personGroupId: personId })).resolves.toMatchObject({
+      name: 'Mom',
+    });
+    await expect(personRepo.getByGroupId({ ownerId: second.id, personGroupId: personId })).resolves.toMatchObject({
+      name: 'Linda',
+    });
+    await expect(personRepo.getProfile({ ownerId: first.id, personGroupId: personId })).resolves.toMatchObject({
+      notes: 'First owner private notes',
+      deathDatePrecision: 'month',
+    });
+    await expect(personRepo.getProfile({ ownerId: second.id, personGroupId: personId })).resolves.toMatchObject({
+      notes: 'Second owner private notes',
+      birthDatePrecision: 'year',
+    });
+  });
+
+  // FL-2014: replace-mode Buddy restore clears a later birthDatePrecision when backup has an exact birthDate and no profile
+  it('clears birthDatePrecision in replace-mode Buddy restore when the backup has no profile', async () => {
+    const { ctx, sut, index } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Nana', birthDate: new Date('1931-05-14T00:00:00Z') });
+    const personId = person.personGroupId!;
+    const personRepo = ctx.get(PersonRepository);
+    await personRepo.upsertProfile(
+      { ownerId: user.id, personGroupId: personId },
+      { birthDatePrecision: 'year', notes: 'Kept notes', deathDate: '2019-03-01', deathDatePrecision: 'month' },
+    );
+    await personRepo.update({ ownerId: user.id, personGroupId: personId, birthDate: '1931-01-01' });
+
+    const current = (await index.getAssetDetails([asset.id])).get(asset.id)!;
+    const face = {
+      personId,
+      box: [1, 2, 30, 40] as [number, number, number, number],
+      imageWidth: 100,
+      imageHeight: 80,
+      isHidden: false,
+    };
+    const backup = { ...current.details, faces: [face] };
+    const people = {
+      [personId]: {
+        ownerId: user.id,
+        name: 'Nana',
+        birthDate: '1931-05-14',
+        isHidden: false,
+        isFavorite: false,
+      },
+    };
+    const replaced = new Set<string>();
+
+    await defaultDatabase.transaction().execute(async (trx) => {
+      await sut.putBack(
+        {
+          assetId: asset.id,
+          ownerId: user.id,
+          type: current.record.type,
+          current: current.details,
+          backup,
+          mode: 'replace',
+          people,
+        },
+        { db: trx, ownerId: user.id, jobs: [], buddyPeople: true, buddyPeopleMode: 'replace', buddyPeopleReplaced: replaced },
+      );
+    });
+
+    const updatedPerson = await personRepo.getByGroupId({ ownerId: user.id, personGroupId: personId });
+    expect(new Date(updatedPerson!.birthDate!).toISOString().slice(0, 10)).toBe('1931-05-14');
+    const updatedProfile = await personRepo.getProfile({ ownerId: user.id, personGroupId: personId });
+    expect(updatedProfile).toMatchObject({
+      birthDatePrecision: null,
+      notes: 'Kept notes',
+      deathDatePrecision: 'month',
+    });
+    expect(replaced.has(`${user.id}:${personId}`)).toBe(true);
+  });
 });

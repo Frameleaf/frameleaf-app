@@ -19838,6 +19838,7 @@
   "frameleaf_preservation_reason_package_spanned": "Arkiver, der er delt over flere filer, accepteres ikke.",
   "frameleaf_preservation_reason_package_too_large": "Pakken er større, end denne server accepterer.",
   "frameleaf_preservation_reason_package_unavailable": "Pakken er ikke længere tilgængelig.",
+  "frameleaf_preservation_reason_package_version_unsupported": "Denne pakke blev oprettet af en nyere version af Frameleaf. Opdater Frameleaf for at åbne den.",
   "frameleaf_preservation_reason_package_zip64": "Dette arkivformat accepteres ikke.",
   "frameleaf_preservation_remove_confirm": "Fjern pakken “{name}” fra denne server? Dit biblioteks originale filer er urørte.",
   "frameleaf_preservation_removed": "Pakke fjernet. Dit biblioteks originaler er uændrede.",

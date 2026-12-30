@@ -19838,6 +19838,7 @@
   "frameleaf_preservation_reason_package_spanned": "Auf mehrere Dateien aufgeteilte Archive werden nicht akzeptiert.",
   "frameleaf_preservation_reason_package_too_large": "Das Paket ist größer, als dieser Server akzeptiert.",
   "frameleaf_preservation_reason_package_unavailable": "Das Paket ist nicht mehr verfügbar.",
+  "frameleaf_preservation_reason_package_version_unsupported": "Dieses Paket wurde mit einer neueren Version von Frameleaf erstellt. Aktualisiere Frameleaf, um es zu öffnen.",
   "frameleaf_preservation_reason_package_zip64": "Dieses Archivformat wird nicht akzeptiert.",
   "frameleaf_preservation_remove_confirm": "Das Paket „{name}“ von diesem Server entfernen? Die Originaldateien deiner Bibliothek bleiben unangetastet.",
   "frameleaf_preservation_removed": "Paket entfernt. Die Originale deiner Bibliothek sind unverändert.",

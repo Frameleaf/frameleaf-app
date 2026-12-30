@@ -1688,8 +1688,23 @@ describe(PreservationWorkerService.name, () => {
       };
       await expect(read(1)).resolves.toHaveLength(1);
       await expect(read(2, 'design')).resolves.toHaveLength(1);
+      await expect(read(3, 'design')).resolves.toHaveLength(1);
       await expect(read(2)).rejects.toThrow('version');
+      await expect(read(3)).rejects.toThrow('version');
       await expect(read(1, 'design')).rejects.toThrow('version');
+    });
+
+    it('refuses a newer preservation package schema version with a clear error code and message (FL-2014)', async () => {
+      const future = {
+        ...buildPackage(0).manifest,
+        schemaVersion: PRESERVATION_SCHEMA_VERSION + 1,
+      };
+      const source = memorySource(new Map([['manifest.json', preservationJson(future)]]));
+
+      await expect(worker().readManifest(source)).rejects.toMatchObject({
+        code: 'package_version_unsupported',
+        message: expect.stringContaining(`version ${PRESERVATION_SCHEMA_VERSION + 1}`),
+      });
     });
 
     it('validates digested bookmark organization and lock declarations before restoration', async () => {

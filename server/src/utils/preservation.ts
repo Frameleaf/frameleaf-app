@@ -47,7 +47,7 @@ import { canonicalJson } from 'src/utils/studio-project.js';
 
 export const PRESERVATION_FORMAT = 'frameleaf-preservation-package';
 /** The manifest and sidecar shape version. Bumping it is a migration, never a reinterpretation. */
-export const PRESERVATION_SCHEMA_VERSION = 2;
+export const PRESERVATION_SCHEMA_VERSION = 3;
 
 export const PRESERVATION_MANIFEST_ENTRY = 'manifest.json';
 export const PRESERVATION_INDEX_ENTRY = 'assets.jsonl';
@@ -300,7 +300,7 @@ export const PRESERVATION_SUPPORT: Readonly<Record<PreservationSupportCategory, 
 export const PreservationManifestSchema = z
   .object({
     format: z.literal(PRESERVATION_FORMAT),
-    schemaVersion: z.union([z.literal(1), z.literal(PRESERVATION_SCHEMA_VERSION)]),
+    schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(PRESERVATION_SCHEMA_VERSION)]),
     /** The package's own identity. Albums and people restored from it derive their ids from it. */
     packageId: z.uuid(),
     /** What the owner called it. */
@@ -333,11 +333,11 @@ export const PreservationManifestSchema = z
   .strict()
   .refine(
     (manifest) =>
-      manifest.schemaVersion === 2 ||
+      manifest.schemaVersion >= 2 ||
       (!(PRESERVATION_BOOKMARKS_ENTRY in manifest.files) &&
         manifest.counts.bookmarks === undefined &&
         manifest.counts.bookmarkSkipped === undefined),
-    'Bookmarks require preservation version 2',
+    'Bookmarks require preservation version 2 or later',
   )
   .refine((manifest) => PRESERVATION_INDEX_ENTRY in manifest.files, 'the index must be digested')
   .refine((manifest) => manifest.counts.exported <= PRESERVATION_MAX_ITEMS, 'too many originals for one package')
@@ -471,7 +471,7 @@ export type PreservationAssetSource = z.infer<typeof PreservationAssetSourceSche
 /** The per-original sidecar, `metadata/<id>.json`. */
 export const PreservationSidecarSchema = z
   .object({
-    schemaVersion: z.union([z.literal(1), z.literal(PRESERVATION_SCHEMA_VERSION)]),
+    schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(PRESERVATION_SCHEMA_VERSION)]),
     libraryScope: LibraryScopeSchema.optional(),
     sources: z.array(PreservationAssetSourceSchema).max(1000).optional(),
     sourceAssetId: z.uuid(),
@@ -597,7 +597,7 @@ export const PreservationSidecarSchema = z
   .superRefine((sidecar, context) => {
     const hasWork = sidecar.libraryScope !== undefined && sidecar.sources !== undefined;
     if (
-      (sidecar.schemaVersion === 2 && !hasWork) ||
+      (sidecar.schemaVersion >= 2 && !hasWork) ||
       (sidecar.schemaVersion === 1 && (sidecar.libraryScope !== undefined || sidecar.sources !== undefined))
     ) {
       context.addIssue({ code: 'custom', message: 'Workspace metadata must match the sidecar version' });
@@ -606,6 +606,29 @@ export const PreservationSidecarSchema = z
 export type PreservationSidecar = z.infer<typeof PreservationSidecarSchema>;
 
 export type PreservationDocumentCheck<T> = { ok: true; value: T } | { ok: false; detail: string };
+
+/**
+ * FL-2014: detect a preservation manifest written by a newer Frameleaf server so the refusal states the
+ * version clearly instead of reporting the manifest as unreadable.
+ */
+export const newerPreservationSchemaVersion = (bytes: Buffer): number | null => {
+  try {
+    const parsed = JSON.parse(bytes.toString('utf8')) as { format?: unknown; schemaVersion?: unknown };
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      parsed.format === PRESERVATION_FORMAT &&
+      typeof parsed.schemaVersion === 'number' &&
+      Number.isInteger(parsed.schemaVersion) &&
+      parsed.schemaVersion > PRESERVATION_SCHEMA_VERSION
+    ) {
+      return parsed.schemaVersion;
+    }
+  } catch {
+    // Fall through to standard manifest validation.
+  }
+  return null;
+};
 
 /** Parse and validate one JSON document. Never throws: the caller decides what a bad document means. */
 export const checkPreservationJson = <T>(schema: z.ZodType<T>, bytes: Buffer): PreservationDocumentCheck<T> => {

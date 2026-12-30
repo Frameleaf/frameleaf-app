@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { type BuddyMetadata, buddyLibraryForOwner, readBuddyMetadata } from 'src/utils/buddy-backup-metadata.js';
-import { type CloudBackupManifest, cloudBackupPersonSchema, readManifestSection } from 'src/utils/cloud-backup.js';
+import {
+  type CloudBackupManifest,
+  cloudBackupPersonFor,
+  cloudBackupPersonKey,
+  cloudBackupPersonSchema,
+  readManifestSection,
+} from 'src/utils/cloud-backup.js';
 import {
   backupPersonProfile,
   isBackupPersonProfile,
@@ -114,6 +120,35 @@ describe('a person profile in backups (FL-1643)', () => {
 
       expect(people[personId].name).toBe('Nana');
       expect(people[personId].profile).toBeUndefined();
+    });
+
+    it('resolves both owners of a shared person from legacy and owner-scoped keys without leaking profiles', () => {
+      const firstOwner = randomUUID();
+      const secondOwner = randomUUID();
+      const outsider = randomUUID();
+      const personId = randomUUID();
+      const secondProfile = { ...backupPersonProfile(row)!, notes: 'Always baked scones.' };
+      const section = stored({
+        [personId]: person(firstOwner, backupPersonProfile(row)),
+        [cloudBackupPersonKey(secondOwner, personId)]: {
+          ...person(secondOwner, secondProfile),
+          name: 'Grandma',
+        },
+      });
+
+      const people = readManifestSection(section, cloudBackupPersonSchema);
+
+      expect(cloudBackupPersonFor(people, firstOwner, personId)).toMatchObject({
+        ownerId: firstOwner,
+        name: 'Nana',
+        profile,
+      });
+      expect(cloudBackupPersonFor(people, secondOwner, personId)).toMatchObject({
+        ownerId: secondOwner,
+        name: 'Grandma',
+        profile: secondProfile,
+      });
+      expect(cloudBackupPersonFor(people, outsider, personId)).toBeUndefined();
     });
   });
 

@@ -362,6 +362,30 @@ export const cloudBackupPersonSchema = z.object({
 });
 export type CloudBackupPerson = z.infer<typeof cloudBackupPersonSchema>;
 
+/**
+ * FL-2014: key for a person record in a Cloud Backup catalog when more than one owner shares a person group.
+ * The first owner's record stays at `personId` for older readers; any other owner's is filed at `ownerId:personId`.
+ */
+export const cloudBackupPersonKey = (ownerId: string, personId: string) => `${ownerId}:${personId}`;
+
+/**
+ * FL-2014: this owner's record of `personId` from a manifest's `people` section, whether filed under
+ * `ownerId:personId` (shared person) or `personId` (single owner or older backup). Never returns another owner's.
+ */
+export const cloudBackupPersonFor = (
+  people: Record<string, CloudBackupPerson>,
+  ownerId: string,
+  personId: string,
+): CloudBackupPerson | undefined => {
+  const scopedKey = cloudBackupPersonKey(ownerId, personId);
+  const scoped = Object.hasOwn(people, scopedKey) ? people[scopedKey] : undefined;
+  if (scoped?.ownerId === ownerId) {
+    return scoped;
+  }
+  const legacy = Object.hasOwn(people, personId) ? people[personId] : undefined;
+  return legacy?.ownerId === ownerId ? legacy : undefined;
+};
+
 /** One item in a manifest: its files, and in v2 its record and details. */
 export type CloudBackupManifestAsset = {
   owner: string | null;

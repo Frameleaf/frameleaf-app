@@ -19838,6 +19838,7 @@
   "frameleaf_preservation_reason_package_spanned": "Os arquivos divididos por vários ficheiros não são aceites.",
   "frameleaf_preservation_reason_package_too_large": "O pacote é maior do que este servidor aceita.",
   "frameleaf_preservation_reason_package_unavailable": "O pacote já não está disponível.",
+  "frameleaf_preservation_reason_package_version_unsupported": "Este pacote foi criado por uma versão mais recente do Frameleaf. Atualize o Frameleaf para abri-lo.",
   "frameleaf_preservation_reason_package_zip64": "Este formato de arquivo não é aceite.",
   "frameleaf_preservation_remove_confirm": "Remover o pacote “{name}” deste servidor? Os ficheiros originais da sua biblioteca não são tocados.",
   "frameleaf_preservation_removed": "Pacote removido. Os originais da sua biblioteca não foram alterados.",

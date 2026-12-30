@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Transaction } from 'kysely';
+import { type Transaction, sql } from 'kysely';
 import type { JobRepository } from 'src/repositories/job.repository.js';
 import type { DB } from 'src/schema/index.js';
 import type {
@@ -30,7 +30,7 @@ import { UserRepository } from 'src/repositories/user.repository.js';
 
 import { BaseService } from 'src/services/base.service.js';
 import { DetailChanges, EMPTY_DETAILS, RestoreDetailsMode, detailChanges } from 'src/utils/cloud-backup-details.js';
-import { restoredChecksum } from 'src/utils/cloud-backup.js';
+import { cloudBackupPersonFor, cloudBackupPersonKey, restoredChecksum } from 'src/utils/cloud-backup.js';
 import { updateLockedColumns } from 'src/utils/database.js';
 import { restoredPersonProfile } from 'src/utils/person-profile-backup.js';
 import { upsertTags } from 'src/utils/tag.js';
@@ -42,6 +42,8 @@ export type OwnerRestoreDetailsContext = {
   /** Internal Buddy policy; ordinary Cloud owner restores keep their existing group restrictions. */
   buddyPeople?: boolean;
   buddyPeopleMode?: 'keep' | 'replace';
+  /** FL-2014: `ownerId:personId` entries already written in replace mode during this restore pass. */
+  buddyPeopleReplaced?: Set<string>;
 };
 
 /** A deleted item as the manifest records it, and where its restored files now are. */
@@ -376,10 +378,14 @@ export class CloudBackupDetailsService extends BaseService {
       }
     }
 
+    const faceContext =
+      context?.buddyPeople && context.buddyPeopleMode === 'replace' && !context.buddyPeopleReplaced
+        ? { ...context, buddyPeopleReplaced: new Set<string>() }
+        : context;
     for (const face of faces ?? []) {
       await repositories.person.createAssetFace({
         assetId,
-        personGroupId: face.personId ? await this.personFor(ownerId, face.personId, people, context) : null,
+        personGroupId: face.personId ? await this.personFor(ownerId, face.personId, people, faceContext) : null,
         boundingBoxX1: face.box[0],
         boundingBoxY1: face.box[1],
         boundingBoxX2: face.box[2],
@@ -434,7 +440,7 @@ export class CloudBackupDetailsService extends BaseService {
         .execute();
       if (persons.some((person) => person.ownerId !== ownerId)) throw new Error('Owner restore person unavailable');
     }
-    const person = people[personId];
+    const person = cloudBackupPersonFor(people, ownerId, personId);
     if (await repositories.person.getByGroupId({ ownerId, personGroupId: personId })) {
       // FL-1643: outside a transaction a restore can stop after making the person and before their profile; the
       // next pass finds the person here, so a profile they still lack is put back now. One they have is kept.
@@ -452,10 +458,20 @@ export class CloudBackupDetailsService extends BaseService {
       if (context) throw new Error('Owner restore person unavailable');
       return null;
     }
-    const [group] = await repositories.person.createGroups([{ id: personId, clusterGroupId: owner.clusterGroupId }]);
+    // FL-2014: a person group shared by two owners in the same cluster group may already exist when the second
+    // owner restores their view of the person; reuse it instead of inserting a duplicate group row.
+    const existingCluster = await repositories.person.getGroupClusterId(personId);
+    if (existingCluster) {
+      if (existingCluster !== owner.clusterGroupId) {
+        if (context) throw new Error('Owner restore person unavailable');
+        return null;
+      }
+    } else {
+      await repositories.person.createGroups([{ id: personId, clusterGroupId: owner.clusterGroupId }]);
+    }
     await repositories.person.create({
       ownerId,
-      personGroupId: group?.id ?? personId,
+      personGroupId: personId,
       name: person.name,
       birthDate: person.birthDate,
       isHidden: person.isHidden,
@@ -475,11 +491,13 @@ export class CloudBackupDetailsService extends BaseService {
     ownerId: string,
     personGroupId: string,
     person: CloudBackupPerson,
-  ) {
+  ): Promise<boolean> {
     const profile = person.ownerId === ownerId ? restoredPersonProfile(person.profile) : undefined;
     if (profile) {
       await repository.upsertProfile({ ownerId, personGroupId }, profile);
+      return true;
     }
+    return false;
   }
 
   private async buddyPersonFor(
@@ -514,8 +532,9 @@ export class CloudBackupDetailsService extends BaseService {
       .forUpdate()
       .noWait()
       .executeTakeFirst();
-    const person = people[personId];
-    if (existing && context.buddyPeopleMode !== 'replace') {
+    const person = cloudBackupPersonFor(people, ownerId, personId);
+    const personKey = cloudBackupPersonKey(ownerId, personId);
+    if (existing && (context.buddyPeopleMode !== 'replace' || context.buddyPeopleReplaced?.has(personKey))) {
       return personId;
     }
     if (!person || person.ownerId !== ownerId) {
@@ -541,7 +560,19 @@ export class CloudBackupDetailsService extends BaseService {
       }
       await repositories.person.create(values);
     }
-    await this.restoreProfile(repositories.person, ownerId, personId, person);
+    const restored = await this.restoreProfile(repositories.person, ownerId, personId, person);
+    if (existing && !restored) {
+      // FL-2014: replace mode just wrote the backup's birthDate; a backup without a profile implies exact-day
+      // precision, so clear any later precision override without touching notes or date of passing.
+      await context.db
+        .updateTable('person_profile')
+        .set({ birthDatePrecision: null, updatedAt: sql<Date>`now()` })
+        .where('ownerId', '=', ownerId)
+        .where('personId', '=', personId)
+        .where('birthDatePrecision', 'is not', null)
+        .execute();
+    }
+    context.buddyPeopleReplaced?.add(personKey);
     return personId;
   }
 }

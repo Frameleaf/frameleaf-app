@@ -8,6 +8,7 @@ import { ownerBackupHistoryPage } from 'src/utils/cloud-backup-owner.js';
 import {
   type CloudBackupAssetRecord,
   type CloudBackupManifest,
+  cloudBackupPersonFor,
   recordedChecksum,
   restoredChecksum,
 } from 'src/utils/cloud-backup.js';
@@ -38,7 +39,10 @@ export const ownerRestoreHash = (
         asset,
         albums: (asset.details?.albums ?? []).map(({ id }) => manifest.albums[id] ?? null),
         people: (asset.details?.faces ?? []).map(({ personId }) =>
-          personId ? (manifest.people[personId] ?? null) : null,
+          personId
+            ? ((asset.owner ? cloudBackupPersonFor(manifest.people, asset.owner, personId) : manifest.people[personId]) ??
+              null)
+            : null,
         ),
       }),
     )

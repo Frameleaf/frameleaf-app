@@ -97,6 +97,7 @@ import {
   fieldsToRestore,
   manualDescription,
   matchesDigest,
+  newerPreservationSchemaVersion,
   orderPreservationAlbums,
   parsePreservationSnapshot,
   preservationDerivedId,
@@ -998,6 +999,13 @@ export class PreservationWorkerService {
   /** The manifest, believed only when it parses and names an index. */
   private async readManifest(source: PreservationPackageSource): Promise<PreservationManifest> {
     const bytes = await source.readDocument(PRESERVATION_MANIFEST_ENTRY, PRESERVATION_MAX_MANIFEST_BYTES);
+    const newerVersion = newerPreservationSchemaVersion(bytes);
+    if (newerVersion !== null) {
+      throw new PreservationPackageError(
+        'package_version_unsupported',
+        `This package uses format version ${newerVersion}, which requires a newer version of Frameleaf (this server supports up to version ${PRESERVATION_SCHEMA_VERSION})`,
+      );
+    }
     const checked = checkPreservationJson(PreservationManifestSchema, bytes);
     if (!checked.ok) {
       throw new PreservationPackageError('package_manifest_invalid', `The manifest is not valid: ${checked.detail}`);
@@ -1026,7 +1034,7 @@ export class PreservationWorkerService {
     }
     if (name === PRESERVATION_ALBUMS_ENTRY) {
       const albums = checked.value as PreservationAlbum[];
-      if (albums.some((album) => (album.libraryScope !== undefined) !== (manifest.schemaVersion === 2))) {
+      if (albums.some((album) => (album.libraryScope !== undefined) !== (manifest.schemaVersion >= 2))) {
         throw new PreservationPackageError(
           'package_documents_invalid',
           'Album workspace metadata does not match the package version',

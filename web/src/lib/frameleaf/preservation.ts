@@ -412,6 +412,7 @@ const KNOWN_REASONS = new Set([
   'package_spanned',
   'package_corrupt',
   'package_unavailable',
+  'package_version_unsupported',
 ]);
 
 export const reasonKey = (code: string | null | undefined): Translations | null => {
