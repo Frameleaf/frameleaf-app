@@ -77,7 +77,7 @@ describe('Studio export dialog', () => {
       return row;
     };
     const show = (graph: object, row = old()) =>
-      render(StudioExportDialog, { open: true, projectName: 'Trip', renderEvidence: [row], graph, onExport: vi.fn() });
+      render(StudioExportDialog, { open: true, sequenceName: 'Trip', renderEvidence: [row], graph, onExport: vi.fn() });
     const note = () => screen.queryByTestId('studio-export-outdated-worker');
 
     it('says so before the export and holds it, with who can fix it', () => {

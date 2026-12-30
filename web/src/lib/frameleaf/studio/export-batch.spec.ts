@@ -18,7 +18,7 @@ const request = { batch, original };
 
 describe('a single export', () => {
   it('sends the time zone the finished film is dated in (FL-2511)', () => {
-    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
     expect(exportSubmission('project', original, null).original).toMatchObject({ timeZone });
     expect(deliverySubmission('project', request, null).batch).toMatchObject({ timeZone });
   });

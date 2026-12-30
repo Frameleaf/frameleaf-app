@@ -1061,7 +1061,7 @@
     </div>
 
     <div class="grid">
-      <label class="field" for="{fieldId}-format">
+      <label class="field wide" for="{fieldId}-format">
         <span>{$t('frameleaf_studio_export_format')}</span>
         <select id="{fieldId}-format" bind:value={format} onchange={() => (chosen = true)}>
           {#each formatGroups as group (group.label)}
@@ -1400,6 +1400,10 @@
     gap: 0.3rem;
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
+  }
+  /* The names of the formats are long: on a line of their own they are not cut off (FL-2511). */
+  .field.wide {
+    grid-column: 1 / -1;
   }
   .field select,
   .field input {

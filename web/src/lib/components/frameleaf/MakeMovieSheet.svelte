@@ -992,6 +992,10 @@
     margin-block-end: var(--fl-space-3);
     font-size: var(--fl-font-small);
   }
+  .cannot-finish a {
+    justify-self: start;
+    text-decoration: underline;
+  }
   .error {
     margin: 0;
     color: var(--fl-danger);

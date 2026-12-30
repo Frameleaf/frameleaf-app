@@ -1,4 +1,5 @@
 import type { StudioExportBatchCreateDto, StudioExportCreateDto } from '@frameleaf/sdk';
+import { DateTime } from 'luxon';
 import { newRequestKey } from '$lib/frameleaf/request-key';
 
 /**
@@ -19,12 +20,11 @@ const withoutKey = <T extends { requestKey?: string; timeZone?: string }>(value:
   if (!value) {
     return null;
   }
-  const { requestKey: _, timeZone: _zone, ...rest } = value;
-  return rest;
+  return { ...value, requestKey: undefined, timeZone: undefined };
 };
 
 /** FL-2511: the finished film is dated where the person is, not in UTC. */
-const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const timeZone = () => DateTime.local().zoneName;
 
 /** Keep the reviewed payload and keys after a lost response or partial admission. */
 export function deliverySubmission(
