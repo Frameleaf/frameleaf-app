@@ -1135,7 +1135,8 @@
   /* Search box (FL-1027)                                                */
   /* ------------------------------------------------------------------ */
   // Named places are their owner's alone: no box on a shared link, nor on an album's map (FL-1019).
-  const showSearch = $derived(mode === 'page' && !scoped && !authManager.isSharedLink);
+  // Nor in 2.0, where the top bar's box finds places while the map is open (FL-2499).
+  const showSearch = $derived(mode === 'page' && !scoped && !authManager.isSharedLink && !look2);
   let stageWidth = $state(0);
   /** Too narrow for "Search this area" beside the box: it goes in the column under it. */
   const searchAreaInColumn = $derived(showSearch && stageWidth < SEARCH_AREA_BESIDE_BOX_PX);

@@ -16,6 +16,7 @@ export { default as LayoutIcons } from '$lib/components/frameleaf/look2/LayoutIc
 export { default as LibraryCover } from '$lib/components/frameleaf/look2/LibraryCover.svelte';
 export { default as Look2Logo } from '$lib/components/frameleaf/look2/Look2Logo.svelte';
 export { default as RailPageMenu } from '$lib/components/frameleaf/look2/RailPageMenu.svelte';
+export { default as PersonCover } from '$lib/components/frameleaf/look2/PersonCover.svelte';
 export { default as RowArrows } from '$lib/components/frameleaf/look2/RowArrows.svelte';
 export { default as SectionMenuItems } from '$lib/components/frameleaf/look2/SectionMenuItems.svelte';
 export { default as ToolsLayout } from '$lib/components/frameleaf/look2/ToolsLayout.svelte';

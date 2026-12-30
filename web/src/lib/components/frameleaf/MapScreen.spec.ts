@@ -969,6 +969,8 @@ describe('MapScreen in Frameleaf 2.0 (FL-2489)', () => {
 
   it('has no legend, and switches for outlines and attractions in its settings', async () => {
     render(MapScreen, { title: 'Map', onOpenAsset: vi.fn(), look2: { mode: 'page' } });
+    // the top bar's box finds places then (FL-2499)
+    expect(screen.queryByRole('combobox', { name: en.frameleaf_map_search_label })).not.toBeInTheDocument();
     expect(legend()).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_map_settings }));
     const outlines = screen.getByRole('switch', { name: en.frameleaf_places_map_outlines });

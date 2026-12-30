@@ -57,6 +57,8 @@
 
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import PageFilter from '$lib/components/frameleaf/look2/PageFilter.svelte';
+  import { pageFinder } from '$lib/frameleaf/page-finder.svelte';
   import AlbumAvatarStack from '$lib/components/frameleaf/AlbumAvatarStack.svelte';
   import AlbumIcon from '$lib/components/frameleaf/AlbumIcon.svelte';
   import AlbumMark from '$lib/components/frameleaf/AlbumMark.svelte';
@@ -97,8 +99,8 @@
     mdiDotsHorizontal,
     mdiEyeOutline,
     mdiFormatListGroup,
+    mdiImageAlbum,
     mdiImageMultipleOutline,
-    mdiMagnify,
     mdiPlus,
     mdiSortVariant,
     mdiViewGridOutline,
@@ -145,6 +147,30 @@
       .filter(Boolean)
       .join(' · ');
   };
+  // The top bar's search box finds albums while this page is open.
+  $effect(() =>
+    pageFinder.offer({
+      kind: 'albums',
+      narrows: true,
+      get text() {
+        return search;
+      },
+      set text(value) {
+        search = value;
+      },
+      get found() {
+        return browse.searching
+          ? browse.listed.map((album) => ({
+              id: album.id,
+              label: nameOf(album),
+              note: about(album),
+              icon: mdiImageAlbum,
+              run: () => void goto(page.href(album)),
+            }))
+          : [];
+      },
+    }),
+  );
   const datesOf = (album: AlbumResponseDto) => monthSpan(album.startDate, album.endDate, $locale ?? undefined);
   const kindOf = (album: AlbumResponseDto) =>
     album.kind === AlbumKind.Space
@@ -713,15 +739,7 @@
       </div>
     {/if}
     <div class="fl2-al-tools">
-      <label class="fl2-al-search">
-        <Icon icon={mdiMagnify} size="17" aria-hidden={true} />
-        <input
-          type="search"
-          bind:value={search}
-          placeholder={here ? $t('frameleaf_albums_search_here') : $t('frameleaf_albums_search_all')}
-          aria-label={$t('search_albums')}
-        />
-      </label>
+      <PageFilter bind:text={search} />
       {#if !everyday}
         {@render sortMenu()}
         {#if !byCollection}

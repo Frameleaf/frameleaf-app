@@ -26,6 +26,7 @@
     mdiPencilOutline,
     mdiTrashCanOutline,
   } from '@mdi/js';
+  import type { Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
   /**
@@ -39,8 +40,10 @@
     backHref?: string;
     onMergedAway?: (id: string) => void;
     onDeleted?: () => void;
+    /** Everyday: draws the header over one of the pet's photos. */
+    frame?: Snippet<[Snippet]>;
   }
-  let { pet, pets, backHref, onMergedAway, onDeleted }: Props = $props();
+  let { pet, pets, backHref, onMergedAway, onDeleted, frame }: Props = $props();
 
   const row = $derived(petRow(pet));
   const name = $derived(pets.nameOf(pet));
@@ -56,93 +59,112 @@
 
 {#snippet word(text: string)}{#if look.isAdvanced}{text}{/if}{/snippet}
 
-<section class="pd-hero" aria-label={$t('frameleaf_people_details_label', { values: { name } })}>
-  <div class="pd-backdrop" aria-hidden="true">
-    {#if pet.featuredAssetId}<PeopleFace {row} />{/if}
-  </div>
-  <div class="pd-hero-content">
-    {#if backHref}
-      <a class="fl2-pp-back" href={backHref}>
-        <Icon icon={mdiArrowLeft} size="18" aria-hidden={true} />{$t('frameleaf_look_name_people_pets')}
-      </a>
-    {/if}
-    <span class="pd-avatar fl2-pp-round"><PeopleFace {row} /></span>
-    <div class="pd-identity">
-      {#if editing}
-        <PersonNameField
-          person={pet}
-          suggest={false}
-          maxLength={100}
-          placeholder={$t('frameleaf_pets_add_a_name')}
-          onCommit={(next) => {
-            editing = false;
-            void pets.rename(pet, next);
-          }}
-          onCancel={() => (editing = false)}
-        />
-      {:else}
-        <button
-          type="button"
-          class="pd-name"
-          class:is-unnamed={row.unnamed}
-          aria-label={row.unnamed
-            ? $t('frameleaf_pets_add_a_name')
-            : $t('frameleaf_people_rename_person', { values: { name } })}
-          onclick={() => (editing = true)}
-        >
-          <h1>{row.unnamed ? $t('frameleaf_pets_add_a_name') : name}</h1>
-          <Icon icon={mdiPencilOutline} size="16" aria-hidden={true} />
-        </button>
+{#snippet header()}
+  <section class="pd-hero" aria-label={$t('frameleaf_people_details_label', { values: { name } })}>
+    <div class="pd-hero-content">
+      {#if backHref}
+        <a class="fl2-pp-back" href={backHref}>
+          <Icon icon={mdiArrowLeft} size="18" aria-hidden={true} />
+          <span class:fl2-sr={look.isAdvanced}>{$t('frameleaf_look_name_people_pets')}</span>
+        </a>
       {/if}
-      <div class="pd-facts">
-        <span class="pd-fact">
-          <Icon icon={mdiImageMultipleOutline} size="15" aria-hidden={true} />
-          {$t('frameleaf_pets_confirmed_photos', { values: { count: pet.assetCount } })}
-        </span>
-        <button type="button" class="pd-fact pd-fact-link" onclick={() => pets.ask({ type: 'details', pet })}>
-          <Icon icon={mdiPawOutline} size="15" aria-hidden={true} />{$t(speciesLabelKey(pet.species))}
-        </button>
-        <button type="button" class="pd-fact pd-fact-link" onclick={() => pets.ask({ type: 'details', pet })}>
-          <Icon icon={mdiCakeVariantOutline} size="15" aria-hidden={true} />
-          {age === null
-            ? $t('frameleaf_people_add_birthday')
-            : $t('frameleaf_pets_age_years', { values: { count: age } })}
-        </button>
-        {#if pet.isHidden}
-          <span class="pd-fact pd-fact-flag">
-            <Icon icon={mdiEyeOffOutline} size="15" aria-hidden={true} />{$t('frameleaf_pet_photos_hidden_note')}
-          </span>
+      <span class="pd-avatar fl2-pp-round"><PeopleFace {row} /></span>
+      <div class="pd-identity">
+        {#if editing}
+          <PersonNameField
+            person={pet}
+            suggest={false}
+            maxLength={100}
+            placeholder={$t('frameleaf_pets_add_a_name')}
+            onCommit={(next) => {
+              editing = false;
+              void pets.rename(pet, next);
+            }}
+            onCancel={() => (editing = false)}
+          />
+        {:else}
+          <button
+            type="button"
+            class="pd-name"
+            class:is-unnamed={row.unnamed}
+            aria-label={row.unnamed
+              ? $t('frameleaf_pets_add_a_name')
+              : $t('frameleaf_people_rename_person', { values: { name } })}
+            onclick={() => (editing = true)}
+          >
+            <h1>{row.unnamed ? $t('frameleaf_pets_add_a_name') : name}</h1>
+            <Icon icon={mdiPencilOutline} size="16" aria-hidden={true} />
+          </button>
         {/if}
+        <div class="pd-facts">
+          <span class="pd-fact">
+            <Icon icon={mdiImageMultipleOutline} size="15" aria-hidden={true} />
+            {$t('frameleaf_pets_confirmed_photos', { values: { count: pet.assetCount } })}
+          </span>
+          <button type="button" class="pd-fact pd-fact-link" onclick={() => pets.ask({ type: 'details', pet })}>
+            <Icon icon={mdiPawOutline} size="15" aria-hidden={true} />{$t(speciesLabelKey(pet.species))}
+          </button>
+          <button type="button" class="pd-fact pd-fact-link" onclick={() => pets.ask({ type: 'details', pet })}>
+            <Icon icon={mdiCakeVariantOutline} size="15" aria-hidden={true} />
+            {age === null
+              ? $t('frameleaf_people_add_birthday')
+              : $t('frameleaf_pets_age_years', { values: { count: age } })}
+          </button>
+          {#if pet.isHidden}
+            <span class="pd-fact pd-fact-flag">
+              <Icon icon={mdiEyeOffOutline} size="15" aria-hidden={true} />{$t('frameleaf_pet_photos_hidden_note')}
+            </span>
+          {/if}
+        </div>
+      </div>
+      <div class="pd-actions" role="toolbar" aria-label={$t('frameleaf_people_person_actions', { values: { name } })}>
+        {#if look.isAdvanced}
+          <Button disabled={pets.pets.length < 2} onclick={() => pets.ask({ type: 'merge', pet })}>
+            <Icon icon={mdiCallMerge} size="18" aria-hidden={true} />{$t('frameleaf_pets_merge_into')}
+          </Button>
+          <Button onclick={() => void pets.toggle(pet, { isHidden: !pet.isHidden })}>
+            <Icon icon={pet.isHidden ? mdiEyeOutline : mdiEyeOffOutline} size="18" aria-hidden={true} />
+            {$t(pet.isHidden ? 'frameleaf_people_unhide' : 'frameleaf_people_hide')}
+          </Button>
+        {/if}
+        <Button
+          pressed={pet.isFavorite}
+          label={$t(pet.isFavorite ? 'unfavorite' : 'favorite')}
+          onclick={() => void pets.toggle(pet, { isFavorite: !pet.isFavorite })}
+        >
+          <Icon icon={pet.isFavorite ? mdiHeart : mdiHeartOutline} size="18" aria-hidden={true} />
+          {@render word($t(pet.isFavorite ? 'unfavorite' : 'favorite'))}
+        </Button>
+        {#if look.isAdvanced}
+          <Button onclick={() => pets.ask({ type: 'details', pet })}>
+            <Icon icon={mdiCakeVariantOutline} size="18" aria-hidden={true} />{$t('frameleaf_pets_edit_details')}
+          </Button>
+        {/if}
+        <Menu label={$t('frameleaf_people_more_actions_for', { values: { name } })} align="end">
+          {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden={true} />{/snippet}
+          {#if !look.isAdvanced}
+            <MenuItem onSelect={() => pets.ask({ type: 'details', pet })}>
+              <Icon icon={mdiCakeVariantOutline} size="18" aria-hidden={true} />{$menuName(
+                'frameleaf_pets_edit_details',
+              )}
+            </MenuItem>
+            <MenuItem onSelect={() => void pets.toggle(pet, { isHidden: !pet.isHidden })}>
+              <Icon icon={pet.isHidden ? mdiEyeOutline : mdiEyeOffOutline} size="18" aria-hidden={true} />
+              {$menuName(pet.isHidden ? 'frameleaf_people_show_on_people' : 'frameleaf_people_hide')}
+            </MenuItem>
+            <MenuItem disabled={pets.pets.length < 2} onSelect={() => pets.ask({ type: 'merge', pet })}>
+              <Icon icon={mdiCallMerge} size="18" aria-hidden={true} />{$menuName('frameleaf_pets_merge_into')}
+            </MenuItem>
+          {/if}
+          <MenuItem onSelect={() => void remove()}>
+            <Icon icon={mdiTrashCanOutline} size="18" aria-hidden={true} />{$menuName('frameleaf_pets_delete')}
+          </MenuItem>
+        </Menu>
       </div>
     </div>
-    <div class="pd-actions" role="toolbar" aria-label={$t('frameleaf_people_person_actions', { values: { name } })}>
-      <Button
-        pressed={pet.isFavorite}
-        label={$t(pet.isFavorite ? 'unfavorite' : 'favorite')}
-        onclick={() => void pets.toggle(pet, { isFavorite: !pet.isFavorite })}
-      >
-        <Icon icon={pet.isFavorite ? mdiHeart : mdiHeartOutline} size="18" aria-hidden={true} />
-        {@render word($t(pet.isFavorite ? 'unfavorite' : 'favorite'))}
-      </Button>
-      <Menu label={$t('frameleaf_people_more_actions_for', { values: { name } })} align="end">
-        {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden={true} />{/snippet}
-        <MenuItem onSelect={() => pets.ask({ type: 'details', pet })}>
-          <Icon icon={mdiCakeVariantOutline} size="18" aria-hidden={true} />{$menuName('frameleaf_pets_edit_details')}
-        </MenuItem>
-        <MenuItem onSelect={() => void pets.toggle(pet, { isHidden: !pet.isHidden })}>
-          <Icon icon={pet.isHidden ? mdiEyeOutline : mdiEyeOffOutline} size="18" aria-hidden={true} />
-          {$menuName(pet.isHidden ? 'frameleaf_people_show_on_people' : 'frameleaf_people_hide')}
-        </MenuItem>
-        <MenuItem disabled={pets.pets.length < 2} onSelect={() => pets.ask({ type: 'merge', pet })}>
-          <Icon icon={mdiCallMerge} size="18" aria-hidden={true} />{$menuName('frameleaf_pets_merge_into')}
-        </MenuItem>
-        <MenuItem onSelect={() => void remove()}>
-          <Icon icon={mdiTrashCanOutline} size="18" aria-hidden={true} />{$menuName('frameleaf_pets_delete')}
-        </MenuItem>
-      </Menu>
-    </div>
-  </div>
-</section>
+  </section>
+{/snippet}
+{#if frame}{@render frame(header)}{:else}{@render header()}{/if}
 
 {#if backHref}
   <PetDialogs page={pets} onMerged={onMergedAway} />

@@ -128,45 +128,12 @@
     justify-content: flex-end;
     min-width: 0;
   }
-  .fl2-al-search {
-    flex: 0 1 220px;
-    min-width: 0;
-  }
 }
 .fl2-al-menu-heading {
   padding: var(--fl-space-1h) var(--fl-space-2h);
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
   font-weight: 600;
-}
-.fl2-al-search {
-  display: flex;
-  align-items: center;
-  gap: var(--fl-space-2);
-  min-height: 40px;
-  padding: 0 var(--fl-space-3h);
-  border-radius: var(--fl-shape-button);
-  background: var(--fl-raised);
-  color: var(--fl-muted);
-
-  input {
-    width: 168px;
-    min-width: 0;
-    text-overflow: ellipsis;
-    border: 0;
-    outline: 0;
-    background: none;
-    color: var(--fl-text);
-    font: inherit;
-  }
-  input::placeholder {
-    color: var(--fl-muted);
-    opacity: 1;
-  }
-}
-.fl2-al-search:focus-within {
-  outline: var(--fl-focus-ring);
-  outline-offset: var(--fl-focus-offset);
 }
 .fl2-al-tabs,
 .fl2-al-views {
@@ -740,12 +707,6 @@ button.fl2-al-twist {
   }
   .fl2-al-bar > .fl2-al-tools {
     flex: 1 1 100%;
-  }
-  .fl2-al-search {
-    flex: 1;
-  }
-  .fl2-al-search input {
-    width: 100%;
   }
   .fl2-al-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

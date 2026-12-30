@@ -14,11 +14,24 @@
     title,
     over,
     line,
+    heading,
+    fitted = false,
     children,
-  }: { assetId: string | null | undefined; title: string; over?: string; line?: string; children?: Snippet } = $props();
+  }: {
+    assetId: string | null | undefined;
+    title: string;
+    over?: string;
+    line?: string;
+    /** The page's own `h1` in place of `title`, where the name can be edited (an album's). */
+    heading?: Snippet;
+    /** The picture ends where this does, for a page whose photos follow at once (as LibraryCover's). */
+    fitted?: boolean;
+    children?: Snippet;
+  } = $props();
 
   let head = $state<HTMLElement>();
   let art = $state<HTMLElement>();
+  let height = $state(0);
   $effect(() => {
     if (!assetId) {
       return;
@@ -46,16 +59,21 @@
   });
 </script>
 
-<div class="fl2-cover-title" class:has-picture={!!assetId} bind:this={head}>
+<div class="fl2-cover-title" class:has-picture={!!assetId} bind:this={head} bind:offsetHeight={height}>
   {#if over}<p class="fl2-cover-over">{over}</p>{/if}
-  <h1>{title}</h1>
+  {#if heading}{@render heading()}{:else}<h1>{title}</h1>{/if}
   {#if line}<p>{line}</p>{/if}
   {@render children?.()}
 </div>
 
 {#if assetId}
   <Portal target="body">
-    <div class="fl2-cover" bind:this={art} aria-hidden="true">
+    <div
+      class="fl2-cover"
+      bind:this={art}
+      style:max-height={fitted && height > 0 ? `calc(var(--fl-topbar-height-phone) + ${height}px)` : undefined}
+      aria-hidden="true"
+    >
       <img src={getAssetMediaUrl({ id: assetId, size: AssetMediaSize.Preview })} alt="" draggable="false" />
     </div>
   </Portal>

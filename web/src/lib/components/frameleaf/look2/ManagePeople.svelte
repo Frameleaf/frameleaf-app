@@ -33,6 +33,8 @@
 
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import PageFilter from '$lib/components/frameleaf/look2/PageFilter.svelte';
+  import { pageFinder } from '$lib/frameleaf/page-finder.svelte';
   import PeopleTable from '$lib/components/frameleaf/look2/PeopleTable.svelte';
   import PeopleSortMenu from '$lib/components/frameleaf/look2/PeopleSortMenu.svelte';
   import PersonTabs, { PANEL, tabId } from '$lib/components/frameleaf/look2/PersonTabs.svelte';
@@ -50,7 +52,6 @@
     mdiClose,
     mdiEyeOffOutline,
     mdiEyeOutline,
-    mdiMagnify,
     mdiRestore,
     mdiUndo,
   } from '@mdi/js';
@@ -67,6 +68,28 @@
       page.sort,
       way,
     ),
+  );
+  // The top bar's search box finds people while this page is open.
+  $effect(() =>
+    pageFinder.offer({
+      kind: 'people',
+      narrows: true,
+      get text() {
+        return page.search;
+      },
+      set text(value) {
+        page.search = value;
+      },
+      get found() {
+        return rows.map((row) => ({
+          id: row.id,
+          label: row.unnamed ? $t('unnamed_person') : row.name,
+          note: $t('frameleaf_people_items_count', { values: { count: row.items } }),
+          person: row.person,
+          run: () => void goto(Route.viewPerson({ id: row.id }, { previousRoute: HERE })),
+        }));
+      },
+    }),
   );
 
   let menuId = $state<string>();
@@ -112,15 +135,7 @@
     />
     {#if page.loading}<span role="status">{$t('frameleaf_people_loading_everyone')}</span>{/if}
     <div class="fl2-pp-tools">
-      <label class="fl2-pp-search">
-        <Icon icon={mdiMagnify} size="17" aria-hidden={true} />
-        <input
-          type="search"
-          bind:value={page.search}
-          placeholder={$t('frameleaf_people_find_a_person')}
-          aria-label={$t('frameleaf_people_find_a_person')}
-        />
-      </label>
+      <PageFilter bind:text={page.search} />
       <PeopleSortMenu
         sort={page.sort}
         onSort={(sort) => {

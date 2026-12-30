@@ -1111,3 +1111,28 @@ html[data-look] .fl-topbar .fl-topbar-search:has(> .fl2-search:is(.is-open, .has
     text-transform: none;
   }
 }
+
+/* The words that narrow a page of albums, people or places, and the way back to all of it (FL-2499). */
+:root .fl2-page-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-1h);
+  min-height: 40px;
+  max-width: 220px;
+  padding: 0 var(--fl-space-3h);
+  border-radius: var(--fl-shape-button);
+  background: var(--fl-raised);
+  color: var(--fl-text);
+  font-weight: 550;
+
+  > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@media (pointer: coarse) {
+  .fl2-page-filter {
+    min-height: 44px;
+  }
+}

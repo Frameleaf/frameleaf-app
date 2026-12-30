@@ -1,5 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import PageFilter from '$lib/components/frameleaf/look2/PageFilter.svelte';
+  import { pageFinder } from '$lib/frameleaf/page-finder.svelte';
   import { page } from '$app/state';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
@@ -69,7 +71,6 @@
     mdiImageAlbum,
     mdiImageMultipleOutline,
     mdiLockOutline,
-    mdiMagnify,
     mdiMapMarkerOutline,
     mdiMapMarkerPlusOutline,
     mdiMapOutline,
@@ -467,6 +468,28 @@
     list.push(...sorted(flat).map((item) => ({ item, depth: 0 })));
     return list;
   });
+  // The top bar's search box finds places while this page is open.
+  $effect(() =>
+    pageFinder.offer({
+      kind: 'places',
+      narrows: true,
+      get text() {
+        return text;
+      },
+      set text(value) {
+        text = value;
+      },
+      get found() {
+        return [...yours, ...cities, ...landmarks, ...communities, ...near].map((item) => ({
+          id: item.id,
+          label: item.name,
+          note: rowLine(item),
+          icon: mdiMapMarkerOutline,
+          run: () => void goto(hrefOf(item)),
+        }));
+      },
+    }),
+  );
   /** A cover can be replaced, so each picture shows or hides itself anew. */
   const showPicture = (image: HTMLImageElement, shown: boolean) => {
     image.toggleAttribute('data-shown', shown);
@@ -636,17 +659,7 @@
       </nav>
     {/if}
     <div class="fl2-al-tools">
-      {#if atlas.places.length > 0}
-        <label class="fl2-al-search">
-          <Icon icon={mdiMagnify} size="18" />
-          <input
-            type="search"
-            placeholder={$t('frameleaf_places_find')}
-            aria-label={$t('frameleaf_places_find')}
-            bind:value={text}
-          />
-        </label>
-      {/if}
+      <PageFilter bind:text />
       {#if !everyday}
         <Menu label={$t('frameleaf_albums_show')} align="end">
           {#snippet trigger()}
