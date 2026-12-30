@@ -577,7 +577,7 @@ describe('renderer: float-route signal frames', () => {
             height: 256,
             fps: 30,
             transfer: 'hlg',
-            output: '/dev/null',
+            output: path.join(path.dirname(ffmpeg), 'never.mp4'),
             stallMs: 300,
           }),
           /stopped making progress/,
@@ -586,6 +586,32 @@ describe('renderer: float-route signal frames', () => {
         await rm(path.dirname(ffmpeg), { recursive: true, force: true });
       }
     });
+
+  it('leaves an ffmpeg alone that still writes after the last picture (FL-2511)', { skip: process.platform === 'win32' }, async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'fl2511-finish-'));
+    const ffmpeg = path.join(dir, 'ffmpeg');
+    // Rewrites the file in place, as `+faststart` does: its size stays, its time moves.
+    await writeFile(ffmpeg, '#!/bin/sh\nfor out; do :; done\ncat > /dev/null\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do echo x > "$out"; sleep 0.1; done\n');
+    await chmod(ffmpeg, 0o755);
+    try {
+      const { args } = await streamHdrMaster({
+        ffmpeg,
+        frames: (async function* () {
+          yield { width: 2, height: 2, rgb48: Buffer.alloc(2 * 2 * 6) };
+        })(),
+        frameCount: 1,
+        width: 2,
+        height: 2,
+        fps: 30,
+        transfer: 'hlg',
+        output: path.join(dir, 'film.mp4'),
+        stallMs: 600,
+      });
+      assert.equal(args.at(-1), path.join(dir, 'film.mp4'));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 
   for (const [name, script, code] of [
     ['an engine HDR refusal', "() => { throw new Error('HdrRenderUnavailableError: Blend mode is not migrated to linear HDR working colour'); }", 'hdr_unsupported'],

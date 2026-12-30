@@ -12,7 +12,7 @@
 // `<format>+<transfer>` evidence tokens next to the colour precision the server gates on.
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rename, rm } from 'node:fs/promises';
+import { mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -44,15 +44,42 @@ export const STALL_MS = 60 * 60_000;
 /** `what` stood still for that long. The export reports it as `stalled`, wherever it happened. */
 export const stalledError = (what) => Object.assign(new Error(`${what} stopped making progress`), { code: 'STALLED' });
 
+/**
+ * Call `end` once nothing has moved for `stallMs`: neither `moved()` was called nor did `file`, the one being
+ * written, change its size or its time (a `+faststart` rewrite keeps the size). `stop` it when the work is over.
+ */
+export const watchProgress = (stallMs, end, file) => {
+  let seen;
+  let movedAt = Date.now();
+  const timer = setInterval(
+    async () => {
+      const found = file && (await stat(file).catch(() => null));
+      const now = found && `${found.size} ${found.mtimeMs}`;
+      if (now && now !== seen) [seen, movedAt] = [now, Date.now()];
+      if (Date.now() - movedAt < stallMs || progress.stopped) return;
+      progress.stalled = true;
+      progress.stop();
+      end();
+    },
+    Math.min(stallMs / 4, 60_000),
+  );
+  const progress = {
+    stalled: false,
+    stopped: false,
+    moved: () => (movedAt = Date.now()),
+    stop: () => {
+      progress.stopped = true;
+      clearInterval(timer);
+    },
+  };
+  return progress;
+};
+
 /** Kill `child` once nothing has moved for `stallMs`; call `moved` whenever something did. */
-const endWhenIdle = (child, stallMs) => {
-  const idle = { stalled: false, moved: () => timer.refresh() };
-  const timer = setTimeout(() => {
-    idle.stalled = true;
-    child.kill('SIGKILL');
-  }, stallMs);
-  child.once('close', () => clearTimeout(timer));
-  child.once('error', () => clearTimeout(timer));
+const endWhenIdle = (child, stallMs, file) => {
+  const idle = watchProgress(stallMs, () => child.kill('SIGKILL'), file);
+  child.once('close', idle.stop);
+  child.once('error', idle.stop);
   return idle;
 };
 
@@ -170,7 +197,8 @@ export async function streamHdrMaster({
     child.once('error', reject);
     child.once('close', (code) => resolve(code));
   });
-  const idle = endWhenIdle(child, stallMs);
+  // After the last picture ffmpeg still finishes and rewrites a big film, which only the file shows.
+  const idle = endWhenIdle(child, stallMs, output);
   // A failed spawn rejects while the first frame renders; it is reported at `await closed`, and
   // unobserved until then it would end the whole worker as an unhandled rejection.
   closed.catch(() => {});

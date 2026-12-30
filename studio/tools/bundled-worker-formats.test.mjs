@@ -187,6 +187,15 @@ describe('bundled worker formats: every combination, encoded and probed', () => 
     await runFfmpeg([out], { ffmpeg: await script('slow', 'for i in 1 2 3 4 5 6 7 8; do echo x >> "$1"; sleep 0.1; done'), stallMs: 400 });
   });
 
+  it('FL-2511 gives up on a clip whose copy got stuck, instead of encoding it for another hour', { skip: process.platform === 'win32' }, async () => {
+    const ffmpeg = path.join(folder, 'stuck-copy');
+    await writeFile(ffmpeg, '#!/bin/sh\necho call >> "$0.calls"\nexec sleep 30\n');
+    await chmod(ffmpeg, 0o755);
+    const probe = async () => ({ streams: [{ codec_type: 'video', codec_name: 'h264', index: 0 }], format: { format_name: 'mpegts', start_time: '1.4' } });
+    await assert.rejects(readableVideo(path.join(folder, 'camcorder'), { probe, ffmpeg, stallMs: 300 }), { code: 'STALLED' });
+    assert.equal(await readFile(`${ffmpeg}.calls`, 'utf8'), 'call\n');
+  });
+
   it('FL-2511 starts a clip at its first picture, as the editor does', { skip: !encoders.has('libx265') && 'this ffmpeg has no HEVC' }, async () => {
     const h265 = ['-c:v', 'libx265', '-x265-params', 'log-level=error', '-c:a', 'aac'];
     const h264 = ['-c:v', 'libx264', '-c:a', 'aac'];

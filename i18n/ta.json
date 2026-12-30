@@ -2596,7 +2596,7 @@
   "frameleaf_account_request_waiting": "உங்களுக்காகக் காத்திருக்கிறது",
   "frameleaf_account_request_waiting_count": "உங்களுக்காகக் காத்திருக்கிறது ({count})",
   "frameleaf_ack_font_families": "{count, plural, one {# எழுத்துருக் குடும்பம்} other {# எழுத்துருக் குடும்பங்கள்}}",
-  "frameleaf_ack_fonts_note": "Studio-வின் எழுத்துருக்கள் உங்கள் சொந்த Frameleaf சேவையகத்திலிருந்து வருகின்றன. வேறு எங்கிருந்தும் எந்த எழுத்துருவும் ஏற்றப்படுவதில்லை.",
+  "frameleaf_ack_fonts_note": "Studio எழுத்துருக்கள் உங்கள் சொந்த Frameleaf சேவையகத்திலிருந்து வருகின்றன. வேறு எங்கிருந்தும் எந்த எழுத்துருவும் ஏற்றப்படுவதில்லை.",
   "frameleaf_ack_group_fonts": "ஸ்டுடியோ தலைப்புகளுக்கான எழுத்துருக்கள்",
   "frameleaf_ack_group_library_models": "புகைப்பட நூலக இயந்திரக் கற்றல் மாடல்கள்",
   "frameleaf_ack_group_photo_library": "புகைப்பட நூலகம்",

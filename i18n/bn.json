@@ -2596,7 +2596,7 @@
   "frameleaf_account_request_waiting": "আপনার অপেক্ষায়",
   "frameleaf_account_request_waiting_count": "আপনার অপেক্ষায় ({count})",
   "frameleaf_ack_font_families": "{count, plural, one {#টি ফন্ট পরিবার} other {#টি ফন্ট পরিবার}}",
-  "frameleaf_ack_fonts_note": "Studio-র ফন্টগুলো আপনার নিজের Frameleaf সার্ভার থেকে আসে। অন্য কোথাও থেকে কোনো ফন্ট লোড করা হয় না।",
+  "frameleaf_ack_fonts_note": "Studio ফন্টগুলো আপনার নিজের Frameleaf সার্ভার থেকে আসে। অন্য কোথাও থেকে কোনো ফন্ট লোড করা হয় না।",
   "frameleaf_ack_group_fonts": "Studio টাইটেলের জন্য ফন্ট",
   "frameleaf_ack_group_library_models": "ফটো লাইব্রেরির মেশিন লার্নিং মডেল",
   "frameleaf_ack_group_photo_library": "ফটো লাইব্রেরি",

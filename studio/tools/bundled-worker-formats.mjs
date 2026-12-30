@@ -10,10 +10,10 @@
 // from the engine's float route (`bundled-worker-hdr.mjs`), and only for the transfers the same
 // admission check wrote and decoded back. 10-bit AV1 and ProRes 422 HQ stay refused.
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { HDR_MASTER_FORMAT, STALL_MS, hdrEvidenceToken, probeHdrMasters, stalledError } from './bundled-worker-hdr.mjs';
+import { HDR_MASTER_FORMAT, STALL_MS, hdrEvidenceToken, probeHdrMasters, stalledError, watchProgress } from './bundled-worker-hdr.mjs';
 import { REFRAME_PROFILE, LANDSCAPE_REFRAME_PROFILE } from './bundled-worker-reframe.mjs';
 
 /** Cancellation must join the child before its output directory can be removed. */
@@ -397,14 +397,7 @@ export const formatMismatch = (format, probed, expect = {}) => {
  */
 export async function runFfmpeg(args, { ffmpeg = 'ffmpeg', signal, timeoutMs = 0, stallMs = STALL_MS } = {}) {
   const stalled = new AbortController();
-  let seen;
-  let movedAt = Date.now();
-  const watch = setInterval(async () => {
-    const file = await stat(args.at(-1)).catch(() => null);
-    const now = `${file?.size} ${file?.mtimeMs}`;
-    if (now !== seen) [seen, movedAt] = [now, Date.now()];
-    else if (Date.now() - movedAt >= stallMs) stalled.abort();
-  }, Math.min(stallMs / 4, 60_000));
+  const watch = watchProgress(stallMs, () => stalled.abort(), args.at(-1));
   try {
     await execFileClosed(ffmpeg, args, {
       signal: signal ? AbortSignal.any([signal, stalled.signal]) : stalled.signal,
@@ -412,10 +405,10 @@ export async function runFfmpeg(args, { ffmpeg = 'ffmpeg', signal, timeoutMs = 0
       maxBuffer: 4 * 1024 * 1024,
     });
   } catch (error) {
-    if (stalled.signal.aborted && !signal?.aborted) throw stalledError('ffmpeg');
+    if (watch.stalled && !signal?.aborted) throw stalledError('ffmpeg');
     throw error;
   } finally {
-    clearInterval(watch);
+    watch.stop();
   }
 }
 
@@ -434,7 +427,7 @@ const MOV_AUDIO = /^(aac|mp3|ac3|eac3|alac|pcm_(?!bluray|dvd)\w+)$/;
  * A file whose time starts later is moved to zero, picture and sound together, as the server's playback copy
  * is: that copy is what the editor showed.
  */
-export async function readableVideo(file, { probe = (path, options) => probeMedia(path, 'ffprobe', options), decodesHevc = false, ffmpeg, signal } = {}) {
+export async function readableVideo(file, { probe = (path, options) => probeMedia(path, 'ffprobe', options), decodesHevc = false, ffmpeg, signal, stallMs } = {}) {
   const { streams, format } = await probe(file, { signal }).catch((error) => {
     if (signal?.aborted) throw error;
     // Nothing to convert from; the engine refuses it by name (`UNREADABLE_MEDIA`).
@@ -466,7 +459,7 @@ export async function readableVideo(file, { probe = (path, options) => probeMedi
         '-map', `0:${video.index ?? 'v:0'}`, '-map', sound ? `0:${sound.index}` : '0:a?', ...picture,
         '-c:a', !sound || MOV_AUDIO.test(sound.codec_name) ? 'copy' : 'pcm_s24le', copy,
       ],
-      { ffmpeg, signal },
+      { ffmpeg, signal, stallMs },
     );
   if (video.codec_name === 'h264' && (late || container === 'mpegts')) {
     try {
@@ -474,7 +467,7 @@ export async function readableVideo(file, { probe = (path, options) => probeMedi
       return copy;
     } catch (error) {
       // A camcorder's pictures without a time of their own cannot be copied; they are encoded below.
-      if (signal?.aborted) throw error;
+      if (signal?.aborted || error.code === 'STALLED') throw error;
     }
   }
   // prettier-ignore
