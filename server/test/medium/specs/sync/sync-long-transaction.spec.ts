@@ -61,7 +61,7 @@ describe('Phone sync with concurrent long transactions', () => {
         await tx
           .rollback()
           .execute()
-          .catch(() => undefined);
+          .catch(() => {});
       }
     }
   });
@@ -107,7 +107,7 @@ describe('Phone sync with concurrent long transactions', () => {
         await tx
           .rollback()
           .execute()
-          .catch(() => undefined);
+          .catch(() => {});
       }
     }
   });
@@ -134,7 +134,7 @@ describe('Phone sync with concurrent long transactions', () => {
       await readOnlyTx
         .rollback()
         .execute()
-        .catch(() => undefined);
+        .catch(() => {});
     }
   });
 
@@ -172,7 +172,7 @@ describe('Phone sync with concurrent long transactions', () => {
       await longTx
         .rollback()
         .execute()
-        .catch(() => undefined);
+        .catch(() => {});
     }
   });
 
