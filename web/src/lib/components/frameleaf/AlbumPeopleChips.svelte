@@ -12,7 +12,8 @@
   import { librarySession, type LibrarySessionStore } from '$lib/frameleaf/library-session.svelte';
   import { updateSetGroup } from '$lib/frameleaf/search-filters';
   import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { albumDetailsHidden } from '$lib/stores/preferences.store';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { albumDetailsHidden, albumDetailsInAdvanced } from '$lib/stores/preferences.store';
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { getAlbumPeople, type AlbumPersonResponseDto, type PersonResponseDto } from '@frameleaf/sdk';
   import { onMount } from 'svelte';
@@ -62,6 +63,9 @@
     return () => controller.abort();
   });
 
+  /** As the header above it: Advanced keeps its own choice (FL-2499). */
+  const detailsHidden = $derived(look.shell && look.isAdvanced ? !$albumDetailsInAdvanced : $albumDetailsHidden);
+
   const selected = $derived(session.query.filter.personIds?.all ?? []);
 
   /** Only the "all of" group is the chips'; "any of" and "none of" from the Filters panel stay. */
@@ -92,7 +96,7 @@
 <!-- A choice still narrowing the album keeps the row, so it can always be cleared, even once the
      people it names are gone from the album or the list could not be read. -->
 <!-- "Hide details" folds the row, unless people are chosen: Clear people stays reachable. -->
-{#if (people.length > 0 && !$albumDetailsHidden) || selected.length > 0}
+{#if (people.length > 0 && !detailsHidden) || selected.length > 0}
   <section class="fl-album-people" aria-label={$t('frameleaf_album_people_title')}>
     <h2>{$t('frameleaf_album_people_title')}</h2>
     <div class="fl-album-people-chips">

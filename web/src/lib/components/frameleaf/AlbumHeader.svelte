@@ -53,7 +53,9 @@
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
-  import { albumDetailsHidden } from '$lib/stores/preferences.store';
+  import { albumDetailsHidden, albumDetailsInAdvanced } from '$lib/stores/preferences.store';
+  import Portal from '$lib/elements/Portal.svelte';
+  import type { LibraryHead } from '$lib/frameleaf/library-head';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
   import { orderAlbumPrints } from '$lib/frameleaf/prints/entry';
@@ -209,6 +211,8 @@
     onFixDates?: () => void;
     /** FL-1838: opens "Folders in this album", on an album made from a folder that has folders inside it. */
     onFolders?: () => void;
+    /** What the library lends 2.0's header (FL-2499); without it the header stands alone. */
+    head?: LibraryHead;
   }
 
   let {
@@ -241,6 +245,7 @@
     datesToCheck = 0,
     onFixDates,
     onFolders,
+    head,
   }: Props = $props();
   const download = () => (onDownload ? onDownload() : void handleDownloadAlbum(album));
 
@@ -336,6 +341,17 @@
   /** A Boards collection on a wide screen: Add and "…" top-right beside the title (prototype `.pro-title-row`). */
   const boardsHead = $derived(boards && !!addMenu && !phone.current);
   const folded = $derived(compact || boards);
+  /** 2.0's album page (FL-2499), once its pieces are loaded. A Boards collection keeps the header above. */
+  const album2 = $derived(boards ? undefined : look.shell);
+  const everyday = $derived(!!album2 && !look.isAdvanced);
+  const detailsHidden = $derived(album2 && !everyday ? !$albumDetailsInAdvanced : $albumDetailsHidden);
+  const toggleDetails = () => {
+    if (album2 && !everyday) {
+      albumDetailsInAdvanced.set(detailsHidden);
+    } else {
+      albumDetailsHidden.set(!detailsHidden);
+    }
+  };
   /**
    * The header's width with the page gutters beside it (`.measure`), so the Work panel beside the
    * grid counts as well as the window: the secondary actions fold into "…" as it narrows, so the
@@ -345,7 +361,18 @@
    */
   let headerWidth = $state(0);
   const wide = $derived(!compact && isWideAlbumHeader(headerWidth));
-  const foldedActions = $derived(new Set(folded ? EVERY_FOLDABLE_ACTION : foldedAlbumActions(headerWidth)));
+  const foldedActions = $derived(
+    new Set(
+      album2
+        ? // 2.0's one quiet row keeps Slideshow and Comments, where there is room; all else is in "…"
+          EVERY_FOLDABLE_ACTION.filter(
+            (action) => !everyday || compact || (action !== 'slideshow' && action !== 'activity'),
+          )
+        : folded
+          ? EVERY_FOLDABLE_ACTION
+          : foldedAlbumActions(headerWidth),
+    ),
+  );
   const inRow = (action: FoldableAction) => !foldedActions.has(action);
   /**
    * A shared space opens here (owner, 2026-11-05), so its contributors get the space's "Add matching…"
@@ -510,7 +537,8 @@
     ),
   );
   const aboveDanger = $derived(
-    keepOfflineOffered ||
+    !!album2 ||
+      keepOfflineOffered ||
       foldedShown ||
       album.kind === AlbumKind.Space ||
       organiseGroup ||
@@ -728,224 +756,152 @@
   };
 </script>
 
-<header
-  class="album-header"
-  class:wide={wide && !boardsHead}
-  class:boards-head={boardsHead}
-  class:boards-page={boards}
-  class:details-hidden={$albumDetailsHidden}
-  aria-label={kindLabel}
->
-  <div class="measure" bind:clientWidth={headerWidth}></div>
-  {#if compact && uploadScope === LibraryScope.Design}
-    <!-- Boards on a phone: the rail is the "Collections and filters" sheet (prototype screen 22). -->
-    <button
-      type="button"
-      class="sheet-trigger"
-      aria-haspopup="dialog"
-      aria-expanded={sidebarStore.isOpen}
-      aria-controls="sidebar"
-      onclick={() => sidebarStore.toggle()}
-    >
-      <Icon icon={mdiFolderMultipleOutline} size="18" aria-hidden={true} />
-      {$t('frameleaf_boards_collections_and_filters')}
-      <Icon icon={mdiChevronDown} size="16" aria-hidden={true} />
-    </button>
-  {/if}
-  <nav class="crumbs" aria-label={$t('frameleaf_album_breadcrumb')}>
-    {#if album.kind === AlbumKind.Space}
-      <a href={Route.sharing()}>{$t(look.isV2 ? 'frameleaf_look_name_all_shared' : 'frameleaf_shared_spaces')}</a>
-    {:else if boards}
-      <a href={withBase('/pro')}>{$t('frameleaf_pro_title')}</a>
-    {:else}
-      <a href={Route.albums()}>{$t('albums')}</a>
-    {/if}
-    {#each breadcrumbAlbums as ancestor (ancestor.id)}
-      <span aria-hidden="true"><Icon icon={mdiChevronRight} size="16" /></span>
-      <a href={albumHref(ancestor.id)}>{ancestor.albumName || $t('unnamed_album')}</a>
-    {/each}
-    <!-- FL-1411 (M12): on a phone the path stops at the parent; the name is the title just below. -->
-    {#if !compact}
-      <span aria-hidden="true"><Icon icon={mdiChevronRight} size="16" /></span>
-      <span aria-current="page">{name}</span>
-    {/if}
-    <!-- Folds the details below the title away; remembered for every album. -->
-    <button
-      type="button"
-      class="details-toggle"
-      aria-expanded={!$albumDetailsHidden}
-      onclick={() => albumDetailsHidden.set(!$albumDetailsHidden)}
-    >
-      {$albumDetailsHidden ? $t('frameleaf_album_show_details') : $t('frameleaf_album_hide_details')}
-      <Icon icon={$albumDetailsHidden ? mdiChevronDown : mdiChevronUp} size="16" aria-hidden={true} />
-    </button>
-  </nav>
+{#snippet titleField()}
+  <AlbumInlineEdit
+    bind:this={titleEdit}
+    as="h1"
+    label={$t('frameleaf_album_edit_title')}
+    value={album.albumName}
+    editable={editor}
+    placeholder={$t('unnamed_album')}
+    onSave={(albumName) => save({ albumName }, $t('frameleaf_album_title_saved'))}
+  />
+{/snippet}
 
-  <div class="main">
-    <div class="icon-wrap">
-      {#if editor}
-        <button
-          type="button"
-          class="icon-button"
-          class:open={iconOpen}
-          aria-haspopup="dialog"
-          aria-expanded={iconOpen}
-          aria-label={$t('frameleaf_album_color_change', { values: { name } })}
-          title={$t('frameleaf_album_color_menu')}
-          onclick={() => (iconOpen = true)}
+{#snippet badges()}
+  {#if album.kind === AlbumKind.Space}
+    <span class="badge-pill">{$t('frameleaf_album_kind_space')}</span>
+  {:else if isCollection}
+    <span class="badge-pill">{$t('frameleaf_album_kind_collection')}</span>
+  {/if}
+  {#if album.isSmart}
+    <span class="badge-pill"><Icon icon={mdiAutoFix} size="14" />{$t('frameleaf_album_smart_badge')}</span>
+  {/if}
+  {#if album.icloudSharedAlbum === 'made' || album.icloudSharedAlbum === 'joined'}
+    <!-- FL-1956: an iCloud Shared Album this account made or joined -->
+    <span
+      class="badge-pill"
+      title="{$t('frameleaf_album_icloud_shared_title')} · {$t(
+        album.icloudSharedAlbum === 'made'
+          ? 'frameleaf_album_icloud_shared_made'
+          : 'frameleaf_album_icloud_shared_joined',
+      )}"
+      data-testid="album-icloud-shared-badge">{$t('frameleaf_album_icloud_shared')}</span
+    >
+  {/if}
+  {#if album.folderAlbum}
+    <!-- FL-838: an album made from a folder in the viewer's library, kept in step with it. -->
+    <span class="badge-pill" title={$t('frameleaf_album_folder_mark')} data-testid="album-folder-badge"
+      ><Icon icon={mdiFolderOutline} size="14" />{$t('frameleaf_album_folder_badge')}</span
+    >
+  {/if}
+{/snippet}
+
+{#snippet sharedBy()}
+  {#if !owner && albumOwner}
+    <!-- CollectionHeader.jsx:1164-1170: who shared it, and whether this member may only view. -->
+    <span class="shared-by">
+      <span class="owner-avatar" aria-hidden="true"><UserAvatar user={albumOwner} size="full" noTitle /></span>
+      {$t('frameleaf_album_shared_by', { values: { name: albumOwner.name } })}{viewOnly
+        ? ` · ${$t('frameleaf_album_view_only')}`
+        : ''}
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet descriptionField()}
+  {#if !boards || album.description || album.isSmart}<AlbumInlineEdit
+      as="p"
+      label={$t('frameleaf_album_edit_description')}
+      value={album.description}
+      editable={editor}
+      multiline
+      placeholder={$t('frameleaf_album_add_description')}
+      onSave={(description) => save({ description }, $t('frameleaf_album_description_saved'))}
+    />{/if}
+{/snippet}
+
+{#snippet notes()}
+  {#if album.icloudSharedAlbum === 'ended'}
+    <p class="rule-row folder-note" role="note" data-testid="album-icloud-shared-ended">
+      <Icon icon={mdiCloudOffOutline} size="16" />
+      <span class="muted">{$t('frameleaf_album_icloud_shared_ended_note')}</span>
+    </p>
+  {/if}
+  {#if album.folderAlbum}
+    <p class="rule-row folder-note">
+      <span class="muted"
+        >{$t('frameleaf_album_folder_note', {
+          values: { path: album.folderAlbum.folderPath.split('/').filter(Boolean).slice(-4).join(' › ') },
+        })}</span
+      >
+      {#if authManager.user.isAdmin}
+        <a
+          class="link"
+          href={commandCenterUrl('libraries', undefined, { selected: libraryKey(album.folderAlbum.libraryId) })}
+          >{$t('frameleaf_album_folder_settings')}</a
         >
-          <AlbumMark icon={album.icon} color={album.color} kind={album.kind} size={$albumDetailsHidden ? '20' : '26'} />
-          <span class="badge" aria-hidden="true"><Icon icon={mdiPencilOutline} size="12" /></span>
+      {/if}
+    </p>
+  {/if}
+
+  {#if rule}
+    <div class="rule-row">
+      <RuleChips rule={fromResponse(rule)} people={ruleSources.people} tags={ruleSources.tags} />
+      {#if !rule.enabled}
+        <span class="badge-pill">{$t('frameleaf_rules_paused')}</span>
+      {/if}
+      <span class="muted">{checkedLabel}</span>
+      {#if rule.counts.suggested > 0}
+        <button type="button" class="link" onclick={() => (reviewOpen = true)}>
+          {$t('frameleaf_rules_to_review', { values: { count: rule.counts.suggested } })}
         </button>
-      {:else}
-        <span class="icon-button static" aria-hidden="true">
-          <AlbumMark icon={album.icon} color={album.color} kind={album.kind} size={$albumDetailsHidden ? '20' : '26'} />
-        </span>
       {/if}
     </div>
+  {/if}
+{/snippet}
 
-    <div class="text">
-      <div class="title-row">
-        <AlbumInlineEdit
-          bind:this={titleEdit}
-          as="h1"
-          label={$t('frameleaf_album_edit_title')}
-          value={album.albumName}
-          editable={editor}
-          placeholder={$t('unnamed_album')}
-          onSave={(albumName) => save({ albumName }, $t('frameleaf_album_title_saved'))}
-        />
-        {#if album.kind === AlbumKind.Space}
-          <span class="badge-pill">{$t('frameleaf_album_kind_space')}</span>
-        {:else if isCollection}
-          <span class="badge-pill">{$t('frameleaf_album_kind_collection')}</span>
-        {/if}
-        {#if album.isSmart}
-          <span class="badge-pill"><Icon icon={mdiAutoFix} size="14" />{$t('frameleaf_album_smart_badge')}</span>
-        {/if}
-        {#if album.icloudSharedAlbum === 'made' || album.icloudSharedAlbum === 'joined'}
-          <!-- FL-1956: an iCloud Shared Album this account made or joined -->
-          <span
-            class="badge-pill"
-            title="{$t('frameleaf_album_icloud_shared_title')} · {$t(
-              album.icloudSharedAlbum === 'made'
-                ? 'frameleaf_album_icloud_shared_made'
-                : 'frameleaf_album_icloud_shared_joined',
-            )}"
-            data-testid="album-icloud-shared-badge">{$t('frameleaf_album_icloud_shared')}</span
-          >
-        {/if}
-        {#if album.folderAlbum}
-          <!-- FL-838: an album made from a folder in the viewer's library, kept in step with it. -->
-          <span class="badge-pill" title={$t('frameleaf_album_folder_mark')} data-testid="album-folder-badge"
-            ><Icon icon={mdiFolderOutline} size="14" />{$t('frameleaf_album_folder_badge')}</span
-          >
-        {/if}
-        {#if $albumDetailsHidden && datesToCheck > 0 && onFixDates && !boards}
-          <!-- Hidden details still say when dates need checking: the summary is this action's only home. -->
-          <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
-        {/if}
-        {#if !owner && albumOwner}
-          <!-- CollectionHeader.jsx:1164-1170: who shared it, and whether this member may only view. -->
-          <span class="shared-by">
-            <span class="owner-avatar" aria-hidden="true"><UserAvatar user={albumOwner} size="full" noTitle /></span>
-            {$t('frameleaf_album_shared_by', { values: { name: albumOwner.name } })}{viewOnly
-              ? ` · ${$t('frameleaf_album_view_only')}`
-              : ''}
-          </span>
-        {/if}
-      </div>
+{#snippet facts()}
+  <span
+    >{$t('frameleaf_albums_items', {
+      values: { count: filteredCount ?? (itemCount ?? assetCount) + (isSpace ? linkedItems : 0) },
+    })}</span
+  >
+  {#if boards && childAlbums.length > 0}
+    <span>{$t('frameleaf_boards_collections_inside', { values: { count: childAlbums.length } })}</span>
+  {:else if span && !boards}
+    <span>{span}</span>
+  {/if}
+  {#if datesToCheck > 0 && onFixDates && !boards}
+    <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
+  {/if}
+  {#if others.length > 0}
+    <button type="button" class="members" onclick={() => openShare()}>
+      <AlbumAvatarStack users={others} />
+      <span>{$t('frameleaf_album_shared_with_count', { values: { count: others.length } })}</span>
+    </button>
+  {:else if pendingInvites > 0}
+    <!-- Nobody has joined the space yet, but it is shared: an invitation is waiting (as /sharing/{id} says). -->
+    <button type="button" class="members" onclick={() => openShare()}>
+      <span aria-hidden="true"><Icon icon={mdiAccountClockOutline} size="16" /></span>
+      <span>{$t('frameleaf_spaces_invited_count', { values: { count: pendingInvites } })}</span>
+    </button>
+  {:else if owner}
+    <button type="button" class="members" onclick={() => openShare()}>
+      <span aria-hidden="true"><Icon icon={mdiAccountPlusOutline} size="16" /></span>
+      <span>{$t('frameleaf_album_private_share_it')}</span>
+    </button>
+  {:else}
+    <span>{$t('frameleaf_album_private')}</span>
+  {/if}
+  {#if likeCount + commentCount > 0}
+    <span>
+      {$t('frameleaf_album_activity_summary', { values: { likes: likeCount, comments: commentCount } })}
+    </span>
+  {/if}
+{/snippet}
 
-      {#if !$albumDetailsHidden}{#if !boards || album.description || album.isSmart}<AlbumInlineEdit
-            as="p"
-            label={$t('frameleaf_album_edit_description')}
-            value={album.description}
-            editable={editor}
-            multiline
-            placeholder={$t('frameleaf_album_add_description')}
-            onSave={(description) => save({ description }, $t('frameleaf_album_description_saved'))}
-          />{/if}
-
-        {#if album.icloudSharedAlbum === 'ended'}
-          <p class="rule-row folder-note" role="note" data-testid="album-icloud-shared-ended">
-            <Icon icon={mdiCloudOffOutline} size="16" />
-            <span class="muted">{$t('frameleaf_album_icloud_shared_ended_note')}</span>
-          </p>
-        {/if}
-        {#if album.folderAlbum}
-          <p class="rule-row folder-note">
-            <span class="muted"
-              >{$t('frameleaf_album_folder_note', {
-                values: { path: album.folderAlbum.folderPath.split('/').filter(Boolean).slice(-4).join(' › ') },
-              })}</span
-            >
-            {#if authManager.user.isAdmin}
-              <a
-                class="link"
-                href={commandCenterUrl('libraries', undefined, { selected: libraryKey(album.folderAlbum.libraryId) })}
-                >{$t('frameleaf_album_folder_settings')}</a
-              >
-            {/if}
-          </p>
-        {/if}
-
-        {#if rule}
-          <div class="rule-row">
-            <RuleChips rule={fromResponse(rule)} people={ruleSources.people} tags={ruleSources.tags} />
-            {#if !rule.enabled}
-              <span class="badge-pill">{$t('frameleaf_rules_paused')}</span>
-            {/if}
-            <span class="muted">{checkedLabel}</span>
-            {#if rule.counts.suggested > 0}
-              <button type="button" class="link" onclick={() => (reviewOpen = true)}>
-                {$t('frameleaf_rules_to_review', { values: { count: rule.counts.suggested } })}
-              </button>
-            {/if}
-          </div>
-        {/if}
-
-        <div class="summary">
-          <span
-            >{$t('frameleaf_albums_items', {
-              values: { count: filteredCount ?? (itemCount ?? assetCount) + (isSpace ? linkedItems : 0) },
-            })}</span
-          >
-          {#if boards && childAlbums.length > 0}
-            <span>{$t('frameleaf_boards_collections_inside', { values: { count: childAlbums.length } })}</span>
-          {:else if span && !boards}
-            <span>{span}</span>
-          {/if}
-          {#if datesToCheck > 0 && onFixDates && !boards}
-            <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
-          {/if}
-          {#if others.length > 0}
-            <button type="button" class="members" onclick={() => openShare()}>
-              <AlbumAvatarStack users={others} />
-              <span>{$t('frameleaf_album_shared_with_count', { values: { count: others.length } })}</span>
-            </button>
-          {:else if pendingInvites > 0}
-            <!-- Nobody has joined the space yet, but it is shared: an invitation is waiting (as /sharing/{id} says). -->
-            <button type="button" class="members" onclick={() => openShare()}>
-              <span aria-hidden="true"><Icon icon={mdiAccountClockOutline} size="16" /></span>
-              <span>{$t('frameleaf_spaces_invited_count', { values: { count: pendingInvites } })}</span>
-            </button>
-          {:else if owner}
-            <button type="button" class="members" onclick={() => openShare()}>
-              <span aria-hidden="true"><Icon icon={mdiAccountPlusOutline} size="16" /></span>
-              <span>{$t('frameleaf_album_private_share_it')}</span>
-            </button>
-          {:else}
-            <span>{$t('frameleaf_album_private')}</span>
-          {/if}
-          {#if likeCount + commentCount > 0}
-            <span>
-              {$t('frameleaf_album_activity_summary', { values: { likes: likeCount, comments: commentCount } })}
-            </span>
-          {/if}
-        </div>{/if}
-    </div>
-  </div>
-
+{#snippet actions()}
   <div class="actions" role="toolbar" aria-label={$t('frameleaf_album_actions', { values: { kind: kindLabel } })}>
     {#if boards && addMenu}
       {@render addMenu()}
@@ -959,7 +915,7 @@
       <div class="primary-menu">
         <Menu label={addLabel} align="start">
           {#snippet trigger()}
-            <span class="trigger-content"><Icon icon={mdiPlus} size="18" />{addLabel}</span>
+            <span class="trigger-content"><Icon icon={mdiPlus} size="18" /><span>{addLabel}</span></span>
           {/snippet}
           {#if isSpace}
             <!-- FL-2070: the whole album, not a copy of its photos. -->
@@ -1006,13 +962,18 @@
     {/if}
 
     {#if !boardsHead}
-      <button type="button" class="action fl-control" onclick={() => openShare()}>
+      <button
+        type="button"
+        class="action fl-control"
+        title={album2 && !everyday ? (owner ? $t('share') : $t('frameleaf_albums_members')) : undefined}
+        onclick={() => openShare()}
+      >
         <Icon icon={owner ? mdiAccountPlusOutline : mdiAccountMultipleOutline} size="18" />
         <span>{owner ? $t('share') : $t('frameleaf_albums_members')}</span>
       </button>
     {/if}
 
-    {#if !folded && canPrint}
+    {#if !folded && !album2 && canPrint}
       <button
         type="button"
         class="action fl-control"
@@ -1082,6 +1043,7 @@
       </button>
     {/if}
 
+    {@render head?.tools?.()}
     <span class="spacer"></span>
 
     <Menu label={$t('frameleaf_album_more_actions')} align="end">
@@ -1323,6 +1285,30 @@
             {/if}
           </div>
         {/if}
+        {#if album2}
+          <!-- What today's header has above its title: the path, and hiding the details. -->
+          <div role="group" aria-label={$t('frameleaf_library_view')}>
+            <div class="menu-heading" aria-hidden="true">{$t('frameleaf_library_view')}</div>
+            {@render head?.more?.()}
+            <MenuItem onSelect={toggleDetails}>
+              <Icon icon={detailsHidden ? mdiChevronDown : mdiChevronUp} size="18" />
+              {detailsHidden ? $t('frameleaf_album_show_details') : $t('frameleaf_album_hide_details')}
+            </MenuItem>
+          </div>
+          <div role="group" aria-label={$t('frameleaf_cloud_go_to')}>
+            <div class="menu-heading" aria-hidden="true">{$t('frameleaf_cloud_go_to')}</div>
+            <MenuItem onSelect={() => void goto(isSpace ? Route.sharing() : Route.albums())}>
+              <Icon icon={isSpace ? mdiAccountGroupOutline : mdiImageAlbum} size="18" />
+              {isSpace ? $t('frameleaf_look_name_all_shared') : $t('albums')}
+            </MenuItem>
+            {#each breadcrumbAlbums as ancestor (ancestor.id)}
+              <MenuItem onSelect={() => void goto(albumHref(ancestor.id))}>
+                <Icon icon={mdiFolderOutline} size="18" />
+                {ancestor.albumName || $t('unnamed_album')}
+              </MenuItem>
+            {/each}
+          </div>
+        {/if}
         <!-- One separator, above the danger item, and only when something is above it. -->
         {#if aboveDanger}
           <div class="menu-separator" role="separator"></div>
@@ -1346,7 +1332,9 @@
       {/if}
     </Menu>
   </div>
+{/snippet}
 
+{#snippet below()}
   <p class="status" role="status" aria-live="polite">{status}</p>
 
   {#if album.kind === AlbumKind.Space}
@@ -1420,7 +1408,175 @@
       </div>
     </section>
   {/if}
-</header>
+{/snippet}
+
+{#snippet factsLine()}
+  <!-- What the album is stays when its details are hidden; so do dates to check, whose only home this is. -->
+  <div class="summary">
+    {@render badges()}
+    {@render sharedBy()}
+    {#if !detailsHidden}
+      {@render facts()}
+    {:else if datesToCheck > 0 && onFixDates}
+      <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet oneRow()}
+  <div class="fl2-album-row">
+    {@render titleField()}
+    {#if detailsHidden && datesToCheck > 0 && onFixDates}
+      <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
+    {/if}
+    {@render actions()}
+  </div>
+{/snippet}
+
+{#if album2 && everyday}
+  {@const Cover = album2.PageCover}
+  <!-- 2.0's Everyday (FL-2499): the album's own cover, its name, what it says, one line of facts and one quiet row. -->
+  <header class="fl2-album" aria-label={kindLabel}>
+    <Cover assetId={album.albumThumbnailAssetId} title={name} heading={titleField} fitted>
+      {#if !detailsHidden}
+        {@render descriptionField()}
+        {@render notes()}
+      {/if}
+      {@render factsLine()}
+      {@render actions()}
+    </Cover>
+    <div class="fl2-album-below">{@render below()}</div>
+  </header>
+{:else if album2}
+  <!-- 2.0's Advanced: the name and three buttons, at the start of the library's bar where the page has one. -->
+  <header class="fl2-album" aria-label={kindLabel}>
+    {#if head?.bar}
+      <Portal target={head.bar}>{@render oneRow()}</Portal>
+    {:else if !head}
+      {@render oneRow()}
+    {/if}
+    <div class="fl2-album-below">
+      {#if !detailsHidden}
+        <div class="fl2-album-details">
+          {@render descriptionField()}
+          {@render notes()}
+          {@render factsLine()}
+        </div>
+      {/if}
+      {@render below()}
+    </div>
+  </header>
+{:else}
+  <header
+    class="album-header"
+    class:wide={wide && !boardsHead}
+    class:boards-head={boardsHead}
+    class:boards-page={boards}
+    class:details-hidden={$albumDetailsHidden}
+    aria-label={kindLabel}
+  >
+    <div class="measure" bind:clientWidth={headerWidth}></div>
+    {#if compact && uploadScope === LibraryScope.Design}
+      <!-- Boards on a phone: the rail is the "Collections and filters" sheet (prototype screen 22). -->
+      <button
+        type="button"
+        class="sheet-trigger"
+        aria-haspopup="dialog"
+        aria-expanded={sidebarStore.isOpen}
+        aria-controls="sidebar"
+        onclick={() => sidebarStore.toggle()}
+      >
+        <Icon icon={mdiFolderMultipleOutline} size="18" aria-hidden={true} />
+        {$t('frameleaf_boards_collections_and_filters')}
+        <Icon icon={mdiChevronDown} size="16" aria-hidden={true} />
+      </button>
+    {/if}
+    <nav class="crumbs" aria-label={$t('frameleaf_album_breadcrumb')}>
+      {#if album.kind === AlbumKind.Space}
+        <a href={Route.sharing()}>{$t(look.isV2 ? 'frameleaf_look_name_all_shared' : 'frameleaf_shared_spaces')}</a>
+      {:else if boards}
+        <a href={withBase('/pro')}>{$t('frameleaf_pro_title')}</a>
+      {:else}
+        <a href={Route.albums()}>{$t('albums')}</a>
+      {/if}
+      {#each breadcrumbAlbums as ancestor (ancestor.id)}
+        <span aria-hidden="true"><Icon icon={mdiChevronRight} size="16" /></span>
+        <a href={albumHref(ancestor.id)}>{ancestor.albumName || $t('unnamed_album')}</a>
+      {/each}
+      <!-- FL-1411 (M12): on a phone the path stops at the parent; the name is the title just below. -->
+      {#if !compact}
+        <span aria-hidden="true"><Icon icon={mdiChevronRight} size="16" /></span>
+        <span aria-current="page">{name}</span>
+      {/if}
+      <!-- Folds the details below the title away; remembered for every album. -->
+      <button
+        type="button"
+        class="details-toggle"
+        aria-expanded={!$albumDetailsHidden}
+        onclick={() => albumDetailsHidden.set(!$albumDetailsHidden)}
+      >
+        {$albumDetailsHidden ? $t('frameleaf_album_show_details') : $t('frameleaf_album_hide_details')}
+        <Icon icon={$albumDetailsHidden ? mdiChevronDown : mdiChevronUp} size="16" aria-hidden={true} />
+      </button>
+    </nav>
+
+    <div class="main">
+      <div class="icon-wrap">
+        {#if editor}
+          <button
+            type="button"
+            class="icon-button"
+            class:open={iconOpen}
+            aria-haspopup="dialog"
+            aria-expanded={iconOpen}
+            aria-label={$t('frameleaf_album_color_change', { values: { name } })}
+            title={$t('frameleaf_album_color_menu')}
+            onclick={() => (iconOpen = true)}
+          >
+            <AlbumMark
+              icon={album.icon}
+              color={album.color}
+              kind={album.kind}
+              size={$albumDetailsHidden ? '20' : '26'}
+            />
+            <span class="badge" aria-hidden="true"><Icon icon={mdiPencilOutline} size="12" /></span>
+          </button>
+        {:else}
+          <span class="icon-button static" aria-hidden="true">
+            <AlbumMark
+              icon={album.icon}
+              color={album.color}
+              kind={album.kind}
+              size={$albumDetailsHidden ? '20' : '26'}
+            />
+          </span>
+        {/if}
+      </div>
+
+      <div class="text">
+        <div class="title-row">
+          {@render titleField()}
+          {@render badges()}
+          {#if $albumDetailsHidden && datesToCheck > 0 && onFixDates && !boards}
+            <!-- Hidden details still say when dates need checking: the summary is this action's only home. -->
+            <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
+          {/if}
+          {@render sharedBy()}
+        </div>
+
+        {#if !$albumDetailsHidden}{@render descriptionField()}
+
+          {@render notes()}
+          <div class="summary">
+            {@render facts()}
+          </div>{/if}
+      </div>
+    </div>
+
+    {@render actions()}
+    {@render below()}
+  </header>
+{/if}
 
 <MakeMovieSheet
   bind:open={movieOpen}
