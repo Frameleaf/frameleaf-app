@@ -55,6 +55,8 @@ export const advanceStudioRenderProgress = (
   const prior = stored?.attempt === attempt ? stored : undefined;
   const unit = report.unit ?? null;
   const sameCursor = prior?.stage === report.stage && prior?.unit === unit;
+  // A report without a total keeps the one that is known, or a smaller one could follow it.
+  if (total === null && sameCursor && prior.total !== null && processed <= prior.total) total = prior.total;
   if (
     prior &&
     (STAGES.indexOf(report.stage) < STAGES.indexOf(prior.stage) ||

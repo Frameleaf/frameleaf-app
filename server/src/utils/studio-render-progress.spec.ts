@@ -39,6 +39,16 @@ describe('Studio measured render progress', () => {
     // The speed is measured anew: the first pass says nothing about the rest.
     expect(value?.samples).toEqual([{ at: 3000, frames: 101 }]);
   });
+  it('keeps a known total through a report without one, so it cannot shrink that way', () => {
+    let value = advance(null, 1, report, 20, 200, 1000);
+    value = advance(value, 1, report, 30, null, 2000);
+    expect(value).toMatchObject({ processed: 30, total: 200 });
+    expect(advance(value, 1, report, 40, 100, 3000)).toBeNull();
+    // More than was announced: the old total is wrong, and the count itself keeps a smaller one out.
+    value = advance(value, 1, report, 250, null, 3000);
+    expect(value).toMatchObject({ processed: 250, total: null });
+    expect(advance(value, 1, report, 250, 200, 4000)).toBeNull();
+  });
   it('rejects stale counts, smaller totals, older timestamps and stage regression', () => {
     const value = advance(null, 1, report, 20, 100, 3000);
     expect(advance(value, 1, report, 10, 100, 4000)).toBeNull();

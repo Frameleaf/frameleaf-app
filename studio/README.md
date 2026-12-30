@@ -821,9 +821,13 @@ Patches 0266 and 0267 (FL-2511):
   adapter's Vite configuration, so every reader counts an MPEG-TS file from its first picture or sound, as the
   server's playback copy does. It wraps one internal method of the pinned Mediabunny; `late-start.test.ts` reads
   real files through it and fails when an upgrade moves that method. Other files keep their times, because the
-  browser's own video element plays those on the file's clock.
+  browser's own video element plays those on the file's clock. A clip cut before the playback copy existed
+  keeps its source times, so the editor now shows the part the export already used.
 - **Limited range.** An ordinary export hands the encoder BT.709 limited-range I420 instead of the canvas. Without
-  a graphics card Chromium wrote full range, which some televisions ignore.
+  a graphics card Chromium wrote full range, which some televisions ignore. The picture is converted on every
+  machine, also where Chromium would write limited range by itself: the first encoded chunk tells which it is, but
+  a graphics card's own encoder and a driver reset in the middle of a film could not be tested. The direct copy of
+  a single clip, shortened at its end at most (`tryPacketRemuxComposition`), keeps the file's own range and its label.
 
 Patch 0032 adds the float route and the explicit output conversion (FL-97, FL-107).
 
