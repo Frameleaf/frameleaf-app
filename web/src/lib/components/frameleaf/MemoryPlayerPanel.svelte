@@ -1838,9 +1838,8 @@
     --fl-raised: var(--fl-viewer-raised);
     --fl-border: var(--fl-viewer-border);
     --fl-panel: var(--fl-viewer-panel);
-    display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr);
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
     width: 100%;
     height: 100dvh;
     overflow: hidden;
@@ -1870,6 +1869,7 @@
   /* .mp-progress, .mp-segment */
   .fmp-progress {
     display: flex;
+    flex-shrink: 0;
     gap: var(--fl-space-1);
     padding: var(--fl-space-3) var(--fl-space-4) 0;
   }
@@ -1901,6 +1901,7 @@
   /* .mp-header */
   .fmp-header {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     justify-content: space-between;
     gap: var(--fl-space-3);
@@ -1939,6 +1940,7 @@
   .fmp-stage {
     position: relative;
     display: grid;
+    flex: 1 1 0;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     min-height: 0;
     overflow: hidden;
@@ -1973,6 +1975,7 @@
   /* .mp-controls */
   .fmp-controls {
     display: flex;
+    flex-shrink: 0;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
