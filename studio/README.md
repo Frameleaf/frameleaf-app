@@ -815,6 +815,14 @@ changed rows, URL lookalikes, voice precedence and revision pinning;
 `tools/resource-admission.browser.mjs` checks every entrypoint's refusal path under an
 all-blocked substitute policy.
 
+Patches 0268 and 0269 (FL-2511):
+
+- **Mono beside stereo.** The input that every clip's sound joins in the preview mixes by speakers, so a mono clip
+  plays on both sides of a stereo mix, as in an export. With `discrete` it filled the left side only.
+- **Sound beside a silent clip.** In a transition between a video with sound and a clip without, the silent clip
+  stands in for the sound it lacks (`getAudioBesideSilentClip`), so the other clip's sound fades over the whole
+  transition in the preview, the meters and the export. Sound that does not end at the cut keeps its own course.
+
 Patches 0266 and 0267 (FL-2511):
 
 - **Times from zero.** `mediabunny` resolves to `src/infrastructure/browser/mediabunny.ts` in the engine's and the
