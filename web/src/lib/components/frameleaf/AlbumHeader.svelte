@@ -1452,6 +1452,23 @@
   </div>
 {/snippet}
 
+{#snippet spaceTabs()}
+  {#if isSpace}
+    {#await import('$lib/components/frameleaf/look2/SpaceTabs.svelte') then { default: SpaceTabs }}
+      <div class="fl2-album-space-tabs">
+        <SpaceTabs
+          panel="timeline"
+          onChoose={(next) => {
+            if (next !== 'timeline') {
+              void goto(`${Route.viewSharedSpace({ id: album.id })}?panel=${encodeURIComponent(next)}`);
+            }
+          }}
+        />
+      </div>
+    {/await}
+  {/if}
+{/snippet}
+
 {#if album2 && everyday}
   <!-- 2.0's Everyday (FL-2499): the album's own cover, its name, what it says, one line of facts and one quiet row. -->
   {#snippet everydayCoverBody()}
@@ -1478,7 +1495,10 @@
     {:catch}
       {@render everydayFallback()}
     {/await}
-    <div class="fl2-album-below">{@render below()}</div>
+    <div class="fl2-album-below">
+      {@render spaceTabs()}
+      {@render below()}
+    </div>
   </header>
 {:else if album2}
   <!-- 2.0's Advanced: the name and three buttons, at the start of the library's bar where the page has one. -->
@@ -1489,6 +1509,7 @@
       {@render oneRow()}
     {/if}
     <div class="fl2-album-below">
+      {@render spaceTabs()}
       <div class="fl2-album-details">
         {#if !detailsHidden}
           {@render descriptionField()}

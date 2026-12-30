@@ -989,4 +989,19 @@ describe('AlbumHeader in the 2.0 look (FL-2499)', () => {
     expect(document.querySelector('.album-header')).not.toBeNull();
     expect(cover()).toBeNull();
   });
+
+  it('shows the seven shared-space tabs when a space is opened at /albums/<id> in 2.0', async () => {
+    renderHeader(albumAs(AlbumUserRole.Owner, { kind: AlbumKind.Space }));
+    const tabs = await screen.findByRole('group', { name: /space|sections|panels|views/i });
+    expect(within(tabs).getByRole('button', { name: 'Photos', pressed: true })).toBeInTheDocument();
+    const membersTab = within(tabs).getByRole('button', { name: 'Members' });
+    await fireEvent.click(membersTab);
+    expect(goto).toHaveBeenCalledWith('/sharing/album-1?panel=members');
+  });
+
+  it('does not show shared-space tabs on a normal album in 2.0', async () => {
+    renderHeader(albumAs(AlbumUserRole.Owner));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.querySelector('.fl2-album-space-tabs')).toBeNull();
+  });
 });

@@ -223,6 +223,9 @@
 .fl2-album-below {
   padding-inline: var(--fl2-inset);
 }
+.fl2-album-space-tabs {
+  padding-block: var(--fl-space-3) var(--fl-space-2);
+}
 .fl2-album-details {
   display: grid;
   gap: var(--fl-space-2);
