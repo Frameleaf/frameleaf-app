@@ -7,7 +7,7 @@ import type { MediaOperation } from 'src/repositories/media-operation.repository
 import type { DB } from 'src/schema/index.js';
 import type { CloudCatalogEntry, CloudJobView, CloudUploadTarget } from 'src/utils/frameleaf-cloud.js';
 import { defaults } from 'src/config.js';
-import { AssetType, MediaOperationStatus, MlWorkload, NotificationLevel, SystemMetadataKey } from 'src/enum.js';
+import { AssetType, JobName, MediaOperationStatus, MlWorkload, NotificationLevel, SystemMetadataKey } from 'src/enum.js';
 import { AssetRestorationRepository } from 'src/repositories/asset-restoration.repository.js';
 import { CloudCreateService } from 'src/services/cloud-create.service.js';
 import { CloudMlJobService } from 'src/services/cloud-ml-job.service.js';
@@ -338,6 +338,7 @@ describe('Create (FL-1080)', () => {
     });
     mocks.mediaOperation.getLatestBySubject.mockResolvedValue([]);
     mocks.mediaOperation.listCloudMlJobSpend.mockResolvedValue([]);
+    mocks.mediaOperation.listCreateJobsAwaitingPostPublish.mockResolvedValue([]);
     mocks.mediaOperation.listUnfinishedCloudMlJobSnapshots.mockResolvedValue([]);
     mocks.mediaOperation.getForWorker.mockImplementation(() => Promise.resolve(created));
     mocks.mediaOperation.setBulkResult.mockResolvedValue({
@@ -360,7 +361,9 @@ describe('Create (FL-1080)', () => {
     createRepository = {
       publish: vi
         .fn()
-        .mockImplementation((_tx, _ownerId, results: unknown[]) => Promise.resolve({ added: results, locked: false })),
+        .mockImplementation((_tx, _ownerId, results: unknown[]) =>
+          Promise.resolve({ added: results, locked: false, overQuota: false }),
+        ),
       getAssets: vi
         .fn()
         .mockImplementation((ids: string[]) =>
@@ -667,20 +670,94 @@ describe('Create (FL-1080)', () => {
       expect(createRepository.publish).toHaveBeenCalled();
     });
 
-    it('ends with a typed failure, not a retry, when the results do not fit in the quota', async () => {
+    it('keeps paid results and flags overQuota when saving them exceeds storage quota', async () => {
       await restyledBoth();
-      const { CloudCreateQuotaError } = await import('src/repositories/cloud-create.repository.js');
-      createRepository.publish.mockRejectedValue(new CloudCreateQuotaError('Quota has been exceeded!'));
+      createRepository.publish.mockImplementation((_tx, _ownerId, results: unknown[]) =>
+        Promise.resolve({ added: results, locked: false, overQuota: true }),
+      );
 
       await sut.step(following(), 'claim', now);
 
-      expect(mocks.mediaOperation.fail).toHaveBeenCalledWith(
-        OPERATION_ID,
-        'claim',
-        expect.objectContaining({ errorCode: 'cloud_create_quota' }),
-        { retry: false },
+      expect(mocks.mediaOperation.fail).not.toHaveBeenCalled();
+      expect(mocks.storage.rename).toHaveBeenCalledTimes(2);
+      expect(mocks.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Your 2 new photos are ready',
+          description: expect.stringContaining('storage is now full'),
+          data: expect.objectContaining({ overQuota: true }),
+        }),
       );
-      expect(mocks.notification.create).not.toHaveBeenCalled();
+      const finished = mocks.mediaOperation.setFinishedResult.mock.calls.at(-1)?.[1] as {
+        create?: { overQuota?: boolean; postPublishDone?: boolean };
+      };
+      expect(finished.create?.overQuota).toBe(true);
+      expect(finished.create?.postPublishDone).toBe(true);
+    });
+
+    it('re-runs post-publish steps on cleanup after a crash right after publication commits', async () => {
+      await restyledBoth();
+      const sha1Hex = 'a'.repeat(40);
+      const sha256Hex = 'b'.repeat(64);
+      const crashed = {
+        ...claimed({
+          ...confirmed(),
+          phase: 'finished',
+          create: {
+            items: [
+              {
+                inputId: 'p1',
+                status: 'done',
+                resultAssetId: 'result-1',
+                refusal: null,
+                sha1: sha1Hex,
+                sha256: sha256Hex,
+                sizeInBytes: 1234,
+                path: '/upload/owner-1/result-1.jpg',
+              },
+            ],
+            locked: true,
+            overQuota: true,
+            postPublishDone: false,
+          },
+        }),
+        status: MediaOperationStatus.Completed,
+        claimToken: null,
+      };
+      mocks.mediaOperation.listCreateJobsAwaitingPostPublish.mockResolvedValue([crashed]);
+      mocks.mediaOperation.getForWorker.mockResolvedValue(crashed);
+
+      await sut.finishPublishedCreates();
+
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.AssetExtractMetadata,
+        data: { id: 'result-1', source: 'upload' },
+      });
+      expect(mocks.asset.getLockedEncryptionItems).toHaveBeenCalledWith(['result-1']);
+      expect(mocks.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'owner-1',
+          title: 'Your new photo is ready',
+          data: expect.objectContaining({ assetId: 'result-1', overQuota: true }),
+        }),
+      );
+      expect(mocks.mediaOperation.setFinishedResult).toHaveBeenCalledWith(
+        OPERATION_ID,
+        expect.objectContaining({
+          create: expect.objectContaining({ postPublishDone: true }),
+        }),
+      );
+    });
+
+    it('leaves postPublishDone false when a post-publish step fails so the next sweep retries', async () => {
+      await restyledBoth();
+      mocks.notification.create.mockRejectedValueOnce(new Error('db busy'));
+
+      await sut.step(following(), 'claim', now);
+
+      const saved = mocks.mediaOperation.setFinishedResult.mock.calls.at(-1)?.[1] as
+        | { create?: { postPublishDone?: boolean } }
+        | undefined;
+      expect(saved?.create?.postPublishDone).toBe(false);
     });
 
     it('a cancel during the download, then a download error, still adds the charged results', async () => {
@@ -905,10 +982,10 @@ describe('Create (FL-1080)', () => {
       ]);
     });
 
-    it('reads only the caller’s and the owner’s Create jobs', async () => {
+    it('reads the caller’s, owner’s and partner-shared Create jobs', async () => {
       await listed({});
       await createService.getForAsset(owner, creek.id);
-      expect(createRepository.getForAsset).toHaveBeenCalledWith(creek.id, ['owner-1', 'owner-1']);
+      expect(createRepository.getForAsset).toHaveBeenCalledWith(creek.id, ['owner-1', 'owner-1'], 'owner-1');
     });
 
     it('discards only a result made with Create, into the trash', async () => {

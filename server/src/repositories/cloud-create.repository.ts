@@ -56,19 +56,21 @@ export class CloudCreateRepository {
    * - The originals are share-locked first, so none can be trashed, locked or unlocked before the commit. A result
    *   whose original is gone, in the trash, or no longer the requester's own is left out; the others are still added, as each delivered result was charged. None left refuses
    *   (`CloudCreateSourceGoneError`).
-   * - The requester's quota is charged for every result at once (`CloudCreateQuotaError`).
+   * - The requester's quota usage is incremented for every added result; paid results are still saved even if
+   *   they push usage above `quotaSizeInBytes` (`overQuota: true`), since quota is checked before submit and
+   *   Frameleaf Cloud has already charged for these outputs (FL-2041).
    * - Each result takes its original's date, time zone and place, and its privacy (`unionDerivativePrivacy`, as a
    *   Studio export does): a Locked or sensitive original makes a Locked or sensitive result, and so does an
    *   original that matches its owner's Locked rules (people, pets, tags).
    *
-   * Answers which results were added, and whether any is Locked.
+   * Answers which results were added, whether any is Locked, and whether saving them exceeded storage quota.
    */
   async publish(
     tx: Kysely<DB>,
     ownerId: string,
     results: CloudCreatePublication[],
     options: { nsfwHiding: boolean },
-  ): Promise<{ added: CloudCreatePublication[]; locked: boolean }> {
+  ): Promise<{ added: CloudCreatePublication[]; locked: boolean; overQuota: boolean }> {
     const ids = [...new Set(results.map((result) => result.sourceAssetId))];
     const sources = await this.privacy.lockSources(tx, ids);
     // FL-1080 (owner decision): only an original that is still the requester's own gets its result
@@ -81,16 +83,18 @@ export class CloudCreateRepository {
     }
     const ruled = await this.matchingOwnerRules(tx, ids);
     const total = added.reduce((sum, result) => sum + result.sizeInBytes, 0);
+    // FL-2041: paid results are never discarded on a quota race after Cloud already charged for them;
+    // record the real bytes and flag overQuota so the user is told to free space before uploading more.
     const charged = await tx
       .updateTable('user')
       .set({ quotaUsageInBytes: sql`"quotaUsageInBytes" + ${total}` })
       .where('id', '=', asUuid(ownerId))
-      .where(sql<boolean>`("quotaSizeInBytes" IS NULL OR "quotaUsageInBytes" + ${total} <= "quotaSizeInBytes")`)
-      .returning('id')
+      .returning(['id', 'quotaSizeInBytes', 'quotaUsageInBytes'])
       .executeTakeFirst();
-    if (!charged) {
-      throw new CloudCreateQuotaError('Quota has been exceeded!');
-    }
+    const overQuota =
+      charged?.quotaSizeInBytes !== null &&
+      charged?.quotaSizeInBytes !== undefined &&
+      Number(charged.quotaUsageInBytes) > Number(charged.quotaSizeInBytes);
     let locked = false;
     for (const result of added) {
       const source = sources.get(result.sourceAssetId)!;
@@ -152,7 +156,7 @@ export class CloudCreateRepository {
       // the lock went in with the asset; only the sensitive mark is left to install
       await this.privacy.install(tx, result.asset.id, { lockReason: null, sensitive: privacy.sensitive });
     }
-    return { added, locked };
+    return { added, locked, overQuota };
   }
 
   /** Which of these originals match their own owner's Locked rules now. */
@@ -165,15 +169,20 @@ export class CloudCreateRepository {
   }
 
   /**
-   * Create jobs of these owners that name this asset as an original or a result. Read through the
-   * `(ownerId, createdAt)` index: only these owners' jobs are looked at, never every job's JSON.
+   * Create jobs of these owners (and, when `viewerId` is given, partners sharing their library with the viewer,
+   * so older partner-made creations from the viewer's photo are still listed under it — FL-2041) that name this
+   * asset as an original or a result. Read through `media_operation_create_idx`.
    */
-  async getForAsset(assetId: string, ownerIds: string[]): Promise<CloudCreateOperationRow[]> {
-    // ponytail: reads the owner's Create jobs through media_operation_create_idx; a jsonb index on the items if one owner has thousands
+  async getForAsset(assetId: string, ownerIds: string[], viewerId?: string): Promise<CloudCreateOperationRow[]> {
+    const uniqueOwners = [...new Set(ownerIds)];
+    const ownerFilter = viewerId
+      ? sql`("ownerId" = ANY(${uniqueOwners}::uuid[]) OR "ownerId" IN (SELECT "sharedById" FROM partner WHERE "sharedWithId" = ${viewerId}::uuid))`
+      : sql`"ownerId" = ANY(${uniqueOwners}::uuid[])`;
+    // ponytail: reads the owners' Create jobs through media_operation_create_idx; a jsonb index on the items if one owner has thousands
     const { rows } = await sql<CloudCreateOperationRow>`
       SELECT id, "ownerId", status, progress, snapshot, result, "createdAt", error, "errorCode"
       FROM media_operation
-      WHERE "ownerId" = ANY(${[...new Set(ownerIds)]}::uuid[])
+      WHERE ${ownerFilter}
         AND kind = ${sql.lit(MediaOperationKind.CloudMlJob)}
         AND snapshot ? 'create'
         AND (

@@ -26,6 +26,7 @@ export type CloudCreatePublished = {
   operationId: string;
   kind: CloudCreateKind;
   locked: boolean;
+  overQuota?: boolean;
   results: Array<{ assetId: string; path: string; sha1: Buffer; sha256: Buffer; sizeInBytes: number }>;
   sourceAssetIds: string[];
 };
@@ -70,9 +71,24 @@ export class CloudCreateService {
     return this.repository;
   }
 
-  /** What every new item needs once its row is committed; a failure here is logged, never undoes the result. */
-  async afterPublish(published: CloudCreatePublished): Promise<void> {
-    for (const result of published.results) {
+  /**
+   * What every new item needs once its row is committed; a failure here is logged, never undoes the result.
+   * Returns `true` when every step succeeded so the caller can mark post-publish complete, or `false` so the
+   * cleanup sweep retries after a crash or transient error (FL-2041).
+   */
+  async afterPublish(published: CloudCreatePublished): Promise<boolean> {
+    let ok = true;
+    let active = published.results;
+    try {
+      const existing = await this.repository.getAssets(published.results.map(({ assetId }) => assetId));
+      active = published.results.filter(({ assetId }) => existing.has(assetId));
+    } catch (error) {
+      this.logger.warn(
+        `Could not check published assets for Create job ${published.operationId}; will retry: ${error}`,
+      );
+      return false;
+    }
+    for (const result of active) {
       try {
         await this.checksums.recordAssetChecksums({
           assetId: result.assetId,
@@ -87,41 +103,56 @@ export class CloudCreateService {
         // no `file`: the quota was charged when the results were added
         await this.events.emit('AssetCreate', { asset: { id: result.assetId, ownerId: published.ownerId } });
       } catch (error) {
+        ok = false;
         this.logger.warn(`Result ${result.assetId} of Create job ${published.operationId} is finished later: ${error}`);
       }
     }
-    if (published.locked) {
+    if (published.locked && active.length > 0) {
       // FL-721: files written for Locked items are plain until sealed. This runs after the commit; should the server
-      // stop first, the hourly Locked sweep finds the plain files of these Locked items and seals them.
-      await queueLockedSealFor(
-        { asset: this.assets, job: this.jobs, logger: this.logger },
-        published.results.map(({ assetId }) => assetId),
-      );
+      // stop first, both the post-publish sweep (FL-2041) and the hourly Locked sweep pick them up.
+      try {
+        await queueLockedSealFor(
+          { asset: this.assets, job: this.jobs, logger: this.logger },
+          active.map(({ assetId }) => assetId),
+        );
+      } catch (error) {
+        ok = false;
+        this.logger.warn(`Could not queue Locked seal for Create job ${published.operationId}: ${error}`);
+      }
     }
-    const count = published.results.length;
+    if (active.length === 0) {
+      return ok;
+    }
+    const count = active.length;
     const title =
       published.kind === 'animate'
         ? 'Your clip is ready'
         : count === 1
           ? 'Your new photo is ready'
           : `Your ${count} new photos are ready`;
+    const description = published.overQuota
+      ? 'It is saved beside the original, made with Frameleaf Cloud. Your storage is now full, so free up space before uploading more.'
+      : 'It is saved beside the original, made with Frameleaf Cloud. Open Create to see it.';
     await this.notifications
       .create({
         userId: published.ownerId,
         type: NotificationType.Custom,
         level: NotificationLevel.Success,
         title,
-        description: 'It is saved beside the original, made with Frameleaf Cloud. Open Create to see it.',
+        description,
         data: {
-          assetId: published.results[0]?.assetId,
+          assetId: active[0]?.assetId,
           sourceAssetId: published.sourceAssetIds[0],
           creation: published.kind,
           operationId: published.operationId,
+          ...(published.overQuota && { overQuota: true }),
         },
       })
-      .catch((error: unknown) =>
-        this.logger.warn(`Could not tell ${published.ownerId} a Create result is ready: ${error}`),
-      );
+      .catch((error: unknown) => {
+        ok = false;
+        this.logger.warn(`Could not tell ${published.ownerId} a Create result is ready: ${error}`);
+      });
+    return ok;
   }
 
   /** `GET /assets/{id}/creations`: what this item was made from, and what was made from it, as the caller may see. */
@@ -131,8 +162,8 @@ export class CloudCreateService {
     if (!self || !this.revealed(auth, self)) {
       return { madeFrom: null, results: [] };
     }
-    // the results the caller made, and the original of one of the owner's: no other job is read
-    const rows = await this.repository.getForAsset(id, [auth.user.id, self.ownerId]);
+    // the results the caller made, the original of one of the owner's, and any partner sharing with the caller (FL-2041)
+    const rows = await this.repository.getForAsset(id, [auth.user.id, self.ownerId], auth.user.id);
     const listed = await this.listResults(
       auth,
       rows.flatMap((row) => this.parse(row) ?? []),
