@@ -260,6 +260,24 @@ test('FL-1561: audioChannelMap is a video or audio field of source plane indexes
   assert.notDeepEqual(withMap({ left: [0], right: [1] }, 'image'), []);
 });
 
+test('FL-1639: timeInterpolation is a video field (off, frame-blend, optical-flow)', () => {
+  const [, graph] = normalGraphs().find(([, candidate]) => candidate.timeline.items.some((item) => item.type === 'video'));
+  const withMode = (timeInterpolation, type) => {
+    const copy = structuredClone(graph);
+    const index = copy.timeline.items.findIndex((item) => item.type === 'video');
+    copy.timeline.items[index] = { ...copy.timeline.items[index], ...(type ? { type } : {}), timeInterpolation };
+    return validate(schema, copy);
+  };
+  for (const mode of ['off', 'frame-blend', 'optical-flow']) {
+    assert.deepEqual(withMode(mode), [], JSON.stringify(mode));
+  }
+  for (const bad of ['nearest', 'blend', 'rife', '', 1, true]) {
+    assert.notDeepEqual(withMode(bad), [], JSON.stringify(bad));
+  }
+  assert.notDeepEqual(withMode('frame-blend', 'audio'), []);
+  assert.notDeepEqual(withMode('optical-flow', 'image'), []);
+});
+
 test('FL-1563: markers may be ranges with notes, and clips may carry source-frame markers', () => {
   const [, graph] = normalGraphs().find(([, candidate]) => candidate.timeline.items.some((item) => item.type === 'video'));
   const withChange = (change) => {

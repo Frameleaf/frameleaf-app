@@ -1264,7 +1264,12 @@
       "path": "patches/0273-hdr-remaining-effects.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "ac3787381b9df826b5a6b4237698d058fc815c1135522882e0b6323d31038ada"
+    },
+    {
+      "path": "patches/0274-time-interpolation.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "993b8352f98818eabaea04502ac6e4d5838fea8a6365ff15270d2d1295049ba6"
     }
   ],
-  "sourceSha256": "eec2333e1861205b3b5df2e0cea537cb9119a80f42a8da61cfdb98d4c774e46c"
+  "sourceSha256": "09fdc29e5abc32e124cf2c4fb2b2d6e3b4104e77f02f42cbd95c4d92e28a8679"
 }

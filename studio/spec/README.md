@@ -33,6 +33,7 @@ Where the engine's behaviour is accidental (a parameter that does nothing, a dea
 | `goldens/text.json` | Text goldens: layout and motion values and small frames, made with the bundled fonts it names by hash. |
 | `../tools/layer-goldens.*`, `../tools/text-goldens.*` | Cases and prose references, engine runs and engine-free checks of the layer and text pages; run from the two render-goldens files. |
 | `sound-channels.md` | Sound channel mapping (FL-1561): the `audioChannelMap` clip field, which source planes feed left and right, presets for mono, dual mono and picks from 5.1, worked values, its place before EQ and pan, and plane counts in a mix (rules M1 to M10). |
+| `time-interpolation.md` | Frame blending and optical-flow retiming (FL-1639): the `timeInterpolation` video clip field (`off`, `frame-blend`, `optical-flow`), exact fractional source-frame math, linear blend and RIFE optical-flow synthesis, pipeline placement, and native contract (rules T1 to T8). |
 
 The five colour effects that had numeric oracles before this spec (brightness, contrast, exposure, saturation, levels) keep `../tools/photometric-goldens.mjs` as an independent equation check; their pages restate those equations.
 
