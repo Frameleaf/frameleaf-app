@@ -1170,6 +1170,72 @@
   gap: var(--fl-space-2);
 }
 
+/* ------------------------------------------------------------ household (FL-2382) */
+.frs-household {
+  display: grid;
+  gap: var(--fl-space-3);
+  justify-items: start;
+}
+.frs-household-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: var(--fl-space-3);
+  align-items: end;
+  width: 100%;
+}
+.frs-person-remove {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  justify-content: center;
+}
+.frs-invites {
+  display: grid;
+  gap: var(--fl-space-3);
+}
+.frs-invites h2 {
+  margin: 0;
+  font-size: var(--fl-font-size);
+}
+.frs-invites ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--fl-radius-card);
+  background: var(--fl-panel);
+}
+.frs-invites li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--fl-space-3) var(--fl-space-4);
+  padding: var(--fl-space-3) var(--fl-space-5);
+}
+.frs-invites li + li {
+  border-top: 1px solid var(--fl-border);
+}
+.frs-invites li > div {
+  flex: 1 1 200px; /* fl-tokens-allow: wrap point of invite details */
+  display: grid;
+  gap: 2px;
+}
+.frs-invites li span {
+  color: var(--fl-muted);
+  font-size: var(--fl-font-small);
+}
+.frs-invite-error {
+  color: var(--fl-danger);
+  font-size: var(--fl-font-small);
+}
+@media (max-width: 640px) {
+  .frs-household-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .frs-household-row > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
 /* ------------------------------------------------------------ people */
 .frs-people {
   display: grid;

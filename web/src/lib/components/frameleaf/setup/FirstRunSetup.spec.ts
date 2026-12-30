@@ -425,11 +425,11 @@ describe('FirstRunSetup (FL-176)', () => {
       expect(screen.getByRole('button', { name: 'Create account and link' })).toBeInTheDocument();
     });
 
-    it('can be skipped, and moves on to the library', async () => {
+    it('can be skipped, and moves on to the household step', async () => {
       cloud({ state: 'unlinked' });
       render(FirstRunSetup, { initial: accountStep(), authenticated: true });
       await fireEvent.click(await screen.findByRole('button', { name: /Skip for now/ }));
-      expect(await screen.findByRole('heading', { name: 'Where your library lives' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Your household' })).toBeInTheDocument();
       expect(sdkMock.linkCloudWithAccount).not.toHaveBeenCalled();
     });
 
@@ -608,6 +608,121 @@ describe('FirstRunSetup (FL-176)', () => {
       });
       await waitFor(() => expect(screen.queryByRole('radio', { name: /Your computer/ })).toBeNull());
       expect(screen.getByRole('radio', { name: /On this server/ })).toBeChecked();
+    });
+  });
+
+  describe('Your household step and Ready setup links (FL-2382)', () => {
+    const onStep = (flow: 'new' | 'existing', id: string, extra = {}) => {
+      const state = createSetup(flow);
+      const step = flowSteps(flow).findIndex((entry) => entry.id === id);
+      return { ...state, step, reached: step, choices: { ...state.choices, accountCreated: true, ...extra } };
+    };
+
+    beforeEach(() => {
+      sdkMock.getConfig.mockResolvedValue({
+        storageTemplate: { enabled: false, template: '' },
+        machineLearning: { clip: { modelName: 'ViT-B-16-SigLIP-384__webli' } },
+      } as never);
+      sdkMock.getFrameleafSetupStorage.mockResolvedValue({
+        path: '/library',
+        writable: true,
+        freeBytes: 1e12,
+        totalBytes: 2e12,
+      } as never);
+      sdkMock.getHardwareCheck.mockResolvedValue(null as never);
+      sdkMock.getWorkerInventory.mockResolvedValue({ desktopHelpers: [] } as never);
+      sdkMock.searchUsersAdmin.mockResolvedValue([] as never);
+      sdkMock.updateFrameleafSetup.mockResolvedValue({} as never);
+    });
+
+    it('lets the admin skip, add up to 8 people, validate rows, and sends nothing from the step', async () => {
+      render(FirstRunSetup, { initial: onStep('new', 'household'), authenticated: true });
+      expect(screen.getByRole('heading', { name: 'Your household' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Skip for now/ })).toBeInTheDocument();
+
+      await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'Jamie' } });
+      expect(screen.getByRole('button', { name: /Continue/ })).toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+      expect(
+        await screen.findByText('Give each person a name and a valid email, or remove the row.'),
+      ).toBeInTheDocument();
+      expect(sdkMock.createUserAdmin).not.toHaveBeenCalled();
+
+      await fireEvent.input(screen.getByLabelText('Email'), { target: { value: 'jamie@example.test' } });
+      await fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+      expect(await screen.findByRole('heading', { name: 'Where your library lives' })).toBeInTheDocument();
+      expect(sdkMock.createUserAdmin).not.toHaveBeenCalled();
+    });
+
+    it('creates each person on Ready with returnPasswordLink and copies their single-use link', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true,
+      });
+      sdkMock.createUserAdmin.mockResolvedValue({
+        id: 'user-jamie',
+        name: 'Jamie',
+        email: 'jamie@example.test',
+        passwordLink: '/auth/choose-password#secret-token',
+      } as never);
+
+      render(FirstRunSetup, {
+        initial: onStep('new', 'ready', {
+          household: [{ name: 'Jamie', email: 'jamie@example.test' }],
+        }),
+        authenticated: true,
+      });
+
+      expect(await screen.findByText('1 person invited')).toBeInTheDocument();
+      expect(screen.getByText('Setup links for your household')).toBeInTheDocument();
+      await waitFor(() =>
+        expect(sdkMock.createUserAdmin).toHaveBeenCalledWith({
+          userAdminCreateDto: {
+            name: 'Jamie',
+            email: 'jamie@example.test',
+            password: '',
+            returnPasswordLink: true,
+          },
+        }),
+      );
+
+      const copyButton = await screen.findByRole('button', { name: 'Copy setup link' });
+      await fireEvent.click(copyButton);
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/auth/choose-password#secret-token`),
+      );
+      expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    });
+
+    it('mints a fresh setup link via createUserSetupLinkAdmin when an account already exists on reload', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true,
+      });
+      sdkMock.searchUsersAdmin.mockResolvedValue([
+        { id: 'user-jamie', name: 'Jamie', email: 'jamie@example.test' },
+      ] as never);
+      sdkMock.createUserSetupLinkAdmin.mockResolvedValue({
+        link: '/auth/choose-password#fresh-token',
+        expiresAt: '2027-01-06T00:00:00.000Z',
+      } as never);
+
+      render(FirstRunSetup, {
+        initial: onStep('new', 'ready', {
+          household: [{ name: 'Jamie', email: 'jamie@example.test' }],
+        }),
+        authenticated: true,
+      });
+
+      const copyButton = await screen.findByRole('button', { name: 'Copy setup link' });
+      await fireEvent.click(copyButton);
+      await waitFor(() => expect(sdkMock.createUserSetupLinkAdmin).toHaveBeenCalledWith({ id: 'user-jamie' }));
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/auth/choose-password#fresh-token`),
+      );
+      expect(sdkMock.createUserAdmin).not.toHaveBeenCalled();
     });
   });
 });

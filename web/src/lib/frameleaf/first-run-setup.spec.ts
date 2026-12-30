@@ -14,10 +14,13 @@ import {
   frameleafAccountForm,
   FRAMELEAF_TERMS_URL,
   goToStep,
+  householdInvites,
   KEEP_LAYOUT,
   KEEP_MODEL,
   keepsUnlistedModel,
+  MAX_INVITES,
   readableModelName,
+  resolveSetupLink,
   loadAccountTool,
   loadLocalSetup,
   markSection,
@@ -67,6 +70,7 @@ describe('first-run setup state (FL-176)', () => {
       'welcome',
       'account',
       'frameleaf-account',
+      'household',
       'library',
       'desktop',
       'processing',
@@ -734,5 +738,90 @@ describe('Frameleaf Desktop step (FL-2378)', () => {
         'ViT-SO400M-16-SigLIP2-384__webli',
       );
     }
+  });
+});
+
+describe('Your household step (FL-2382)', () => {
+  it('validates complete rows, rejects partial, duplicate, or admin emails, and caps at 8', () => {
+    const base = createSetup('new');
+    expect(validateStep(base, 'household').ok).toBe(true);
+    expect(householdInvites(base)).toEqual([]);
+
+    const partial = {
+      ...base,
+      choices: { ...base.choices, household: [{ name: 'Sam', email: '' }] },
+    };
+    expect(validateStep(partial, 'household')).toEqual({
+      ok: false,
+      errors: { household: 'frameleaf_setup_household_error' },
+    });
+
+    const badEmail = {
+      ...base,
+      choices: { ...base.choices, household: [{ name: 'Sam', email: 'not-an-email' }] },
+    };
+    expect(validateStep(badEmail, 'household').ok).toBe(false);
+
+    const dup = {
+      ...base,
+      choices: {
+        ...base.choices,
+        household: [
+          { name: 'Sam', email: 'sam@example.test' },
+          { name: 'Samuel', email: 'SAM@example.test' },
+        ],
+      },
+    };
+    expect(validateStep(dup, 'household')).toEqual({
+      ok: false,
+      errors: { household: 'frameleaf_setup_household_error_duplicate' },
+    });
+
+    const sameAsAdmin = {
+      ...base,
+      choices: {
+        ...base.choices,
+        adminEmail: 'admin@example.test',
+        household: [{ name: 'Admin', email: 'ADMIN@example.test' }],
+      },
+    };
+    expect(validateStep(sameAsAdmin, 'household')).toEqual({
+      ok: false,
+      errors: { household: 'frameleaf_setup_household_error_admin_email' },
+    });
+
+    const ten = Array.from({ length: 10 }, (_, index) => ({
+      name: `Person ${index + 1}`,
+      email: `person${index + 1}@example.test`,
+    }));
+    const capped = { ...base, choices: { ...base.choices, household: ten } };
+    expect(householdInvites(capped)).toHaveLength(MAX_INVITES);
+  });
+
+  it('round-trips household rows through saved progress', () => {
+    const base = createSetup('new');
+    const state: SetupState = {
+      ...base,
+      step: indexOf('new', 'household'),
+      reached: indexOf('new', 'household'),
+      choices: {
+        ...base.choices,
+        accountCreated: true,
+        household: [{ name: 'Jamie', email: 'jamie@example.test' }],
+      },
+    };
+    const progress = toProgress(state);
+    expect(progress.choices.household).toEqual([{ name: 'Jamie', email: 'jamie@example.test' }]);
+    const parsed = parseSetup(progress, 'new');
+    expect(parsed?.choices.household).toEqual([{ name: 'Jamie', email: 'jamie@example.test' }]);
+  });
+
+  it('resolves relative setup links against the home origin and leaves full URLs intact', () => {
+    expect(resolveSetupLink('/auth/choose-password#abc', 'http://192.168.1.50:2283')).toBe(
+      'http://192.168.1.50:2283/auth/choose-password#abc',
+    );
+    expect(resolveSetupLink('https://photos.example.test/auth/choose-password#abc', 'http://192.168.1.50:2283')).toBe(
+      'https://photos.example.test/auth/choose-password#abc',
+    );
   });
 });

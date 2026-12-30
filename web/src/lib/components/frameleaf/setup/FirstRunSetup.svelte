@@ -23,6 +23,7 @@
   import SetupDesktop from '$lib/components/frameleaf/setup/SetupDesktop.svelte';
   import SetupFrameleafAccount from '$lib/components/frameleaf/setup/SetupFrameleafAccount.svelte';
   import SetupFrameleafLink from '$lib/components/frameleaf/setup/SetupFrameleafLink.svelte';
+  import SetupHousehold from '$lib/components/frameleaf/setup/SetupHousehold.svelte';
   import SetupRestoreBackup from '$lib/components/frameleaf/setup/SetupRestoreBackup.svelte';
   import { cloudPlanPrice, formatUsd } from '$lib/frameleaf/cloud';
   import SetupImports from '$lib/components/frameleaf/setup/SetupImports.svelte';
@@ -44,6 +45,7 @@
     flowSteps,
     goToStep,
     holdsScan,
+    householdInvites,
     itemsPerHour,
     KEEP_LAYOUT,
     KEEP_MODEL,
@@ -55,6 +57,7 @@
     processingOptions,
     recommendedTier,
     reindexHours,
+    resolveSetupLink,
     saveLocalSetup,
     scanComparison,
     setDesktop,
@@ -97,6 +100,8 @@
   import { convertBCP47, languageChoices, languageCodeFor, setLanguage } from '$lib/utils/i18n';
   import {
     CloudTourEnding,
+    createUserAdmin,
+    createUserSetupLinkAdmin,
     finishFrameleafSetup,
     FrameleafSetupFlow,
     getConfig,
@@ -141,6 +146,7 @@
     mdiClockOutline,
     mdiCloudCheckOutline,
     mdiCloudOutline,
+    mdiContentCopy,
     mdiDatabaseCheckOutline,
     mdiFolderOutline,
     mdiFolderSearchOutline,
@@ -203,6 +209,7 @@
       password: [secrets.password, errors.password],
       confirm: [`${secrets.password}\n${secrets.confirm}`, errors.confirm],
       name: [setup.choices.adminName, errors.name],
+      household: [JSON.stringify(setup.choices.household), errors.household],
     }),
     (field) => (errors[field] = ''),
   );
@@ -285,6 +292,9 @@
       }
       case 'library': {
         return pointTo('.frs-location');
+      }
+      case 'household': {
+        return pointTo('.frs-household .auth-error');
       }
       default: {
         return pointTo('#frs-account-form [aria-invalid="true"]');
@@ -467,6 +477,146 @@
     void checkDesktop();
     const timer = setInterval(() => void checkDesktop(), DESKTOP_POLL_MS);
     return () => clearInterval(timer);
+  });
+
+  // FL-2382: household accounts created on Ready and their single-use setup links (in memory only).
+  type HouseholdLinkState = {
+    status: 'creating' | 'ready' | 'error';
+    userId?: string;
+    link?: string;
+    error?: string;
+    copied?: boolean;
+  };
+  let householdLinks = $state<Record<string, HouseholdLinkState>>({});
+  const invites = $derived(setup.flow === 'new' ? householdInvites(setup) : []);
+  const householdEmpty = $derived(
+    setup.choices.household.every((person) => !person.name.trim() && !person.email.trim()),
+  );
+  const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+  let provisioningHousehold = false;
+  const provisionHouseholdPerson = async (
+    person: { name: string; email: string },
+    existingByEmail: Map<string, string>,
+  ) => {
+    const key = normalizeEmail(person.email);
+    const currentEntry = householdLinks[key];
+    if (
+      currentEntry?.status === 'creating' ||
+      (currentEntry?.status === 'ready' && (currentEntry.link || currentEntry.userId))
+    ) {
+      return;
+    }
+    const existingId = existingByEmail.get(key);
+    if (existingId) {
+      householdLinks[key] = { status: 'ready', userId: existingId };
+      return;
+    }
+    householdLinks[key] = { status: 'creating' };
+    try {
+      const created = await createUserAdmin({
+        userAdminCreateDto: {
+          name: person.name.trim(),
+          email: person.email.trim(),
+          password: '',
+          returnPasswordLink: true,
+        },
+      });
+      householdLinks[key] = {
+        status: 'ready',
+        userId: created.id,
+        link: created.passwordLink,
+      };
+      if (!users.some((entry) => entry.id === created.id)) {
+        users = [...users, created];
+      }
+    } catch (error) {
+      householdLinks[key] = {
+        status: 'error',
+        error: getServerErrorMessage(error) || $t('frameleaf_setup_error_generic'),
+      };
+    }
+  };
+
+  const provisionHouseholdInvites = async () => {
+    if (provisioningHousehold || !signedIn || setup.flow !== 'new' || invites.length === 0) {
+      return;
+    }
+    provisioningHousehold = true;
+    try {
+      let existingUsers = users;
+      if (existingUsers.length === 0) {
+        try {
+          existingUsers = await searchUsersAdmin({});
+          users = existingUsers;
+        } catch {
+          existingUsers = [];
+        }
+      }
+      const existingByEmail = new Map(
+        existingUsers.filter((entry) => entry.email).map((entry) => [normalizeEmail(entry.email), entry.id] as const),
+      );
+      for (const person of invites) {
+        await provisionHouseholdPerson(person, existingByEmail);
+      }
+    } finally {
+      provisioningHousehold = false;
+    }
+  };
+
+  const copySetupLink = async (person: { name: string; email: string }) => {
+    const key = normalizeEmail(person.email);
+    let entry = householdLinks[key];
+    if (!entry || entry.status === 'error') {
+      await provisionHouseholdInvites();
+      entry = householdLinks[key];
+    }
+    if (!entry || entry.status !== 'ready') {
+      return;
+    }
+    let link = entry.link;
+    if (!link && entry.userId) {
+      householdLinks[key] = { ...entry, status: 'creating', error: undefined };
+      try {
+        const created = await createUserSetupLinkAdmin({ id: entry.userId });
+        link = created.link;
+        householdLinks[key] = { status: 'ready', userId: entry.userId, link };
+      } catch (error) {
+        householdLinks[key] = {
+          status: 'error',
+          userId: entry.userId,
+          error: getServerErrorMessage(error) || $t('frameleaf_setup_error_generic'),
+        };
+        return;
+      }
+    }
+    if (!link) {
+      return;
+    }
+    const fullUrl = resolveSetupLink(link);
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      householdLinks[key] = { ...householdLinks[key], copied: true, error: undefined };
+      setTimeout(() => {
+        if (householdLinks[key]?.copied) {
+          householdLinks[key] = { ...householdLinks[key], copied: false };
+        }
+      }, 2500);
+    } catch {
+      householdLinks[key] = {
+        ...householdLinks[key],
+        copied: false,
+        error: $t('frameleaf_setup_invites_copy_failed'),
+      };
+    }
+  };
+
+  // FL-2382: create household accounts and prepare setup links once setup reaches Ready.
+  const onReadyStep = $derived(current.id === 'ready');
+  $effect(() => {
+    if (onReadyStep && signedIn && setup.flow === 'new' && invites.length > 0) {
+      void provisionHouseholdInvites();
+    }
   });
 
   // "We found a backup" appears only when the Cloud reports one (FL-145 wires the discovery).
@@ -688,6 +838,10 @@
       if (choices.language) {
         await saveNotificationLanguage(choices.language);
       }
+      // FL-2382: ensure every invited household member has an account before setup completes.
+      if (setup.flow === 'new' && invites.length > 0) {
+        await provisionHouseholdInvites();
+      }
       await finishFrameleafSetup();
       if (linked) {
         await coverCloudTour();
@@ -825,6 +979,14 @@
             ? $t('frameleaf_setup_summary_local_kept')
             : $t('frameleaf_setup_summary_local'),
       ],
+      ...(invites.length > 0
+        ? [
+            [
+              $t('frameleaf_setup_summary_household'),
+              $t('frameleaf_setup_summary_household_invited', { values: { count: invites.length } }),
+            ] as [string, string],
+          ]
+        : []),
       // Item 5: the room left and the folder layout in words, not a sample file path.
       [
         $t('frameleaf_setup_chapter_library'),
@@ -1436,6 +1598,12 @@
                     <p class="auth-note">{$t('frameleaf_setup_password_note')}</p>
                   </form>
                 {/if}
+              {:else if current.id === 'household'}
+                <SetupHousehold
+                  people={choices.household}
+                  error={errors.household}
+                  onchange={(household) => choose({ household })}
+                />
               {:else if current.id === 'library'}
                 <!-- Item 4: the location is set where Frameleaf is installed, so it reads as text, not a field. -->
                 <section class="frs-panel frs-location" aria-labelledby="frs-storage-label">
@@ -1899,6 +2067,50 @@
                     </p>
                   {/if}
                 </section>
+                {#if invites.length > 0}
+                  <section class="frs-invites" aria-labelledby="frs-invites-heading">
+                    <h2 id="frs-invites-heading">{$headingName($t('frameleaf_setup_invites_title'))}</h2>
+                    <ul>
+                      {#each invites as person (normalizeEmail(person.email))}
+                        {@const entry = householdLinks[normalizeEmail(person.email)]}
+                        <li>
+                          <div>
+                            <strong>{person.name}</strong>
+                            <span>{person.email}</span>
+                            {#if entry?.error}
+                              <span class="frs-invite-error" role="alert">{entry.error}</span>
+                            {/if}
+                          </div>
+                          <button
+                            type="button"
+                            class="button"
+                            disabled={entry?.status === 'creating'}
+                            onclick={() => void copySetupLink(person)}
+                          >
+                            {#if entry?.status === 'creating'}
+                              <Icon icon={mdiLoading} size="16" class="frs-spin" aria-hidden={true} />{$t(
+                                'frameleaf_setup_invites_creating',
+                              )}
+                            {:else if entry?.copied}
+                              <Icon icon={mdiCheck} size="16" aria-hidden={true} />{$t(
+                                'frameleaf_setup_invites_copied',
+                              )}
+                            {:else if entry?.status === 'error'}
+                              <Icon icon={mdiRefresh} size="16" aria-hidden={true} />{$t(
+                                'frameleaf_setup_invites_retry',
+                              )}
+                            {:else}
+                              <Icon icon={mdiContentCopy} size="16" aria-hidden={true} />{$t(
+                                'frameleaf_setup_invites_copy',
+                              )}
+                            {/if}
+                          </button>
+                        </li>
+                      {/each}
+                    </ul>
+                    <p class="auth-note">{$t('frameleaf_setup_invites_note')}</p>
+                  </section>
+                {/if}
                 <div class="frs-theme" role="radiogroup" aria-label={$t('frameleaf_setup_theme_after')}>
                   <span>{$t('frameleaf_setup_theme_after')}</span>
                   {#each [['dark', 'dark', mdiMoonWaningCrescent], ['light', 'light', mdiWhiteBalanceSunny]] as const as [value, label, icon] (value)}
@@ -1963,6 +2175,10 @@
               -->
               {#if current.id === 'frameleaf-account' && !linked}
                 <!-- Item 20: the account form has its own button; here the administrator moves on without one. -->
+                <button type="button" class="button" onclick={() => void next()} disabled={busy}>
+                  {$t('frameleaf_setup_skip_for_now')}<Icon icon={mdiArrowRight} size="16" aria-hidden={true} />
+                </button>
+              {:else if current.id === 'household' && householdEmpty}
                 <button type="button" class="button" onclick={() => void next()} disabled={busy}>
                   {$t('frameleaf_setup_skip_for_now')}<Icon icon={mdiArrowRight} size="16" aria-hidden={true} />
                 </button>
