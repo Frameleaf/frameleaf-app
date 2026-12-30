@@ -698,7 +698,7 @@ function suiteBlock_1() {
         },
       ] as never);
       mocks.asset.getHiddenContentAssetIds.mockResolvedValue(new Set([asset.id]));
-      mocks.session.getElevatedIds.mockResolvedValue([]);
+      mocks.session.getElevatedIds.mockResolvedValue(['unlocked-session']);
 
       await sut.onAssetMetadataExtracted({ assetId: asset.id, userId: asset.ownerId, source: 'sidecar-write' });
 
@@ -706,8 +706,19 @@ function suiteBlock_1() {
         [asset.id],
         expect.objectContaining({ hiddenContent: expect.objectContaining({ tagIds: ['tag-1'] }) }),
       );
+      // Marked, so the unlocked session never takes it for one that may be shown to others (FL-2499).
+      expect(mocks.websocket.clientSend).toHaveBeenCalledWith(
+        'on_asset_update',
+        ['unlocked-session'],
+        expect.objectContaining({ id: asset.id, hiddenByRules: true }),
+      );
       expect(mocks.websocket.clientSend).not.toHaveBeenCalledWith('on_asset_update', asset.ownerId, expect.anything());
-      expect(mocks.websocket.clientSendExcept).toHaveBeenCalledWith('on_asset_hidden', asset.ownerId, [], asset.id);
+      expect(mocks.websocket.clientSendExcept).toHaveBeenCalledWith(
+        'on_asset_hidden',
+        asset.ownerId,
+        ['unlocked-session'],
+        asset.id,
+      );
     });
 
     it('keeps the landmarks in the update a location edit sends back (LIB-12)', async () => {

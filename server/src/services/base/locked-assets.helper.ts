@@ -18,7 +18,7 @@ import type { DB } from 'src/schema/index.js';
 import type { JobItem } from 'src/types.js';
 import type { SubAlbumAccessChange } from 'src/utils/album-subtree.js';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
-import { AssetLockReason, JobName, LibraryScope } from 'src/enum.js';
+import { AssetLockReason, AssetVisibility, JobName, LibraryScope } from 'src/enum.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { queueReleasedPersonThumbnails } from 'src/utils/cover-references.js';
 import { hasHiddenContentFilter } from 'src/utils/hidden-content.js';
@@ -260,6 +260,18 @@ export async function computeOwnAssetAudience(
   return { ownerId, withheld, elevatedSessionIds };
 }
 
+/**
+ * What an unlocked session is told of an item a Locked rule hides: the same item, marked `hiddenByRules` as the
+ * timeline marks it (FL-2513), so a live update never makes it look like one that may be shown or sent.
+ */
+export const markHiddenByRules = <T>(payload: T): T =>
+  typeof payload === 'object' &&
+  payload !== null &&
+  'visibility' in payload &&
+  payload.visibility !== AssetVisibility.Locked
+    ? { ...payload, hiddenByRules: true }
+    : payload;
+
 /** Dispatches an owner asset websocket event to the appropriate elevated or general session audience. */
 export function dispatchOwnAssetEvent<T extends OwnAssetEvent>(
   deps: Pick<LockedAssetsDeps, 'websocketRepository'>,
@@ -273,7 +285,8 @@ export function dispatchOwnAssetEvent<T extends OwnAssetEvent>(
     return;
   }
 
-  deps.websocketRepository.clientSend(event, audience.elevatedSessionIds, ...data);
+  const marked = data.map((payload) => markHiddenByRules(payload)) as ClientEventMap[T];
+  deps.websocketRepository.clientSend(event, audience.elevatedSessionIds, ...marked);
   deps.websocketRepository.clientSendExcept('on_asset_hidden', audience.ownerId, audience.elevatedSessionIds, assetId);
 }
 
