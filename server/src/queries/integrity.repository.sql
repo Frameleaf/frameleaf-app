@@ -62,7 +62,9 @@ select
   "integrity_report"."assetId",
   "integrity_report"."fileAssetId",
   "integrity_report"."createdAt",
-  CASE WHEN integrity_report."assetId" IS NOT NULL THEN asset."originalFileName" END as "originalFileName",
+  CASE
+    WHEN integrity_report."assetId" IS NOT NULL THEN asset."originalFileName"
+  END as "originalFileName",
   "asset"."ownerId" as "photoOwnerId",
   "asset_file"."type" as "fileAssetType"
 from

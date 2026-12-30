@@ -76,7 +76,7 @@
   const WEB_IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif']);
 
   const previewUrl = (item: IntegrityReportResponseDto['items'][number]): string | undefined => {
-    if (item.viewable === false) {
+    if (!item.viewable) {
       return undefined;
     }
     if (item.assetId) {
@@ -316,8 +316,8 @@
           <tr>
             <td>
               <div class="media-cell">
-                <span class="thumb" class:is-locked={viewable === false} aria-hidden="true">
-                  {#if viewable === false}
+                <span class="thumb" class:is-locked={!viewable} aria-hidden="true">
+                  {#if !viewable}
                     <Icon icon={mdiLockOutline} size="20" />
                   {:else}
                     <Icon icon={fallbackIcon(kind)} size="20" />
@@ -338,7 +338,7 @@
               </div>
             </td>
             <td class="row-actions">
-              {#if viewable === false}
+              {#if !viewable}
                 <span class="locked-owner">
                   <Icon icon={mdiLockOutline} size="16" aria-hidden={true} />
                   {ownerName
@@ -359,7 +359,7 @@
               >
                 {$t('frameleaf_care_fc_remove')}
               </button>
-              {#if viewable !== false}
+              {#if viewable}
                 <button
                   type="button"
                   class="button danger"
