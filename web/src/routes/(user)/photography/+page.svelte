@@ -24,6 +24,7 @@
   let saving = $state(false);
   /** Removing from the top bar keeps the workspace on screen until Library opens, never the introduction. */
   let leaving = $state(false);
+  let ownMenu = $state(false);
 
   /**
    * A notification opened while Clients is already on screen (FL-2116): the workspace starts again at its page. In 2.0
@@ -69,7 +70,7 @@
   };
 </script>
 
-<UserPageLayout rail={false} fill>
+<UserPageLayout rail={false} ownMenu={ownMenu && (enabled || leaving)} fill>
   {#if enabled || leaving}
     {#key visit}
       <PhotographyWorkspace
@@ -78,6 +79,7 @@
         initialPart={data.place.part}
         onRemoveFromTopBar={removeFromTopBar}
         removing={saving}
+        onOwnMenuChange={(hasOwnMenu) => (ownMenu = hasOwnMenu)}
       />
     {/key}
   {:else}

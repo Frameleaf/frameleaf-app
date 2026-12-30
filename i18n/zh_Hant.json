@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "已完成",
   "frameleaf_analytics_count_failed": "無法開始統計，請稍後再試。",
   "frameleaf_analytics_count_now": "立即統計",
+  "frameleaf_analytics_counted_last_night": "昨晚已統計。",
   "frameleaf_analytics_counting": "正在統計中，第一張圖表將在約一至兩分鐘後顯示。",
   "frameleaf_analytics_coverage_caption": "媒體庫中各項資訊分析所涵蓋的比例。",
   "frameleaf_analytics_coverage_checksummed": "已檢查檔案損壞",

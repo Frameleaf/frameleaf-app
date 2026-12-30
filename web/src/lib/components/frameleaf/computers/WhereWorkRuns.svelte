@@ -200,6 +200,7 @@
    */
   let {
     part = 'all',
+    first,
     between,
     connections,
     draft,
@@ -213,6 +214,8 @@
     onAdd?: () => void;
     /** Raised by ComputersSection after a helper is added, changed or removed, so desktop counts stay fresh. */
     refreshKey?: number;
+    /** `both` only: what the page draws after who does what, whether or not that could be read. */
+    first?: Snippet;
     /** Advanced only: what the page draws between Finer choices and Connections (Limits for each person). */
     between?: Snippet;
     /** Advanced only: the page's own rows at the top of Connections, before the order to try. */
@@ -979,7 +982,11 @@
         </Section>
       {/if}
     {/if}
+  {/if}
 
+  {@render first?.()}
+
+  {#if destinations && !loadError}
     {#snippet followerRows()}
       {#each Object.keys(FOLLOWERS) as Follower[] as id (id)}
         {@const options = followerChoices(id, facts)}

@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "Tamamlandı",
   "frameleaf_analytics_count_failed": "Sayım başlatılamadı. Biraz sonra tekrar deneyin.",
   "frameleaf_analytics_count_now": "Şimdi say",
+  "frameleaf_analytics_counted_last_night": "Dün gece sayıldı.",
   "frameleaf_analytics_counting": "Şimdi sayılıyor. İlk grafik bir iki dakika içinde görünecektir.",
   "frameleaf_analytics_coverage_caption": "Her bir tanıma türünün kütüphanenizde ulaştığı oran.",
   "frameleaf_analytics_coverage_checksummed": "Hasar kontrolü yapıldı",

@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "Ukończono",
   "frameleaf_analytics_count_failed": "Nie udało się rozpocząć liczenia. Spróbuj ponownie za chwilę.",
   "frameleaf_analytics_count_now": "Policz teraz",
+  "frameleaf_analytics_counted_last_night": "Policzono ostatniej nocy.",
   "frameleaf_analytics_counting": "Trwa liczenie. Pierwszy wykres pojawi się za minutę lub dwie.",
   "frameleaf_analytics_coverage_caption": "Jaka część Twojej biblioteki została objęta każdym rodzajem analizy.",
   "frameleaf_analytics_coverage_checksummed": "Sprawdzone pod kątem uszkodzeń",

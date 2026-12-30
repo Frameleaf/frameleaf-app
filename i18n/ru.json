@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "Завершено",
   "frameleaf_analytics_count_failed": "Не удалось запустить подсчёт. Повторите попытку через минуту.",
   "frameleaf_analytics_count_now": "Подсчитать сейчас",
+  "frameleaf_analytics_counted_last_night": "Подсчитано прошлой ночью.",
   "frameleaf_analytics_counting": "Идёт подсчёт. Первый график появится через пару минут.",
   "frameleaf_analytics_coverage_caption": "Доля библиотеки, для которой уже выполнен каждый вид анализа.",
   "frameleaf_analytics_coverage_checksummed": "Проверено на повреждения",

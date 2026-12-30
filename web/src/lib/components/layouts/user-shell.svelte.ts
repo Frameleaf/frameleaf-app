@@ -5,6 +5,8 @@ export interface ShellPage {
   readonly hideNavbar: boolean;
   /** Show the library rail (Studio has none). */
   readonly rail: boolean;
+  /** The page has a phone menu of its own (Clients in 2.0): ☰ opens that one, so the library rail stays away. */
+  readonly ownMenu?: boolean;
   readonly onUploadClick: () => void;
   /** Extra content inside the library rail, below the navigation. */
   readonly railExtra?: Snippet;

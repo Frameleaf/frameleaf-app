@@ -40,6 +40,7 @@
     analyticsFormats,
     analyticsTables,
     breakdownTotal,
+    countedLastNight,
     csvFileName,
     historyNotice,
     inventoryRows,
@@ -49,6 +50,7 @@
     type Translate,
   } from '$lib/frameleaf/analytics';
   import { commandCenterUrl, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
   import { downloadBlob } from '$lib/utils';
@@ -286,16 +288,19 @@
   </header>
 
   <div class="notice" data-state={notice ?? 'current'}>
-    <span class="badge">
-      {#if notice === 'unknown'}
-        {$t('frameleaf_analytics_state_unknown')}
-      {:else if notice === 'stale'}
-        {$t('frameleaf_analytics_state_stale')}
-      {:else}
-        {$t('frameleaf_analytics_state_live')}
-      {/if}
-    </span>
+    {#if !look.isV2 || notice === 'unknown' || notice === 'stale'}
+      <span class="badge">
+        {#if notice === 'unknown'}
+          {$t('frameleaf_analytics_state_unknown')}
+        {:else if notice === 'stale'}
+          {$t('frameleaf_analytics_state_stale')}
+        {:else}
+          {$t('frameleaf_analytics_state_live')}
+        {/if}
+      </span>
+    {/if}
     <p>
+      {#if look.isV2 && countedLastNight(report)}{$t('frameleaf_analytics_counted_last_night')}{/if}
       {$t('frameleaf_analytics_as_of', { values: { date: dateTime(report.generatedAt) } })}
       {#if notice === 'unknown'}
         {$t('frameleaf_analytics_history_unknown')}

@@ -8,6 +8,7 @@ import { look } from '$lib/frameleaf/look.svelte';
 import { isBackupSection, SETTINGS_AREAS, type SettingsHostSection } from '$lib/frameleaf/settings-areas';
 import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
 import { sidebarCollapsed } from '$lib/stores/preferences.store';
+import { sidebarStore } from '$lib/stores/sidebar.svelte';
 import en from '../../../../../../i18n/en.json';
 import KeyedTool from '../../../../test-data/components/KeyedTool.svelte';
 import MockText from '../../../../test-data/components/MockText.svelte';
@@ -574,5 +575,28 @@ describe('Settings in Frameleaf 2.0', () => {
     render(SettingsHost, { sections: everySection });
     expect(document.querySelector('.fl2-settings')).toBeNull();
     expect(screen.getByRole('button', { name: 'Storage & originals' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it("has a search row in a phone's sidebar only, which closes it and goes to the search field (FL-2499)", async () => {
+    const row = () => screen.queryByRole('button', { name: en.frameleaf_settings_search_label });
+    for (const view of [LookView.Everyday, LookView.Advanced]) {
+      await open('/user-settings', { view });
+      expect(row()).toBeNull();
+      cleanup();
+    }
+    vi.mocked(matchMedia).mockImplementation(
+      (query: string) =>
+        ({
+          matches: query.includes('max-width: 700px'),
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }) as unknown as MediaQueryList,
+    );
+    await open('/user-settings');
+    sidebarStore.isOpen = true;
+    await userEvent.click(row()!);
+    expect(document.querySelector('#settings-search')).toHaveFocus();
+    expect(sidebarStore.isOpen).toBe(false);
   });
 });

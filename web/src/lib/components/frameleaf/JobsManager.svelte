@@ -1479,7 +1479,7 @@
 
 {#if look.isV2 && !selectedName}
   <!-- 2.0 (FL-2491): one list in both views; Advanced opens each feature to its tasks. -->
-  <KitPage wide={view === 'advanced'}>
+  <KitPage>
     {#if hasMessages}
       <div class="jm-first">{@render messages()}</div>
     {/if}

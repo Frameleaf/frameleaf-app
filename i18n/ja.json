@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "完了",
   "frameleaf_analytics_count_failed": "集計を開始できませんでした。しばらくしてからもう一度お試しください。",
   "frameleaf_analytics_count_now": "今すぐ集計",
+  "frameleaf_analytics_counted_last_night": "昨夜集計しました。",
   "frameleaf_analytics_counting": "集計中です。最初のグラフは 1〜2 分ほどで表示されます。",
   "frameleaf_analytics_coverage_caption": "ライブラリの各解析項目が完了している割合です。",
   "frameleaf_analytics_coverage_checksummed": "破損チェック済み",

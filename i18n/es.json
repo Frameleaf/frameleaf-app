@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "Completadas",
   "frameleaf_analytics_count_failed": "No se pudo iniciar el recuento. Inténtalo de nuevo en un momento.",
   "frameleaf_analytics_count_now": "Contar ahora",
+  "frameleaf_analytics_counted_last_night": "Recuento hecho anoche.",
   "frameleaf_analytics_counting": "Contando ahora. El primer gráfico aparece en uno o dos minutos.",
   "frameleaf_analytics_coverage_caption": "La proporción de tu biblioteca a la que ha llegado cada tipo de comprensión.",
   "frameleaf_analytics_coverage_checksummed": "Comprobados por daños",

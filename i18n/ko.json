@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "완료됨",
   "frameleaf_analytics_count_failed": "집계를 시작할 수 없습니다. 잠시 후 다시 시도해 주세요.",
   "frameleaf_analytics_count_now": "지금 집계",
+  "frameleaf_analytics_counted_last_night": "어젯밤에 집계했습니다.",
   "frameleaf_analytics_counting": "지금 집계 중입니다. 첫 번째 차트는 1~2분 후에 표시됩니다.",
   "frameleaf_analytics_coverage_caption": "각 분석 항목이 라이브러리에서 완료된 비율입니다.",
   "frameleaf_analytics_coverage_checksummed": "손상 여부 확인됨",

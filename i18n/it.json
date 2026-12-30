@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "Completato",
   "frameleaf_analytics_count_failed": "Impossibile avviare il conteggio. Riprova tra un momento.",
   "frameleaf_analytics_count_now": "Conta ora",
+  "frameleaf_analytics_counted_last_night": "Conteggio fatto la notte scorsa.",
   "frameleaf_analytics_counting": "Conteggio in corso. Il primo grafico compare tra uno o due minuti.",
   "frameleaf_analytics_coverage_caption": "La quota della tua libreria raggiunta da ogni tipo di comprensione.",
   "frameleaf_analytics_coverage_checksummed": "Controllati per danni",

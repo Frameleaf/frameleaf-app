@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "Fullført",
   "frameleaf_analytics_count_failed": "Tellingen kunne ikke startes. Prøv igjen om et øyeblikk.",
   "frameleaf_analytics_count_now": "Tell nå",
+  "frameleaf_analytics_counted_last_night": "Talt opp i natt.",
   "frameleaf_analytics_counting": "Teller nå. Det første diagrammet vises om et minutt eller to.",
   "frameleaf_analytics_coverage_caption": "Andelen av biblioteket ditt hver type forståelse har nådd.",
   "frameleaf_analytics_coverage_checksummed": "Kontrollert for skade",

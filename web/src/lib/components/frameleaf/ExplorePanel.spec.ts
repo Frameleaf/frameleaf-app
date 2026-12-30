@@ -1,10 +1,12 @@
 import { AssetTypeEnum } from '@frameleaf/sdk';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import en from '$i18n/en.json';
 import { buildExplorePeople, buildExplorePlaces, buildExploreThings } from '$lib/frameleaf/explore';
 import { createLandmarkAlbum, dismissLandmarkAlbum } from '$lib/frameleaf/landmark-albums';
 import { buildLandmarkCards } from '$lib/frameleaf/landmarks';
+import { look } from '$lib/frameleaf/look.svelte';
 import { albumFactory } from '@test-data/factories/album-factory';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import { personFactory } from '@test-data/factories/person-factory';
@@ -290,5 +292,59 @@ describe('ExplorePanel', () => {
 
     render(ExplorePanel, props({ memories: [madeForYouMemory], autoMovies: false }));
     expect(screen.getByRole('link', { name: /Studio Creations/ })).not.toHaveTextContent('1 story');
+  });
+
+  describe('Frameleaf 2.0 (FL-2499)', () => {
+    beforeEach(() => void vi.spyOn(look, 'isV2', 'get').mockReturnValue(true));
+    afterEach(() => vi.restoreAllMocks());
+    const pets = [{ id: 'rex', label: 'Rex', count: 3, href: '/pets/rex', coverAssetId: 'rex-cover' }];
+    const alex = personFactory.build({ id: 'alex', name: 'Alex', isHidden: false });
+
+    it('has people and pets in one row, and counts what two people share', () => {
+      const people = buildExplorePeople(
+        [
+          { value: 'jamie', count: 12 },
+          { value: 'alex', count: 5 },
+        ],
+        [jamie, alex],
+      );
+      render(ExplorePanel, props({ people, pets, togetherCounts: { 'jamie:alex': 4 } }));
+
+      const row = within(screen.getByRole('region', { name: 'People and Pets' }));
+      expect(row.getByRole('link', { name: /Rex/ })).toHaveAttribute('href', '/pets/rex');
+      expect(row.getByRole('link', { name: /Jamie & Alex/ })).toHaveTextContent('4 items');
+      expect(screen.queryByRole('region', { name: 'Pets' })).not.toBeInTheDocument();
+    });
+
+    it('still shows the pets when the people could not be read', () => {
+      render(ExplorePanel, props({ people: [], pets, failed: { people: true } }));
+      expect(within(screen.getByRole('region', { name: 'Pets' })).getByText('Rex')).toBeInTheDocument();
+    });
+
+    it('draws Hidden Gems and Studio Creations as photos when it has one, and as plain cards when not', () => {
+      const memories = [
+        { id: 'm1', title: 'Lake days', href: '/memory', alt: '', src: '/m.jpg', count: 3, isMadeForYou: true },
+      ];
+      const { unmount } = render(
+        ExplorePanel,
+        props({ memories, autoMovies: true, hiddenGemsTotal: 7, hiddenGemsCoverId: 'gem' }),
+      );
+      const highlights = () => within(screen.getByRole('region', { name: en.frameleaf_explore_highlights_label }));
+      const gems = highlights().getByRole('link', { name: /Hidden Gems/ });
+      expect(gems.querySelector('img')?.src).toContain('gem');
+      expect(gems).toHaveTextContent('7 items');
+      const story = highlights().getByRole('link', { name: /Studio Creations/ });
+      expect(story).toHaveAttribute('href', '/memory');
+      expect(story).toHaveTextContent('Lake days');
+      unmount();
+
+      render(ExplorePanel, props({ memories, autoMovies: false, hiddenGemsTotal: 7 }));
+      expect(
+        highlights()
+          .getByRole('link', { name: /Hidden gems/ })
+          .querySelector('img'),
+      ).toBeNull();
+      expect(highlights().getByRole('link', { name: /Studio Creations/ })).toHaveAttribute('href', '/memories');
+    });
   });
 });

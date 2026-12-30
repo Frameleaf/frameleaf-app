@@ -274,9 +274,12 @@ describe('settings in Frameleaf 2.0', () => {
    * Add a line only after checking that no setting is lost; a branch that is gone must leave the list too.
    */
   const REVIEWED: Record<string, string> = {
-    'BackgroundWorkEveryday.svelte | list && !simple': 'the list has a heading of its own in 2.0',
+    'BackgroundWorkEveryday.svelte | !simple':
+      'inside the 2.0 choices: how much runs at once and each task, which are in Advanced; the classic look has rows of its own',
     'BackgroundWorkList.svelte | !everyday': 'Advanced draws the same tasks closer together',
     'BackgroundWorkList.svelte | everyday || row.tasks.length === 0': 'Advanced lists the tasks of a feature instead',
+    'ComputersSection.svelte | !look.isAdvanced':
+      'Each computer stands before the finer choices; Advanced draws it after who does what (WhereWorkRuns `first`)',
     'ComputersSection.svelte | look.isV2': "2.0 follows the app's view; the page's own switch is the classic one",
     "ComputersSection.svelte | view === 'advanced' && !look.isAdvanced": 'the way back from ?view=advanced',
     "ComputersSection.svelte | view === 'everyday' || look.isAdvanced": 'Advanced draws the everyday part as well',
@@ -289,6 +292,10 @@ describe('settings in Frameleaf 2.0', () => {
     'JobsManager.svelte | look.isV2 && !selectedName': 'the 2.0 page draws the same tasks',
     "JobsManager.svelte | view === 'advanced'": 'Everyday opens it from search, with ?view=advanced',
     "JobsManager.svelte | view === 'everyday'": 'a summary of the tasks Advanced lists one by one',
+    "LibraryAnalytics.svelte | !look.isV2 || notice === 'unknown' || notice === 'stale'":
+      '2.0 leaves out the word "Live" alone; when the library was read stands beside it in both looks',
+    'LibraryAnalytics.svelte | look.isV2 && countedLastNight(report)':
+      'one sentence more, before the same date and time',
     "LockedEncryptionPage.svelte | view === 'advanced'": "a step of that page, not the app's view",
     'Overview.svelte | !pages': 'Everyday draws the same checks and figures in the closed group below its pages',
     'PageHeading.svelte | !look.isV2': 'the way back stands below the title',
@@ -418,6 +425,7 @@ describe('settings in Frameleaf 2.0', () => {
       'ComputersSection.svelte',
       'FeatureSettings.svelte',
       'JobsManager.svelte',
+      'LibraryAnalytics.svelte',
       'Overview.svelte',
       'PageHeading.svelte',
       'PreferencesLanding.svelte',

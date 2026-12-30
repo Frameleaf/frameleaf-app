@@ -32,7 +32,7 @@
     mdiRefresh,
     mdiStopCircleOutline,
   } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t, type Translations } from 'svelte-i18n';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import MemoryHighlightDialog, {
     defaultHighlightChoice,
@@ -49,12 +49,15 @@
     memoryId,
     memoryTitle,
     pollMs = 2000,
+    inMenu = false,
     onStatus,
   }: {
     memoryId: string;
     memoryTitle: string;
     /** How often a render in progress is asked for its state. */
     pollMs?: number;
+    /** The player's "…" menu lists `actions()`, so only a render in progress and what went wrong show here. */
+    inMenu?: boolean;
     /** A short message for the player's live region. */
     onStatus?: (message: string) => void;
   } = $props();
@@ -240,6 +243,29 @@
       busy = false;
     }
   };
+
+  /** What can be done now. While it renders that is only to stop it, which shows beside the progress. */
+  export const actions = (): { key: Translations; icon: string; onSelect?: () => void; href?: string }[] => {
+    if (active) {
+      return [];
+    }
+    if (run?.status === MemoryExportStatus.Ready && run.isDownloadable) {
+      return [
+        { key: 'frameleaf_memories_highlight_download', icon: mdiDownload, onSelect: () => void download() },
+        savedAssetId
+          ? {
+              key: 'frameleaf_memories_highlight_open_saved',
+              icon: mdiMovieOpenCheckOutline,
+              href: Route.viewAsset({ id: savedAssetId }),
+            }
+          : { key: 'frameleaf_memories_highlight_save', icon: mdiImagePlusOutline, onSelect: () => void save() },
+        { key: 'frameleaf_memories_highlight', icon: mdiMovieOpenPlayOutline, onSelect: () => void openDialog() },
+      ];
+    }
+    return ended
+      ? [{ key: 'frameleaf_memories_highlight_retry', icon: mdiRefresh, onSelect: retry }]
+      : [{ key: 'frameleaf_memories_highlight', icon: mdiMovieOpenPlayOutline, onSelect: () => void openDialog() }];
+  };
 </script>
 
 {#if active}
@@ -259,30 +285,12 @@
   <IconButton label={$t('frameleaf_memories_highlight_cancel')} onclick={() => void cancel()}>
     <Icon icon={mdiStopCircleOutline} size="20" />
   </IconButton>
-{:else if run?.status === MemoryExportStatus.Ready && run.isDownloadable}
-  <IconButton label={$t('frameleaf_memories_highlight_download')} onclick={() => void download()}>
-    <Icon icon={mdiDownload} size="20" />
-  </IconButton>
-  {#if savedAssetId}
-    <IconButton label={$t('frameleaf_memories_highlight_open_saved')} href={Route.viewAsset({ id: savedAssetId })}>
-      <Icon icon={mdiMovieOpenCheckOutline} size="20" />
+{:else if !inMenu}
+  {#each actions() as action (action.key)}
+    <IconButton label={$t(action.key)} href={action.href} onclick={action.onSelect}>
+      <Icon icon={action.icon} size="20" />
     </IconButton>
-  {:else}
-    <IconButton label={$t('frameleaf_memories_highlight_save')} onclick={() => void save()}>
-      <Icon icon={mdiImagePlusOutline} size="20" />
-    </IconButton>
-  {/if}
-  <IconButton label={$t('frameleaf_memories_highlight')} onclick={() => void openDialog()}>
-    <Icon icon={mdiMovieOpenPlayOutline} size="20" />
-  </IconButton>
-{:else if ended}
-  <IconButton label={$t('frameleaf_memories_highlight_retry')} onclick={retry}>
-    <Icon icon={mdiRefresh} size="20" />
-  </IconButton>
-{:else}
-  <IconButton label={$t('frameleaf_memories_highlight')} onclick={() => void openDialog()}>
-    <Icon icon={mdiMovieOpenPlayOutline} size="20" />
-  </IconButton>
+  {/each}
 {/if}
 
 {#if run?.status === MemoryExportStatus.Failed}

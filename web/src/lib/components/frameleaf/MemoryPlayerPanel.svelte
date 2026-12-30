@@ -49,6 +49,9 @@
   import { shortcuts } from '$lib/actions/shortcut';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import ShareSheet from '$lib/components/frameleaf/ShareSheet.svelte';
+  import Menu from '$lib/components/frameleaf/Menu.svelte';
+  import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import Status from '$lib/components/frameleaf/Status.svelte';
   import {
     MEMORY_TITLE_MS,
@@ -149,6 +152,7 @@
   import { DateTime } from 'luxon';
   import { tick, untrack } from 'svelte';
   import { on } from 'svelte/events';
+  import { type Translations } from 'svelte-i18n';
   import { t } from '$lib/frameleaf/american';
   import type { Attachment } from 'svelte/attachments';
   import { Tween } from 'svelte/motion';
@@ -322,7 +326,8 @@
   let soundtrack = $state(false);
   /** FL-2489: the 2.0 Everyday player keeps the styles and the music behind one button. */
   const quiet = $derived(look.isV2 && !look.isAdvanced);
-  let styling = $state(false);
+  let stylingChosen = $state<boolean>();
+  const styling = $derived(look.isV2 ? (stylingChosen ?? !quiet) : true);
   const videoMuted = $derived(!soundtrack);
   $effect(() => {
     if (videoPlayer) {
@@ -909,6 +914,34 @@
     handlePromiseError(handleAction('makeMovie', 'pause'));
   };
 
+  const removeItem = () =>
+    void memoryManager.removeCurrentAsset().catch((error) => handleError(error, $t('errors.something_went_wrong')));
+
+  // 2.0's "…" menu acts on the item being shown, so the memory holds while it is open.
+  let menuOpen = $state(false);
+  let highlight = $state<MemoryHighlightControl>();
+  let heldByMenu = false;
+  $effect(() => {
+    const isOpen = menuOpen;
+    untrack(() => {
+      if (isOpen) {
+        heldByMenu = !paused;
+        handlePromiseError(handleAction('menuOpen', 'pause'));
+      } else if (heldByMenu) {
+        heldByMenu = false;
+        if (!assetViewerManager.isViewing) {
+          handlePromiseError(handleAction('menuClose', 'play'));
+        }
+      }
+    });
+  });
+
+  /** For a choice that leaves the memory: it stays paused when the menu closes. */
+  const leaveBy = (action: () => unknown) => () => {
+    heldByMenu = false;
+    void action();
+  };
+
   const togglePlay = () => handlePromiseError(handleAction('togglePlay', paused ? 'play' : 'pause'));
 
   /**
@@ -1005,6 +1038,7 @@
     if (
       event.repeat ||
       assetViewerManager.isViewing ||
+      menuOpen ||
       event.defaultPrevented ||
       event.metaKey ||
       event.ctrlKey ||
@@ -1164,7 +1198,7 @@
 
 <svelte:document
   onkeydown={onKeydown}
-  use:shortcuts={assetViewerManager.isViewing
+  use:shortcuts={assetViewerManager.isViewing || menuOpen
     ? []
     : [
         { shortcut: { key: 'ArrowRight' }, onShortcut: () => (isForwardKey('ArrowRight') ? goNext() : goPrevious()) },
@@ -1183,6 +1217,60 @@
   >
     <Icon icon={soundtrack ? mdiMusicNote : mdiMusicNoteOutline} size="20" />
   </IconButton>
+{/snippet}
+
+{#snippet heart()}
+  <!-- FL-83 (MPY-3): the heart favorites the item being shown; the memory's own saved flag is
+       set from the index card and the gallery. -->
+  <IconButton
+    label={current?.asset.isFavorite
+      ? $t('frameleaf_memories_unfavorite_item')
+      : $t('frameleaf_memories_favorite_item')}
+    pressed={current?.asset.isFavorite}
+    onclick={() =>
+      void memoryManager
+        .toggleCurrentAssetFavorite()
+        .catch((error) => handleError(error, $t('errors.something_went_wrong')))}
+  >
+    <Icon icon={current?.asset.isFavorite ? mdiHeart : mdiHeartOutline} size="20" />
+  </IconButton>
+{/snippet}
+
+{#snippet share()}
+  {#if shareable.length > 0}
+    <IconButton label={$t('frameleaf_memories_share')} onclick={openShare}>
+      <Icon icon={mdiShareVariantOutline} size="20" />
+    </IconButton>
+  {/if}
+{/snippet}
+
+{#snippet exportProgressPill()}
+  <span
+    class="fmp-export"
+    role="status"
+    aria-live="polite"
+    aria-label={$t('frameleaf_memories_export_progress', {
+      values: { done: exportRun?.processedAssets ?? 0, total: exportRun?.assetCount ?? 0 },
+    })}
+  >
+    <span class="fmp-export-bar" aria-hidden="true">
+      <span class="fmp-export-fill" style:width={`${exportPercent}%`}></span>
+    </span>
+    <span class="fmp-export-text">
+      {exportRun?.status === MemoryExportStatus.Cancelling
+        ? $t('frameleaf_memories_export_cancelling')
+        : $t('frameleaf_memories_export_progress', {
+            values: { done: exportRun?.processedAssets ?? 0, total: exportRun?.assetCount ?? 0 },
+          })}
+    </span>
+  </span>
+  <IconButton label={$t('frameleaf_memories_export_cancel')} onclick={() => void cancelExport()}>
+    <Icon icon={mdiStopCircleOutline} size="20" />
+  </IconButton>
+{/snippet}
+
+{#snippet menuRow(key: Translations, icon: string, onSelect: () => void)}
+  <MenuItem {onSelect}><Icon {icon} size="18" aria-hidden="true" />{$menuName(key)}</MenuItem>
 {/snippet}
 
 <!-- MemoryPlayer.jsx, discovery.css (.memory-player): a full-window dark player in both themes. The
@@ -1236,17 +1324,7 @@
       </div>
 
       <div class="fmp-tools">
-        {#if quiet}
-          <IconButton
-            label={$t('frameleaf_memories_style_music')}
-            pressed={styling}
-            onclick={() => (styling = !styling)}
-          >
-            <Icon icon={mdiPaletteOutline} size="20" />
-          </IconButton>
-        {:else}
-          {@render music()}
-        {/if}
+        {#if !quiet}{@render music()}{/if}
         <IconButton
           label={galleryOpen ? $t('frameleaf_memories_close_gallery') : $t('frameleaf_memories_show_all')}
           pressed={galleryOpen}
@@ -1520,7 +1598,7 @@
     </div>
 
     <!-- Studio style template switcher: live visual look, pacing & 1-click Remix / Make movie -->
-    {#if !quiet || styling}
+    {#if styling}
       <div class="fmp-template-bar" role="toolbar" aria-label={$t('frameleaf_movie_style_template')}>
         <!-- Before the styles: a phone has no room for the actions after them. -->
         {#if quiet}{@render music()}{/if}
@@ -1541,15 +1619,17 @@
             </button>
           {/each}
         </div>
-        <div class="fmp-template-actions">
+        <div class="fmp-template-actions" class:is-classic={!look.isV2}>
           <button type="button" class="fmp-tpl-action" onclick={remixTemplate}>
             <Icon icon={mdiShuffleVariant} size="15" aria-hidden="true" />
             {$t('frameleaf_memories_remix_cut')}
           </button>
-          <button type="button" class="fmp-tpl-action is-primary" onclick={makeMovie}>
-            <Icon icon={mdiMovieEditOutline} size="15" aria-hidden="true" />
-            {$t('frameleaf_movie_edit')}
-          </button>
+          {#if !look.isV2}
+            <button type="button" class="fmp-tpl-action is-primary" onclick={makeMovie}>
+              <Icon icon={mdiMovieEditOutline} size="15" aria-hidden="true" />
+              {$t('frameleaf_movie_edit')}
+            </button>
+          {/if}
         </div>
       </div>
     {/if}
@@ -1605,99 +1685,105 @@
       </div>
 
       <div class="fmp-actions">
-        <!-- FL-83 (MPY-3): the heart favorites the item being shown; the memory's own saved flag is
-             set from the index card and the gallery. -->
-        <IconButton
-          label={current.asset.isFavorite
-            ? $t('frameleaf_memories_unfavorite_item')
-            : $t('frameleaf_memories_favorite_item')}
-          pressed={current.asset.isFavorite}
-          onclick={() =>
-            void memoryManager
-              .toggleCurrentAssetFavorite()
-              .catch((error) => handleError(error, $t('errors.something_went_wrong')))}
-        >
-          <Icon icon={current.asset.isFavorite ? mdiHeart : mdiHeartOutline} size="20" />
-        </IconButton>
-        <!-- Removal is undoable from its toast (FL-83 MPY-1); removing the whole memory belongs to the
-             index (MPY-2). -->
-        <IconButton
-          label={$t('frameleaf_memories_remove_item')}
-          onclick={() =>
-            void memoryManager
-              .removeCurrentAsset()
-              .catch((error) => handleError(error, $t('errors.something_went_wrong')))}
-        >
-          <Icon icon={mdiPlaylistRemove} size="20" />
-        </IconButton>
-        {#if shareable.length > 0}
-          <IconButton label={$t('frameleaf_memories_share')} onclick={openShare}>
-            <Icon icon={mdiShareVariantOutline} size="20" />
-          </IconButton>
-        {/if}
-        {#await currentMemoryAssetFull then asset}
-          {#if asset}
-            <IconButton
-              label={$t('view_in_timeline')}
-              href={Route.photos({ at: asset.stack?.primaryAssetId ?? asset.id })}
-            >
-              <Icon icon={mdiTimelineClockOutline} size="20" />
-            </IconButton>
-          {/if}
-        {/await}
-        <IconButton label={$t('frameleaf_memories_open_item')} onclick={() => void openItem()}>
-          <Icon icon={mdiOpenInApp} size="20" />
-        </IconButton>
-        <span class="fmp-more">
-          <IconButton label={$t('more')} pressed={moreOpen} onclick={() => (moreOpen = !moreOpen)}>
-            <Icon icon={mdiDotsHorizontal} size="20" />
-          </IconButton>
-        </span>
-        <div class="fmp-extra" class:open={moreOpen || exportActive}>
-          {#if exportActive}
-            <span
-              class="fmp-export"
-              role="status"
-              aria-live="polite"
-              aria-label={$t('frameleaf_memories_export_progress', {
-                values: { done: exportRun?.processedAssets ?? 0, total: exportRun?.assetCount ?? 0 },
-              })}
-            >
-              <span class="fmp-export-bar" aria-hidden="true">
-                <span class="fmp-export-fill" style:width={`${exportPercent}%`}></span>
-              </span>
-              <span class="fmp-export-text">
-                {exportRun?.status === MemoryExportStatus.Cancelling
-                  ? $t('frameleaf_memories_export_cancelling')
-                  : $t('frameleaf_memories_export_progress', {
-                      values: { done: exportRun?.processedAssets ?? 0, total: exportRun?.assetCount ?? 0 },
-                    })}
-              </span>
-            </span>
-            <IconButton label={$t('frameleaf_memories_export_cancel')} onclick={() => void cancelExport()}>
-              <Icon icon={mdiStopCircleOutline} size="20" />
-            </IconButton>
-          {:else if exportRun?.isDownloadable}
-            <IconButton label={$t('frameleaf_memories_export_download')} onclick={() => void saveExport()}>
-              <Icon icon={mdiDownload} size="20" />
-            </IconButton>
-          {:else}
-            <IconButton label={$t('frameleaf_memories_export')} onclick={() => void startExport()}>
-              <Icon icon={mdiExportVariant} size="20" />
-            </IconButton>
-          {/if}
-          <!-- FL-194: a highlight video rendered directly from the memory, beside the Studio handoff.
-             The stable id, so a new slide does not restart the control's export lookup. -->
+        {#if look.isV2}
+          <!-- 2.0: these four and the movie; everything else is in "…", on a phone too. -->
+          {#if exportActive}{@render exportProgressPill()}{/if}
           <MemoryHighlightControl
+            bind:this={highlight}
+            inMenu
             memoryId={currentMemoryId ?? current.memory.id}
             memoryTitle={titleCard?.title ?? ''}
             onStatus={(message) => (status = message)}
           />
-        </div>
-        <button type="button" class="fmp-studio" onclick={makeMovie}>
-          <Icon icon={mdiMovieEditOutline} size="18" aria-hidden="true" />
-          <span class="fmp-studio-label">{$t('frameleaf_movie_make')}</span>
-        </button>
+          {@render heart()}
+          <IconButton
+            label={$t('frameleaf_memories_style_music')}
+            pressed={styling}
+            onclick={() => (stylingChosen = !styling)}
+          >
+            <Icon icon={mdiPaletteOutline} size="20" />
+          </IconButton>
+          {@render share()}
+          <div class="fmp-menu">
+            <Menu label={$t('more')} align="end" bind:open={menuOpen}>
+              {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden="true" />{/snippet}
+              {@render menuRow('frameleaf_memories_open_item', mdiOpenInApp, leaveBy(openItem))}
+              {#await currentMemoryAssetFull then asset}
+                {#if asset}
+                  {@render menuRow(
+                    'view_in_timeline',
+                    mdiTimelineClockOutline,
+                    leaveBy(() => goto(Route.photos({ at: asset.stack?.primaryAssetId ?? asset.id }))),
+                  )}
+                {/if}
+              {/await}
+              {@render menuRow('frameleaf_memories_remove_item', mdiPlaylistRemove, removeItem)}
+              <hr />
+              {#each highlight?.actions() ?? [] as { key, icon, onSelect, href } (key)}
+                {@render menuRow(key, icon, onSelect ?? leaveBy(() => goto(href!)))}
+              {/each}
+              {#if exportRun?.isDownloadable && !exportActive}
+                {@render menuRow('frameleaf_memories_export_download', mdiDownload, () => void saveExport())}
+              {:else if !exportActive}
+                {@render menuRow('frameleaf_memories_export', mdiExportVariant, () => void startExport())}
+              {/if}
+            </Menu>
+          </div>
+          <button type="button" class="fmp-studio" onclick={makeMovie}>
+            <Icon icon={mdiMovieEditOutline} size="18" aria-hidden="true" />
+            <span class="fmp-studio-label">{$t('frameleaf_movie_edit')}</span>
+          </button>
+        {:else}
+          {@render heart()}
+          <!-- Removal is undoable from its toast (FL-83 MPY-1); removing the whole memory belongs to the
+               index (MPY-2). -->
+          <IconButton label={$t('frameleaf_memories_remove_item')} onclick={removeItem}>
+            <Icon icon={mdiPlaylistRemove} size="20" />
+          </IconButton>
+          {@render share()}
+          {#await currentMemoryAssetFull then asset}
+            {#if asset}
+              <IconButton
+                label={$t('view_in_timeline')}
+                href={Route.photos({ at: asset.stack?.primaryAssetId ?? asset.id })}
+              >
+                <Icon icon={mdiTimelineClockOutline} size="20" />
+              </IconButton>
+            {/if}
+          {/await}
+          <IconButton label={$t('frameleaf_memories_open_item')} onclick={() => void openItem()}>
+            <Icon icon={mdiOpenInApp} size="20" />
+          </IconButton>
+          <span class="fmp-more">
+            <IconButton label={$t('more')} pressed={moreOpen} onclick={() => (moreOpen = !moreOpen)}>
+              <Icon icon={mdiDotsHorizontal} size="20" />
+            </IconButton>
+          </span>
+          <div class="fmp-extra" class:open={moreOpen || exportActive}>
+            {#if exportActive}
+              {@render exportProgressPill()}
+            {:else if exportRun?.isDownloadable}
+              <IconButton label={$t('frameleaf_memories_export_download')} onclick={() => void saveExport()}>
+                <Icon icon={mdiDownload} size="20" />
+              </IconButton>
+            {:else}
+              <IconButton label={$t('frameleaf_memories_export')} onclick={() => void startExport()}>
+                <Icon icon={mdiExportVariant} size="20" />
+              </IconButton>
+            {/if}
+            <!-- FL-194: a highlight video rendered directly from the memory, beside the Studio handoff.
+               The stable id, so a new slide does not restart the control's export lookup. -->
+            <MemoryHighlightControl
+              memoryId={currentMemoryId ?? current.memory.id}
+              memoryTitle={titleCard?.title ?? ''}
+              onStatus={(message) => (status = message)}
+            />
+          </div>
+          <button type="button" class="fmp-studio" onclick={makeMovie}>
+            <Icon icon={mdiMovieEditOutline} size="18" aria-hidden="true" />
+            <span class="fmp-studio-label">{$t('frameleaf_movie_make')}</span>
+          </button>
+        {/if}
       </div>
       {#if exportRun?.status === MemoryExportStatus.Failed}
         <p class="fmp-export-error" role="alert">
@@ -1880,6 +1966,22 @@
   }
   .fmp-media :global(img) {
     border-radius: 0;
+  }
+  /* 2.0: the "…" menu's button is one of the quiet tools beside it. */
+  .fmp-menu :global(.menu-root > .fl-control) {
+    min-width: var(--fl-control-height);
+    padding: var(--fl-space-1h);
+    background: transparent;
+    border-color: transparent;
+    border-radius: var(--fl-radius-control);
+  }
+  .fmp-menu :global(.menu-root > .fl-control:hover) {
+    background: rgb(255 255 255 / 6%);
+  }
+  .fmp-menu hr {
+    margin: var(--fl-space-1) var(--fl-space-2);
+    border: 0;
+    border-top: 1px solid var(--fl-border);
   }
   /* .mp-controls */
   .fmp-controls {
@@ -2436,7 +2538,7 @@
     .fmp-template-bar {
       padding: 0.375rem 0.75rem;
     }
-    .fmp-template-actions {
+    .fmp-template-actions.is-classic {
       display: none;
     }
   }

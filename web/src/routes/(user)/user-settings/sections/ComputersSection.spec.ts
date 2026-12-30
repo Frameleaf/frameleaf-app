@@ -257,7 +257,7 @@ describe('Computers (FL-364)', () => {
     render(ComputersSection, { data: data([entry({})]) });
     expect(screen.queryByRole('group', { name: en.frameleaf_computers_view_label })).toBeNull();
     expect(screen.getByRole('button', { name: new RegExp(en.frameleaf_computers_add) })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Each computer' })).toBeInTheDocument();
+    // Each computer is drawn by the part mocked here: ComputersSection.look2.spec.ts.
     await look.set({ design: LookDesign.Classic, view: LookView.Everyday });
   });
 

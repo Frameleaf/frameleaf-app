@@ -79,9 +79,10 @@ html[data-fl-boards-rail] .fl2-bd-tree .fl-branch.fl-branch {
     padding: var(--fl-space-3h) var(--fl2-bd-edge) var(--fl-space-3);
   }
   .fl-items-heading h1 {
-    font-size: 27px;
-    font-weight: 650;
-    letter-spacing: -0.02em;
+    font-size: clamp(40px, 4.2vw, 56px);
+    font-weight: 700;
+    line-height: 1.04;
+    letter-spacing: -0.04em;
   }
   .fl-items-description {
     font-size: var(--fl-font-callout);
@@ -494,9 +495,21 @@ html[data-fl-boards-rail] .fl2-bd-tree .fl-branch.fl-branch {
   background: var(--fl-raised);
 }
 
+@media (min-width: 701px) {
+  :root[data-view='advanced'] .fl-items-view.fl2-boards .fl-items-heading h1 {
+    font-size: 34px;
+    letter-spacing: -0.03em;
+  }
+}
+
 /* ---- Creators, in the shapes and sizes of the rest of 2.0 ---- */
 [data-look='2'] .fl-creators {
-  .cr-head h1,
+  .cr-head h1 {
+    font-size: clamp(40px, 4.2vw, 56px);
+    font-weight: 700;
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+  }
   .cr-channel h1 {
     font-size: 34px;
     font-weight: 650;
@@ -529,10 +542,13 @@ html[data-fl-boards-rail] .fl2-bd-tree .fl-branch.fl-branch {
   }
 }
 
-@media (max-width: 700px) {
-  [data-look='2'] .fl-creators :is(.cr-head, .cr-channel) h1 {
-    font-size: 28px;
+@media (min-width: 701px) {
+  :root[data-look='2'][data-view='advanced'] .fl-creators .cr-head h1 {
+    font-size: 34px;
+    letter-spacing: -0.03em;
   }
+}
+@media (max-width: 700px) {
   .fl-items-view.fl2-boards .fl-items-heading {
     flex-wrap: wrap;
   }
