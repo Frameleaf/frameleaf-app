@@ -319,10 +319,7 @@
 
 <style>
   .report {
-    background: var(--fl-panel);
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-card);
-    padding: var(--fl-space-6);
+    padding: var(--fl-space-2) 0;
     min-width: 0;
     max-width: 1120px;
   }
@@ -333,7 +330,9 @@
     justify-content: space-between;
     gap: var(--fl-space-4);
     flex-wrap: wrap;
+    padding-bottom: var(--fl-space-4);
     margin-bottom: var(--fl-space-4);
+    border-bottom: 1px solid var(--fl-border);
   }
 
   h2 {
@@ -475,7 +474,7 @@
 
   @media (max-width: 620px) {
     .report {
-      padding: var(--fl-space-4);
+      padding: var(--fl-space-1) 0;
     }
   }
 </style>
