@@ -21,6 +21,7 @@ import {
   UserAdminDeleteDto,
   UserAdminHistoryResponseDto,
   UserAdminHistorySearchDto,
+  UserAdminPasswordLinkResponseDto,
   UserAdminPinCodeStateResponseDto,
   UserAdminResponseDto,
   UserAdminSearchDto,
@@ -234,7 +235,15 @@ export class UserAdminService extends BaseService {
   }
 
   async create(auth: AuthDto, dto: UserAdminCreateDto): Promise<UserAdminResponseDto> {
-    const { notify, passwordLink, guardianIds, accountKind = AccountKind.Standard, accessEndsAt, ...userFields } = dto;
+    const {
+      notify,
+      passwordLink,
+      returnPasswordLink,
+      guardianIds,
+      accountKind = AccountKind.Standard,
+      accessEndsAt,
+      ...userFields
+    } = dto;
 
     const validatedGuardians =
       accountKind === AccountKind.Child ? await this.validateAdultGuardians(guardianIds ?? []) : guardianIds;
@@ -244,7 +253,7 @@ export class UserAdminService extends BaseService {
 
     const config = await this.getConfig({ withCache: false });
 
-    if (passwordLink && !userFields.email) {
+    if ((passwordLink || returnPasswordLink) && !userFields.email) {
       throw new BadRequestException(MISSING_EMAIL_LINK_ERROR);
     }
     if (!userFields.email && (userFields.password ?? '').length < MIN_PASSWORD_LENGTH) {
@@ -253,7 +262,11 @@ export class UserAdminService extends BaseService {
       );
     }
 
-    const linkOrigin = passwordLink ? await this.resolvePasswordLinkOrigin() : undefined;
+    const linkOrigin = returnPasswordLink
+      ? ((await this.getPublicUrl(config.server)) ?? '')
+      : passwordLink
+        ? await this.resolvePasswordLinkOrigin()
+        : undefined;
     if (linkOrigin !== undefined) {
       userFields.password = '';
       userFields.shouldChangePassword = false;
@@ -280,7 +293,11 @@ export class UserAdminService extends BaseService {
     }
 
     const auditEntries = [buildAuditEntry(auth, created, AdminAuditAction.AccountCreated)];
-    if (linkOrigin === undefined) {
+    let issuedLink: { link: string; expiresAt: Date } | undefined;
+    if (returnPasswordLink) {
+      issuedLink = await this.issuePasswordLink(created, linkOrigin ?? '');
+      auditEntries.push(buildAuditEntry(auth, created, AdminAuditAction.PasswordReset, 'link'));
+    } else if (linkOrigin === undefined) {
       await this.eventRepository.emit('UserSignup', { notify: Boolean(notify), id: created.id });
     } else {
       await this.dispatchPasswordLinkEmail(auth, created, linkOrigin, true);
@@ -288,7 +305,14 @@ export class UserAdminService extends BaseService {
     }
 
     await this.recordAdminEvents(auditEntries);
-    return this.serializeAdminUser(created);
+    const response = await this.serializeAdminUser(created);
+    return issuedLink
+      ? {
+          ...response,
+          passwordLink: issuedLink.link,
+          passwordLinkExpiresAt: issuedLink.expiresAt.toISOString(),
+        }
+      : response;
   }
 
   async sendPasswordLink(auth: AuthDto, id: string): Promise<void> {
@@ -300,6 +324,22 @@ export class UserAdminService extends BaseService {
     const linkOrigin = await this.resolvePasswordLinkOrigin();
     await this.dispatchPasswordLinkEmail(auth, target, linkOrigin, false);
     await this.recordAdminEvents([buildAuditEntry(auth, target, AdminAuditAction.PasswordReset, 'link')]);
+  }
+
+  async createSetupLink(auth: AuthDto, id: string): Promise<UserAdminPasswordLinkResponseDto> {
+    const target = await this.loadUserOrFail(id, {});
+    if (!target.email) {
+      throw new BadRequestException(MISSING_EMAIL_LINK_ERROR);
+    }
+
+    const { server } = await this.getConfig({ withCache: false });
+    const baseUrl = (await this.getPublicUrl(server)) ?? '';
+    const issued = await this.issuePasswordLink(target, baseUrl);
+    await this.recordAdminEvents([buildAuditEntry(auth, target, AdminAuditAction.PasswordReset, 'link')]);
+    return {
+      link: issued.link,
+      expiresAt: issued.expiresAt.toISOString(),
+    };
   }
 
   async get(auth: AuthDto, id: string): Promise<UserAdminResponseDto> {
@@ -605,12 +645,10 @@ export class UserAdminService extends BaseService {
     return publicUrl;
   }
 
-  private async dispatchPasswordLinkEmail(
-    auth: AuthDto,
-    recipient: Pick<UserAdmin, 'id' | 'name' | 'email' | 'metadata'>,
+  private async issuePasswordLink(
+    recipient: Pick<UserAdmin, 'id' | 'email'>,
     baseUrl: string,
-    isNewAccount: boolean,
-  ): Promise<void> {
+  ): Promise<{ link: string; expiresAt: Date }> {
     const rawToken = this.cryptoRepository.randomBytes(32).toString('base64url');
     const tokenHash = this.cryptoRepository.hashSha256(rawToken);
     const expiresAt = new Date(Date.now() + PASSWORD_LINK_TTL_MS);
@@ -619,6 +657,21 @@ export class UserAdminService extends BaseService {
     if (!saved) {
       throw new ConflictException('This account changed; send a new password link');
     }
+
+    const normalizedBase = baseUrl.replace(/\/+$/u, '');
+    return {
+      link: `${normalizedBase}/auth/choose-password#${rawToken}`,
+      expiresAt,
+    };
+  }
+
+  private async dispatchPasswordLinkEmail(
+    auth: AuthDto,
+    recipient: Pick<UserAdmin, 'id' | 'name' | 'email' | 'metadata'>,
+    baseUrl: string,
+    isNewAccount: boolean,
+  ): Promise<void> {
+    const { link } = await this.issuePasswordLink(recipient, baseUrl);
 
     const { templates } = await this.getConfig({ withCache: true });
     const locale = localeOf(recipient.metadata);
@@ -629,7 +682,7 @@ export class UserAdminService extends BaseService {
         baseUrl,
         displayName: recipient.name,
         username: recipient.email,
-        link: `${baseUrl}/auth/choose-password#${rawToken}`,
+        link,
         senderName: auth.user.name,
         isNew: isNewAccount,
         showBranding: templates.email.showBranding,

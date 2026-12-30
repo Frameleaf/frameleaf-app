@@ -5894,6 +5894,10 @@ export type UserAdminResponseDto = {
   name: string;
   /** OAuth ID */
   oauthId: string;
+  /** FL-2382: Single-use link to choose a password, returned only when created with returnPasswordLink; only its hash is stored */
+  passwordLink?: string;
+  /** FL-2382: When the returned single-use password link expires */
+  passwordLinkExpiresAt?: string;
   /** Profile change date */
   profileChangedAt: string;
   /** Profile image path */
@@ -5948,6 +5952,8 @@ export type UserAdminCreateDto = {
   pinCode?: string | null;
   /** Storage quota in bytes */
   quotaSizeInBytes?: number | null;
+  /** FL-2382: Create a single-use link (valid 7 days) for the person to choose their own password and return it in the response instead of emailing it. Works on a home address without email set up. */
+  returnPasswordLink?: boolean;
   /** Require password change on next login */
   shouldChangePassword?: boolean;
   /** Storage label */
@@ -6889,6 +6895,13 @@ export type SessionResponseDto = {
   isPendingSyncReset: boolean;
   /** Last update date */
   updatedAt: string;
+};
+
+export type UserAdminPasswordLinkResponseDto = {
+  /** When this setup link expires */
+  expiresAt: string;
+  /** Single-use link (valid 7 days) to choose a password: full URL when a public address is configured, otherwise a relative path for the home address */
+  link: string;
 };
 
 export type AssetStatsResponseDto = {
@@ -19486,6 +19499,10 @@ export type FrameleafLinkResponseDto = {
   name: string;
   /** OAuth ID */
   oauthId: string;
+  /** FL-2382: Single-use link to choose a password, returned only when created with returnPasswordLink; only its hash is stored */
+  passwordLink?: string;
+  /** FL-2382: When the returned single-use password link expires */
+  passwordLinkExpiresAt?: string;
   /** Profile change date */
   profileChangedAt: string;
   /** Profile image path */
@@ -29530,6 +29547,8 @@ export type FrameleafSetupChoicesDto = {
   adminName?: string;
   /** FL-2378: the Frameleaf Desktop step. Waiting for a sign-in, connected, first scan held for it, or skipped */
   desktop?: FrameleafSetupDesktop;
+  /** FL-2382: household members to invite when setup finishes */
+  household?: FrameleafSetupHouseholdPersonDto[];
   /** The search model "keep current model" named, saved with that choice (no tier) */
   keptModel?: string;
   /** Language chosen on the welcome step */
@@ -29558,6 +29577,13 @@ export type FrameleafSetupChoicesDto = {
   theme?: FrameleafSetupTheme;
   /** Check for Frameleaf updates */
   updates?: boolean;
+};
+
+export type FrameleafSetupHouseholdPersonDto = {
+  /** Person email */
+  email: string;
+  /** Person name */
+  name: string;
 };
 
 export type FrameleafSetupUpdateDto = {
@@ -30202,6 +30228,10 @@ export type UserMeResponseDto = {
   oauthId: string;
   /** True while this password sign-in can only choose the new password an administrator required. Reading the account and signing out still work; every other request is refused (403, code password_change_required) */
   passwordChangeRequired?: boolean;
+  /** FL-2382: Single-use link to choose a password, returned only when created with returnPasswordLink; only its hash is stored */
+  passwordLink?: string;
+  /** FL-2382: When the returned single-use password link expires */
+  passwordLinkExpiresAt?: string;
   /** Profile change date */
   profileChangedAt: string;
   /** Profile image path */

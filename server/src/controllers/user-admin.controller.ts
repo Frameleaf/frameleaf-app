@@ -12,6 +12,7 @@ import {
   UserAdminDeleteDto,
   UserAdminHistoryResponseDto,
   UserAdminHistorySearchDto,
+  UserAdminPasswordLinkResponseDto,
   UserAdminPinCodeStateResponseDto,
   UserAdminResponseDto,
   UserAdminSearchDto,
@@ -138,6 +139,22 @@ export class UserAdminController {
   })
   sendUserPasswordLinkAdmin(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<void> {
     return this.userAdminService.sendPasswordLink(auth, params.id);
+  }
+
+  @Post(':id/setup-link')
+  @Authenticated({ permission: Permission.AdminUserUpdate, admin: true })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Create a setup link to choose a password',
+    description:
+      'Create a single-use link (valid 7 days) for the person to choose their own password and return it to the administrator to send. Works on a home address without email set up; only the hash is stored.',
+    history: new HistoryBuilder().added('v3.2.1'),
+  })
+  createUserSetupLinkAdmin(
+    @Auth() auth: AuthDto,
+    @Param() params: UUIDParamDto,
+  ): Promise<UserAdminPasswordLinkResponseDto> {
+    return this.userAdminService.createSetupLink(auth, params.id);
   }
 
   @Get(':id/sessions')

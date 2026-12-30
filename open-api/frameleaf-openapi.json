@@ -14088,6 +14088,59 @@
         "x-frameleaf-state": "Stable"
       }
     },
+    "/admin/users/{id}/setup-link": {
+      "post": {
+        "description": "Create a single-use link (valid 7 days) for the person to choose their own password and return it to the administrator to send. Works on a home address without email set up; only the hash is stored.",
+        "operationId": "createUserSetupLinkAdmin",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAdminPasswordLinkResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Create a setup link to choose a password",
+        "tags": [
+          "Users (admin)"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "adminUser.update"
+      }
+    },
     "/admin/users/{id}/statistics": {
       "get": {
         "description": "Retrieve asset statistics for a specific user.",
@@ -136573,6 +136626,15 @@
             "description": "OAuth ID",
             "type": "string"
           },
+          "passwordLink": {
+            "description": "FL-2382: Single-use link to choose a password, returned only when created with returnPasswordLink; only its hash is stored",
+            "type": "string"
+          },
+          "passwordLinkExpiresAt": {
+            "description": "FL-2382: When the returned single-use password link expires",
+            "format": "date-time",
+            "type": "string"
+          },
           "profileChangedAt": {
             "description": "Profile change date",
             "format": "date-time",
@@ -136762,6 +136824,14 @@
             "$ref": "#/components/schemas/FrameleafSetupDesktop",
             "description": "FL-2378: the Frameleaf Desktop step. Waiting for a sign-in, connected, first scan held for it, or skipped"
           },
+          "household": {
+            "description": "FL-2382: household members to invite when setup finishes",
+            "items": {
+              "$ref": "#/components/schemas/FrameleafSetupHouseholdPersonDto"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
           "keptModel": {
             "description": "The search model \"keep current model\" named, saved with that choice (no tier)",
             "maxLength": 200,
@@ -136879,6 +136949,26 @@
           "existing"
         ],
         "type": "string"
+      },
+      "FrameleafSetupHouseholdPersonDto": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "description": "Person email",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "name": {
+            "description": "Person name",
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "name"
+        ],
+        "type": "object"
       },
       "FrameleafSetupLibraryResponseDto": {
         "properties": {
@@ -221517,6 +221607,10 @@
             "nullable": true,
             "type": "integer"
           },
+          "returnPasswordLink": {
+            "description": "FL-2382: Create a single-use link (valid 7 days) for the person to choose their own password and return it in the response instead of emailing it. Works on a home address without email set up.",
+            "type": "boolean"
+          },
           "shouldChangePassword": {
             "description": "Require password change on next login",
             "type": "boolean"
@@ -221656,6 +221750,24 @@
         ],
         "type": "object"
       },
+      "UserAdminPasswordLinkResponseDto": {
+        "properties": {
+          "expiresAt": {
+            "description": "When this setup link expires",
+            "format": "date-time",
+            "type": "string"
+          },
+          "link": {
+            "description": "Single-use link (valid 7 days) to choose a password: full URL when a public address is configured, otherwise a relative path for the home address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "link"
+        ],
+        "type": "object"
+      },
       "UserAdminPinCodeStateResponseDto": {
         "properties": {
           "passkeys": {
@@ -221773,6 +221885,15 @@
           },
           "oauthId": {
             "description": "OAuth ID",
+            "type": "string"
+          },
+          "passwordLink": {
+            "description": "FL-2382: Single-use link to choose a password, returned only when created with returnPasswordLink; only its hash is stored",
+            "type": "string"
+          },
+          "passwordLinkExpiresAt": {
+            "description": "FL-2382: When the returned single-use password link expires",
+            "format": "date-time",
             "type": "string"
           },
           "profileChangedAt": {
@@ -222867,6 +222988,15 @@
                 "state": "Added"
               }
             ]
+          },
+          "passwordLink": {
+            "description": "FL-2382: Single-use link to choose a password, returned only when created with returnPasswordLink; only its hash is stored",
+            "type": "string"
+          },
+          "passwordLinkExpiresAt": {
+            "description": "FL-2382: When the returned single-use password link expires",
+            "format": "date-time",
+            "type": "string"
           },
           "profileChangedAt": {
             "description": "Profile change date",

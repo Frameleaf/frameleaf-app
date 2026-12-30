@@ -28,6 +28,7 @@ export type SetupStepId =
   | 'welcome'
   | 'account'
   | 'frameleaf-account'
+  | 'household'
   | 'admin-sign-in'
   | 'library'
   | 'library-check'
@@ -60,6 +61,8 @@ export const setupFlows: Record<SetupFlow, readonly SetupStep[]> = {
     // and can be skipped.
     step('account', 'account', 'frameleaf_setup_admin_account_title', true),
     step('frameleaf-account', 'account', 'frameleaf_setup_frameleaf_account_title'),
+    // FL-2382: a new server starts with one person; the rest of the household is invited here.
+    step('household', 'account', 'frameleaf_setup_household_title'),
     step('library', 'library', 'frameleaf_setup_library_title', true),
     // FL-2378: Desktop comes before Processing, so the first scan can start on a GPU, not on the server.
     step('desktop', 'library', 'frameleaf_setup_desktop_title'),
@@ -389,6 +392,8 @@ export type SetupChoices = {
   restore: 'restore' | 'fresh' | null;
   adminName: string;
   adminEmail: string;
+  /** FL-2382: household members to create accounts for when setup finishes (up to 8). */
+  household: HouseholdPerson[];
   layout: string;
   model: ModelChoice;
   /** Set once the administrator picks a model on the tier step; a default never sets it. */
@@ -437,6 +442,7 @@ export const createSetup = (flow: SetupFlow = 'new'): SetupState => {
       restore: null,
       adminName: '',
       adminEmail: '',
+      household: [],
       layout: existing ? KEEP_LAYOUT : 'year-month',
       model: DEFAULT_TIER,
       modelChosen: false,
@@ -461,12 +467,38 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const EMAIL = /^[^\s@]+@[^\s@]+$/;
 export const validEmail = (value: string) => EMAIL.test(value.trim());
 
+/** FL-2382: up to eight household members can be invited during first-run setup. */
+export const MAX_INVITES = 8;
+export type HouseholdPerson = { name: string; email: string };
+
+export const cleanPeople = (list: unknown): HouseholdPerson[] =>
+  (Array.isArray(list) ? list : [])
+    .filter((entry): entry is Record<string, unknown> => isRecord(entry))
+    .slice(0, MAX_INVITES)
+    .map((entry) => ({
+      name: text(entry.name),
+      email: text(entry.email),
+    }));
+
+/** The people who get a setup link when setup finishes: rows with a name and a valid email. */
+export const householdInvites = (state: SetupState): HouseholdPerson[] =>
+  cleanPeople(state.choices.household).filter((person) => person.name.trim() && validEmail(person.email));
+
+/** Turns a relative setup link path into a full URL using the current origin (for home addresses). */
+export const resolveSetupLink = (link: string, origin?: string): string => {
+  if (/^https?:\/\//iu.test(link)) {
+    return link;
+  }
+  const base = (origin ?? (typeof location === 'undefined' ? '' : location.origin)).replace(/\/+$/u, '');
+  return base ? `${base}${link.startsWith('/') ? link : `/${link}`}` : link;
+};
+
 /**
  * What still blocks a step. Only the account (the administrator) and a writable library location
  * are required; every other step has a recommended choice.
  */
 export const validateStep = (state: SetupState, stepId: SetupStepId, context: SetupContext = {}) => {
-  const errors: Partial<Record<'name' | 'email' | 'password' | 'confirm' | 'storage', Translations>> = {};
+  const errors: Partial<Record<'name' | 'email' | 'password' | 'confirm' | 'storage' | 'household', Translations>> = {};
   const { choices } = state;
   const secrets = context.secrets ?? {};
   // FL-708: a new server always gets its local administrator here (name, email and a password of at
@@ -482,6 +514,28 @@ export const validateStep = (state: SetupState, stepId: SetupStepId, context: Se
       errors.password = 'frameleaf_setup_error_password';
     } else if (secrets.password !== secrets.confirm) {
       errors.confirm = 'frameleaf_setup_error_confirm';
+    }
+  }
+  if (stepId === 'household') {
+    const typed = cleanPeople(choices.household).filter((person) => person.name.trim() || person.email.trim());
+    const valid = householdInvites(state);
+    if (typed.length !== valid.length) {
+      errors.household = 'frameleaf_setup_household_error';
+    } else {
+      const adminEmail = choices.adminEmail.trim().toLowerCase();
+      const seen = new Set<string>();
+      for (const person of valid) {
+        const normalized = person.email.trim().toLowerCase();
+        if (adminEmail && normalized === adminEmail) {
+          errors.household = 'frameleaf_setup_household_error_admin_email';
+          break;
+        }
+        if (seen.has(normalized)) {
+          errors.household = 'frameleaf_setup_household_error_duplicate';
+          break;
+        }
+        seen.add(normalized);
+      }
     }
   }
   if (stepId === 'library' && context.storageWritable === false) {
@@ -640,7 +694,8 @@ export const scanDuration = (hours: number): { key: Translations; values: { coun
 
 /** The server's password-free progress payload for this state. */
 export const toProgress = (state: SetupState): FrameleafSetupProgressDto => {
-  const { restore, model, keptModel, ...choices } = state.choices;
+  const { restore, model, keptModel, household, ...choices } = state.choices;
+  const cleanedHousehold = cleanPeople(household);
   return {
     version: 1,
     step: flowSteps(state.flow)[state.step].id,
@@ -648,6 +703,7 @@ export const toProgress = (state: SetupState): FrameleafSetupProgressDto => {
     // "keep current model" is saved as a choice with no tier
     choices: {
       ...choices,
+      ...(cleanedHousehold.length > 0 && { household: cleanedHousehold }),
       ...(model === KEEP_MODEL ? keptModel && { keptModel } : { model }),
       ...(restore && { restore }),
     } as FrameleafSetupProgressDto['choices'],
@@ -698,6 +754,7 @@ export const parseSetup = (raw: unknown, flow: SetupFlow, context: SetupContext 
       restore: choices.restore === 'restore' || choices.restore === 'fresh' ? choices.restore : null,
       adminName: text(choices.adminName),
       adminEmail: text(choices.adminEmail),
+      household: cleanPeople(choices.household),
       layout: oneOf(choices.layout, [KEEP_LAYOUT, ...layoutPresets.map((entry) => entry.id)], defaults.layout),
       model:
         // "keep" is saved with no tier: chosen, or with the model it named
