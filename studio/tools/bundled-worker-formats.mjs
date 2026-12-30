@@ -320,7 +320,7 @@ export async function probeMedia(file, ffprobe = 'ffprobe', { signal } = {}) {
       '-v',
       'error',
       '-show_entries',
-      'stream=index,codec_type,codec_name,width,height,channels,sample_rate,duration,pix_fmt,profile:stream_tags=DURATION,language:stream_disposition=default:format=format_name,duration',
+      'stream=index,codec_type,codec_name,width,height,channels,sample_rate,sample_fmt,bit_rate,duration,pix_fmt,profile:stream_tags=DURATION,language:stream_disposition=default:format=format_name,duration',
       '-of',
       'json',
       file,
@@ -409,9 +409,8 @@ const MOV_AUDIO = /^(aac|mp3|ac3|eac3|alac|pcm_\w+)$/;
 
 /**
  * FL-2511: the video itself, or a copy in H.264 when Chromium cannot decode it (HEVC, which phones record;
- * MPEG-4; Motion JPEG) or the engine cannot open its container. The engine draws such a clip as black and says nothing. Every picture keeps its
- * time, its depth and its colours; the sound is copied,
- * or kept as PCM.
+ * MPEG-4; Motion JPEG) or the engine cannot open its container. The engine draws such a clip as black and
+ * says nothing. Every picture keeps its time, its depth and its colours; the sound is copied, or kept as PCM.
  */
 export async function readableVideo(file, { probe = (path, options) => probeMedia(path, 'ffprobe', options), decodesHevc = false, ffmpeg, signal } = {}) {
   const { streams, format } = await probe(file, { signal }).catch((error) => {
@@ -423,17 +422,22 @@ export async function readableVideo(file, { probe = (path, options) => probeMedi
   if (!video) return file;
   const decodes = ENGINE_VIDEO_CODECS.has(video.codec_name) || (decodesHevc && video.codec_name === 'hevc');
   if (decodes && ENGINE_CONTAINERS.test(format?.format_name ?? 'mov')) return file;
-  const pcm = streams
-    .filter((stream) => stream.codec_type === 'audio')
-    .flatMap((stream, index) => (MOV_AUDIO.test(stream.codec_name) ? [] : [`-c:a:${index}`, 'pcm_s24le']));
+  // The engine reads one sound track: the default one, then the one with the highest bitrate. Only that one
+  // comes along, so another cannot fail the clip. ffprobe gives a sample format only for a track ffmpeg can
+  // decode, which the spatial sound of an iPhone (APAC, beside an ordinary AAC track) is not.
+  const byUse = (a, b) =>
+    (b.disposition?.default ?? 0) - (a.disposition?.default ?? 0) ||
+    MOV_AUDIO.test(b.codec_name) - MOV_AUDIO.test(a.codec_name) ||
+    (Number(b.bit_rate) || 0) - (Number(a.bit_rate) || 0);
+  const [sound] = streams.filter((stream) => stream.codec_type === 'audio' && stream.sample_fmt).sort(byUse);
   const copy = `${file}-h264.mov`;
   await runFfmpeg(
     // prettier-ignore
     [
-      '-nostdin', '-v', 'error', '-y', '-xerror', '-copyts', '-i', file, '-map', `0:${video.index ?? 'v:0'}`, '-map', '0:a?',
+      '-nostdin', '-v', 'error', '-y', '-xerror', '-copyts', '-i', file, '-map', `0:${video.index ?? 'v:0'}`, '-map', sound ? `0:${sound.index}` : '0:a?',
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-bf', '0', '-g', '30',
       '-pix_fmt', /1[0246](le|be)$/.test(video.pix_fmt ?? '') ? 'yuv420p10le' : 'yuv420p',
-      '-fps_mode', 'passthrough', '-enc_time_base:v', 'demux', '-c:a', 'copy', ...pcm, copy,
+      '-fps_mode', 'passthrough', '-enc_time_base:v', 'demux', '-c:a', !sound || MOV_AUDIO.test(sound.codec_name) ? 'copy' : 'pcm_s24le', copy,
     ],
     { ffmpeg, signal },
   );

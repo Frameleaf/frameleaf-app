@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { REFRAME_PROFILE } from './bundled-worker-reframe.mjs';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -158,6 +158,39 @@ describe('bundled worker formats: every combination, encoded and probed', () => 
     assert.deepEqual(await make('aac.mp4', ...h265, '-c:a', 'aac'), [false, 'mov', 'h264', 'aac']);
     assert.deepEqual(await make('old.avi', '-c:v', 'libx264', '-c:a', 'mp3'), [false, 'mov', 'h264', 'mp3']);
     assert.deepEqual(await make('plain.mkv', '-c:v', 'libx264', '-c:a', 'libopus'), [true, 'matroska', 'h264', 'opus']);
+  });
+
+  it('FL-2511 keeps the sound the film uses, whatever other sound track is in the file', { skip: !encoders.has('libx265') && 'this ffmpeg has no HEVC' }, async () => {
+    // The second track as an iPhone 16 writes its spatial sound: a sample entry ffmpeg has no decoder for.
+    const make = async (name, unknown, ...dispositions) => {
+      const file = path.join(folder, name);
+      // prettier-ignore
+      await execFileAsync('ffmpeg', [
+        '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=64x64:r=30:d=0.5', '-f', 'lavfi', '-i', 'sine=d=0.5:r=48000', '-f', 'lavfi', '-i', 'anoisesrc=d=0.5:r=48000',
+        '-map', '0', '-map', '1', '-map', '2', '-c:v', 'libx265', '-x265-params', 'log-level=error', '-c:a', 'aac', '-b:a:0', '64k', '-b:a:1', '256k', '-ac:a:1', '2',
+        ...dispositions.flatMap((value, index) => [`-disposition:a:${index}`, value]), file,
+      ]);
+      const bytes = await readFile(file);
+      let at = 0;
+      for (let track = 0; track <= 2; track++) {
+        at = bytes.indexOf('stsd', at + 1);
+        if (!unknown.includes(track)) continue;
+        bytes.write('apac', at + 16, 'latin1');
+        bytes.write('dapa', bytes.indexOf('esds', at), 'latin1');
+      }
+      await writeFile(file, bytes);
+      const read = await readableVideo(file);
+      assert.notEqual(read, file);
+      return (await probeMedia(read)).streams.map((stream) => `${stream.codec_name} ${stream.channels ?? ''}`.trim());
+    };
+    assert.deepEqual(await make('spatial.mp4', [2], 'default', '0'), ['h264', 'aac 1']);
+    // Marked as a default too, and with the higher bitrate.
+    assert.deepEqual(await make('both.mp4', [2], 'default', 'default'), ['h264', 'aac 1']);
+    assert.deepEqual(await make('first.mp4', [1], 'default', '0'), ['h264', 'aac 2']);
+    // Two ordinary tracks: the one the engine takes from the original.
+    assert.deepEqual(await make('two.mp4', [], '0', 'default'), ['h264', 'aac 2']);
+    // Nothing ffmpeg can decode: the engine judges the sound, the pictures are still readable.
+    assert.equal((await make('only.mp4', [1, 2], 'default', '0'))[0], 'h264');
   });
 
   it('names the container a file really is', () => {
