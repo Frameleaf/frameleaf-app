@@ -808,9 +808,9 @@
       }),
     );
     return (
-      (['no-qualified-worker', 'hdr-project-size', 'hdr-size', 'insufficient-memory', 'incompatible-color'] as const).find((refusal) =>
-        refusals.has(refusal),
-      ) ?? 'codec-unavailable'
+      (
+        ['no-qualified-worker', 'hdr-project-size', 'hdr-size', 'insufficient-memory', 'incompatible-color'] as const
+      ).find((refusal) => refusals.has(refusal)) ?? 'codec-unavailable'
     );
   };
   /** Each format and colour, judged by the best combination it can be part of (FL-2511). */

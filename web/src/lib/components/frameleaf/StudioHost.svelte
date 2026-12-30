@@ -96,6 +96,7 @@
   import StudioRestorePanel, { type StudioRestoreFocus } from '$lib/components/frameleaf/StudioRestorePanel.svelte';
   import { type AssetRestorationResponseDto } from '@frameleaf/sdk';
   import { decodeRefusalMessageKey } from '$lib/frameleaf/decode-refusal';
+  import { exportNotTakenKey } from '$lib/frameleaf/activity-text';
   import {
     loadStudioEngine as defaultLoadStudioEngine,
     type StudioEngineResolution,

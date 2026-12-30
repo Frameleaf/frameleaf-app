@@ -23,7 +23,12 @@ import type { Translations } from 'svelte-i18n';
 import type { StudioRenderEvidence } from './host-contract';
 
 export type StudioRenderRefusal =
-  'no-qualified-worker' | 'insufficient-memory' | 'codec-unavailable' | 'incompatible-color' | 'hdr-size' | 'hdr-project-size';
+  | 'no-qualified-worker'
+  | 'insufficient-memory'
+  | 'codec-unavailable'
+  | 'incompatible-color'
+  | 'hdr-size'
+  | 'hdr-project-size';
 
 export type StudioRenderSettings = {
   format: StudioExportFormat;

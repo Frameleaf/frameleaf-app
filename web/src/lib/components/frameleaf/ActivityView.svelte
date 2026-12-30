@@ -67,6 +67,7 @@
   } from '@frameleaf/sdk';
   import { Icon, Theme, themeManager } from '@frameleaf/ui';
   import {
+    mdiAlertCircleOutline,
     mdiAutoFix,
     mdiCancel,
     mdiCheckAll,
