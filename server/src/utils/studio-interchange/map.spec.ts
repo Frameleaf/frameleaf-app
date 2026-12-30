@@ -346,6 +346,43 @@ describe('mapInterchangeTimeline', () => {
     expect(from(5)).toBe(125);
   });
 
+  it('maps one-sided edge transitions at the start and end of a clip without dropping them (FL-1617)', async () => {
+    const { graph, losses } = mapInterchangeTimeline(
+      timeline([
+        {
+          kind: 'video',
+          name: 'V1',
+          children: [
+            {
+              type: 'transition',
+              name: 'Cross Dissolve',
+              inOffset: { value: 0, rate: 25 },
+              outOffset: { value: 10, rate: 25 },
+            },
+            media(lake, 0, 2),
+            {
+              type: 'transition',
+              name: 'Cross Dissolve',
+              inOffset: { value: 10, rate: 25 },
+              outOffset: { value: 0, rate: 25 },
+            },
+          ],
+        },
+      ]),
+      options,
+    );
+    const { validate } = await loadProtocol();
+    expect(validate(schema, graph)).toEqual([]);
+    expect(losses).toEqual([]);
+    const clipId = graph.timeline.items[0].id;
+    expect(graph.timeline.transitions).toEqual([
+      expect.objectContaining({ rightClipId: clipId, durationInFrames: 10, presentation: 'dissolve', alignment: 0 }),
+      expect.objectContaining({ leftClipId: clipId, durationInFrames: 10, presentation: 'dissolve', alignment: 1 }),
+    ]);
+    expect((graph.timeline.transitions![0] as Record<string, unknown>).leftClipId).toBeUndefined();
+    expect((graph.timeline.transitions![1] as Record<string, unknown>).rightClipId).toBeUndefined();
+  });
+
   it('gives the same graph for the same file', () => {
     expect(mapInterchangeTimeline(full(), options)).toEqual(mapInterchangeTimeline(full(), options));
   });

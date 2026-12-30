@@ -437,7 +437,11 @@ function openGaps(state, edited, at, length, draw) {
 
 /* 12.2.6: transition repair */
 
-const VISUAL = ['video', 'image', 'composition'];
+const VISUAL = ['video', 'image', 'composition', 'text'];
+const isPlainSound = (item) => item.type === 'audio' && !item.compositionId;
+const isTransitionPair = (left, right) =>
+  (VISUAL.includes(left.type) && VISUAL.includes(right.type)) || (isPlainSound(left) && isPlainSound(right));
+const isEdgeTransitionClip = (item) => VISUAL.includes(item.type) || isPlainSound(item);
 const portions = (length, alignment) => {
   const whole = Math.max(1, Math.floor(length));
   const left = Math.floor(whole * Math.max(0, Math.min(1, alignment ?? 0.5)));
@@ -460,12 +464,17 @@ function longestByHandles(state, left, right, alignment) {
   return 0;
 }
 
-/** 12.2.6: whether a transition of this length is valid between two clips as they are. */
+/** 12.2.6: whether a transition of this length is valid between two clips (or one clip for a one-sided transition, FL-1617). */
 function transitionValid(state, left, right, transition) {
+  if (!left || !right) {
+    const clip = left ?? right;
+    if (!clip || !isEdgeTransitionClip(clip)) return false;
+    return transition.durationInFrames >= 1 && transition.durationInFrames <= clip.durationInFrames - 1;
+  }
   if (left.trackId !== right.trackId) return false;
   const meet = Math.abs(end(left) - right.from) <= 1;
   if (!meet && !(right.from < end(left))) return false;
-  if (!VISUAL.includes(left.type) || !VISUAL.includes(right.type)) return false;
+  if (!isTransitionPair(left, right)) return false;
   if (transition.durationInFrames > Math.min(left.durationInFrames, right.durationInFrames) - 1) return false;
   return !meet || fits(state, left, right, transition.durationInFrames, transition.alignment);
 }
@@ -497,12 +506,24 @@ function repair(state, changedIds) {
       kept.push(transition);
       continue;
     }
+    if (!transition.leftClipId || !transition.rightClipId) {
+      const clip = state.items.find((item) => item.id === (transition.leftClipId ?? transition.rightClipId));
+      if (!clip || !isEdgeTransitionClip(clip)) continue;
+      const most = Math.floor(clip.durationInFrames - 1);
+      if (most <= 0) continue;
+      if (transition.durationInFrames > most || clip.trackId !== transition.trackId) {
+        shortened.push({ ...transition, trackId: clip.trackId, durationInFrames: Math.min(transition.durationInFrames, most) });
+      } else {
+        kept.push(transition);
+      }
+      continue;
+    }
     const left = state.items.find((item) => item.id === transition.leftClipId);
     const right = state.items.find((item) => item.id === transition.rightClipId);
     if (!left || !right || left.trackId !== right.trackId) continue;
     const meet = Math.abs(end(left) - right.from) <= 1;
     if (!meet && !(right.from < end(left))) continue;
-    if (!VISUAL.includes(left.type) || !VISUAL.includes(right.type)) continue;
+    if (!isTransitionPair(left, right)) continue;
     const length = transition.durationInFrames;
     const shortest = Math.min(left.durationInFrames, right.durationInFrames);
     if (meet) {
@@ -527,6 +548,11 @@ function moveClips(state, moves) {
   for (const { id, from, trackId } of moves) replace(state, { ...clipOf(state, id), from, ...(trackId ? { trackId } : {}) });
   const moved = new Set(moves.map((entry) => entry.id));
   state.transitions = state.transitions.map((transition) => {
+    if (!transition.leftClipId || !transition.rightClipId) {
+      const clipId = transition.leftClipId ?? transition.rightClipId;
+      if (!clipId || !moved.has(clipId)) return transition;
+      return { ...transition, trackId: clipOf(state, clipId).trackId };
+    }
     if (!moved.has(transition.leftClipId) || !moved.has(transition.rightClipId)) return transition;
     const left = clipOf(state, transition.leftClipId);
     return left.trackId === clipOf(state, transition.rightClipId).trackId ? { ...transition, trackId: left.trackId } : transition;

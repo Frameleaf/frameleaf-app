@@ -1833,9 +1833,19 @@ const handlers: Record<string, Handler> = {
 
   'clip.setTransition'(payload, { cadence }) {
     const item = requireItem(stringField(payload, 'clipId'))
+    const edge = payload.edge
+    if (edge !== undefined && edge !== 'in' && edge !== 'out') {
+      invalid('edge must be "in" or "out"')
+    }
     const existing = useTransitionsStore
       .getState()
-      .transitions.find((transition) => transition.leftClipId === item.id)
+      .transitions.find((transition) =>
+        edge === 'in'
+          ? transition.rightClipId === item.id && !transition.leftClipId
+          : edge === 'out'
+            ? transition.leftClipId === item.id && !transition.rightClipId
+            : transition.leftClipId === item.id,
+      )
     const intent = payload.transition
     if (intent === null) {
       if (existing) removeTransition(existing.id)
@@ -1854,6 +1864,18 @@ const handlers: Record<string, Handler> = {
         .transitions.find((transition) => transition.id === existing.id)
       if (applied?.durationInFrames !== frames)
         failed('clip.setTransition: the clips do not have enough handle for that length')
+      return
+    }
+    if (edge === 'in') {
+      if (!addTransition(undefined, item.id, 'crossfade', frames, presentation)) {
+        failed('clip.setTransition: the clip cannot take a transition in')
+      }
+      return
+    }
+    if (edge === 'out') {
+      if (!addTransition(item.id, undefined, 'crossfade', frames, presentation)) {
+        failed('clip.setTransition: the clip cannot take a transition out')
+      }
       return
     }
     const next = nextOnTrack(item)

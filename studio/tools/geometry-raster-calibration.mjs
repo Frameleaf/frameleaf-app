@@ -486,7 +486,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             '0c228ee199ff348d620d1ed2ecde2382d9e760f299cbafa6dbabb3971ed0196c' ||
           // FL-2521: keep one float signal renderer open across frames of an HDR export; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            'f27890b3ec1a26837320ac40c89a17045a26d558f289bc15068d86f9c321b8d2')),
+            'f27890b3ec1a26837320ac40c89a17045a26d558f289bc15068d86f9c321b8d2' ||
+          // FL-1617: transitions on titles and one-sided clip edges; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '9b2d4cb83669e417149be6baa819b56661cf57cff2f48810c1208c69acbb15ce')),
     'SOURCE_BROWSER',
   )
   check(

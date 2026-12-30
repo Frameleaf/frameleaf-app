@@ -206,7 +206,9 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-2511: in a transition between a clip with sound and one without, the sound fades over the whole transition, in the preview, its meters and the film. It stopped at the cut, halfway through the dissolve., no composition or raster producer.
     sourceSha256 === '0c228ee199ff348d620d1ed2ecde2382d9e760f299cbafa6dbabb3971ed0196c' ||
     // FL-2521: keep one float signal renderer open across frames of an HDR export; no composition or raster producer.
-    sourceSha256 === 'f27890b3ec1a26837320ac40c89a17045a26d558f289bc15068d86f9c321b8d2'
+    sourceSha256 === 'f27890b3ec1a26837320ac40c89a17045a26d558f289bc15068d86f9c321b8d2' ||
+    // FL-1617: transitions on titles and one-sided clip edges; changes no composition or raster producer.
+    sourceSha256 === '9b2d4cb83669e417149be6baa819b56661cf57cff2f48810c1208c69acbb15ce'
   )
     return {
       ...COMPOSITION_SOURCES,
