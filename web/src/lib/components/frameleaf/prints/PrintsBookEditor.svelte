@@ -1,6 +1,7 @@
 <script lang="ts">
   import '$lib/frameleaf/prints/prints.css';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import LockedUnlockDialog from '$lib/components/frameleaf/LockedUnlockDialog.svelte';
   import GridSkeleton from '$lib/components/frameleaf/GridSkeleton.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import PrintsBookOptions from '$lib/components/frameleaf/prints/PrintsBookOptions.svelte';
@@ -11,8 +12,8 @@
   import PrintsLayoutDialog from '$lib/components/frameleaf/prints/PrintsLayoutDialog.svelte';
   import PrintsPhotoPicker from '$lib/components/frameleaf/prints/PrintsPhotoPicker.svelte';
   import PrintsSaveConflict from '$lib/components/frameleaf/prints/PrintsSaveConflict.svelte';
-  import { printsApi, type BookDocument, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
-  import { openDraft } from '$lib/frameleaf/prints/draft';
+  import { type BookDocument, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
+  import { openDraft, saveDraft } from '$lib/frameleaf/prints/draft';
   import {
     addSpread,
     bookPhotoIds,
@@ -77,6 +78,8 @@
   let status = $state<AutosaveStatus>('idle');
   let resolving = $state(false);
   let autosave: ProjectAutosave | undefined;
+  let unlocking = $state(false);
+  const askPin = () => (unlocking = true);
 
   const step = $derived(route.step === 'edit' ? 'edit' : 'preview');
   const selected = $derived(
@@ -153,8 +156,8 @@
       autosave?.dispose();
       autosave = new ProjectAutosave({
         revision: next.revision,
-        save: (body) => printsApi.saveProject(projectId, body),
-        load: () => openDraft(projectId),
+        save: (body) => saveDraft(projectId, body, askPin),
+        load: () => openDraft(projectId, askPin),
         onSaved: (saved) => {
           project = saved;
           priceSaved(saved.book);
@@ -277,6 +280,8 @@
   const pickerOpen = $derived(route.dialog === 'swap' && step === 'edit' && !phone.current);
   const layoutOpen = $derived(route.dialog === 'layout' && step === 'edit' && !!spread && !phone.current);
 </script>
+
+<LockedUnlockDialog bind:open={unlocking} onUnlocked={() => void autosave?.retry()} />
 
 {#if loading && !book}
   <PrintsFlowHead

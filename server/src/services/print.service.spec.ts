@@ -6,7 +6,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import sharp from 'sharp';
@@ -341,6 +341,7 @@ describe(PrintService.name, () => {
         ownerId: ME,
         kind: 'book',
         title: 'Summer',
+        source: { kind: 'photos', id: null, name: 'Summer' },
         productId: '20x20',
         pages: { sizeId: '20x20', cover: 'hard', pages: 40, coverId: PHOTO, title: 'Summer', spreads: [] },
         trashedAt: null,
@@ -909,9 +910,101 @@ describe(PrintService.name, () => {
       },
     );
 
+    describe('orders', () => {
+      const photo = { ...line, revisionId: null, projectId: null, crop: null, detail: 'Paper: Lustre', unitPrice: 129 };
+      const made = { ...photo, assetId: null, projectId: KEY, productId: 'book', sizeId: '28x21', optionId: 'hard' };
+      const order = () =>
+        orderRow({
+          status: 'shipped',
+          items: [
+            { ...photo, title: 'Print, 13 × 18 cm' },
+            { ...photo, assetId: LOCKED, title: 'Print, 13 × 18 cm' },
+            { ...made, title: 'Photo book: Our secret trip', document: book },
+          ],
+          totals: { subtotal: 100, shipping: 20, tax: 5, total: 125 },
+          events: { _checkoutUrl: 'https://account.frameleaf.app/checkout/1' },
+          tracking: { number: 'TRACK1', note: '' },
+        });
+
+      beforeEach(() => {
+        prints.getOrders.mockResolvedValue([order()]);
+        prints.getOrder.mockResolvedValue(order());
+        prints.updateOrder.mockResolvedValue(order());
+        vi.spyOn(sut, 'syncOrder').mockImplementation((row) => Promise.resolve(row));
+        vi.spyOn(sut, 'syncOrderSometimes').mockImplementation((row) => Promise.resolve(row));
+      });
+
+      it('can be followed without the PIN, and say nothing of the Locked photos in them', async () => {
+        const [listed] = (await sut.getOrders(auth)).orders;
+        const reported = await sut.reportProblem(auth, ORDER, { text: 'Bent' } as never);
+        for (const shown of [listed, await sut.getOrder(auth, ORDER), reported]) {
+          expect(JSON.stringify(shown)).not.toMatch(new RegExp(`${LOCKED}|secret|checkout/1`));
+          expect(shown).toMatchObject({
+            number: expect.any(String),
+            status: 'shipped',
+            totals: { total: 125 },
+            address: { line1: '1 Main St' },
+            tracking: { number: 'TRACK1' },
+            items: [
+              { assetId: PHOTO },
+              { assetId: null, title: 'Print, 13 × 18 cm', unitPrice: 129 },
+              { title: 'Photo book' },
+            ],
+          });
+        }
+        await expect(sut.getOrder(unlocked, ORDER)).resolves.toMatchObject({
+          items: [{ assetId: PHOTO }, { assetId: LOCKED }, { title: 'Photo book: Our secret trip' }],
+          checkoutUrl: 'https://account.frameleaf.app/checkout/1',
+        });
+      });
+
+      it('do not name a book whose Locked photo is gone for good, or that a Locked album is in', async () => {
+        prints.getHiddenFromSession.mockResolvedValue(new Set());
+        await expect(sut.getOrder(auth, ORDER)).resolves.toMatchObject({
+          items: [{}, {}, { title: 'Photo book: Our secret trip' }],
+        });
+        prints.isAlbumLocked.mockResolvedValue(true);
+        expect(JSON.stringify(await sut.getOrder(auth, ORDER))).not.toContain('secret');
+        prints.isAlbumLocked.mockResolvedValue(false);
+        prints.getAssetFacts.mockResolvedValue([facts()]);
+        expect(JSON.stringify(await sut.getOrder(auth, ORDER))).not.toMatch(new RegExp(`${LOCKED}|secret`));
+      });
+
+      it('are priced again, or quoted, without the name of a Locked album', async () => {
+        prints.isAlbumLocked.mockResolvedValue(true);
+        prints.getOrder.mockResolvedValue(orderRow({ items: [{ ...made, title: 'Photo book: Our secret trip' }] }));
+        for (const [who, title] of [
+          [auth, 'Photo book'],
+          [unlocked, 'Photo book: Our secret trip'],
+        ] as const) {
+          expect((await sut.orderAgain(who, ORDER)).lines).toMatchObject([{ title }]);
+          const items = [{ projectId: KEY, productId: 'book', quantity: 1 }];
+          expect((await sut.quote(who, { items } as never)).lines).toMatchObject([{ title }]);
+        }
+      });
+    });
+
+    it('stays as secret once its only Locked photo is deleted for good', async () => {
+      prints.isAlbumLocked.mockResolvedValue(true);
+      prints.getHiddenFromSession.mockResolvedValue(new Set());
+      prints.getAssetFacts.mockResolvedValue([facts()]);
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hash', password: '' } as never);
+      const shown = await sut.getProject(auth, ORDER);
+      expect(JSON.stringify(shown)).not.toMatch(new RegExp(`${LOCKED}|secret|By the lake`));
+      expect(shown).toMatchObject({ left: 0, revision: 0 });
+      await expect(sut.updateProject(auth, ORDER, save)).rejects.toMatchObject({ status: 401 });
+
+      // without a PIN nothing was ever Locked, so nobody is asked for one
+      prints.isAlbumLocked.mockResolvedValue(false);
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: null, password: '' } as never);
+      await expect(sut.getProject(auth, ORDER)).resolves.toMatchObject({ book, revision: 3 });
+    });
+
     it('removes the previews an earlier version kept, and nothing else', async () => {
       const root = await mkdtemp(join(tmpdir(), 'print-kept-'));
       const base = vi.spyOn(StorageCore, 'getBaseFolder').mockReturnValue(root);
+      const [left, busy] = await Promise.all([1, 2].map(() => mkdtemp(join(tmpdir(), 'frameleaf-print-preview-'))));
+      await utimes(left, 0, 0);
       const [preview, order] = ['projects', ORDER].map((folder) => join(root, ME, 'prints', folder, '1.pdf'));
       try {
         for (const file of [preview, order]) {
@@ -923,10 +1016,13 @@ describe(PrintService.name, () => {
         prints.getPreparingOrderIds.mockResolvedValue([]);
         await sut.onBootstrap();
         await expect(access(preview)).rejects.toThrow();
+        await expect(access(left)).rejects.toThrow();
+        await expect(access(busy)).resolves.toBeUndefined();
         await expect(access(order)).resolves.toBeUndefined();
         expect(mocks.logger.warn).not.toHaveBeenCalled();
       } finally {
         base.mockRestore();
+        await rm(busy, { recursive: true, force: true });
         await rm(root, { recursive: true, force: true });
       }
     });

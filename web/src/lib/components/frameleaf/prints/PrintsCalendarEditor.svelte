@@ -2,6 +2,7 @@
   import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import '$lib/frameleaf/prints/prints.css';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import LockedUnlockDialog from '$lib/components/frameleaf/LockedUnlockDialog.svelte';
   import GridSkeleton from '$lib/components/frameleaf/GridSkeleton.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import PrintsCalendarOptions from '$lib/components/frameleaf/prints/PrintsCalendarOptions.svelte';
@@ -9,8 +10,8 @@
   import PrintsMonthPage from '$lib/components/frameleaf/prints/PrintsMonthPage.svelte';
   import PrintsPhotoPicker from '$lib/components/frameleaf/prints/PrintsPhotoPicker.svelte';
   import PrintsSaveConflict from '$lib/components/frameleaf/prints/PrintsSaveConflict.svelte';
-  import { printsApi, type CalendarDocument, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
-  import { openDraft } from '$lib/frameleaf/prints/draft';
+  import { type CalendarDocument, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
+  import { openDraft, saveDraft } from '$lib/frameleaf/prints/draft';
   import { swapMonthPhoto } from '$lib/frameleaf/prints/editors';
   import { guardUnsavedDraft } from '$lib/frameleaf/prints/leave-guard';
   import type { PrintPhoto } from '$lib/frameleaf/prints/photos';
@@ -59,6 +60,8 @@
   let status = $state<AutosaveStatus>('idle');
   let resolving = $state(false);
   let autosave: ProjectAutosave | undefined;
+  let unlocking = $state(false);
+  const askPin = () => (unlocking = true);
 
   const names = $derived(monthNames($locale));
   const selected = $derived(Math.max(0, Math.min(11, Number(route.month || 1) - 1 || 0)));
@@ -93,8 +96,8 @@
       autosave?.dispose();
       autosave = new ProjectAutosave({
         revision: next.revision,
-        save: (body) => printsApi.saveProject(projectId, body),
-        load: () => openDraft(projectId),
+        save: (body) => saveDraft(projectId, body, askPin),
+        load: () => openDraft(projectId, askPin),
         onSaved: (saved) => (project = saved),
         onStatus: (value) => (status = value),
       });
@@ -161,6 +164,8 @@
     }
   }
 </script>
+
+<LockedUnlockDialog bind:open={unlocking} onUnlocked={() => void autosave?.retry()} />
 
 {#if loading && !calendar}
   <PrintsFlowHead

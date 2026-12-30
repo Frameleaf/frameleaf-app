@@ -340,7 +340,8 @@
       if (updated.id === cursorState.current.id) {
         void (cursorState.current.hiddenByRules
           ? askHiddenByRules(updated, () => getAssetInfo({ ...authManager.params, id: updated.id })).then(
-              refreshNeighbors,
+              // the next photo may be open by now
+              (current) => (assetViewerManager.asset?.id === current.id ? refreshNeighbors(current) : undefined),
             )
           : refreshNeighbors(updated));
       }

@@ -11,7 +11,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { access, readdir, rm } from 'node:fs/promises';
+import { access, readdir, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -185,6 +186,8 @@ const STATUS_NOTICE: Record<string, PrintNoticeKey | undefined> = {
   reprint: 'print-order-reprint',
 };
 
+/** What a draft is called when it was given no name, or its name may not be shown. */
+const PROJECT_NAMES = { book: 'Photo book', calendar: 'Calendar' };
 const PREVIEW_PPI = 150;
 const DAY_MS = 86_400_000;
 const LIST_SYNC_MS = 5 * 60_000;
@@ -881,10 +884,7 @@ export class PrintService extends BaseService {
   private async printableFacts(auth: AuthDto, ids: string[]): Promise<Map<string, PrintAssetFacts>> {
     if (ids.length === 0) return new Map();
     await this.requireAccess({ auth, permission: Permission.AssetDownload, ids });
-    const hidden = await this.printRepository.getHiddenFromSession(ids, {
-      ...getHiddenContentQueryOptions(auth),
-      ...getOthersRulesQueryOptions(auth),
-    });
+    const hidden = await this.hiddenFrom(auth, ids);
     const facts = new Map((await this.printRepository.getAssetFacts(ids)).map((fact) => [fact.id, fact]));
     for (const id of ids) {
       const fact = facts.get(id);
@@ -908,6 +908,7 @@ export class PrintService extends BaseService {
     const project = await this.ownProject(auth, line.projectId!);
     if (project.trashedAt) throw new BadRequestException('This project is in the trash');
     const { unitPrice: price, detail, photoIds, made } = this.projectFacts(project);
+    const { title } = (await this.forSession(auth, project)).project;
     return {
       line,
       item: {
@@ -919,7 +920,7 @@ export class PrintService extends BaseService {
         optionId: project.kind === 'book' ? (project.pages as BookDocument).cover : null,
         crop: null,
         quantity: line.quantity,
-        title: project.kind === 'book' ? `Photo book: ${project.title}` : project.title,
+        title: project.kind === 'book' && title !== PROJECT_NAMES.book ? `Photo book: ${title}` : title,
         detail,
         unitPrice: price,
         document: project.pages,
@@ -969,7 +970,7 @@ export class PrintService extends BaseService {
     const returnUrl = await this.validateReturnUrl(dto.returnUrl, hostname);
     // Before anything else can refuse it: a retry of a payment that went through answers with its order.
     const paid = await this.findPaidRepeat(auth.user.id, dto.idempotencyKey, { shootId: null });
-    if (paid) return mapPrintOrder(paid);
+    if (paid) return this.showOrder(auth, paid);
     if (!(await this.cloudLinked())) {
       throw this.cloudUnlinkedException();
     }
@@ -1414,7 +1415,7 @@ export class PrintService extends BaseService {
     await this.settlePendingOrders(auth.user.id);
     const orders = await this.printRepository.getOrders(auth.user.id);
     const synced = await Promise.all(orders.map((order) => this.syncOrderSometimes(order)));
-    return { orders: synced.map((order) => mapPrintOrder(order)) };
+    return { orders: await Promise.all(synced.map((order) => this.showOrder(auth, order))) };
   }
 
   private async ownOrder(auth: AuthDto, id: string) {
@@ -1425,7 +1426,62 @@ export class PrintService extends BaseService {
   }
 
   async getOrder(auth: AuthDto, id: string): Promise<PrintOrderResponse> {
-    return mapPrintOrder(await this.syncOrder(await this.ownOrder(auth, id)));
+    return this.showOrder(auth, await this.syncOrder(await this.ownOrder(auth, id)));
+  }
+
+  /**
+   * An order as this session may see it: where it is, what it cost and where it goes always show. A photo hidden now
+   * keeps its line, without the photo. Without the PIN, a book or calendar that has one, or was made from a Locked
+   * album, has no name, and Cloud's payment page, which names it, is left out.
+   */
+  private async showOrder(auth: AuthDto, order: PrintOrderRow): Promise<PrintOrderResponse> {
+    const photosOf = (item: PrintOrderItem) =>
+      item.assetId
+        ? [item.assetId]
+        : this.projectFacts({
+            kind: item.productId as PrintProjectRow['kind'],
+            productId: item.sizeId ?? '',
+            pages: item.document!,
+          }).photoIds;
+    const ids = [...new Set(order.items.flatMap((item) => photosOf(item)))];
+    const hidden = await this.hiddenFrom(auth, ids);
+    if (!auth.session?.hasElevatedPermission) {
+      // A photo deleted for good may have been Locked: nothing can say so any more.
+      const known = new Set((await this.printRepository.getAssetFacts(ids)).map(({ id }) => id));
+      for (const id of ids) if (!known.has(id)) hidden.add(id);
+    }
+    let nameless = false;
+    const items: PrintOrderItem[] = [];
+    for (const item of order.items) {
+      if (item.assetId) {
+        items.push(hidden.has(item.assetId) ? { ...item, assetId: null } : item);
+        continue;
+      }
+      const secret =
+        !auth.session?.hasElevatedPermission &&
+        (photosOf(item).some((id) => hidden.has(id)) || (await this.isFromLockedAlbum(item.projectId!)));
+      items.push(secret ? { ...item, title: PROJECT_NAMES[item.productId as PrintProjectRow['kind']] } : item);
+      nameless ||= secret;
+    }
+    const shown = mapPrintOrder({ ...order, items });
+    return nameless ? { ...shown, checkoutUrl: null } : shown;
+  }
+
+  private async isFromLockedAlbum(projectId: string) {
+    const project = await this.printRepository.getProject(projectId);
+    return !!project && this.hasLockedSource(project);
+  }
+
+  private async hasLockedSource({ source }: Pick<PrintProjectRow, 'source'>) {
+    const { kind, id } = source as { kind?: string; id?: string | null };
+    return kind === 'album' && !!id && (await this.printRepository.isAlbumLocked(id));
+  }
+
+  private hiddenFrom(auth: AuthDto, ids: string[]) {
+    return this.printRepository.getHiddenFromSession(ids, {
+      ...getHiddenContentQueryOptions(auth),
+      ...getOthersRulesQueryOptions(auth),
+    });
   }
 
   /** "If something arrived damaged or printed badly, we reprint it at no cost." */
@@ -1452,7 +1508,7 @@ export class PrintService extends BaseService {
       order.status,
     );
     if (!updated) throw new ConflictException({ message: 'The order just changed. Try again.', code: 'changed' });
-    return mapPrintOrder(updated);
+    return this.showOrder(auth, updated);
   }
 
   /** "Order again": the same items at today's prices, for the basket. Nothing is ordered. */
@@ -1882,6 +1938,14 @@ export class PrintService extends BaseService {
    * one download now, so what an earlier version left goes.
    */
   private async removeKeptPreviews() {
+    // Scratch folders of a server that stopped while making one; those made since this process started are in use.
+    const started = Date.now() - process.uptime() * 1000;
+    for (const name of await readdir(tmpdir()).catch(() => [])) {
+      if (!name.startsWith('frameleaf-print-preview-')) continue;
+      const folder = path.join(tmpdir(), name);
+      const made = await stat(folder).catch(() => null);
+      if (made && made.mtimeMs < started) await rm(folder, { recursive: true, force: true }).catch(() => {});
+    }
     const exports = StorageCore.getBaseFolder(StorageFolder.Exports);
     const entries = await readdir(exports, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
@@ -2085,7 +2149,7 @@ export class PrintService extends BaseService {
     );
     const photos: LayoutPhoto[] = candidates.map((photo) => ({ ...photo, score: photo.score ?? 50 }));
     // an album's name may be longer than a title may be
-    const title = dto.title || source.name.slice(0, 200) || (dto.kind === 'book' ? 'Photo book' : 'Calendar');
+    const title = dto.title || source.name.slice(0, 200) || PROJECT_NAMES[dto.kind];
     let pages: BookDocument | CalendarDocument;
     let left = 0;
     let productId: string;
@@ -2247,20 +2311,21 @@ export class PrintService extends BaseService {
   private async forSession(auth: AuthDto, project: PrintProjectRow) {
     const { photoIds } = this.projectFacts(project);
     const facts = await this.printRepository.getAssetFacts(photoIds);
-    const hidden = await this.printRepository.getHiddenFromSession(photoIds, {
-      ...getHiddenContentQueryOptions(auth),
-      ...getOthersRulesQueryOptions(auth),
-    });
+    const hidden = await this.hiddenFrom(auth, photoIds);
     const own = new Set(facts.flatMap(({ id, ownerId }) => (ownerId === auth.user.id && hidden.has(id) ? [id] : [])));
-    if (own.size === 0 || auth.session?.hasElevatedPermission) return { project, facts, hidden, locked: false };
-
-    const source = project.source as { kind?: string; id?: string | null };
+    const elevated = !!auth.session?.hasElevatedPermission;
+    const known = new Set(facts.map(({ id }) => id));
+    const gone = elevated ? [] : photoIds.filter((id) => !known.has(id));
+    // A photo deleted for good may have been Locked, if this person has a PIN at all: nothing can say so any more.
+    if (gone.length > 0 && (await this.userRepository.getForPinCode(auth.user.id))?.pinCode) {
+      for (const id of gone) own.add(id);
+    }
     const nameless =
-      source.kind === 'album'
-        ? !!source.id && (await this.printRepository.isAlbumLocked(source.id))
-        : source.kind !== 'photos';
+      !elevated && ((await this.hasLockedSource(project)) || (own.size > 0 && project.source.kind === 'memory'));
+    if (elevated || (own.size === 0 && !nameless)) return { project, facts, hidden, locked: false };
+
     const pages = this.withoutPhotos(project, new Set(photoIds.filter((id) => !own.has(id))));
-    const title = project.kind === 'book' ? 'Photo book' : 'Calendar';
+    const title = PROJECT_NAMES[project.kind];
     return {
       project: {
         ...project,

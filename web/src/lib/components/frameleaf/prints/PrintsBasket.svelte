@@ -97,10 +97,10 @@
           <li class="pb-line">
             <span class="pb-project-cover is-small" class:is-calendar={project?.kind === 'calendar'} aria-hidden="true">
               {#if cover}<img src={thumb(cover)} alt="" />{/if}
-              {#if project?.kind === 'calendar'}<i></i>{:else}<b>{project?.title ?? line.name}</b>{/if}
+              {#if project?.kind === 'calendar'}<i></i>{:else}<b>{project?.title ?? ''}</b>{/if}
             </span>
             <div class="pb-line-text">
-              <strong>{lineQuote?.title ?? line.name}</strong>
+              <strong>{lineQuote?.title ?? project?.title ?? ''}</strong>
               <small>{lineQuote?.detail ?? ''}</small>
               {#if lineQuote && !lineQuote.available}
                 <small class="pb-warn"
@@ -127,7 +127,7 @@
             <PrintsQty
               value={line.quantity}
               onChange={(quantity) => basket.update(line.id, { quantity })}
-              label={$t('frameleaf_prints_copies_of', { values: { name: project?.title ?? line.name ?? '' } })}
+              label={$t('frameleaf_prints_copies_of', { values: { name: project?.title ?? lineQuote?.title ?? '' } })}
             />
             <b class="pb-line-price">{lineQuote ? money(lineQuote.lineTotal) : '…'}</b>
           </li>
@@ -148,7 +148,7 @@
             </span>
             <div class="pb-line-text">
               <strong>{lineQuote?.title ?? ''}</strong>
-              <small>{line.name}{lineQuote?.detail ? ` · ${lineQuote.detail}` : ''}</small>
+              <small>{[line.name, lineQuote?.detail].filter(Boolean).join(' · ')}</small>
               {#if lineQuote?.quality === 'low'}
                 <small class="pb-warn"
                   ><Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
@@ -175,7 +175,7 @@
             <PrintsQty
               value={line.quantity}
               onChange={(quantity) => basket.update(line.id, { quantity })}
-              label={$t('frameleaf_prints_copies_of', { values: { name: line.name ?? '' } })}
+              label={$t('frameleaf_prints_copies_of', { values: { name: line.name ?? lineQuote?.title ?? '' } })}
             />
             <b class="pb-line-price">{lineQuote ? money(lineQuote.lineTotal) : '…'}</b>
           </li>

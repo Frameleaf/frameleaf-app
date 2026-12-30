@@ -101,6 +101,34 @@ it('still knows a Locked rule hides the photo after a live update that does not 
   expect(view.getByTestId('viewed')).not.toHaveTextContent('hidden by rules');
 });
 
+it('keeps loading the next photo when a late answer for the one before comes in (FL-2513)', async () => {
+  const [asset, next] = [assetFactory.build({ hiddenByRules: true }), assetFactory.build()];
+  const answer = deferredPromise<typeof asset>();
+  const neighbor = deferredPromise<undefined>();
+  const manager = {
+    months: [],
+    getTimelineMonthByAssetId: vi.fn(),
+    getEarlierAsset: vi.fn().mockResolvedValue(undefined),
+    getLaterAsset: vi.fn().mockResolvedValue(undefined),
+  };
+  assetViewerManager.setAsset(asset);
+  assetViewerManager.showAssetViewer(true);
+  const view = renderWithTooltips(TimelineAssetViewer, {
+    timelineManager: manager as unknown as TimelineManager,
+    invisible: false,
+  });
+  await waitFor(() => expect(view.getByTestId('viewed')).toHaveTextContent(asset.originalFileName));
+  vi.mocked(getAssetInfo).mockReturnValueOnce(answer.promise);
+  socketListeners.get('on_asset_update')!(asset);
+  manager.getLaterAsset.mockReturnValue(neighbor.promise);
+  assetViewerManager.setAsset(next);
+  await waitFor(() => expect(manager.getLaterAsset).toHaveBeenCalledTimes(2));
+  answer.resolve(asset);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  neighbor.resolve(undefined);
+  await waitFor(() => expect(view.getByTestId('viewed')).toHaveTextContent(next.originalFileName));
+});
+
 it.each(['none', 'unmount', 'session', 'viewer'])('undo delete respects %s ownership changes', async (retire) => {
   vi.clearAllMocks();
   let current = true;

@@ -199,7 +199,7 @@
     printBasket().add(
       lines.map((entry) => {
         const photo = byId.get(entry.assetId);
-        return { ...entry, width: photo?.width, height: photo?.height, name: photo?.name };
+        return { ...entry, width: photo?.width, height: photo?.height, name: photo?.secret ? undefined : photo?.name };
       }),
     );
     say($t('frameleaf_prints_photos_added', { values: { count: lines.length } }));

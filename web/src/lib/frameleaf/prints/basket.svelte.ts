@@ -21,7 +21,7 @@ export type BasketLine = {
   /** The photo's own pixels, for drawing the crop; the server works out quality itself. */
   width?: number;
   height?: number;
-  /** The photo's or project's name, for the line. */
+  /** The photo's name, for the line: never a Locked photo's or a project's, since this browser keeps it. */
   name?: string;
 };
 
@@ -45,13 +45,19 @@ export const toPrintLine = (line: BasketLine): PrintLine =>
         crop: line.crop,
       };
 
+/** A project is named by the server, which knows whether its name may be shown now. */
+const nameless = <T extends { projectId?: string; name?: string }>(line: T): T =>
+  line.projectId ? { ...line, name: undefined } : line;
+
 function read(storage: Storage | undefined, key: string): BasketLine[] {
   try {
     const value = JSON.parse(storage?.getItem(key) ?? '[]') as unknown;
     return Array.isArray(value)
-      ? (value as BasketLine[]).filter(
-          (line) => line && typeof line.id === 'string' && (!!line.assetId || !!line.projectId) && line.quantity > 0,
-        )
+      ? (value as BasketLine[])
+          .filter(
+            (line) => line && typeof line.id === 'string' && (!!line.assetId || !!line.projectId) && line.quantity > 0,
+          )
+          .map((line) => nameless(line))
       : [];
   } catch {
     return [];
@@ -85,7 +91,7 @@ export class PrintBasket {
   add(lines: Omit<BasketLine, 'id'>[]) {
     const added = lines
       .filter((line) => !line.projectId || this.lines.every((entry) => entry.projectId !== line.projectId))
-      .map((line) => ({ ...line, id: lineId(line) }));
+      .map((line) => ({ ...nameless(line), id: lineId(line) }));
     this.lines = [...this.lines, ...added];
     this.#save();
   }
