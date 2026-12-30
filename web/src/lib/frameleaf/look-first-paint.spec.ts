@@ -5,8 +5,9 @@ describe('the look of the first paint', () => {
   const html = readFileSync('src/app.html', 'utf8');
   const root = document.documentElement;
   const run = (marker: string) => {
-    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script\s*>/gi)].find(([, code]) => code.includes(marker));
-    new Function(script![1])();
+    const [, ...scripts] = html.split('<script>');
+    const script = scripts.find((code) => code.includes(marker));
+    new Function(script!.split('</script', 1)[0])();
   };
   const paint = (copy: string | null) => {
     // the attributes the document arrives with
