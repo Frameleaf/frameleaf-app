@@ -161,6 +161,7 @@ import { QueueController } from 'src/controllers/queue.controller.js';
 import { RawSupportController } from 'src/controllers/raw-support.controller.js';
 import { RenderWorkerAdminController, RenderWorkerController } from 'src/controllers/render-worker.controller.js';
 import { SafetyController } from 'src/controllers/safety.controller.js';
+import { SamePhotoController } from 'src/controllers/same-photo.controller.js';
 import { ScanSplitController } from 'src/controllers/scan-split.controller.js';
 import { SearchController } from 'src/controllers/search.controller.js';
 import { ServerController } from 'src/controllers/server.controller.js';
@@ -446,6 +447,7 @@ export const controllers = [
   MaintenanceController,
   IntegrityAdminController,
   FoundFileAdminController,
+  SamePhotoController,
   MediaHealthController,
   MediaOperationController,
   PrivateLogsController,

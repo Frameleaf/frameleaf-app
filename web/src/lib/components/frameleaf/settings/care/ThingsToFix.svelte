@@ -48,6 +48,7 @@
     getIntegrityOverview,
     getLivePhotoCandidates,
     getDuplicateReviewSummary,
+    getSamePhotoSummary,
     getSummary,
     type DuplicateReviewSummaryDto,
     type IntegrityOverviewResponseDto,
@@ -65,6 +66,7 @@
     mdiFileQuestionOutline,
     mdiImageBrokenVariant,
     mdiImageMultipleOutline,
+    mdiImageSearchOutline,
     mdiMotionPlayOutline,
     mdiRaw,
     mdiShieldAlertOutline,
@@ -90,6 +92,8 @@
   let processing = $state<{ count: number; setAside: number }>();
   /** FL-943: photos the Date & Time Doctor thinks have the wrong date or zone; undefined when it can't be read. */
   let wrongDates = $state<number>();
+  /** FL-2467: missing photos with candidate matches on the drive for the signed-in person. */
+  let sameWaiting = $state(0);
 
   /** FL-520: the one source of findings, or nothing when it cannot be read. */
   const overviewOf = async () => {
@@ -144,7 +148,14 @@
       totalOf(FileProblemTab.Needs),
       processingFailureCounts(),
       wrongDatesCount(),
-    ]).then(([health, reports, pairs, fixed, needs, failures, dates]) => {
+      (async () => {
+        try {
+          return (await getSamePhotoSummary())?.total ?? 0;
+        } catch {
+          return 0;
+        }
+      })(),
+    ]).then(([health, reports, pairs, fixed, needs, failures, dates, same]) => {
       if (!current) {
         return;
       }
@@ -155,6 +166,7 @@
       needsYou = needs;
       processing = failures;
       wrongDates = dates;
+      sameWaiting = same;
       loaded = true;
     });
     return () => {
@@ -262,7 +274,7 @@
     detail: string;
     /** Undefined when the app keeps no count for this kind. */
     count?: number;
-    unit: 'found' | 'waiting' | 'groups' | 'week' | 'files' | 'photos';
+    unit: 'found' | 'waiting' | 'groups' | 'week' | 'files' | 'photos' | 'compare';
     note: string;
     tone: KitTone;
     /** The row's switch, for an administrator. */
@@ -286,6 +298,18 @@
         note: $t('frameleaf_care_fix_from_checks'),
         tone: 'warn',
         href: needing,
+      },
+      // FL-2467: near matches between found files and the signed-in person's missing photos.
+      sameWaiting > 0 && {
+        id: 'same-photo',
+        icon: mdiImageSearchOutline,
+        name: $t('frameleaf_same_photo_title'),
+        detail: $t('frameleaf_same_photo_fixes_detail'),
+        count: sameWaiting,
+        unit: 'compare',
+        note: $t('frameleaf_same_photo_fixes_note'),
+        tone: 'warn',
+        href: commandCenterUrl('care', 'same-photo'),
       },
       {
         id: 'damaged',

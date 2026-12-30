@@ -660,6 +660,9 @@ import type {
   RestorationModelState,
   RestorationStyle,
   Role,
+  SamePhotoBlockedReason,
+  SamePhotoDecisionKind,
+  SamePhotoGroup,
   SchemaVersion,
   Scheme,
   Scope,
@@ -25593,6 +25596,133 @@ export type RenderWorkerRemoteReferenceDto = {
   requestedAt: string;
 };
 
+export type SamePhotoAnsweredListResponseDto = {
+  batches: SamePhotoBatchSummaryDto[];
+  items: SamePhotoDecisionDto[];
+  total: number;
+};
+
+export type SamePhotoBatchSummaryDto = {
+  batchId: string;
+  count: number;
+  decidedAt: string;
+};
+
+export type SamePhotoDecisionDto = {
+  addedAssetId: string | null;
+  assetFileName: string;
+  assetId: string;
+  decidedAt: string;
+  decision: SamePhotoDecisionKind;
+  foundFileId: string;
+  foundFileName: string;
+  id: string;
+};
+
+export type SamePhotoUndoBatchResponseDto = {
+  skipped: number;
+  undone: number;
+};
+
+export type SamePhotoAnswerDto = {
+  assetId: string;
+  foundFileId: string;
+};
+
+export type SamePhotoConfirmStrongResponseDto = {
+  batchId: string | null;
+  confirmed: number;
+  skipped: number;
+};
+
+export type SamePhotoUndoResponseDto = {
+  decision: SamePhotoDecisionKind;
+  undone: boolean;
+};
+
+export type SamePhotoPairListResponseDto = {
+  items: SamePhotoPairDto[];
+  total: number;
+};
+
+export type SamePhotoPairDto = {
+  assetId: string;
+  facts: SamePhotoFactsDto;
+  fileName: string;
+  files: SamePhotoCandidateFileDto[];
+  group: SamePhotoGroup;
+  hasPreview: boolean;
+  keeps: SamePhotoKeepsDto;
+  /** Whether this pair is eligible for Confirm all strong matches */
+  together: boolean;
+};
+
+export type SamePhotoFactsDto = {
+  camera: string | null;
+  height: number | null;
+  sizeInBytes: number | null;
+  takenAt: string | null;
+  width: number | null;
+};
+
+export type SamePhotoCandidateFileDto = {
+  /** Whether Frameleaf already added this file as a photo of its own */
+  added: boolean;
+  /** Asset ID when already added as a photo of its own */
+  addedAssetId: string | null;
+  /** When Frameleaf added this file as a photo of its own */
+  addedAt: string | null;
+  blockedAlbumName: string | null;
+  blockedReason: SamePhotoBlockedReason | null;
+  displayPath: string;
+  facts: SamePhotoFactsDto;
+  fileName: string;
+  foundFileId: string;
+  group: SamePhotoGroup;
+  same: SamePhotoEvidenceDto;
+};
+
+export type SamePhotoEvidenceDto = {
+  camera?: boolean;
+  name?: boolean;
+  pixels?: boolean;
+  size?: boolean;
+  time?: boolean;
+};
+
+export type SamePhotoKeepsDto = {
+  albumCount: number;
+  isEdited: boolean;
+  isFavorite: boolean;
+  personCount: number;
+};
+
+export type SamePhotoSummaryResponseDto = {
+  /** Active answers recorded by the signed-in person */
+  answered: number;
+  /** Waiting likely matches for the signed-in person */
+  likely: number;
+  /** Administrator-only anonymized count of other people with waiting pairs; null for non-administrators */
+  otherPeople: SamePhotoOtherPeopleDto | null;
+  /** Waiting possible matches for the signed-in person */
+  possible: number;
+  /** Up to 5 of the signed-in person’s own missing photo IDs with saved previews */
+  previewAssetIds: string[];
+  /** Waiting strong matches for the signed-in person */
+  strong: number;
+  /** Strong matches where one file fits one photo and can be confirmed together */
+  together: number;
+  /** Total waiting matches for the signed-in person */
+  total: number;
+};
+
+export type SamePhotoOtherPeopleDto = {
+  /** How many total pairs are waiting across other people */
+  pairCount: number;
+  /** How many other people have waiting pairs */
+  peopleCount: number;
+};
+
 export type AskSearchDto = {
   /** Search language code */
   language?: string;
@@ -33104,6 +33234,17 @@ export type RenderWorkerArtifactReadDto = {
 export type RenderWorkerAuditSearchDto = {
   take?: number;
   workerId?: string;
+};
+
+export type SamePhotoAnsweredQueryDto = {
+  skip?: number;
+  take?: number;
+};
+
+export type SamePhotoListQueryDto = {
+  group: SamePhotoGroup;
+  skip?: number;
+  take?: number;
 };
 
 export type SearchPeopleDto = {

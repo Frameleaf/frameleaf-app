@@ -69879,6 +69879,521 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/same-photo/answered": {
+      "get": {
+        "description": "Active confirmations, rejections, and strong-match batches for the signed-in account, each with Undo.",
+        "operationId": "getSamePhotoAnswered",
+        "parameters": [
+          {
+            "name": "skip",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "default": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "take",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 200,
+              "exclusiveMinimum": true,
+              "default": 50,
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SamePhotoAnsweredListResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List answered Same Photo? decisions",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/same-photo/batches/{id}/undo": {
+      "post": {
+        "description": "Undo every match confirmed together in one Confirm all strong matches batch.",
+        "operationId": "undoSamePhotoBatch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SamePhotoUndoBatchResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Undo a confirmed strong-matches batch",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/same-photo/confirm": {
+      "post": {
+        "description": "Give a missing photo its found file back, keeping its albums, people, and edits.",
+        "operationId": "confirmSamePhoto",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SamePhotoAnswerDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SamePhotoDecisionDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Confirm a Same Photo? match",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/same-photo/confirm-strong": {
+      "post": {
+        "description": "Confirm every unblocked strong match where one file fits only one photo, as one undoable batch.",
+        "operationId": "confirmAllStrongSamePhotos",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SamePhotoConfirmStrongResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Confirm all 1-to-1 strong matches",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/same-photo/decisions/{id}/undo": {
+      "post": {
+        "description": "Undo a single Confirm or Not the same answer for its owner.",
+        "operationId": "undoSamePhotoDecision",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SamePhotoUndoResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Undo a Same Photo? decision",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/same-photo/files/{id}/file": {
+      "get": {
+        "description": "The found file itself, to compare side by side. Refused for any file that does not belong to the signed-in account.",
+        "operationId": "downloadSamePhotoFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Download a found file preview for Same Photo?",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/same-photo/pairs": {
+      "get": {
+        "description": "One page of missing photos paired with likely matching found files from the signed-in account’s own folders.",
+        "operationId": "getSamePhotoPairs",
+        "parameters": [
+          {
+            "name": "group",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/SamePhotoGroup"
+            }
+          },
+          {
+            "name": "skip",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "default": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "take",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 200,
+              "exclusiveMinimum": true,
+              "default": 50,
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SamePhotoPairListResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List Same Photo? candidate pairs",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/same-photo/reject": {
+      "post": {
+        "description": "Mark a found file as not the same photo so Frameleaf does not suggest it again.",
+        "operationId": "rejectSamePhoto",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SamePhotoAnswerDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SamePhotoDecisionDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Reject a Same Photo? match",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/same-photo/summary": {
+      "get": {
+        "description": "Counts of waiting Strong, Likely, and Possible matches for the signed-in account, plus anonymized other-people counts for administrators.",
+        "operationId": "getSamePhotoSummary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SamePhotoSummaryResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get Same Photo? summary",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/search/ask": {
       "post": {
         "description": "Interpret a natural language query locally and search assets with existing search primitives.",
@@ -197996,6 +198511,561 @@
           "onServer",
           "onServerPercent",
           "total"
+        ],
+        "type": "object"
+      },
+      "SamePhotoAnswerDto": {
+        "properties": {
+          "assetId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "foundFileId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "foundFileId"
+        ],
+        "type": "object"
+      },
+      "SamePhotoAnsweredListResponseDto": {
+        "properties": {
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/SamePhotoBatchSummaryDto"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SamePhotoDecisionDto"
+            },
+            "type": "array"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "batches",
+          "items",
+          "total"
+        ],
+        "type": "object"
+      },
+      "SamePhotoAnsweredQueryDto": {
+        "properties": {
+          "skip": {
+            "default": 0,
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "take": {
+            "default": 50,
+            "exclusiveMinimum": true,
+            "maximum": 200,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "SamePhotoBatchSummaryDto": {
+        "properties": {
+          "batchId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "count": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "decidedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "batchId",
+          "count",
+          "decidedAt"
+        ],
+        "type": "object"
+      },
+      "SamePhotoBlockedReason": {
+        "description": "Why an already-added photo cannot be confirmed as the missing photo",
+        "enum": [
+          "edited",
+          "favorited",
+          "in-album"
+        ],
+        "type": "string"
+      },
+      "SamePhotoCandidateFileDto": {
+        "properties": {
+          "added": {
+            "description": "Whether Frameleaf already added this file as a photo of its own",
+            "type": "boolean"
+          },
+          "addedAssetId": {
+            "description": "Asset ID when already added as a photo of its own",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "addedAt": {
+            "description": "When Frameleaf added this file as a photo of its own",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "blockedAlbumName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "blockedReason": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SamePhotoBlockedReason"
+              }
+            ],
+            "nullable": true
+          },
+          "displayPath": {
+            "type": "string"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/SamePhotoFactsDto"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "foundFileId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "group": {
+            "$ref": "#/components/schemas/SamePhotoGroup"
+          },
+          "same": {
+            "$ref": "#/components/schemas/SamePhotoEvidenceDto"
+          }
+        },
+        "required": [
+          "added",
+          "addedAssetId",
+          "addedAt",
+          "blockedAlbumName",
+          "blockedReason",
+          "displayPath",
+          "facts",
+          "fileName",
+          "foundFileId",
+          "group",
+          "same"
+        ],
+        "type": "object"
+      },
+      "SamePhotoConfirmStrongResponseDto": {
+        "properties": {
+          "batchId": {
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "confirmed": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "batchId",
+          "confirmed",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "SamePhotoDecisionDto": {
+        "properties": {
+          "addedAssetId": {
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "assetFileName": {
+            "type": "string"
+          },
+          "assetId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "decidedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/SamePhotoDecisionKind"
+          },
+          "foundFileId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "foundFileName": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "addedAssetId",
+          "assetFileName",
+          "assetId",
+          "decidedAt",
+          "decision",
+          "foundFileId",
+          "foundFileName",
+          "id"
+        ],
+        "type": "object"
+      },
+      "SamePhotoDecisionKind": {
+        "description": "What the person answered: confirmed (same photo) or rejected (not the same)",
+        "enum": [
+          "confirmed",
+          "rejected"
+        ],
+        "type": "string"
+      },
+      "SamePhotoEvidenceDto": {
+        "properties": {
+          "camera": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "boolean"
+          },
+          "pixels": {
+            "type": "boolean"
+          },
+          "size": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "SamePhotoFactsDto": {
+        "properties": {
+          "camera": {
+            "nullable": true,
+            "type": "string"
+          },
+          "height": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "sizeInBytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "nullable": true,
+            "type": "integer"
+          },
+          "takenAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "width": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "camera",
+          "height",
+          "sizeInBytes",
+          "takenAt",
+          "width"
+        ],
+        "type": "object"
+      },
+      "SamePhotoGroup": {
+        "description": "Match confidence tier: strong, likely, or possible",
+        "enum": [
+          "strong",
+          "likely",
+          "possible"
+        ],
+        "type": "string"
+      },
+      "SamePhotoKeepsDto": {
+        "properties": {
+          "albumCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "isEdited": {
+            "type": "boolean"
+          },
+          "isFavorite": {
+            "type": "boolean"
+          },
+          "personCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "albumCount",
+          "isEdited",
+          "isFavorite",
+          "personCount"
+        ],
+        "type": "object"
+      },
+      "SamePhotoListQueryDto": {
+        "properties": {
+          "group": {
+            "$ref": "#/components/schemas/SamePhotoGroup"
+          },
+          "skip": {
+            "default": 0,
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "take": {
+            "default": 50,
+            "exclusiveMinimum": true,
+            "maximum": 200,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "group"
+        ],
+        "type": "object"
+      },
+      "SamePhotoOtherPeopleDto": {
+        "properties": {
+          "pairCount": {
+            "description": "How many total pairs are waiting across other people",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "peopleCount": {
+            "description": "How many other people have waiting pairs",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pairCount",
+          "peopleCount"
+        ],
+        "type": "object"
+      },
+      "SamePhotoPairDto": {
+        "properties": {
+          "assetId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/SamePhotoFactsDto"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/SamePhotoCandidateFileDto"
+            },
+            "type": "array"
+          },
+          "group": {
+            "$ref": "#/components/schemas/SamePhotoGroup"
+          },
+          "hasPreview": {
+            "type": "boolean"
+          },
+          "keeps": {
+            "$ref": "#/components/schemas/SamePhotoKeepsDto"
+          },
+          "together": {
+            "description": "Whether this pair is eligible for Confirm all strong matches",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "assetId",
+          "facts",
+          "fileName",
+          "files",
+          "group",
+          "hasPreview",
+          "keeps",
+          "together"
+        ],
+        "type": "object"
+      },
+      "SamePhotoPairListResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SamePhotoPairDto"
+            },
+            "type": "array"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "type": "object"
+      },
+      "SamePhotoSummaryResponseDto": {
+        "properties": {
+          "answered": {
+            "description": "Active answers recorded by the signed-in person",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "likely": {
+            "description": "Waiting likely matches for the signed-in person",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "otherPeople": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SamePhotoOtherPeopleDto"
+              }
+            ],
+            "description": "Administrator-only anonymized count of other people with waiting pairs; null for non-administrators",
+            "nullable": true
+          },
+          "possible": {
+            "description": "Waiting possible matches for the signed-in person",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "previewAssetIds": {
+            "description": "Up to 5 of the signed-in person’s own missing photo IDs with saved previews",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "strong": {
+            "description": "Waiting strong matches for the signed-in person",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "together": {
+            "description": "Strong matches where one file fits one photo and can be confirmed together",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "description": "Total waiting matches for the signed-in person",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "answered",
+          "likely",
+          "otherPeople",
+          "possible",
+          "previewAssetIds",
+          "strong",
+          "together",
+          "total"
+        ],
+        "type": "object"
+      },
+      "SamePhotoUndoBatchResponseDto": {
+        "properties": {
+          "skipped": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "undone": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "skipped",
+          "undone"
+        ],
+        "type": "object"
+      },
+      "SamePhotoUndoResponseDto": {
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/SamePhotoDecisionKind"
+          },
+          "undone": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "decision",
+          "undone"
         ],
         "type": "object"
       },

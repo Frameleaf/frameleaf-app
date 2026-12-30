@@ -95,6 +95,7 @@ export const SCALAR_PATH_COLUMNS: ReadonlyArray<readonly [string, readonly strin
   ['household_received_file', ['path']],
   ['household_remote_author', ['avatarPath']],
   ['found_file', ['path', 'previousPath']],
+  ['same_photo_decision', ['previousPath']],
   ['face_folder_exclusion', ['pathPrefix']],
   ['studio_export_version', ['outputPath', 'subtitlePath']],
   ['studio_preview_frame', ['framePath']],

@@ -14,6 +14,7 @@ import type {
   FileProblemTab,
   MediaHealthCategory,
   MediaHealthStatus,
+  SamePhotoGroup,
   TidyLane,
   TidyUpKind,
 } from '../enums.js';
@@ -43,6 +44,14 @@ import type {
   MediaHealthScanResponseDto,
   MediaHealthSummaryResponseDto,
   RawSupportResponseDto,
+  SamePhotoAnswerDto,
+  SamePhotoAnsweredListResponseDto,
+  SamePhotoConfirmStrongResponseDto,
+  SamePhotoDecisionDto,
+  SamePhotoPairListResponseDto,
+  SamePhotoSummaryResponseDto,
+  SamePhotoUndoBatchResponseDto,
+  SamePhotoUndoResponseDto,
   TidyAssetIdsDto,
   TidyCountDto,
   TidyLanePageDto,
@@ -516,6 +525,141 @@ export function getSummary({
       allAccounts,
       ownerId,
     })}`, {
+    ...opts,
+  }));
+}
+
+/** List answered Same Photo? decisions */
+export function getSamePhotoAnswered({
+  skip, take,
+}: {
+  skip?: number;
+  take?: number;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SamePhotoAnsweredListResponseDto;
+  }>(`/same-photo/answered${encodeQuery({
+      skip,
+      take,
+    })}`, {
+    ...opts,
+  }));
+}
+
+/** Undo a confirmed strong-matches batch */
+export function undoSamePhotoBatch({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SamePhotoUndoBatchResponseDto;
+  }>(`/same-photo/batches/${encodeURIComponent(id)}/undo`, {
+    ...opts,
+    method: "POST",
+  }));
+}
+
+/** Confirm a Same Photo? match */
+export function confirmSamePhoto({
+  samePhotoAnswerDto,
+}: {
+  samePhotoAnswerDto: SamePhotoAnswerDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SamePhotoDecisionDto;
+  }>("/same-photo/confirm", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: samePhotoAnswerDto,
+  })));
+}
+
+/** Confirm all 1-to-1 strong matches */
+export function confirmAllStrongSamePhotos(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SamePhotoConfirmStrongResponseDto;
+  }>("/same-photo/confirm-strong", {
+    ...opts,
+    method: "POST",
+  }));
+}
+
+/** Undo a Same Photo? decision */
+export function undoSamePhotoDecision({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SamePhotoUndoResponseDto;
+  }>(`/same-photo/decisions/${encodeURIComponent(id)}/undo`, {
+    ...opts,
+    method: "POST",
+  }));
+}
+
+/** Download a found file preview for Same Photo? */
+export function downloadSamePhotoFile({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchBlob<{
+    status: 200;
+    data: Blob;
+  }>(`/same-photo/files/${encodeURIComponent(id)}/file`, {
+    ...opts,
+  }));
+}
+
+/** List Same Photo? candidate pairs */
+export function getSamePhotoPairs({
+  group, skip, take,
+}: {
+  group: SamePhotoGroup;
+  skip?: number;
+  take?: number;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SamePhotoPairListResponseDto;
+  }>(`/same-photo/pairs${encodeQuery({
+      group,
+      skip,
+      take,
+    })}`, {
+    ...opts,
+  }));
+}
+
+/** Reject a Same Photo? match */
+export function rejectSamePhoto({
+  samePhotoAnswerDto,
+}: {
+  samePhotoAnswerDto: SamePhotoAnswerDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SamePhotoDecisionDto;
+  }>("/same-photo/reject", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: samePhotoAnswerDto,
+  })));
+}
+
+/** Get Same Photo? summary */
+export function getSamePhotoSummary(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SamePhotoSummaryResponseDto;
+  }>("/same-photo/summary", {
     ...opts,
   }));
 }

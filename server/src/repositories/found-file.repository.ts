@@ -10,6 +10,7 @@ import type {
 import { AssetFileType, IntegrityReport, MediaHealthCategory } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { asUuid } from 'src/utils/database.js';
+import { normalizePhotoFileName } from 'src/utils/same-photo.js';
 
 /**
  * FL-1537: `outcome` and `reason` are text columns, and these are the values the review adds to them.
@@ -112,6 +113,18 @@ export class FoundFileRepository {
     return rows[0].undone;
   }
 
+  /** FL-2467: whether this found file is currently linked by an active Same Photo? confirmation. */
+  async hasActiveSamePhotoConfirmation(foundFileId: string): Promise<boolean> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT id FROM public.same_photo_decision
+      WHERE "foundFileId" = ${foundFileId}::uuid
+        AND decision = 'confirmed'
+        AND "undoneAt" IS NULL
+      LIMIT 1
+    `.execute(this.db);
+    return rows.length > 0;
+  }
+
   /** FL-2466: the found file currently recorded as put back under this photo, if any. */
   getBackForAsset(assetId: string, transaction: Kysely<DB> = this.db): Promise<FoundFile | undefined> {
     return transaction
@@ -166,6 +179,7 @@ export class FoundFileRepository {
     // array, and JSON cast straight to jsonb would be stored as one JSON string (see jsonb-cast.spec.ts).
     const row = {
       ...(file as Insertable<FoundFileTable>),
+      normalizedName: file.normalizedName ?? normalizePhotoFileName(file.path),
       steps: sql<FoundFileStep[]>`${JSON.stringify(file.steps ?? [])}::text::jsonb`,
     };
     const { path: _path, ...changes } = row;
@@ -189,12 +203,14 @@ export class FoundFileRepository {
   async remember(file: { path: string; sizeInBytes: number; modifiedAt: Date; sha1: Buffer; sha256: Buffer }) {
     await this.keepAsModified(file);
     const outcome: FoundFileOutcome = 'read';
+    const normalizedName = normalizePhotoFileName(file.path);
     await sql`
-      INSERT INTO found_file ("path", "sizeInBytes", "modifiedAt", sha1, sha256, outcome)
-      VALUES (${file.path}, ${file.sizeInBytes}, ${file.modifiedAt}, ${file.sha1}, ${file.sha256}, ${outcome})
+      INSERT INTO found_file ("path", "sizeInBytes", "modifiedAt", sha1, sha256, outcome, "normalizedName")
+      VALUES (${file.path}, ${file.sizeInBytes}, ${file.modifiedAt}, ${file.sha1}, ${file.sha256}, ${outcome}, ${normalizedName})
       ON CONFLICT ("path") DO UPDATE SET
         "sizeInBytes" = excluded."sizeInBytes", "modifiedAt" = excluded."modifiedAt",
         sha1 = excluded.sha1, sha256 = excluded.sha256, outcome = excluded.outcome,
+        "normalizedName" = excluded."normalizedName",
         reason = NULL, "ownerId" = NULL, "assetId" = NULL, "previousPath" = NULL,
         steps = DEFAULT, "sortedAt" = now()
       WHERE found_file."sizeInBytes" <> excluded."sizeInBytes" OR found_file."modifiedAt" <> excluded."modifiedAt"

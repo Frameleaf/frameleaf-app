@@ -21,6 +21,7 @@
     signals: () => import('$lib/components/frameleaf/settings/notifications/AttentionPage.svelte'),
   };
   const ACCOUNT_PAGES: Record<string, Page> = {
+    'same-photo': () => import('$lib/components/frameleaf/settings/care/SamePhoto.svelte'),
     repair: () => import('$lib/components/frameleaf/settings/care/ThingsToFix.svelte'),
     files: () => import('$lib/components/frameleaf/settings/care/FileProblems.svelte'),
     'couldnt-process': () => import('$lib/components/frameleaf/settings/care/CouldntProcess.svelte'),

@@ -329,6 +329,7 @@ import {
   AssetIntegrityVerificationTable,
   CloudBackupManifestOriginalTable,
 } from 'src/schema/tables/safety-proof.table.js';
+import { SamePhotoDecisionTable } from 'src/schema/tables/same-photo-decision.table.js';
 import { SessionSignInTable } from 'src/schema/tables/session-sign-in.table.js';
 import { SessionTable } from 'src/schema/tables/session.table.js';
 import { SharedLinkActivityTable } from 'src/schema/tables/shared-link-activity.table.js';
@@ -537,6 +538,7 @@ export class ImmichDatabase {
     UserPlaceTable,
     AssetLedgerTable,
     FoundFileTable,
+    SamePhotoDecisionTable,
     BookmarkTagTable,
     AssetSourceTable,
     AccountEventTable,
