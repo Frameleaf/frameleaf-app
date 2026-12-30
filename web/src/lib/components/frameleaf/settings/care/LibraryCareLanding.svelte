@@ -65,6 +65,7 @@
     getLivePhotoCandidates,
     getLocationScanStatus,
     getLedgerSummary,
+    getRotationSuggestions,
     getTidyUp,
     getUtilitiesSummary,
     getQueue,
@@ -107,6 +108,7 @@
     mdiMapMarkerPlusOutline,
     mdiRobotOutline,
     mdiPlayOutline,
+    mdiScreenRotation,
     mdiShieldAlertOutline,
     mdiShieldCheckOutline,
     mdiTrashCanOutline,
@@ -297,6 +299,29 @@
         wrongDatesRead = true;
       }
     });
+    return () => {
+      current = false;
+    };
+  });
+
+  /** FL-958: sideways or upside-down photos waiting for a one-tap rotation fix. */
+  let sidewaysCount = $state<number>();
+  $effect(() => {
+    if (!authManager.authenticated || authManager.isSharedLink) {
+      return;
+    }
+    let current = true;
+    void getRotationSuggestions()
+      .then((result) => {
+        if (current) {
+          sidewaysCount = result.total;
+        }
+      })
+      .catch(() => {
+        if (current) {
+          sidewaysCount = undefined;
+        }
+      });
     return () => {
       current = false;
     };
@@ -896,6 +921,24 @@
       >
         {#snippet action()}
           <Button label={openLabel('frameleaf_carehome_row_fix')} onclick={() => open('repair')}>
+            {$t('frameleaf_carehome_open')}<Icon icon={mdiChevronRight} size="1em" aria-hidden />
+          </Button>
+        {/snippet}
+      </Item>
+      <Item
+        icon={mdiScreenRotation}
+        name={$t('frameleaf_rotation_title')}
+        feature
+        detail={$t('frameleaf_rotation_row_detail')}
+        tone={sidewaysCount && sidewaysCount > 0 ? 'warn' : sidewaysCount === 0 ? 'good' : 'off'}
+        status={sidewaysCount === undefined
+          ? undefined
+          : sidewaysCount > 0
+            ? $t('frameleaf_carehome_row_rotation_waiting', { values: { count: sidewaysCount } })
+            : $t('frameleaf_carehome_row_rotation_none')}
+      >
+        {#snippet action()}
+          <Button label={openLabel('frameleaf_rotation_title')} onclick={() => open('rotation')}>
             {$t('frameleaf_carehome_open')}<Icon icon={mdiChevronRight} size="1em" aria-hidden />
           </Button>
         {/snippet}

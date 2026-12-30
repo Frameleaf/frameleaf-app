@@ -14,6 +14,7 @@ import {
   getLatestAlbumChangeRun,
   getLedgerSummary,
   getLivePhotoCandidates,
+  getRotationSuggestions,
   getLocationScanStatus,
   getServerStatistics,
   getSummary,
@@ -62,6 +63,7 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   getLatestAlbumChangeRun: vi.fn(),
   getLedgerSummary: vi.fn(),
   getLivePhotoCandidates: vi.fn(),
+  getRotationSuggestions: vi.fn(),
   undoLatestAlbumChangeRun: vi.fn(),
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -177,6 +179,7 @@ describe('Library care landing (FL-366)', () => {
     unusedFilesAccess.reset();
     vi.mocked(getProcessingFailures).mockResolvedValue([]);
     vi.mocked(getLivePhotoCandidates).mockResolvedValue({ candidates: [], suggestionsEnabled: true, total: 0 });
+    vi.mocked(getRotationSuggestions).mockResolvedValue({ items: [], total: 0, scanning: false });
   });
 
   it.each([

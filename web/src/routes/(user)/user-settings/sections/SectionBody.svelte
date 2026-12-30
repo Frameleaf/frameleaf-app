@@ -26,6 +26,7 @@
     files: () => import('$lib/components/frameleaf/settings/care/FileProblems.svelte'),
     'couldnt-process': () => import('$lib/components/frameleaf/settings/care/CouldntProcess.svelte'),
     dates: () => import('$lib/components/frameleaf/settings/care/DateDoctor.svelte'),
+    rotation: () => import('$lib/components/frameleaf/settings/care/RotationSuggestions.svelte'),
     'tidy-up': () => import('$lib/components/frameleaf/settings/care/TidyUp.svelte'),
     'tidy-up-review': () => import('$lib/components/frameleaf/settings/care/TidyUpReview.svelte'),
     'nothing-lost': () => import('$lib/components/frameleaf/settings/care/NothingLost.svelte'),

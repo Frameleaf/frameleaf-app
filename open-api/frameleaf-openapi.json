@@ -96701,6 +96701,259 @@
         ],
         "x-frameleaf-permission": "workflow.read"
       }
+    },
+    "/rotation-suggestions": {
+      "get": {
+        "description": "Pending sideways or upside-down photos detected in your library, ready for one-tap rotation fixes.",
+        "operationId": "getRotationSuggestions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotationSuggestionListResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List rotation suggestions",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/rotation-suggestions/{id}": {
+      "get": {
+        "description": "Returns the pending rotation suggestion for a single photo, if one has been detected.",
+        "operationId": "getAssetRotationSuggestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetRotationSuggestionResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get rotation suggestion for a photo",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/rotation-suggestions/apply": {
+      "post": {
+        "description": "Saves a non-destructive Rotate edit for each selected photo. Original files are never modified and every fix is undoable via edit history.",
+        "operationId": "applyRotationSuggestions",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotationSuggestionActionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotationSuggestionApplyResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Apply rotation suggestions",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.edit.create",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/rotation-suggestions/dismiss": {
+      "post": {
+        "description": "Dismisses rotation suggestions for the selected photos so they are not suggested again.",
+        "operationId": "dismissRotationSuggestions",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotationSuggestionActionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotationSuggestionDismissResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Dismiss rotation suggestions",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.update",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/rotation-suggestions/scan": {
+      "post": {
+        "description": "Queues orientation detection across eligible photos without EXIF orientation or existing edits.",
+        "operationId": "scanRotationSuggestions",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Scan library for sideways photos",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read",
+        "x-frameleaf-state": "Alpha"
+      }
     }
   },
   "info": {
@@ -229340,6 +229593,168 @@
           "kind",
           "monthCount",
           "year"
+        ],
+        "type": "object"
+      },
+      "AssetRotationSuggestionResponseDto": {
+        "properties": {
+          "suggestion": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RotationSuggestionItemDto"
+              }
+            ],
+            "description": "Pending rotation suggestion for this photo, if any",
+            "nullable": true
+          }
+        },
+        "required": [
+          "suggestion"
+        ],
+        "type": "object"
+      },
+      "RotationSuggestionActionDto": {
+        "properties": {
+          "assetIds": {
+            "description": "Asset IDs to apply or dismiss",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "assetIds"
+        ],
+        "type": "object"
+      },
+      "RotationSuggestionApplyResponseDto": {
+        "properties": {
+          "applied": {
+            "description": "Asset IDs whose rotation edit was saved",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "description": "Asset IDs that could not be rotated or had no suggestion",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "RotationSuggestionDismissResponseDto": {
+        "properties": {
+          "dismissed": {
+            "description": "Number of suggestions dismissed",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dismissed"
+        ],
+        "type": "object"
+      },
+      "RotationSuggestionItemDto": {
+        "properties": {
+          "assetId": {
+            "description": "Asset ID",
+            "format": "uuid",
+            "type": "string"
+          },
+          "confidence": {
+            "description": "Detection confidence score (0 to 1)",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "createdAt": {
+            "description": "When the rotation suggestion was detected",
+            "format": "date-time",
+            "type": "string"
+          },
+          "degrees": {
+            "description": "Clockwise rotation in degrees needed to make the photo upright",
+            "type": "integer"
+          },
+          "fileCreatedAt": {
+            "description": "When the photo was taken",
+            "format": "date-time",
+            "type": "string"
+          },
+          "height": {
+            "description": "Displayed height in pixels",
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
+          },
+          "originalFileName": {
+            "description": "Original file name of the photo",
+            "type": "string"
+          },
+          "thumbhash": {
+            "description": "Thumbhash placeholder for the photo",
+            "nullable": true,
+            "type": "string"
+          },
+          "width": {
+            "description": "Displayed width in pixels",
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assetId",
+          "degrees",
+          "confidence",
+          "originalFileName",
+          "thumbhash",
+          "fileCreatedAt",
+          "width",
+          "height",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "RotationSuggestionListResponseDto": {
+        "properties": {
+          "items": {
+            "description": "Pending sideways/upside-down photo suggestions",
+            "items": {
+              "$ref": "#/components/schemas/RotationSuggestionItemDto"
+            },
+            "type": "array"
+          },
+          "scanning": {
+            "description": "Whether a rotation scan is currently queued or running",
+            "type": "boolean"
+          },
+          "total": {
+            "description": "Total number of pending suggestions",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "scanning"
         ],
         "type": "object"
       }

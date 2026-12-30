@@ -159,7 +159,9 @@
     AssetDevelopRevisionStatus,
     AssetMediaSize,
     cancelAssetDevelopRender,
+    dismissRotationSuggestions,
     getAssetDevelop,
+    getAssetRotationSuggestion,
     isHttpError,
     renderAssetDevelopRevision,
     revertAssetDevelop,
@@ -167,6 +169,7 @@
     type AssetDevelopRevisionResponseDto,
     type AssetGenerativeEditResponseDto,
     type AssetResponseDto,
+    type RotationSuggestionItemDto,
   } from '@frameleaf/sdk';
   import { Icon, Theme as AppTheme, themeManager, toastManager } from '@frameleaf/ui';
   import {
@@ -964,6 +967,73 @@
       aspect: rotateAspect(recipe.aspect),
       masks: recipe.masks.map((mask) => rotateMask(mask, drawn)),
     });
+  };
+
+  /* FL-958: Sideways photo rotation suggestion for the open photo ---------- */
+  let rotationSuggestion = $state<RotationSuggestionItemDto | null>(null);
+  let rotationSuggestionBusy = $state(false);
+  $effect(() => {
+    const id = asset.id;
+    let current = true;
+    rotationSuggestion = null;
+    if (isVideoAsset(asset)) {
+      return;
+    }
+    void getAssetRotationSuggestion({ id })
+      .then((res) => {
+        if (current) {
+          rotationSuggestion = res.suggestion ?? null;
+        }
+      })
+      .catch(() => {
+        if (current) {
+          rotationSuggestion = null;
+        }
+      });
+    return () => {
+      current = false;
+    };
+  });
+
+  const rotationSuggestionDirection = $derived.by(() => {
+    const deg = rotationSuggestion?.degrees;
+    if (deg === 90) {
+      return $t('frameleaf_rotation_degrees_90');
+    }
+    if (deg === 180) {
+      return $t('frameleaf_rotation_degrees_180');
+    }
+    return $t('frameleaf_rotation_degrees_270');
+  });
+
+  const applySuggestedRotation = () => {
+    if (!rotationSuggestion) {
+      return;
+    }
+    const turns = Math.round(((rotationSuggestion.degrees % 360) + 360) % 360 / 90);
+    for (let i = 0; i < turns; i++) {
+      rotate(true);
+    }
+    const id = rotationSuggestion.assetId;
+    rotationSuggestion = null;
+    void dismissRotationSuggestions({ rotationSuggestionActionDto: { assetIds: [id] } }).catch(() => {});
+  };
+
+  const dismissSuggestedRotation = async () => {
+    if (!rotationSuggestion) {
+      return;
+    }
+    rotationSuggestionBusy = true;
+    try {
+      await dismissRotationSuggestions({
+        rotationSuggestionActionDto: { assetIds: [rotationSuggestion.assetId] },
+      });
+      rotationSuggestion = null;
+    } catch {
+      rotationSuggestion = null;
+    } finally {
+      rotationSuggestionBusy = false;
+    }
   };
   const flip = (axis: 'h' | 'v') =>
     change(
@@ -2724,6 +2794,34 @@
         </div>
 
         <div class="ed-panel" id="fl-editor-panel" role="tabpanel" aria-label={$t(panelLabel(tool))}>
+          {#if rotationSuggestion && recipe.rotation === 0}
+            <div class="ed-rotation-suggestion" role="region" aria-label={$t('frameleaf_rotation_title')}>
+              <span class="ed-rotation-sparkle" aria-hidden="true">
+                <Icon icon={mdiAutoFix} size="14" />
+              </span>
+              <p class="ed-rotation-text">
+                {$t('frameleaf_rotation_editor_banner', { values: { direction: rotationSuggestionDirection } })}
+              </p>
+              <div class="ed-rotation-actions">
+                <button
+                  type="button"
+                  class="ed-rotation-apply"
+                  disabled={rotationSuggestionBusy}
+                  onclick={applySuggestedRotation}
+                >
+                  {$t('frameleaf_rotation_editor_apply')}
+                </button>
+                <button
+                  type="button"
+                  class="ed-rotation-dismiss"
+                  disabled={rotationSuggestionBusy}
+                  onclick={dismissSuggestedRotation}
+                >
+                  {$t('frameleaf_rotation_editor_dismiss')}
+                </button>
+              </div>
+            </div>
+          {/if}
           {#if tool === 'adjust' && look.isV2}
             {@render adjust2()}
           {:else if tool === 'adjust'}

@@ -100,6 +100,7 @@ describe('Things to fix (FL-366)', () => {
     sdkMock.getDuplicateReviewSummary.mockResolvedValue({ same: { groups: 0 }, alike: { groups: 0 } } as never);
     sdkMock.getIntegrityOverview.mockResolvedValue(overview());
     sdkMock.getLivePhotoCandidates.mockResolvedValue({ candidates: [], total: 0, suggestionsEnabled: true });
+    sdkMock.getRotationSuggestions?.mockResolvedValue({ items: [], total: 0, scanning: false });
     sdkMock.getFileProblems.mockResolvedValue({ items: [], total: 0 });
     sdkMock.getAttention.mockResolvedValue(attention(0));
     sdkMock.getProcessingFailures.mockResolvedValue([]);

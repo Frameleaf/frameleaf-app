@@ -43,6 +43,8 @@ vi.mock('@frameleaf/sdk', async () => {
   return {
     ...sdk,
     getAssetDevelop: vi.fn(),
+    getAssetRotationSuggestion: vi.fn().mockResolvedValue({ suggestion: null }),
+    dismissRotationSuggestions: vi.fn().mockResolvedValue({ dismissed: 1 }),
     saveAssetDevelop: vi.fn(),
     previewAssetDevelop: vi.fn(),
     revertAssetDevelop: vi.fn(),

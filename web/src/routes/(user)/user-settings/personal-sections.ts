@@ -13,6 +13,7 @@ import {
   mdiImport,
   mdiMapMarkerOutline,
   mdiMessageImageOutline,
+  mdiScreenRotation,
   mdiTools,
   mdiTwoFactorAuthentication,
 } from '@mdi/js';
@@ -130,6 +131,13 @@ export const personalSections = ($t: MessageFormatter, options: { oauth: boolean
     title: $t('frameleaf_date_doctor_title'),
     subtitle: $t('frameleaf_cc_section_date_doctor_description'),
     icon: mdiCalendarClock,
+  },
+  // FL-958: Library care → Sideways photos, for every account's own photos.
+  {
+    key: 'rotation',
+    title: $t('frameleaf_rotation_title'),
+    subtitle: $t('frameleaf_page_rotation_description'),
+    icon: mdiScreenRotation,
   },
   // FL-1470: Library care → Tidy up and its review, for every account's own photos.
   {

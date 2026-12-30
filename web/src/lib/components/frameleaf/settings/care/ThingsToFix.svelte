@@ -48,6 +48,7 @@
     getIntegrityOverview,
     getLivePhotoCandidates,
     getDuplicateReviewSummary,
+    getRotationSuggestions,
     getSamePhotoSummary,
     getSummary,
     type DuplicateReviewSummaryDto,
@@ -69,6 +70,7 @@
     mdiImageSearchOutline,
     mdiMotionPlayOutline,
     mdiRaw,
+    mdiScreenRotation,
     mdiShieldAlertOutline,
     mdiWrenchOutline,
   } from '@mdi/js';
@@ -94,6 +96,7 @@
   let wrongDates = $state<number>();
   /** FL-2467: missing photos with candidate matches on the drive for the signed-in person. */
   let sameWaiting = $state(0);
+  let sidewaysCount = $state<number>();
 
   /** FL-520: the one source of findings, or nothing when it cannot be read. */
   const overviewOf = async () => {
@@ -155,7 +158,10 @@
           return 0;
         }
       })(),
-    ]).then(([health, reports, pairs, fixed, needs, failures, dates, same]) => {
+      getRotationSuggestions()
+        .then((result) => result.total)
+        .catch(() => undefined),
+    ]).then(([health, reports, pairs, fixed, needs, failures, dates, same, sideways]) => {
       if (!current) {
         return;
       }
@@ -167,6 +173,7 @@
       processing = failures;
       wrongDates = dates;
       sameWaiting = same;
+      sidewaysCount = sideways;
       loaded = true;
     });
     return () => {
@@ -358,6 +365,18 @@
         note: '',
         tone: 'warn',
         href: commandCenterUrl('care', 'dates'),
+      },
+      // FL-958: sideways or upside-down photos waiting for a one-tap rotation fix.
+      {
+        id: 'rotation',
+        icon: mdiScreenRotation,
+        name: $t('frameleaf_rotation_title'),
+        detail: $t('frameleaf_rotation_row_detail'),
+        count: sidewaysCount,
+        unit: 'photos',
+        note: '',
+        tone: 'warn',
+        href: commandCenterUrl('care', 'rotation'),
       },
       // the 7-day count is an administrator's reading, like the Overview it matches
       isAdmin && {

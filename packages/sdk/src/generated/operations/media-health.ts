@@ -11,14 +11,7 @@ import {
   type RequestOpts,
 } from '../../runtime.js';
 import type {
-  FileProblemTab,
-  MediaHealthCategory,
-  MediaHealthStatus,
-  SamePhotoGroup,
-  TidyLane,
-  TidyUpKind,
-} from '../enums.js';
-import type {
+  AssetRotationSuggestionResponseDto,
   DateDoctorApplyResponseDto,
   DateDoctorBatchDto,
   DateDoctorFindingsResponseDto,
@@ -28,8 +21,10 @@ import type {
   FileProblemFolderDto,
   FileProblemLookInDto,
   FileProblemPageDto,
+  FileProblemTab,
   MediaHealthBulkActionDto,
   MediaHealthBulkResponseDto,
+  MediaHealthCategory,
   MediaHealthChooseCandidatesDto,
   MediaHealthDeleteCorruptDto,
   MediaHealthListResponseDto,
@@ -42,29 +37,39 @@ import type {
   MediaHealthRootsResponseDto,
   MediaHealthScanDto,
   MediaHealthScanResponseDto,
+  MediaHealthStatus,
   MediaHealthSummaryResponseDto,
   RawSupportResponseDto,
+  RotationSuggestionActionDto,
+  RotationSuggestionApplyResponseDto,
+  RotationSuggestionDismissResponseDto,
+  RotationSuggestionListResponseDto,
   SamePhotoAnswerDto,
   SamePhotoAnsweredListResponseDto,
   SamePhotoConfirmStrongResponseDto,
   SamePhotoDecisionDto,
+  SamePhotoGroup,
   SamePhotoPairListResponseDto,
   SamePhotoSummaryResponseDto,
   SamePhotoUndoBatchResponseDto,
   SamePhotoUndoResponseDto,
   TidyAssetIdsDto,
   TidyCountDto,
+  TidyLane,
   TidyLanePageDto,
   TidyRewindDecideDto,
   TidyRewindDto,
   TidySummaryDto,
   TidyUpDecisionDto,
   TidyUpDecisionResponseDto,
+  TidyUpKind,
   TidyUpKindStatusDto,
   TidyUpKindUpdateDto,
   TidyUpPageDto,
   TidyUpStatusDto,
   UtilitiesSummaryResponseDto,
+  import type {,
+  } from '../enums.js';,
 } from '../types.js';
 
 /** Fix dates */
@@ -661,6 +666,70 @@ export function getSamePhotoSummary(opts?: RequestOpts) {
     data: SamePhotoSummaryResponseDto;
   }>("/same-photo/summary", {
     ...opts,
+  }));
+}
+
+/** List rotation suggestions */
+export function getRotationSuggestions(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: RotationSuggestionListResponseDto;
+  }>("/rotation-suggestions", {
+    ...opts,
+  }));
+}
+
+/** Get rotation suggestion for a photo */
+export function getAssetRotationSuggestion({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: AssetRotationSuggestionResponseDto;
+  }>(`/rotation-suggestions/${encodeURIComponent(id)}`, {
+    ...opts,
+  }));
+}
+
+/** Apply rotation suggestions */
+export function applyRotationSuggestions({
+  rotationSuggestionActionDto,
+}: {
+  rotationSuggestionActionDto: RotationSuggestionActionDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: RotationSuggestionApplyResponseDto;
+  }>("/rotation-suggestions/apply", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: rotationSuggestionActionDto,
+  })));
+}
+
+/** Dismiss rotation suggestions */
+export function dismissRotationSuggestions({
+  rotationSuggestionActionDto,
+}: {
+  rotationSuggestionActionDto: RotationSuggestionActionDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: RotationSuggestionDismissResponseDto;
+  }>("/rotation-suggestions/dismiss", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: rotationSuggestionActionDto,
+  })));
+}
+
+/** Scan library for sideways photos */
+export function scanRotationSuggestions(opts?: RequestOpts) {
+  return unwrap(fetchText("/rotation-suggestions/scan", {
+    ...opts,
+    method: "POST",
   }));
 }
 

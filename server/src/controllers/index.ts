@@ -54,6 +54,7 @@ import { ConnectMediaController } from 'src/controllers/connect-media.controller
 import { ConnectController } from 'src/controllers/connect.controller.js';
 import { DatabaseBackupController } from 'src/controllers/database-backup.controller.js';
 import { DateDoctorController } from 'src/controllers/date-doctor.controller.js';
+import { RotationSuggestionController } from 'src/controllers/rotation-suggestion.controller.js';
 import { DesktopDeviceController } from 'src/controllers/desktop-device.controller.js';
 import { DesktopOfflineAlbumController } from 'src/controllers/desktop-offline-album.controller.js';
 import { DesktopOfflineGrantController } from 'src/controllers/desktop-offline-grant.controller.js';
@@ -304,6 +305,7 @@ export const controllers = [
   LocationHistoryController,
   LocationFillController,
   DateDoctorController,
+  RotationSuggestionController,
   LibraryItemController,
   LibraryProgressController,
   LibraryAdminController,

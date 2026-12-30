@@ -66,6 +66,7 @@ import { ContentCredentialSigningService } from 'src/services/content-credential
 import { DatabaseBackupService } from 'src/services/database-backup.service.js';
 import { DatabaseService } from 'src/services/database.service.js';
 import { DateDoctorService } from 'src/services/date-doctor.service.js';
+import { RotationSuggestionService } from 'src/services/rotation-suggestion.service.js';
 import { DescriptionTagCleanupService } from 'src/services/description-tag-cleanup.service.js';
 import { DesktopAssistanceActivationService } from 'src/services/desktop-assistance-activation.service.js';
 import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-policy.service.js';
@@ -400,6 +401,7 @@ const searchDiscoveryAndAiServices = [
   ClassificationService,
   ClusterGroupService,
   DateDoctorService,
+  RotationSuggestionService,
   DescriptionTagCleanupService,
   EnrichmentPlanService,
   FaceFolderExclusionService,

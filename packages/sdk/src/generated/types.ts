@@ -34602,3 +34602,55 @@ export type WorkflowSearchDto = {
   /** Workflow trigger type */
   trigger?: WorkflowTrigger;
 };
+
+export type AssetRotationSuggestionResponseDto = {
+  /** Pending rotation suggestion for this photo, if any */
+  suggestion: RotationSuggestionItemDto | null;
+};
+
+export type RotationSuggestionActionDto = {
+  /** Asset IDs to apply or dismiss */
+  assetIds: string[];
+};
+
+export type RotationSuggestionApplyResponseDto = {
+  /** Asset IDs whose rotation edit was saved */
+  applied: string[];
+  /** Asset IDs that could not be rotated or had no suggestion */
+  skipped: string[];
+};
+
+export type RotationSuggestionDismissResponseDto = {
+  /** Number of suggestions dismissed */
+  dismissed: number;
+};
+
+export type RotationSuggestionItemDto = {
+  /** Asset ID */
+  assetId: string;
+  /** Detection confidence score (0 to 1) */
+  confidence: number;
+  /** When the rotation suggestion was detected */
+  createdAt: string;
+  /** Clockwise rotation in degrees needed to make the photo upright */
+  degrees: number;
+  /** When the photo was taken */
+  fileCreatedAt: string;
+  /** Displayed height in pixels */
+  height: number | null;
+  /** Original file name of the photo */
+  originalFileName: string;
+  /** Thumbhash placeholder for the photo */
+  thumbhash: string | null;
+  /** Displayed width in pixels */
+  width: number | null;
+};
+
+export type RotationSuggestionListResponseDto = {
+  /** Pending sideways/upside-down photo suggestions */
+  items: RotationSuggestionItemDto[];
+  /** Whether a rotation scan is currently queued or running */
+  scanning: boolean;
+  /** Total number of pending suggestions */
+  total: number;
+};
