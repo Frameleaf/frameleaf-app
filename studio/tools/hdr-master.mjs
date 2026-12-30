@@ -105,7 +105,8 @@ export function encoderArgs({ width, height, fps, transfer, light, mastering, ou
     // Verification masters isolate the colour conversion from compression loss.
     ...(lossless ? ['lossless=1'] : []),
     ...(transfer === 'pq'
-      ? ['hdr10=1', 'hdr10-opt=1', `master-display=${masterDisplayParam(mastering)}`,
+      // x265 also writes its settings as text, with a second copy of the content light: left out.
+      ? ['info=0', 'hdr10=1', 'hdr10-opt=1', `master-display=${masterDisplayParam(mastering)}`,
         `max-cll=${light.maxCll},${light.maxFall}`]
       : []),
   ];
