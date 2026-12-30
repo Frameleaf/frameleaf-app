@@ -431,6 +431,10 @@
   /** Make a movie (FL-561): beside Slideshow, in the "…" menu on phones. */
   let movieOpen = $state(false);
   let preservationExportOpen = $state(false);
+  /** Prints and books: of a Locked album too for its owner, whose own Locked photos print after the PIN. */
+  const canPrint = $derived(
+    featureFlagsManager.value.prints && album.kind !== AlbumKind.Space && !boards && (!album.isLocked || owner),
+  );
   const canExportAlbum = $derived(owner && album.kind === AlbumKind.Album && !album.isLocked);
   let shareOpen = $state(false);
   const openShare = () => {
@@ -1008,7 +1012,7 @@
       </button>
     {/if}
 
-    {#if !folded && featureFlagsManager.value.prints && album.kind !== AlbumKind.Space && !boards && !album.isLocked}
+    {#if !folded && canPrint}
       <button
         type="button"
         class="action fl-control"
@@ -1250,8 +1254,8 @@
             </MenuItem>
           </div>
         {/if}
-        {#if featureFlagsManager.value.prints && album.kind !== AlbumKind.Space && !boards && !album.isLocked}
-          <!-- FL-1066 / FL-1068 (approved mock FL-857): prints and a photo book from this album; a Locked album's photos never leave. -->
+        {#if canPrint}
+          <!-- FL-1066 / FL-1068 (approved mock FL-857): prints and a photo book from this album. -->
           <div role="group" aria-label={$t('frameleaf_prints_menu_group')}>
             <div class="menu-heading" aria-hidden="true">{$t('frameleaf_prints_menu_group')}</div>
             <MenuItem disabled={assetCount === 0} onSelect={() => void orderAlbumPrints(album.id)}>

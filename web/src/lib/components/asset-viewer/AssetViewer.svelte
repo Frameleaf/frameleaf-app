@@ -461,8 +461,11 @@
       }
       return;
     }
-    cursor = { ...cursor, current: updated };
-    notifyAssetUpdate?.(updated);
+    // A live update, or an edit's answer, doesn't say whether a Locked rule hides the photo (`hiddenByRules`). What
+    // is known stays until the photo is opened again, so Send and Cast don't come back (FL-2513).
+    const current = asset.hiddenByRules ? { ...updated, hiddenByRules: true } : updated;
+    cursor = { ...cursor, current };
+    notifyAssetUpdate?.(current);
   };
 
   const onAssetHdrReady = async (id: string) => {

@@ -292,7 +292,7 @@ describe('Manage people (FL-2385)', () => {
     await screen.findByText('frameleaf_people_reset_running_merges');
     await screen.findByText('frameleaf_people_reset_done_merges', undefined, { timeout: 4000 });
     await waitFor(() => expect(names()).toEqual(['Alex', 'Bruno', 'unnamed_person']));
-    await userEvent.click(button('frameleaf_people_reset_undo'));
+    await userEvent.click(button('frameleaf_people_reset_merge_again'));
     expect(sdkMock.undoPersonReset).toHaveBeenCalledWith({ id: 'finishing' });
   });
 
@@ -309,7 +309,7 @@ describe('Manage people (FL-2385)', () => {
     );
     sdkMock.undoPersonReset.mockResolvedValue(reset({ id: 'today', status: PersonResetStatus.Undoing }));
     renderPage([alex, bruno]);
-    await userEvent.click(await screen.findByRole('button', { name: 'frameleaf_people_reset_undo' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'frameleaf_people_reset_merge_again' }));
     expect(sdkMock.undoPersonReset.mock.calls).toEqual([[{ id: 'today' }]]);
   });
 

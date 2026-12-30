@@ -50,6 +50,13 @@ describe('tile quick actions (FL-33, T-4)', () => {
     }
   });
 
+  it('never shares a photo a Locked rule hides (FL-2513)', () => {
+    expect(tileActionAvailability(asset({ hiddenByRules: true }), context)).toMatchObject({
+      favorite: true,
+      share: false,
+    });
+  });
+
   it('changes nothing in the trash, and needs a viewer to edit or open', () => {
     expect(tileActionAvailability(asset({ isTrashed: true }), context).favorite).toBe(false);
     expect(tileActionAvailability(asset(), { ...context, trash: true }).edit).toBe(false);

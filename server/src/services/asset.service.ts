@@ -103,7 +103,7 @@ import { LOCKED_NOTE_REASON } from 'src/utils/duplicate.js';
 import { EditOperationTracker } from 'src/utils/edit-operation-tracker.js';
 import { EditOperationEdit } from 'src/utils/edit-operation.js';
 import { fontFactsFromName, isBrowserFont } from 'src/utils/font-file.js';
-import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { getHiddenContentQueryOptions, markHiddenByRules } from 'src/utils/hidden-content.js';
 import { iCloudAddedBy, iCloudContributors } from 'src/utils/icloud-records.js';
 import { withPlainCopy } from 'src/utils/locked-read.js';
 import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
@@ -347,6 +347,9 @@ export class AssetService extends BaseService {
       response.people = [];
     }
 
+    await markHiddenByRules(auth, [response], (ids, query) =>
+      this.assetRepository.getHiddenContentAssetIds(ids, query),
+    );
     await this.withLandmarks(response);
     await this.withNamedPlace(response, auth.sharedLink ? undefined : auth.user.id);
     await this.localizeAssetPlaces(auth, [response]);

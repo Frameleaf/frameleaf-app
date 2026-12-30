@@ -197,7 +197,7 @@ export const handleDeleteUserAdmin = async (
   try {
     const deleted = await deleteUserAdmin({ id: user.id, userAdminDeleteDto: dto });
     eventManager.emit('UserAdminDelete', deleted);
-    toastManager.primary();
+    toastManager.primary($t('frameleaf_users_removed_toast', { values: { name: user.name } }));
     return true;
   } catch (error) {
     handleError(error, $t('errors.unable_to_delete_user'));

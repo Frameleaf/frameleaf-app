@@ -957,6 +957,7 @@
     isTrashed: asset.isTrashed,
     isLivePhoto: !!asset.livePhotoVideoId,
     isLocked: asset.visibility === AssetVisibility.Locked,
+    hiddenByRules: asset.hiddenByRules,
     stackId: asset.stack?.id ?? null,
     // In an Added-date view the bucket's dates are upload times, never offered as capture times.
     ...(!addedDateSource && {
@@ -1476,16 +1477,10 @@
 
   /**
    * What Studio may receive: the selection in order through its handoff link (FL-88), capped as
-   * Studio caps it. Locked items never cross into Studio (`studio/assets.ts`), so from the Locked
-   * view — or a view revealing locked items — nothing is offered, and a locked item selected
-   * elsewhere is left out rather than written into the address.
+   * Studio caps it. After the PIN the owner's Locked items go too, as Studio and the server take them
+   * (FL-195); a session without the PIN never selects one.
    */
-  const studioIds = $derived.by(() => {
-    if (snapshot || !options || options.visibility === AssetVisibility.Locked || revealsLocks(options)) {
-      return [];
-    }
-    return session.selection.filter((id) => findAsset(id)?.visibility !== AssetVisibility.Locked);
-  });
+  const studioIds = $derived(snapshot || !options ? [] : session.selection);
 
   const openInStudio = () => {
     if (studioIds.length === 0) {
@@ -1494,9 +1489,11 @@
     void goto(Route.studio({ assetIds: studioIds.slice(0, maxStudioHandoffAssets) }));
   };
 
-  /** Make a movie (FL-561) from the selection: what Studio may receive, as many as a movie takes. */
+  /** Make a movie (FL-561) from the selection, as many as a movie takes; the server makes none with a Locked item. */
   let movieOpen = $state(false);
-  const movieIds = $derived(studioIds.slice(0, 2000));
+  const movieIds = $derived(
+    studioIds.filter((id) => findAsset(id)?.visibility !== AssetVisibility.Locked).slice(0, 2000),
+  );
   /** The selection as it was when the sheet opened, so another version uses the same items. */
   let movieSource = $state<MakeMovieSource>({
     kind: 'selection',
@@ -1562,7 +1559,7 @@
       disabled: movieIds.length === 0,
       onClick: makeMovie,
     },
-    // FL-1066 (approved mock FL-857): Order prints with the selected photos; Locked items never leave.
+    // FL-1066 (approved mock FL-857): Order prints with the selected photos, the owner's Locked ones too after the PIN.
     ...(featureFlagsManager.value.prints
       ? [
           {

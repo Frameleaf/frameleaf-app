@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Theme as UiTheme, themeManager } from '@frameleaf/ui';
   import { untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { page } from '$app/state';
   import Theme from '$lib/components/frameleaf/Theme.svelte';
   import SettingsHost from '$lib/components/frameleaf/settings/SettingsHost.svelte';

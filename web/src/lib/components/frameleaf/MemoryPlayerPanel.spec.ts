@@ -116,6 +116,22 @@ describe('MemoryPlayerPanel (FL-62)', () => {
     expect(within(progress).getByRole('link', { name: 'Go to item 2 of 3' })).toHaveAttribute('aria-current', 'true');
   });
 
+  it('never shares the Locked photos of a memory, and shares nothing when all are (FL-2513)', async () => {
+    const kept = [
+      { ...asset('asset-1'), visibility: 'locked' },
+      { ...asset('asset-2'), hiddenByRules: true },
+    ];
+    memoryManager.memories = [{ ...memory(), assets: [...kept, asset('asset-3')] } as never];
+    const { unmount } = render(MemoryPlayerPanel);
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_memories_share }));
+    expect(await screen.findByText('2 Locked items are left out.')).toBeInTheDocument();
+    unmount();
+
+    memoryManager.memories = [{ ...memory(), assets: kept } as never];
+    render(MemoryPlayerPanel);
+    expect(screen.queryByRole('button', { name: en.frameleaf_memories_share })).not.toBeInTheDocument();
+  });
+
   it('stays in the memory when an item is removed, instead of leaving for Memories (FL-2453)', async () => {
     const url = page.url as SvelteURL;
     const before = url.href;

@@ -28,6 +28,7 @@
   import '$lib/frameleaf/auth.css';
   import '$lib/frameleaf/first-run-setup.css';
   import '$lib/frameleaf/tokens.css';
+  import { isChildAccount } from '$lib/frameleaf/child-account';
   import { look } from '$lib/frameleaf/look.svelte';
   import { look2Pages } from '$lib/frameleaf/look2-pages.svelte';
   import { pointTo } from '$lib/frameleaf/point-to';
@@ -90,7 +91,7 @@
    * recommended card then gives way to one line saying so, and linking is left out of the count: a
    * recommendation whose only button is disabled read as something the person had failed to do (FL-1870).
    */
-  let linkOffered = $state(true);
+  let linkOffered = $state(!isChildAccount());
   const progress = $derived.by(() => {
     const all = accountToolProgress(tool);
     return linkOffered ? all : { done: all.done - (tool.done.includes('frameleaf') ? 1 : 0), total: all.total - 1 };
@@ -107,7 +108,7 @@
       if (link.linked) {
         done('frameleaf');
       }
-      linkOffered = link.linked || link.available;
+      linkOffered = !isChildAccount() && (link.linked || link.available);
     } catch {
       // the section itself says when the link can't be read
     }
@@ -346,7 +347,7 @@
           </div>
           <div class="frs-link-action"><FrameleafAccountSection /></div>
         </section>
-      {:else}
+      {:else if !isChildAccount()}
         <p class="auth-note frs-link-unavailable">
           <Icon icon={mdiCloudOffOutline} size="18" aria-hidden={true} />
           {$t('frameleaf_personal_server_not_linked')}

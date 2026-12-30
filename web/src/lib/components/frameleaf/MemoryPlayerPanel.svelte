@@ -1,5 +1,6 @@
 <script lang="ts">
   import { placeNames } from '$lib/utils/place-names';
+  import { mayLeave } from '$lib/frameleaf/may-leave';
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { isForwardKey } from '$lib/frameleaf/reading-direction';
   /**
@@ -269,6 +270,8 @@
     currentAssetId ? await getAssetInfo({ ...authManager.params, id: currentAssetId }) : undefined,
   );
   let currentTimelineAssets = $derived(current?.memory.assets ?? []);
+  /** Locked photos, and those a Locked rule hides, are never shared (FL-2513): the sheet says how many stayed. */
+  const shareable = $derived(currentTimelineAssets.filter((asset) => mayLeave(asset)));
   /** The memory's items as the Library grid reads them, for "Select" in the gallery. */
   const galleryAssets = $derived(currentTimelineAssets.map((asset) => toTimelineAsset(asset)));
   /** FL-45: a selection download is named after the memory, dated, as a memory is often reopened. */
@@ -1627,9 +1630,11 @@
         >
           <Icon icon={mdiPlaylistRemove} size="20" />
         </IconButton>
-        <IconButton label={$t('frameleaf_memories_share')} onclick={openShare}>
-          <Icon icon={mdiShareVariantOutline} size="20" />
-        </IconButton>
+        {#if shareable.length > 0}
+          <IconButton label={$t('frameleaf_memories_share')} onclick={openShare}>
+            <Icon icon={mdiShareVariantOutline} size="20" />
+          </IconButton>
+        {/if}
         {#await currentMemoryAssetFull then asset}
           {#if asset}
             <IconButton
@@ -1711,8 +1716,9 @@
 
 <ShareSheet
   bind:open={shareOpen}
-  assetIds={currentTimelineAssets.map((asset) => asset.id)}
-  assets={currentTimelineAssets.map((asset) => ({
+  assetIds={shareable.map((asset) => asset.id)}
+  leftOut={currentTimelineAssets.length - shareable.length}
+  assets={shareable.map((asset) => ({
     id: asset.id,
     isVideo: asset.type === AssetTypeEnum.Video,
     originalFileName: asset.originalFileName,

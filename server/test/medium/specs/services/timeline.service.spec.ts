@@ -1,7 +1,14 @@
 import { BadRequestException } from '@nestjs/common';
 import { Kysely } from 'kysely';
 import { TimeBucketDto } from 'src/dtos/time-bucket.dto.js';
-import { AlbumUserRole, AssetLockReason, AssetType, AssetVisibility, SharedLinkType } from 'src/enum.js';
+import {
+  AlbumUserRole,
+  AssetLockReason,
+  AssetType,
+  AssetVisibility,
+  SharedLinkType,
+  UserMetadataKey,
+} from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -483,6 +490,16 @@ describe(TimelineService.name, () => {
         assetIds: [taggedTimelineItem.id, taggedArchiveItem.id, taggedHiddenItem.id, outsiderTaggedItem.id],
       });
 
+      // the owner's stored rule, which is what a link or a share asks (FL-2513)
+      await ctx.database
+        .insertInto('user_metadata')
+        .values({
+          userId: owner.id,
+          key: UserMetadataKey.Preferences,
+          value: { privacy: { suppression: { tagIds: [privateTag.id], scope: 'visible' } } },
+        } as never)
+        .execute();
+
       const suppressionSpec = {
         userId: owner.id,
         includeNsfw: false,
@@ -506,6 +523,9 @@ describe(TimelineService.name, () => {
       const matchedIdx = lockedBucket.id.indexOf(taggedTimelineItem.id);
       expect(lockedBucket.visibility[matchedIdx]).toBe(AssetVisibility.Timeline);
       expect(lockedBucket.lockReason[matchedIdx]).toBeNull();
+      // FL-2513: only the unlocked owner is told which photos a rule hides
+      expect(lockedBucket.hiddenByRules?.[matchedIdx]).toBe(true);
+      expect(lockedBucket.hiddenByRules?.[lockedBucket.id.indexOf(lockedItem.id)]).toBe(false);
 
       await expect(service.getTimeBuckets(elevatedAuth, { visibility: AssetVisibility.Locked })).resolves.toEqual([
         { count: 3, timeBucket: '1970-02-01' },
@@ -533,6 +553,7 @@ describe(TimelineService.name, () => {
         visibility: AssetVisibility.Timeline,
       });
       expect(standardTimeline.id).toEqual([regularItem.id]);
+      expect(standardTimeline.hiddenByRules).toBeUndefined();
 
       await expect(
         service.getTimeBucket(standardAuth, { timeBucket: '1970-02-01', visibility: AssetVisibility.Locked }),

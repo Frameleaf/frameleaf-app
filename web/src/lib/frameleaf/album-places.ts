@@ -20,7 +20,9 @@ const readOrder = async (id: string): Promise<Entry[]> => {
   let after: string | undefined;
   do {
     const page = await getTimelineOrdered({ albumId: id, sort: TimelineOrderedSort.Custom, take: PAGE, after });
-    photos.push(...page.id.map((assetId, index) => ({ asset: { id: assetId }, position: page.position?.[index] ?? null })));
+    photos.push(
+      ...page.id.map((assetId, index) => ({ asset: { id: assetId }, position: page.position?.[index] ?? null })),
+    );
     after = page.id.length === PAGE ? (page.endCursor ?? undefined) : undefined;
   } while (after);
   return mergeOrder(photos, await getAlbumTextCards({ id }));

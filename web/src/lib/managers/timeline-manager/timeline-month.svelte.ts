@@ -719,6 +719,7 @@ export function* bucketTimelineAssets(bucketAssets: TimeBucketAssetResponseDto):
       fileCreatedAt,
       visibility: bucketAssets.visibility[i],
       lockReason: bucketAssets.lockReason?.[i] ?? null,
+      ...(bucketAssets.hiddenByRules?.[i] && { hiddenByRules: true }),
       isFavorite: bucketAssets.isFavorite[i],
       isTrashed: bucketAssets.isTrashed[i],
       isImage,

@@ -803,7 +803,8 @@ describe(AlbumService.name, () => {
 
       const verifyCoverVisibility = async () => {
         await expect(fetchCover(elevatedAuth(owner.id))).resolves.toBe(lockedCover.id);
-        await expect(fetchCover(standardAuth(owner.id))).resolves.toBeNull();
+        // without the PIN the owner sees another photo of the album, never the Locked one (FL-2513)
+        expect(visibleIds).toContain(await fetchCover(standardAuth(owner.id)));
         const memberCover = await fetchCover(elevatedAuth(viewer.id));
         expect(visibleIds).toContain(memberCover);
       };

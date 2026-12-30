@@ -8,6 +8,7 @@ describe('2.0 menu choices', () => {
     addMessages('nl', { featured: 'Kies een foto voor {name}' });
     await init({ fallbackLocale: 'en', initialLocale: 'en' });
     expect(menuCase('Merge into…')).toBe('Merge Into…');
+    expect(menuCase('What “set aside” means')).toBe('What “Set Aside” Means');
     expect(menuCase('Show on the map')).toBe('Show on the Map');
     expect(get(menuName)('featured' as Translations, { values: { name: 'anna van dijk' } })).toBe(
       'Select Featured Photo for anna van dijk',

@@ -111179,6 +111179,10 @@
             "nullable": true,
             "type": "integer"
           },
+          "hiddenByRules": {
+            "description": "True for your own item that your Locked rules (people, pets or tags marked Locked) hide from everyone else: it is never put in a shared link, sent or cast. Only told to a session that has entered the PIN",
+            "type": "boolean"
+          },
           "icloudAddedBy": {
             "description": "Set on GET and PUT /assets/{id} only (not the batch reads), on your own photo from an iCloud Shared Library when it can be told: 'me' when your connected Apple account added it, 'other' when another member did. iCloud gives no names.",
             "type": "string"
@@ -115049,6 +115053,10 @@
             "minimum": 0,
             "nullable": true,
             "type": "integer"
+          },
+          "hiddenByRules": {
+            "description": "True for your own item that your Locked rules (people, pets or tags marked Locked) hide from everyone else: it is never put in a shared link, sent or cast. Only told to a session that has entered the PIN",
+            "type": "boolean"
           },
           "icloudAddedBy": {
             "description": "Set on GET and PUT /assets/{id} only (not the batch reads), on your own photo from an iCloud Shared Library when it can be told: 'me' when your connected Apple account added it, 'other' when another member did. iCloud gives no names.",
@@ -218543,6 +218551,13 @@
               "minimum": -2147483648,
               "nullable": true,
               "type": "integer"
+            },
+            "type": "array"
+          },
+          "hiddenByRules": {
+            "description": "Whether each asset is your own and hidden from everyone else by your Locked rules, so it is never shared, sent or cast. Only returned to a session that has entered the PIN and has such rules",
+            "items": {
+              "type": "boolean"
             },
             "type": "array"
           },
