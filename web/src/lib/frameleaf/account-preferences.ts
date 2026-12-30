@@ -122,6 +122,8 @@ export type AccountPreferencesDraft = {
   'search.includeArchived': boolean;
   /** FL-918: search questions go to classic search instead of the Library Assistant. */
   'search.classic': boolean;
+  /** FL-2048: allow routing Frameleaf Assistant questions to Frameleaf Cloud when no home computer can plan them. */
+  'search.cloudConsent': boolean;
   /** FL-1986: Boards albums, and what is in them, also show in Photos. */
   'boards.showInPhotos': boolean;
   /** FL-783: date order, independent of the language (`auto` follows the region). */
@@ -292,6 +294,7 @@ export const createDefaultDraft = (): AccountPreferencesDraft => ({
   'download.defaultFormat': 'original',
   'search.includeArchived': false,
   'search.classic': false,
+  'search.cloudConsent': false,
   'boards.showInPhotos': false,
   'display.dateFormat': 'auto',
   'display.hourCycle': 'auto',
@@ -378,6 +381,7 @@ export const draftFromPreferences = (preferences: UserPreferencesResponseDto): A
   'download.defaultFormat': preferences.download.defaultFormat ?? 'original',
   'search.includeArchived': preferences.search.includeArchived,
   'search.classic': preferences.search.classic ?? false,
+  'search.cloudConsent': preferences.search.cloudConsent ?? false,
   'boards.showInPhotos': preferences.boards?.showInPhotos ?? false,
   'display.dateFormat': preferences.display?.dateFormat ?? 'auto',
   'display.hourCycle': preferences.display?.hourCycle ?? 'auto',
