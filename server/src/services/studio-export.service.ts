@@ -99,7 +99,7 @@ import { isNsfwHidingEnabled } from 'src/utils/misc.js';
 import { settleOperationStop, withOperationExecution } from 'src/utils/operation-execution.js';
 import { RenderOutputRequest, evaluateRenderOutput, operationOutputRequest } from 'src/utils/render-admission.js';
 import { openRenderArtifact } from 'src/utils/render-artifact.js';
-import { serverTimeZone } from 'src/utils/server-time-zone.js';
+import { serverTimeZone, systemTimeZone } from 'src/utils/server-time-zone.js';
 import {
   embeddedSubtitleSealOf,
   findEmbeddedSubtitleMismatch,
@@ -1031,19 +1031,15 @@ export class StudioExportService {
         });
       }
     };
-    const config = await getConfig(
-      { configRepo: this.configRepository, metadataRepo: this.systemMetadata, logger: this.logger },
-      { withCache: true },
-    );
     const renderOperation = version.renderOperationId
-      ? await this.operations.getForOwner?.(version.renderOperationId, version.ownerId)
+      ? await this.operations?.getForOwner?.(version.renderOperationId, version.ownerId)
       : undefined;
     const input: StudioExportLibrarySave = {
       versionId: version.id,
       ownerId: version.ownerId,
       sources,
       externalPaths,
-      nsfwHiding: isNsfwHidingEnabled(config.machineLearning),
+      nsfwHiding: await this.nsfwHiding(),
       path: finalPath,
       checksum: Buffer.from(version.outputChecksum),
       sizeInBytes: Number(version.outputSizeInBytes),
@@ -1053,7 +1049,7 @@ export class StudioExportService {
         `${project?.name ?? ''}${container.assetType === AssetType.Image ? '_still' : ''}`,
         container.extension,
       ),
-      timeZone: timeZoneOf(renderOperation?.snapshot) ?? serverTimeZone(config.server),
+      timeZone: timeZoneOf(renderOperation?.snapshot) ?? (await this.resolveServerTimeZone()),
       files: {
         sourcePath: keptPath,
         paths: [keptPath, finalPath],
@@ -2491,6 +2487,17 @@ export class StudioExportService {
       { withCache: true },
     );
     return isNsfwHidingEnabled(config.machineLearning);
+  }
+
+  private async resolveServerTimeZone(): Promise<string> {
+    if (!this.configRepository || !this.systemMetadata) {
+      return systemTimeZone();
+    }
+    const config = await getConfig(
+      { configRepo: this.configRepository, metadataRepo: this.systemMetadata, logger: this.logger },
+      { withCache: true },
+    );
+    return serverTimeZone(config.server);
   }
 
   /** The owner as an elevated background-runner auth, or null when the account is gone. */

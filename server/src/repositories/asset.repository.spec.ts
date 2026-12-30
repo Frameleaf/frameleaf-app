@@ -323,7 +323,7 @@ describe('calendar page SQL bounds', () => {
       // Omitting timeZone keeps UTC for older clients; capture-date views ignore timeZone.
       await repo.getTimeBuckets({ userIds: [auth.user.id], dateType: TimeBucketDateType.Added }, auth);
       expect(queries.at(-1)!.parameters).not.toContain('America/Edmonton');
-      expect(queries.at(-1)!.sql).toContain("asset.\"createdAt\" AT TIME ZONE 'UTC'");
+      expect(queries.at(-1)!.sql).toContain('asset."createdAt" AT TIME ZONE \'UTC\'');
 
       await repo.getTimeBuckets(
         { userIds: [auth.user.id], dateType: TimeBucketDateType.Taken, timeZone: 'America/Edmonton' },
