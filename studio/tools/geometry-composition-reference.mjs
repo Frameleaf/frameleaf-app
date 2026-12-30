@@ -172,7 +172,13 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-2511 a voice mix looks up its media like an export, no composition or raster producer.
     sourceSha256 === 'fc982bfb0724589d01907494b1448b8e5b35983468562de7fed55b484fd28290' ||
     // FL-2511 fonts are never fetched from another server, no composition or raster producer.
-    sourceSha256 === '42c63505bad5ed77a0eb069aa755a12b1ed1b6f8928375a96775b5ba9752e5dd'
+    sourceSha256 === '42c63505bad5ed77a0eb069aa755a12b1ed1b6f8928375a96775b5ba9752e5dd' ||
+    // FL-2511 a drawn mask lasts as long as its clip, and says what it is, no composition or raster producer.
+    sourceSha256 === '7cfcfed74fa637001a5218a5118f05978c387ba4e0b8aa04dcabde7ca03169dc' ||
+    // FL-2511 a take has the person's own time, and a second press never discards it, no composition or raster producer.
+    sourceSha256 === '4d11353d615e2f0cfc5fd07e23b0227bf38a09222170a6f02f2ff5d709e233bf' ||
+    // FL-2511 photos keep their picture on the timeline of a reopened project, no composition or raster producer.
+    sourceSha256 === 'e70a7a2f278517d012ac030150313c9f940c6ace816041be75badfee10fcd5c7'
   )
     return {
       ...COMPOSITION_SOURCES,

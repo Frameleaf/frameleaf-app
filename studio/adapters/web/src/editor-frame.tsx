@@ -1075,7 +1075,7 @@ async function mount(context: StudioHostContext): Promise<void> {
   applyNumberLocale(context)
   applyStudioMode(context)
   applyStoryboard(context)
-  setRestoreOpen(context.restoreOpen === true)
+  setRestoreOpen(context.restoreOpen === true, context.assets)
   await i18nReady
   await changeAppLanguage(context.auth.locale).catch(() => undefined)
   applyHostEngineStrings(i18n, context.strings)
@@ -1196,7 +1196,7 @@ async function update(context: StudioHostContext): Promise<void> {
   // The mode is the store's, not the session's: a switch made while the editor mounts still counts.
   applyStudioMode(context)
   applyStoryboard(context)
-  setRestoreOpen(context.restoreOpen === true)
+  setRestoreOpen(context.restoreOpen === true, context.assets)
   applyNumberLocale(context)
   const state = session
   if (!state || state.disposed) return

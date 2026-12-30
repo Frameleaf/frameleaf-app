@@ -480,7 +480,7 @@ function Tool({
       return clip?.type === 'video' && <SubjectCutoutSection key={clip.id} item={clip} />
     }
     case 'transition': {
-      return join ? <TransitionPanel /> : <TransitionsPanel />
+      return join ? <div className="fl-story-join"><TransitionPanel /></div> : <TransitionsPanel />
     }
     case 'look': {
       return clip && <LookPanel clip={clip} poster={poster} />

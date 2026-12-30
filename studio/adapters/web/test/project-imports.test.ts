@@ -4,7 +4,7 @@ import { createMedia, getMedia } from '@/infrastructure/storage'
 import { setWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import type { StudioProjectImportRef, StudioProjectImportUpload } from '@frameleaf/host/host-contract'
 import { importedSourceId, watchLocalImports } from '../src/project-imports'
-import { createLibraryMediaSeeder, projectImportRecord } from '../src/library-media'
+import { createLibraryMediaSeeder, probeProjectImport, projectImportRecord } from '../src/library-media'
 import { VirtualWorkspace } from '../src/virtual-workspace'
 
 // Folder handles for imported files live in IndexedDB, which jsdom does not have; none are used here.
@@ -60,6 +60,23 @@ describe('project imports in the editor (FL-103 / FL-105)', () => {
     expect(importedSourceId(['media', TAKE, 'cache', 'waveform.bin'])).toBeNull()
     expect(importedSourceId(['media', 'restored-x', 'a.mp4'])).toBeNull()
     expect(importedSourceId(['projects', TAKE, 'project.json'])).toBeNull()
+  })
+
+  it('FL-2511 keeps a recording with the sounds after reopening, although its file says video', async () => {
+    const track = { codec: 'opus', getCodecParameterString: async () => 'opus' }
+    vi.doMock('mediabunny', () => ({
+      Input: class {
+        computeDuration = async () => 7
+        getPrimaryAudioTrack = async () => track
+        getPrimaryVideoTrack = async () => null
+        dispose = () => {}
+      },
+      UrlSource: class {},
+      ALL_FORMATS: [],
+    }))
+    const kept = { ...keptRef({ id: TAKE, fileName: 'voiceover.webm', file: new Blob(['x']) }), kind: 'video' as const, mimeType: 'video/webm' }
+    expect(await probeProjectImport(kept, new AbortController().signal)).toMatchObject({ mimeType: 'audio/webm', duration: 7 })
+    vi.doUnmock('mediabunny')
   })
 
   it('sends each new source once, skips what the host gave, and reports a refusal once', async () => {

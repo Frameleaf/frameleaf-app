@@ -6,7 +6,7 @@ import { useEditorStore } from '@/shared/state/editor'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import { TimelineTools } from '../src/advanced/timeline-tools'
-import { followSelection, openTool, toolOf } from '../src/advanced/tools'
+import { followSelection, gradeUnderPlayhead, openTool, toolOf } from '../src/advanced/tools'
 import { useStory } from '../src/storyboard/story-store'
 import { TRACKS, at, film, load, title } from './story-fixtures'
 
@@ -51,6 +51,36 @@ describe('the tool panel', () => {
     expect(useEditorStore.getState()).toMatchObject({ leftSidebarOpen: false, rightSidebarOpen: true })
     useEditorStore.getState().toggleLeftSidebar()
     expect(useEditorStore.getState()).toMatchObject({ leftSidebarOpen: true, rightSidebarOpen: false })
+  })
+})
+
+describe('Color on a clip away from the playhead (FL-2511)', () => {
+  const now = () => usePlaybackStore.getState().currentFrame
+  const clip = (id: string) => useItemsStore.getState().itemById[id]!
+
+  it('shows the clip being graded, when Color opens and when another clip is chosen', () => {
+    goTo(0)
+    choose('b')
+    const off = gradeUnderPlayhead()
+    expect(now()).toBe(clip('b').from)
+    expect(useSelectionStore.getState().selectedItemIds).toEqual(['b'])
+    choose('c')
+    expect(now()).toBe(clip('c').from)
+    // Already in sight, or only a sound: the playhead stays.
+    goTo(clip('c').from + 5)
+    choose('c')
+    choose('song')
+    expect(now()).toBe(clip('c').from + 5)
+    off()
+  })
+
+  it('leaves a playing film alone', () => {
+    goTo(0)
+    choose('b')
+    usePlaybackStore.setState({ isPlaying: true })
+    gradeUnderPlayhead()()
+    usePlaybackStore.setState({ isPlaying: false })
+    expect(now()).toBe(0)
   })
 })
 
