@@ -61,7 +61,7 @@ const BOTH = new Set(
   [
     'your yours our hour hours four tour perhour dialogue',
     'raise raising rise sunrise sunrises precise promise noise denoise surprise otherwise disable',
-    'billed billing called calling culling enrolled filled filling installed installing rolling selling spelling',
+    'billed billing called calling culling enrolled filled filling installed installing rolling scrolling selling spelling',
     // Said only where somebody agrees to it.
     'fulfil',
   ]
