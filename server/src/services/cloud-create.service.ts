@@ -78,7 +78,7 @@ export class CloudCreateService {
    */
   async afterPublish(published: CloudCreatePublished): Promise<boolean> {
     let ok = true;
-    let active = published.results;
+    let active: CloudCreatePublished['results'];
     try {
       const existing = await this.repository.getAssets(published.results.map(({ assetId }) => assetId));
       active = published.results.filter(({ assetId }) => existing.has(assetId));

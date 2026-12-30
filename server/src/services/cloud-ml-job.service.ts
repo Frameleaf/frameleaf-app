@@ -3605,9 +3605,7 @@ export class CloudMlJobService {
       await this.mediaOperationRepository
         .setFinishedResult(operation.id, run.result as unknown as Record<string, unknown>)
         .catch((error: unknown) =>
-          this.logger.warn(
-            `Could not mark Create post-publish done for job ${operation.id}: ${errorMessage(error)}`,
-          ),
+          this.logger.warn(`Could not mark Create post-publish done for job ${operation.id}: ${errorMessage(error)}`),
         );
     }
     await this.queueJobCompleted(operation, snapshot);

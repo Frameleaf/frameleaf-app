@@ -7,7 +7,14 @@ import type { MediaOperation } from 'src/repositories/media-operation.repository
 import type { DB } from 'src/schema/index.js';
 import type { CloudCatalogEntry, CloudJobView, CloudUploadTarget } from 'src/utils/frameleaf-cloud.js';
 import { defaults } from 'src/config.js';
-import { AssetType, JobName, MediaOperationStatus, MlWorkload, NotificationLevel, SystemMetadataKey } from 'src/enum.js';
+import {
+  AssetType,
+  JobName,
+  MediaOperationStatus,
+  MlWorkload,
+  NotificationLevel,
+  SystemMetadataKey,
+} from 'src/enum.js';
 import { AssetRestorationRepository } from 'src/repositories/asset-restoration.repository.js';
 import { CloudCreateService } from 'src/services/cloud-create.service.js';
 import { CloudMlJobService } from 'src/services/cloud-ml-job.service.js';
@@ -755,8 +762,7 @@ describe('Create (FL-1080)', () => {
       await sut.step(following(), 'claim', now);
 
       const saved = mocks.mediaOperation.setFinishedResult.mock.calls.at(-1)?.[1] as
-        | { create?: { postPublishDone?: boolean } }
-        | undefined;
+        { create?: { postPublishDone?: boolean } } | undefined;
       expect(saved?.create?.postPublishDone).toBe(false);
     });
 
