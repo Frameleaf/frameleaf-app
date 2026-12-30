@@ -174,6 +174,8 @@ export type StudioExportCreateOptions = {
    * the project.
    */
   retainInProject?: boolean;
+  /** A render the server asked for itself (FL-2043): nothing is announced and no automation starts. */
+  internal?: boolean;
   batch?: { requestKey: string; digest: string; revision: number };
 };
 
@@ -185,6 +187,9 @@ const timeZoneOf = (snapshot: unknown): string | undefined => {
   const zone = (snapshot as { timeZone?: unknown } | null)?.timeZone;
   return typeof zone === 'string' ? zone : undefined;
 };
+
+const isInternalRender = (snapshot: unknown): boolean =>
+  !!snapshot && typeof snapshot === 'object' && (snapshot as { internal?: unknown }).internal === true;
 
 /** A failure of one publication attempt. Retried once automatically, like every job (FL-104). */
 class PublishError extends Error {
@@ -626,6 +631,7 @@ export class StudioExportService {
           ...(embeddedSubtitleSeal && { engineDigest: embeddedSubtitleSeal.source.engineDigest }),
           ...(options.retainInProject && { retain: 'project' }),
           ...(dto.timeZone && isValidIanaTimeZone(dto.timeZone) && { timeZone: dto.timeZone }),
+          ...(options.internal && { internal: true }),
           // FL-162: Smooth motion is its own job on the published video, never part of this render.
           ...(smoothMotion && { smoothMotion }),
         },
@@ -1270,6 +1276,7 @@ export class StudioExportService {
           sourceEpochs: operation.snapshot.sourceEpochs,
           ...(isRetainedInProject(operation.snapshot) && { retain: 'project' }),
           ...(timeZoneOf(operation.snapshot) && { timeZone: timeZoneOf(operation.snapshot) }),
+          ...(isInternalRender(operation.snapshot) && { internal: true }),
         } satisfies StudioExportPublishSnapshot as unknown as Record<string, unknown>,
         settings: version.settings,
         estimate: null,
@@ -1321,6 +1328,9 @@ export class StudioExportService {
    * process, so a restart sends the next report at once. A failure to notify never touches the render.
    */
   async onRenderProgress(operation: MediaOperation, fraction: number, started = false): Promise<void> {
+    if (isInternalRender(operation.snapshot)) {
+      return;
+    }
     const now = Date.now();
     const progress = Math.round(Math.min(1, Math.max(0, Number.isFinite(fraction) ? fraction : 0)) * 1000) / 1000;
     if (!started && !shouldSendRenderProgress(this.renderProgressSent.get(operation.id), progress, now)) {
@@ -2008,7 +2018,7 @@ export class StudioExportService {
             }),
           },
           (tx, assetId) => this.schedulePublishedMetadata(tx, assetId),
-          (tx, published, label) => this.schedulePublishedNotification(tx, published, label),
+          (tx, published, label) => this.schedulePublishedNotification(tx, published, label, operation.snapshot),
         ),
       prepared.pair
         ? (committed) =>
@@ -2042,7 +2052,11 @@ export class StudioExportService {
     tx: Transaction<DB>,
     version: StudioExportVersion,
     label: string,
+    snapshot: unknown,
   ): Promise<void> {
+    if (isInternalRender(snapshot)) {
+      return;
+    }
     // FL-819: workflows that start on a finished export; queued with the publication, so once. An
     // export of Locked or sensitive media is never announced, whatever scope it was saved to.
     const privacy = (version.privacy ?? {}) as { lockReason?: string | null; sensitive?: boolean };
@@ -2102,7 +2116,7 @@ export class StudioExportService {
       operation.id,
       claimToken,
       (tx, assetId) => this.schedulePublishedMetadata(tx, assetId),
-      (tx, published, label) => this.schedulePublishedNotification(tx, published, label),
+      (tx, published, label) => this.schedulePublishedNotification(tx, published, label, operation.snapshot),
     );
     let needsAttention = !followups;
     if (followups) {
@@ -2265,6 +2279,10 @@ export class StudioExportService {
   ): Promise<void> {
     const name = label?.trim() || 'Your Studio export';
     try {
+      const render = version.renderOperationId && (await this.operations.getForWorker(version.renderOperationId));
+      if (render && isInternalRender(render.snapshot)) {
+        return;
+      }
       await this.events.emit('PushNotify', {
         type: status === 'cancelled' ? PushEventType.RenderProgress : PushEventType.RenderFinished,
         ...(status === 'cancelled' && { background: true }),

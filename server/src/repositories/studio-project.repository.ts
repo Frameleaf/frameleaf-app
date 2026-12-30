@@ -455,7 +455,10 @@ export class StudioProjectRepository {
     total: number;
   }> {
     const state = page.state ?? 'active';
-    let query = this.db.selectFrom('studio_project');
+    // The copy an editor import renders for its comparison (FL-2043) is the server's, on no shelf.
+    let query = this.db
+      .selectFrom('studio_project')
+      .where(sql<boolean>`coalesce("studio_project"."createRequestKey", '') NOT LIKE 'editor-import-match:%'`);
     if (state === 'active') {
       query = query
         .where('studio_project.deletedAt', 'is', null)

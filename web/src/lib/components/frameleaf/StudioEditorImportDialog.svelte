@@ -15,6 +15,7 @@
     EDITOR_IMPORT_MOVIE_MAX_BYTES,
     EDITOR_IMPORT_APPS,
     editorImportClock,
+    editorImportMatchReason,
     editorImportMediaChoices,
     editorImportMediaPlan,
     editorImportNoteKey,
@@ -37,6 +38,7 @@
     type StudioEditorImportBuildDto,
     type StudioEditorImportCheckDto,
     type StudioEditorImportDto,
+    type StudioEditorImportMovieMatch,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
@@ -78,7 +80,15 @@
     ['media', 'frameleaf_studio_editor_import_step_media'],
     ['progress', 'frameleaf_studio_editor_import_step_import'],
   ] as const;
-  const PHASES = ['reading', 'media', 'sending', 'building', 'checking'] as const;
+  /** FL-2043: with a movie of the original, the last phase compares the two. */
+  const PHASES = ['reading', 'media', 'sending', 'building', 'checking', 'comparing'] as const;
+  const MATCH_REASONS = {
+    'no-render-worker': 'frameleaf_studio_editor_import_match_reason_no_render_worker',
+    'render-worker-unsuitable': 'frameleaf_studio_editor_import_match_reason_render_worker_unsuitable',
+    'not-renderable': 'frameleaf_studio_editor_import_match_reason_not_renderable',
+    'render-failed': 'frameleaf_studio_editor_import_match_reason_render_failed',
+    'movie-unreadable': 'frameleaf_studio_editor_import_match_reason_movie_unreadable',
+  } as const;
   const RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
   const POLL_MS = 1500;
   const TERMINAL = new Set<string>([
@@ -100,6 +110,7 @@
   let folderName = $state('');
   /** FL-2042: a movie of the original, sent with the import to compare it with. */
   let movie = $state<File | null>(null);
+  let movieNotSent = $state(false);
   let movieTooLarge = $state(false);
   let phase = $state(0);
   let percent = $state(0);
@@ -148,6 +159,7 @@
     folder = [];
     folderName = '';
     movie = null;
+    movieNotSent = false;
     movieTooLarge = false;
     builds = [];
     buildFailures = 0;
@@ -304,6 +316,7 @@
             .catch(() => undefined)
         : undefined;
       if (shown()) {
+        movieNotSent = !!chosenMovie && !movieUploadId;
         phase = 3;
       }
       const { jobs } = await startStudioEditorImport({
@@ -316,6 +329,7 @@
         },
       });
       const progress = new Map<string, number>();
+      let listed = false;
       const results = await Promise.all(
         jobs.map((job) =>
           follow(job.id, (read) => {
@@ -328,7 +342,12 @@
               total += value;
             }
             percent = 40 + Math.round((total / jobs.length) * 0.6);
-            phase = read.step === 'checking' ? 4 : 3;
+            // The project is in Studio by now; only its score is still to come.
+            if (read.step === 'comparing' && !listed) {
+              listed = true;
+              onImported?.();
+            }
+            phase = read.step === 'comparing' ? 5 : read.step === 'checking' ? 4 : 3;
           }),
         ),
       );
@@ -419,6 +438,55 @@
       {/if}
     {/each}
   </ul>
+{/snippet}
+
+{#snippet notCompared(reason: string)}
+  <ul class="counts">
+    <li>
+      <Icon icon={mdiAlertOutline} size="18" />
+      <span>
+        <span>{tr('frameleaf_studio_editor_import_match_not_compared')}</span>
+        <small>{tr(reason)}</small>
+      </span>
+    </li>
+  </ul>
+{/snippet}
+
+{#snippet matchCheck(build: StudioEditorImportBuildDto, match: StudioEditorImportMovieMatch)}
+  <h3>
+    {tr('frameleaf_studio_editor_import_match_title')}
+    {#if builds.length > 1}<small>· {build.name}</small>{/if}
+  </h3>
+  {#if match.compared}
+    <ul class="counts">
+      <li>
+        <Icon icon={mdiCheckCircleOutline} size="18" />
+        <span>
+          <span>{tr('frameleaf_studio_editor_import_match_close', { close: match.close, clips: match.clips })}</span>
+          <small>{tr('frameleaf_studio_editor_import_match_close_detail', { movie: match.movie })}</small>
+        </span>
+      </li>
+    </ul>
+    {#if match.low.length > 0}
+      <ul class="rows match">
+        {#each match.low as row, index (index)}
+          {@const reason = editorImportMatchReason(row, build.notes)}
+          <li>
+            <span class="row-text">
+              <strong>
+                {row.clip || tr('frameleaf_studio_editor_import_match_clip')}
+                <small>· {editorImportClock(row.atSeconds)}</small>
+              </strong>
+              {#if reason}<small>{tr(`${editorImportNoteKey(reason)}_reason`)}</small>{/if}
+            </span>
+            <span class="score">{tr('frameleaf_studio_editor_import_match_score', { score: row.score })}</span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {:else}
+    {@render notCompared(MATCH_REASONS[match.reason ?? 'render-failed'])}
+  {/if}
 {/snippet}
 
 <Dialog bind:open {title} closeLabel={$t('close')} size="medium" onClosed={reset}>
@@ -693,7 +761,7 @@
       </span>
       <ul class="phases">
         {#each PHASES as name, index (name)}
-          {#if name !== 'sending' || sending.size > 0 || movie}
+          {#if name === 'comparing' ? movie : name !== 'sending' || sending.size > 0 || movie}
             <li class:now={index === phase}>
               <Icon
                 icon={index < phase ? mdiCheckCircleOutline : index === phase ? mdiProgressClock : mdiCircleOutline}
@@ -758,6 +826,15 @@
           {@render groups(reportGroups.differently)}
           <h3>{tr('frameleaf_studio_editor_import_couldnt')}</h3>
           {@render groups(reportGroups.cant)}
+          {#each builds as build (build.projectId)}
+            {#if build.match}
+              {@render matchCheck(build, build.match)}
+            {/if}
+          {/each}
+          {#if movieNotSent}
+            <h3>{tr('frameleaf_studio_editor_import_match_title')}</h3>
+            {@render notCompared('frameleaf_studio_editor_import_match_reason_not_sent')}
+          {/if}
         </section>
       </div>
       <p class="muted small">{tr('frameleaf_studio_editor_import_report_footer')}</p>
@@ -1029,6 +1106,26 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--fl-space-3);
+  }
+  .match {
+    gap: 0;
+    margin-top: var(--fl-space-3);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-card);
+  }
+  .match li {
+    flex-wrap: nowrap;
+    padding: var(--fl-space-3);
+  }
+  .match li + li {
+    border-top: 1px solid var(--fl-border);
+  }
+  .score {
+    flex: none;
+    padding: var(--fl-space-half) var(--fl-space-2);
+    border-radius: var(--fl-radius-pill);
+    background: color-mix(in srgb, var(--fl-warning) 16%, transparent);
+    font-size: var(--fl-font-small);
   }
   .thumb {
     display: inline-grid;

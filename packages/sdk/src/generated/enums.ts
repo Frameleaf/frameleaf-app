@@ -6280,12 +6280,21 @@ export enum StudioEditorImportStage {
   Build = "build",
 }
 
+export enum StudioEditorImportMovieMatchReason {
+  NoRenderWorker = "no-render-worker",
+  RenderWorkerUnsuitable = "render-worker-unsuitable",
+  NotRenderable = "not-renderable",
+  RenderFailed = "render-failed",
+  MovieUnreadable = "movie-unreadable",
+}
+
 /** What the job is doing: reading the file, finding media, building the project, checking it */
 export enum StudioEditorImportStep {
   Reading = "reading",
   Media = "media",
   Building = "building",
   Checking = "checking",
+  Comparing = "comparing",
   Done = "done",
 }
 

@@ -42,6 +42,7 @@ import { AlbumService } from 'src/services/album.service.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { StudioBundleService } from 'src/services/studio-bundle.service.js';
 import { StudioCatalogService } from 'src/services/studio-catalog.service.js';
+import { StudioEditorImportMatchService } from 'src/services/studio-editor-import-match.service.js';
 import { StudioMediaService } from 'src/services/studio-media.service.js';
 import { StudioProjectImportService, studioImportStagePath } from 'src/services/studio-project-import.service.js';
 import { ZipByteSource, ZipEntry, digestZipEntry } from 'src/utils/studio-bundle.js';
@@ -104,7 +105,7 @@ const VIDEO_EXTENSIONS = new Set([
   '.mpeg',
 ]);
 /** Progress through a job: reading, finding media, building, checking. */
-const PROGRESS = { reading: 0, media: 30, building: 60, checking: 90 } as const;
+const PROGRESS = { reading: 0, media: 30, building: 60, checking: 90, comparing: 92 } as const;
 /** Codes that depend on the media the person picks; the check leaves them to the media list. */
 const MEDIA_CODES = new Set(['media-missing', 'media-shorter']);
 
@@ -126,6 +127,10 @@ type Snapshot = {
 type Job = { operation: MediaOperation; claimToken: string };
 
 class ImportRefusal extends Error {}
+class ClaimLost extends Error {}
+
+/** Renew the claim and report progress, keeping what is done so far when given; throws `ClaimLost`. */
+type Step = (value: number, result?: Record<string, unknown>) => Promise<void>;
 
 export const studioEditorImportStep = (
   status: MediaOperationStatus,
@@ -133,6 +138,9 @@ export const studioEditorImportStep = (
 ): StudioEditorImportDto['step'] => {
   if (status === MediaOperationStatus.Completed) {
     return 'done';
+  }
+  if (progress >= PROGRESS.comparing) {
+    return 'comparing';
   }
   if (progress >= PROGRESS.checking) {
     return 'checking';
@@ -190,6 +198,9 @@ export class StudioEditorImportService {
   private timer?: ReturnType<typeof setInterval>;
   private active?: Promise<void>;
   private movieSweptAt = 0;
+  private stopped = new AbortController();
+  /** Builds waiting for their project to be rendered and compared; they hold up no other import. */
+  private comparing = new Set<Promise<void>>();
 
   constructor(
     private logger: LoggingRepository,
@@ -204,6 +215,7 @@ export class StudioEditorImportService {
     private storage: StorageRepository,
     private media: StudioMediaService,
     private projectImports: StudioProjectImportService,
+    private matches: StudioEditorImportMatchService,
   ) {
     this.logger.setContext(StudioEditorImportService.name);
   }
@@ -490,6 +502,7 @@ export class StudioEditorImportService {
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   onBootstrap() {
     this.stopping = false;
+    this.stopped = new AbortController();
     this.timer ??= setInterval(() => this.tick(), TICK_MS);
     this.tick();
   }
@@ -499,7 +512,9 @@ export class StudioEditorImportService {
     this.stopping = true;
     clearInterval(this.timer);
     this.timer = undefined;
+    this.stopped.abort();
     await this.active;
+    await Promise.all(this.comparing);
   }
 
   tick() {
@@ -531,15 +546,25 @@ export class StudioEditorImportService {
       if (!job) {
         return;
       }
-      await this.run(job);
+      // A comparison waits for a render, which can take hours: the next import starts meanwhile.
+      await new Promise<void>((next, fail) => {
+        const run: Promise<void> = this.run(job, () => {
+          this.comparing.add(run);
+          next();
+        });
+        run
+          .then(next)
+          .catch(fail)
+          .finally(() => this.comparing.delete(run));
+      });
     }
   }
 
-  async run({ operation, claimToken }: Job): Promise<void> {
+  async run({ operation, claimToken }: Job, onComparing: () => void = () => {}): Promise<void> {
     if (!isStudioUuid(operation.id) || !isStudioUuid(operation.ownerId) || !isStudioUuid(claimToken)) {
       return;
     }
-    const step = async (value: number) => {
+    const step = async (value: number, result?: Record<string, unknown>) => {
       const ok =
         (await this.operations.heartbeat(operation.id, claimToken, LEASE_MS)) &&
         (await this.operations.reportProgress(operation.id, claimToken, {
@@ -547,10 +572,11 @@ export class StudioEditorImportService {
           processedUnits: value,
           totalUnits: 100,
           progress: value,
+          ...(result && { result }),
         }));
       const held = await this.operations.getForWorker(operation.id);
       if (!ok || held?.status === MediaOperationStatus.Cancelling) {
-        throw new Error('Claim lost or cancelled');
+        throw new ClaimLost('Claim lost or cancelled');
       }
     };
     try {
@@ -560,7 +586,7 @@ export class StudioEditorImportService {
       const result =
         snapshot.stage === 'check'
           ? await this.check(auth, snapshot, step)
-          : await this.build(auth, operation, snapshot, step);
+          : await this.build(auth, operation, snapshot, step, onComparing);
       if (!(await this.operations.beginValidation(operation.id, claimToken, true))) {
         throw new Error('Claim lost');
       }
@@ -598,6 +624,12 @@ export class StudioEditorImportService {
    * is left to the 24-hour upload sweep.
    */
   async releaseFinishedMovies() {
+    for (const id of await this.repository.getAbandonedMatchProjects()) {
+      // Its render and file follow it: the export sweep cancels and removes what has lost its project.
+      await this.projects
+        .delete(id)
+        .catch((error) => this.logger.warn(`Editor import: comparison project ${id} not removed: ${error}`));
+    }
     for (const { id, ownerId } of await this.repository.getFinishedMovieUploads()) {
       try {
         await this.bundles.abortUpload(await this.owner(ownerId), id, true);
@@ -876,6 +908,58 @@ export class StudioEditorImportService {
     auth: AuthDto,
     operation: MediaOperation,
     snapshot: Snapshot,
+    step: Step,
+    onComparing: () => void,
+  ) {
+    const { movieUploadId } = snapshot;
+    // A job that was comparing when its server stopped has imported the project: that is kept as it is.
+    const before = movieUploadId ? StudioEditorImportBuildSchema.safeParse(operation.result) : undefined;
+    if (before?.success) {
+      return before.data as unknown as Record<string, unknown>;
+    }
+    const { build, saved } = await this.buildProject(auth, operation, snapshot, step);
+    if (!movieUploadId) {
+      return StudioEditorImportBuildSchema.parse(build) as unknown as Record<string, unknown>;
+    }
+    // The project is saved by now, and its file closed: what follows only adds a score to the report.
+    const notCompared = (reason: 'render-failed' | 'movie-unreadable') => ({
+      ...build,
+      match: { compared: false, reason, movie: '', clips: 0, close: 0, low: [] },
+    });
+    await step(PROGRESS.comparing, StudioEditorImportBuildSchema.parse(notCompared('render-failed')));
+    onComparing();
+    const movie = await this.getImportUpload(auth.user.id, movieUploadId, 'movie').catch(() => null);
+    if (!movie) {
+      return notCompared('movie-unreadable');
+    }
+    // A comparison takes as long as a render: a database that is away for a moment does not end it
+    // while the claim still holds.
+    let renewedAt = Date.now();
+    const match = await this.matches.compare(auth, {
+      operationId: operation.id,
+      name: build.name,
+      ...saved,
+      movie: { path: movie.path, name: movie.originalFileName },
+      step: async (fraction) => {
+        try {
+          await step(PROGRESS.comparing + Math.floor(fraction * (99 - PROGRESS.comparing)));
+          renewedAt = Date.now();
+        } catch (error) {
+          if (error instanceof ClaimLost || Date.now() - renewedAt >= LEASE_MS) {
+            throw error;
+          }
+          this.logger.warn(`Editor import ${operation.id}: progress not recorded: ${error}`);
+        }
+      },
+      signal: this.stopped.signal,
+    });
+    return StudioEditorImportBuildSchema.parse({ ...build, match }) as unknown as Record<string, unknown>;
+  }
+
+  private async buildProject(
+    auth: AuthDto,
+    operation: MediaOperation,
+    snapshot: Snapshot,
     step: (value: number) => Promise<void>,
   ) {
     return this.read(auth.user.id, snapshot, async ({ project, carried, document }, source, digest) => {
@@ -996,7 +1080,15 @@ export class StudioEditorImportService {
         notices: project.notices ?? [],
         media: counts,
       };
-      return StudioEditorImportBuildSchema.parse(build) as unknown as Record<string, unknown>;
+      const { envelope: savedEnvelope, graphBytes } = checked;
+      return {
+        build,
+        saved: {
+          envelope: savedEnvelope,
+          graphBytes,
+          timeline: { fps, width: graph.metadata.width, height: graph.metadata.height, ...graph.timeline },
+        },
+      };
     });
   }
 

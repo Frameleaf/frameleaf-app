@@ -733,6 +733,7 @@ import type {
   StudioDeliveryShape,
   StudioEditorImportMatch,
   StudioEditorImportMediaKind,
+  StudioEditorImportMovieMatchReason,
   StudioEditorImportSource,
   StudioEditorImportStage,
   StudioEditorImportStep,
@@ -28128,8 +28129,32 @@ export type StudioEditorImportDto = {
   step: StudioEditorImportStep;
 };
 
+export type StudioEditorImportMovieMatchClip = {
+  /** Where it starts on the timeline */
+  atSeconds: number;
+  /** The clip’s name */
+  clip: string;
+  /** How closely it matches, in percent */
+  score: number;
+};
+
+export type StudioEditorImportMovieMatch = {
+  /** Clips compared */
+  clips: number;
+  /** Clips that match closely */
+  close: number;
+  /** Whether the imported timeline was compared with the movie */
+  compared: boolean;
+  /** The clips that do not match closely, lowest first */
+  low: StudioEditorImportMovieMatchClip[];
+  /** The movie’s file name */
+  movie: string;
+  reason: StudioEditorImportMovieMatchReason | null;
+};
+
 export type StudioEditorImportBuildDto = {
   fileName: string;
+  match?: StudioEditorImportMovieMatch;
   media: StudioEditorImportMediaTotals;
   name: string;
   /** What came over differently or could not come over */

@@ -3,11 +3,12 @@ import { ExifDateTime, WriteTags, exiftool } from 'exiftool-vendored';
 import ffmpeg, { type FfprobeData, type FfprobeStream } from 'fluent-ffmpeg';
 import { Duration } from 'luxon';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { parentPort } from 'node:worker_threads';
@@ -33,6 +34,7 @@ import { Exif } from 'src/database.js';
 import { ExifOrientation, ImageFormat, LogLevel, RawExtractedFormat } from 'src/enum.js';
 import { automaticFfmpegConcurrency, readFfmpegConcurrency } from 'src/queue/configuration.js';
 import { advanceJobProgress, jobSignal } from 'src/queue/context.js';
+import { superviseMediaProcess } from 'src/queue/process-lifetime.js';
 import { containerMemory } from 'src/queue/sharp-configuration.js';
 import { SharpOperationError, imageWorkerDiagnostics, sharpProcessPool } from 'src/queue/sharp-pool.js';
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
@@ -894,6 +896,79 @@ export class MediaRepository implements OnModuleInit, OnModuleDestroy {
       colorTransfer: nonEmptyText(stream.color_transfer),
       meanLuma: Math.round((lumaSum / (pixels.length / 3)) * 10) / 10,
     };
+  }
+
+  /**
+   * FL-2043: how alike two movies are, picture by picture: the structural similarity (SSIM, 0 to 1) of
+   * their grey pictures at each 1/`rate` second, until the shorter one ends. When only one of them is
+   * HDR it is tone mapped first, so the two are compared as they would look on the same screen.
+   */
+  async compareVideoFrames(
+    first: string,
+    second: string,
+    { width, height, rate }: { width: number; height: number; rate: number },
+    signal?: AbortSignal,
+  ): Promise<number[]> {
+    signal?.throwIfAborted();
+    const transfers = await Promise.all(
+      [first, second].map(async (path) => {
+        const { streams } = await probeFfprobeData(path, ['-select_streams', 'v:0'], signal);
+        return streams[0]?.color_transfer ?? '';
+      }),
+    );
+    const [firstHdr, secondHdr] = transfers.map((transfer) => ['smpte2084', 'arib-std-b67'].includes(transfer));
+    // Rounded up, picture n is the one on screen at n/rate; the default shows one from after it.
+    const small = (tonemap: boolean) =>
+      `fps=${rate}:round=up,${tonemap ? 'tonemapx=tonemap=hable:desat=0:p=bt709:t=bt709:m=bt709:r=tv:peak=100:format=yuv420p,' : ''}scale=${width}:${height}:flags=area,format=gray,setsar=1`;
+    const protocols = ['-protocol_whitelist', FFMPEG_PROTOCOL_WHITELIST];
+    const child = spawn(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-v',
+        'error',
+        '-nostdin',
+        ...protocols,
+        '-i',
+        first,
+        ...protocols,
+        '-i',
+        second,
+        '-filter_complex',
+        `[0:v:0]${small(firstHdr && !secondHdr)}[a];[1:v:0]${small(secondHdr && !firstHdr)}[b];[a][b]ssim=stats_file=-:shortest=1`,
+        '-an',
+        '-sn',
+        '-dn',
+        '-f',
+        'null',
+        '-',
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    const lifetime = superviseMediaProcess(child, { signal, progress: () => {} });
+    let stderr = '';
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString()).slice(-4096);
+    });
+    const closed = new Promise<number | null>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', resolve);
+    });
+    // Handled here too, so a spawn failure while the lines are read is not an unhandled rejection.
+    closed.catch(() => {});
+    const scores: number[] = [];
+    for await (const line of createInterface({ input: child.stdout })) {
+      const score = Number(/ All:([\d.]+)/.exec(line)?.[1]);
+      if (Number.isFinite(score)) {
+        scores.push(score);
+        lifetime.progress(scores.length);
+      }
+    }
+    const code = await closed;
+    if (lifetime.error() || code !== 0) {
+      throw lifetime.error() ?? new Error(`ffmpeg could not compare the movies: ${stderr.trim()}`);
+    }
+    return scores;
   }
 
   async probeEmbeddedSubtitles(input: string) {

@@ -104,6 +104,7 @@ const setup = async () => {
     storage,
     { isVideoLookAlikeEnabled: vi.fn().mockResolvedValue(false), findVideoLookAlikes: vi.fn() } as never,
     { keepEditorOriginal, getEditorOriginal: vi.fn().mockResolvedValue(undefined) } as never,
+    { compare: vi.fn() } as never,
   );
 
   /** Store a project file the way the upload route does: reserve, write, register. */
@@ -185,6 +186,35 @@ describe('Studio editor import job (FL-1542)', () => {
       fileName: 'Lake day.fcpxml',
     });
     expect((await row(jobs[0].id)).ownerId).toBe(user.id);
+  });
+
+  it('keeps a comparison’s copy off every shelf, and removes one its import left behind (FL-2043)', async () => {
+    const { user, auth, sut, upload } = await setup();
+    const queued = await sut.create(auth, { uploadId: (await upload('Lake day.fcpxml', fcpxml)).id });
+    const requestKey = `editor-import-match:${queued.id}`;
+    const { project } = await projects.createWithRevision({
+      ownerId: user.id,
+      name: 'Lake day',
+      creation: { requestKey, digest: 'digest' },
+      revision: {
+        authorId: user.id,
+        envelope: {},
+        digest: 'digest',
+        graphBytes: 2,
+        summary: { counts: {}, total: 1 },
+        requestKey,
+      },
+    });
+    for (const state of ['active', 'archived'] as const) {
+      expect((await projects.listVisible(user.id, { state, take: 10, skip: 0 })).total).toBe(0);
+    }
+    // Its import is still to run, so the copy may be in use.
+    await sut.releaseFinishedMovies();
+    expect(await projects.getById(project.id)).toBeDefined();
+
+    await sut.drain();
+    await sut.releaseFinishedMovies();
+    expect(await projects.getById(project.id)).toBeUndefined();
   });
 
   it('retries a failure that is not the file’s fault, then finishes', async () => {

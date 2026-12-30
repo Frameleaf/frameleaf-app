@@ -70,6 +70,7 @@ export function newMediaRepositoryMock(): Mocked<RepositoryInterface<MediaReposi
     ensureColorLut: vi
       .fn()
       .mockImplementation((fileName: string) => Promise.resolve(`/tmp/frameleaf-color-luts/${fileName}`)),
+    compareVideoFrames: vi.fn().mockResolvedValue([]),
     countPackets: vi.fn().mockResolvedValue({
       packets: 0,
       hidden: 0,
