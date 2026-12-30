@@ -1191,7 +1191,7 @@ The machine-learning container's Studio worker (`tools/bundled-worker*.mjs`) ren
 
 ## The Everyday storyboard (FL-2495)
 
-`adapters/web/src/storyboard/storyboard.tsx` is the layout Everyday shows in Frameleaf 2.0, through patch 0235; Advanced and the classic look keep the editor's own. The host says which (`storyboard` and `mode` in its context), sends the words and has the Undo and Redo buttons. The film row, the tools and the music row are drawn here; the tool panels that already exist in the editor (crop, sound, movement, captions, transcript, chapters, media) are the editor's own components. An edit that changes more than what was asked says so with Undo (`story-report.ts`).
+`adapters/web/src/storyboard/storyboard.tsx` is the layout Everyday shows in Frameleaf 2.0, through patch 0235; the classic look keeps the editor's own, and Advanced has one too (below). The host says which (`storyboard` and `mode` in its context), sends the words and has the Undo and Redo buttons. The film row, the tools and the music row are drawn here; the tool panels that already exist in the editor (crop, sound, movement, captions, transcript, chapters, media) are the editor's own components. An edit that changes more than what was asked says so with Undo (`story-report.ts`).
 
 Undo and Redo do not mark the engine's timeline unsaved. `history-dirty.ts` does, in every look, so a change taken back after the last save is saved too.
 

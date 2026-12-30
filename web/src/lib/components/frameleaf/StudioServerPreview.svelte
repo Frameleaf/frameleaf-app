@@ -137,7 +137,9 @@
 <style>
   .fl-server-preview {
     position: absolute;
-    inset-inline-end: calc(var(--fl-space-4) + var(--fl-studio-drawer-width, 0rem));
+    inset-inline-end: calc(
+      var(--fl-space-4) + var(--fl-studio-drawer-width, 0rem) + var(--fl-studio-drawer-offset, 0rem)
+    );
     bottom: var(--fl-space-4);
     z-index: 3;
     width: 20rem;

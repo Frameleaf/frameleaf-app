@@ -43,12 +43,18 @@ beforeEach(async () => {
   vi.stubGlobal('innerWidth', 1440)
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   localStorage.clear()
-  useStory.setState({ strings: { proNothing: 'nothing for this' } })
+  useStory.setState({ strings: { proNothing: 'nothing for this', proPanelWidth: 'how wide' } })
   load([...film(), title('t', 0, 50)], undefined, [join('ab', 'a', 'b')])
   useMarkersStore.setState({ markers: [{ id: 'm', frame: 10, color: '#fff' }] })
   useSelectionStore.getState().clearSelection()
   usePlaybackStore.getState().setCurrentFrame(0)
   editor().setWorkspace('edit')
+  // Advanced remembers its own panels until the page is left: here each test is a new page.
+  const panels = { leftSidebarOpen: true, rightSidebarOpen: true, leftSidebarReopenedByWorkspace: false }
+  const last = ownLayout(true)
+  useEditorStore.setState(panels)
+  last()
+  localStorage.clear()
   useEditorStore.setState({ clipInspectorTab: 'video', leftSidebarOpen: true, rightSidebarOpen: true, propertiesFullColumn: false, mediaFullColumn: classicMedia })
   mounted = render(createElement(TooltipProvider, null, createElement(Advanced, { project: { id: 'p' } } as never)))
   await settle()
@@ -232,6 +238,39 @@ describe('the classic look', () => {
     expect(layout()).toEqual(mine)
     leave()
   })
+
+  it('has its panels open as it left them, also where only one has room here', async () => {
+    const panels = () => [editor().leftSidebarOpen, editor().rightSidebarOpen]
+    mounted.unmount()
+    vi.stubGlobal('innerWidth', 834)
+    mounted = render(createElement(TooltipProvider, null, createElement(Advanced, { project: { id: 'p' } } as never)))
+    await settle()
+    expect(panels()).toEqual([true, false])
+    await press('color')
+    expect(panels()).toEqual([false, true])
+    mounted.unmount()
+    expect(panels()).toEqual([true, true])
+    // Back here, it is the panel that was open.
+    const leave = ownLayout(true)
+    expect(panels()).toEqual([false, true])
+    leave()
+  })
+
+  it('leaves Advanced its layout when storage takes nothing', async () => {
+    await press('color')
+    const store = Storage.prototype.setItem
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key === 'frameleaf:advanced:layout') throw new Error('full')
+      store.call(this, key, value)
+    })
+    await press('audio')
+    mounted.unmount()
+    const leave = ownLayout(true)
+    expect(editor().workspace).toBe('audio')
+    refuse.mockRestore()
+    act(() => editor().setActiveTab('text'))
+    leave()
+  })
 })
 
 describe('the inspector', () => {
@@ -269,6 +308,37 @@ describe('what else opens a tool', () => {
     act(() => editor().setWorkspace('audio'))
     await settle()
     expect(node!.isConnected).toBe(true)
+  })
+
+  it('has the sound review back when Color chose a clip by itself', async () => {
+    await press('audio')
+    const voice = () => [...document.querySelectorAll<HTMLElement>('.fl-pro-inspector section[aria-label]')].filter((node) => !node.closest('[hidden]'))
+    const [review] = voice()
+    expect(review).toBeDefined()
+    await press('color')
+    expect(chosen()).toEqual(['a'])
+    await press('audio')
+    expect([chosen(), voice()]).toEqual([[], [review]])
+    // A clip the person chose is theirs in Audio too.
+    await press('color')
+    await choose('b')
+    await press('audio')
+    expect(chosen()).toEqual(['b'])
+  })
+
+  it('changes the panel’s width with the arrow keys, in every tool and in its bounds', async () => {
+    await choose('a')
+    for (const tool of ['audio', 'color'] as const) {
+      await press(tool)
+      const edge = screen.getByRole('separator', { name: 'how wide' })
+      const at = () => [editor().rightSidebarWidth, Number(edge.getAttribute('aria-valuenow'))]
+      const min = Number(edge.getAttribute('aria-valuemin'))
+      const max = Number(edge.getAttribute('aria-valuemax'))
+      for (const [key, width] of [['Home', min], ['ArrowLeft', min + 10], ['ArrowRight', min], ['ArrowRight', min], ['End', max], ['ArrowLeft', max]] as const) {
+        fireEvent.keyDown(edge, { key })
+        expect([tool, key, at()]).toEqual([tool, key, [width, width]])
+      }
+    }
   })
 
   it('opens Motion from a clip’s animation badge in every tool', async () => {

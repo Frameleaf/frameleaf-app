@@ -1,4 +1,4 @@
-import { coverAssetsOf, offerCover } from './project-cover';
+import { coverAssetsOf, inCoverTurn, offerCover } from './project-cover';
 
 vi.mock('@frameleaf/sdk', async (original) => ({
   ...(await original<typeof import('@frameleaf/sdk')>()),
@@ -27,6 +27,23 @@ describe('coverAssetsOf', () => {
   it('is nothing for a project without pictures', () => {
     expect(coverAssetsOf({ timeline: { items: [{ type: 'text', from: 0 }], tracks: [] } })).toEqual([]);
     expect(coverAssetsOf(null)).toEqual([]);
+  });
+});
+
+describe('inCoverTurn', () => {
+  it('makes one change after another, also after one that failed', async () => {
+    const made: string[] = [];
+    let finish = () => {};
+    const first = inCoverTurn(() =>
+      new Promise<void>((resolve) => (finish = resolve)).then(() => void made.push('left page')),
+    );
+    void inCoverTurn(() => Promise.reject(new Error('no')));
+    const last = inCoverTurn(async () => void made.push('new page'));
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    expect(made).toEqual([]);
+    finish();
+    await Promise.all([first, last]);
+    expect(made).toEqual(['left page', 'new page']);
   });
 });
 

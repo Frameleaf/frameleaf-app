@@ -173,9 +173,12 @@ export function createAdopter(host: Pick<LibraryFinderHost, 'addLibraryAssets' |
     if (existing && (!settled.has(asset.id) || useMediaLibraryStore.getState().mediaById[asset.id])) return existing
     // Removed from the bin since: adopt it again.
     settled.delete(asset.id)
+    let givenUp = false
     const adopting = (async () => {
       const [ref] = await host.addLibraryAssets([asset.id])
       if (!ref) throw new Error('LIBRARY_ADOPT_REFUSED')
+      // Answered too late: the person was told so, and may have removed the file since.
+      if (givenUp) throw new Error('LIBRARY_ADOPT_TIMEOUT')
       // Seeding also probes the media, which can take seconds for a video; the bin holds the item as
       // soon as its record exists. So the first of the two wins, but a failed seed is never dropped:
       // it rejects at once instead of waiting out the adoption timeout.
@@ -187,7 +190,10 @@ export function createAdopter(host: Pick<LibraryFinderHost, 'addLibraryAssets' |
     pending.set(asset.id, adoption)
     adoption.then(
       () => settled.add(asset.id),
-      () => pending.delete(asset.id),
+      () => {
+        givenUp = true
+        pending.delete(asset.id)
+      },
     )
     return adoption
   }

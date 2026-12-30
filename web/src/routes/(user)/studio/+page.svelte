@@ -96,7 +96,7 @@
   } from '$lib/frameleaf/studio/preview-stream';
   import { createStudioPreviewStreamTransport } from '$lib/frameleaf/studio/preview-stream-transport';
   import { rational } from '$lib/frameleaf/studio/rational-time';
-  import { coverAssetsOf, offerCover } from '$lib/frameleaf/studio/project-cover';
+  import { coverAssetsOf, inCoverTurn, offerCover } from '$lib/frameleaf/studio/project-cover';
   import {
     createStudioProjectSession,
     isEmptyStudioExport,
@@ -1450,7 +1450,8 @@
   /* FL-2495: in 2.0 a project's cover follows the start of the film when it is saved (project-cover.ts). */
   type Cover = { projectId: string; set: string | null | undefined; refused: Set<string> };
   let cover: Cover = { projectId: '', set: null, refused: new Set() };
-  let coverTurn = Promise.resolve();
+  // A picture is refused while it is in the trash. It can be restored in another tab, so it is offered again after a look there.
+  const forgetRefusals = () => cover.refused.clear();
   $effect(() => {
     const [saved, status, access] = [sessionState?.lastSavedAt, sessionState?.status, sessionState?.access];
     if (!look.isV2 || !saved || status !== 'saved' || access !== 'owner' || storedRevision === null) {
@@ -1458,14 +1459,18 @@
     }
     const { id } = project;
     const pictures = untrack(() => coverAssetsOf(project.graph));
-    coverTurn = coverTurn.then(async () => {
+    void inCoverTurn(async () => {
       if (cover.projectId !== id) {
         cover = { projectId: id, set: null, refused: new Set() };
       }
       const now = cover;
       if (pictures.find((assetId) => !now.refused.has(assetId)) !== now.set) {
         now.set = await offerCover(pictures, now.refused, (thumbnailAssetId) =>
-          updateStudioProject({ id, studioProjectUpdateDto: { thumbnailAssetId } }),
+          updateStudioProject(
+            { id, studioProjectUpdateDto: { thumbnailAssetId } },
+            // One that is never answered may not hold up the next.
+            { signal: AbortSignal.timeout(15_000) },
+          ),
         );
       }
     });
@@ -1990,6 +1995,8 @@
     }
   };
 </script>
+
+<svelte:document onvisibilitychange={forgetRefusals} />
 
 <!--
   The Frameleaf top bar stays above the editor, as on the prototype's Studio screen, so Library,

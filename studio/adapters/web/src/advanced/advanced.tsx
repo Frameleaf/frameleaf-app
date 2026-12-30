@@ -26,7 +26,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
-import { getEditorLayout } from '@/config/editor-layout'
+import { clampRightEditorSidebarWidth, getEditorLayout } from '@/config/editor-layout'
 import { AudioMeterPanel } from '@/features/editor/components/audio-meter-panel'
 import { CaptionsPanel } from '@/features/editor/components/captions-panel'
 import { MotionPreviewArea, MotionTimelineDock } from '@/features/editor/components/compose-workspace/compose-layout'
@@ -111,21 +111,46 @@ function Color({ idle }: { idle: boolean }) {
   )
 }
 
-/** Drag the panel's edge, with a mouse, a finger or a pen; the editor keeps the width in bounds. */
+/**
+ * Drag the panel's edge, with a mouse, a finger or a pen, or move it with the arrow keys. The inspector
+ * brings an edge of its own for the mouse, so there this one is for the keys.
+ */
 function Edge() {
+  const text = useStoryText()
+  const current = useEditorStore((state) => state.rightSidebarWidth)
   const from = useRef<{ x: number; width: number } | null>(null)
   const layout = getEditorLayout(useSettingsStore((state) => state.editorDensity))
+  const resize = (width: number) => useEditorStore.getState().setRightSidebarWidth(clampRightEditorSidebarWidth(width, layout))
   return (
     <div
       className="fl-pro-edge"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={text('proPanelWidth')}
+      aria-valuemin={layout.rightSidebarMinWidth}
+      aria-valuemax={layout.rightSidebarMaxWidth}
+      aria-valuenow={Math.round(current)}
+      tabIndex={0}
+      onKeyDown={(event) => {
+        const step = event.shiftKey ? 50 : 10
+        const next = {
+          ArrowLeft: current + step,
+          ArrowRight: current - step,
+          Home: layout.rightSidebarMinWidth,
+          End: layout.rightSidebarMaxWidth,
+        }[event.key]
+        if (next === undefined) return
+        event.preventDefault()
+        event.stopPropagation()
+        resize(next)
+      }}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId)
         from.current = { x: event.clientX, width: useEditorStore.getState().rightSidebarWidth }
       }}
       onPointerMove={(event) => {
         if (!from.current) return
-        const width = from.current.width + from.current.x - event.clientX
-        useEditorStore.getState().setRightSidebarWidth(Math.min(layout.rightSidebarMaxWidth, Math.max(layout.rightSidebarMinWidth, width)))
+        resize(from.current.width + from.current.x - event.clientX)
       }}
       onLostPointerCapture={() => (from.current = null)}
     />
@@ -146,7 +171,6 @@ function OwnPanel({ title, children }: { title: string; children: ReactNode }) {
         </button>
       </header>
       <Suspense fallback={null}>{children}</Suspense>
-      <Edge />
     </section>
   )
 }
@@ -175,6 +199,7 @@ function Panel() {
   const inspector = !own || (tool === 'captions' && caption)
   return (
     <div className="fl-pro-side" data-tool={tool} data-stage={stage ? '' : undefined}>
+      {open && <Edge />}
       {own && open && (
         <OwnPanel title={text(TOOLS.find((entry) => entry.id === tool)!.label)}>
           {idle && <p className="fl-pro-note" role="status">{text('proNothing')}</p>}

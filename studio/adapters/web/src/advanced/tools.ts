@@ -74,6 +74,8 @@ function show(tool: ProTool): void {
 /** Open a tool. Only the panel changes: the film keeps playing, and the media keep their place. */
 export function openTool(tool: ProTool): void {
   led = false
+  // Nothing was chosen before Color chose for itself: Audio opens on the film's sound again, and on its review.
+  if (tool === 'audio' && useSelectionStore.getState().selectedItemIds === made) useSelectionStore.getState().clearSelection()
   show(tool)
   useEditorStore.setState({ rightSidebarOpen: true })
 }

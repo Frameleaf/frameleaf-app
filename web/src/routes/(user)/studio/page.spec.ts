@@ -70,6 +70,15 @@ describe('actual Studio route source bootstrap', () => {
     expect((await open(`project=${projectId}&assets=${assetId},${music.toUpperCase()}`)).unavailableAssetCount).toBe(2);
   });
 
+  it('does not call the project’s own files unavailable when their list cannot be read', async () => {
+    const music = '00000000-0000-4000-8000-00000000000a';
+    const graph = { timeline: { items: [{ type: 'audio', mediaId: music }] } };
+    sdk.getStudioProject.mockResolvedValue({ envelope: { graph } });
+    sdk.getStudioProjectImports.mockRejectedValue(new Error('503'));
+    expect((await open(`project=${projectId}`)).unavailableAssetCount).toBe(0);
+    expect((await open(`project=${projectId}&assets=${music}`)).unavailableAssetCount).toBe(1);
+  });
+
   it('keeps overlapping project loads separate when the older lookup resolves last', async () => {
     const otherProject = '019c0000-0000-7000-8000-000000000002';
     const otherAsset = '00000000-0000-4000-8000-000000000002';

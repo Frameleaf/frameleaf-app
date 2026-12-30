@@ -12,12 +12,21 @@ type Layout = EditorWorkspaceLayout & { workspace: EditorWorkspaceId; mediaFullC
 
 const KEY = 'frameleaf:advanced:layout'
 
+const sides = () => {
+  const { leftSidebarOpen, rightSidebarOpen, leftSidebarReopenedByWorkspace } = useEditorStore.getState()
+  return { leftSidebarOpen, rightSidebarOpen, leftSidebarReopenedByWorkspace }
+}
+
+/** Which of its two panels Advanced had open, and its layout when storage refused it: until the page is left. */
+let ownSides: Partial<ReturnType<typeof sides>> = {}
+let unsaved: string | null = null
+
 const now = (): Layout => {
   const { workspace, activeTab, clipInspectorTab, colorScopesOpen, propertiesFullColumn, mediaFullColumn } = useEditorStore.getState()
   return { workspace, activeTab, clipInspectorTab, colorScopesOpen, propertiesFullColumn, mediaFullColumn }
 }
 
-const to = (layout: Partial<Layout>) => {
+const to = (layout: Partial<Layout & ReturnType<typeof sides>>) => {
   // Another workspace can bring another preview, so the film stops first, as in the editor.
   if (layout.workspace && layout.workspace !== useEditorStore.getState().workspace) {
     usePlaybackStore.getState().pause()
@@ -29,7 +38,7 @@ const to = (layout: Partial<Layout>) => {
 // The timeline runs under the media here, until the person makes the media full height.
 const read = (): Partial<Layout> => {
   try {
-    const stored = JSON.parse(localStorage.getItem(KEY) ?? 'null')
+    const stored = JSON.parse(unsaved ?? localStorage.getItem(KEY) ?? 'null')
     if (!stored) return { mediaFullColumn: false }
     const workspace = normalizeEditorWorkspaceId(stored.workspace)
     return { workspace, ...normalizeEditorWorkspaceLayout(stored, workspace), mediaFullColumn: stored.mediaFullColumn === true }
@@ -40,9 +49,9 @@ const read = (): Partial<Layout> => {
 
 /** Everyday always shows the film; Advanced opens as it was left. Until the returned function is called. */
 export function ownLayout(advanced: boolean): () => void {
-  const classic = now()
+  const classic = { ...now(), ...sides() }
   setSavesWorkspaceLayouts(false)
-  to(advanced ? read() : { workspace: 'edit', clipInspectorTab: 'video' })
+  to(advanced ? { ...read(), ...ownSides } : { workspace: 'edit', clipInspectorTab: 'video' })
   let saved = ''
   const save = () => {
     const next = JSON.stringify(now())
@@ -50,13 +59,15 @@ export function ownLayout(advanced: boolean): () => void {
     saved = next
     try {
       localStorage.setItem(KEY, next)
+      unsaved = null
     } catch {
-      // Without storage it is kept until the page is left.
+      unsaved = next
     }
   }
   const off = advanced ? useEditorStore.subscribe(save) : undefined
   return () => {
     off?.()
+    if (advanced) ownSides = sides()
     to(classic)
     setSavesWorkspaceLayouts(true)
   }

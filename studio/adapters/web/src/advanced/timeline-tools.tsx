@@ -21,7 +21,7 @@ function deleteChosen(): void {
 }
 
 /** An edit answers with why it was not made. A locked track refuses the whole edit, and then the choice stays. */
-type Refused = 'proTrackLocked' | 'proSplitBlocked' | undefined
+type Refused = 'proTrackLocked' | 'proSplitLinked' | undefined
 
 function deleteAndClose(): Refused {
   const { selectedItemIds, clearSelection } = useSelectionStore.getState()
@@ -40,7 +40,7 @@ function splitHere(): Refused {
   const parts = items.filter(inside).flatMap((item) => getLinkedItems(items, item.id))
   if (hasLockedEditParticipants(parts)) return 'proTrackLocked'
   // Its picture or its sound is not there at this moment. Inside a transition the editor says so itself.
-  return parts.every(inside) ? undefined : 'proSplitBlocked'
+  return parts.every(inside) ? undefined : 'proSplitLinked'
 }
 
 export function TimelineTools() {
@@ -72,7 +72,7 @@ export function TimelineTools() {
     <>
       {button(SquareSplitHorizontal, text('proSplit'), !inside && text('proSplitBlocked'), splitHere)}
       {button(Trash2, text('proDelete'), !chosen && text('proDeleteBlocked'), deleteChosen)}
-      {button(BetweenHorizontalStart, text('proDeleteClose'), !clips && text('proDeleteBlocked'), deleteAndClose)}
+      {button(BetweenHorizontalStart, text('proDeleteClose'), !clips && text('proCloseBlocked'), deleteAndClose)}
     </>
   )
 }
