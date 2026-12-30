@@ -1,5 +1,7 @@
 import { AlbumUserRole, AssetVisibility } from '@frameleaf/sdk';
 import { modalManager } from '@frameleaf/ui';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import {
   ensureLockedPin,
@@ -7,6 +9,7 @@ import {
   prepareAlbumLock,
   undoAlbumLocks,
   undoLock,
+  withPinIfAsked,
   withUnlockedSession,
 } from '$lib/frameleaf/locked-access';
 import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
@@ -20,7 +23,7 @@ vi.mock('$app/navigation', async (original) => ({
   ...(await original<typeof import('$app/navigation')>()),
   invalidateAll: vi.fn(),
 }));
-vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
+vi.mock('$lib/utils/handle-error', async (original) => ({ ...(await original<object>()), handleError: vi.fn() }));
 
 describe('locked access (FL-2107)', () => {
   const me = userAdminFactory.build();
@@ -101,6 +104,59 @@ describe('locked access (FL-2107)', () => {
 
     show.mockResolvedValueOnce(true as never);
     await expect(withUnlockedSession(() => Promise.resolve())).resolves.toBe(true);
+  });
+
+  describe('withPinIfAsked (FL-2512)', () => {
+    const refusal = (message: string, status = 403) =>
+      Object.assign(new Error('refused'), { status, data: { message } });
+    beforeEach(() => {
+      sdkMock.isHttpError.mockImplementation((error) => typeof (error as { status?: unknown })?.status === 'number');
+    });
+
+    it('asks for nothing when the server does not', async () => {
+      await expect(withPinIfAsked(() => Promise.resolve())).resolves.toBe(true);
+      expect(show).not.toHaveBeenCalled();
+    });
+
+    it('asks for the PIN when the server wants one, then does the work again', async () => {
+      const work = vi
+        .fn()
+        .mockRejectedValueOnce(refusal('Unlock your session to share'))
+        .mockResolvedValueOnce(undefined);
+      show.mockResolvedValueOnce(true as never);
+      await expect(withPinIfAsked(work)).resolves.toBe(true);
+      expect(show).toHaveBeenCalledTimes(1);
+      expect(work).toHaveBeenCalledTimes(2);
+    });
+
+    // The server says it in words only, so its own words are the test: change them there and this fails.
+    it.each(['partner', 'shared-space'])('knows each refusal of the %s service that a PIN lifts', async (name) => {
+      const source = await readFile(resolve('../server/src/services', `${name}.service.ts`), 'utf8');
+      const refusals = [
+        ...source.matchAll(
+          /if \((?:pinRecord\.pinCode \|\| hasLockedItems|credentials\.pinCode)\) \{\s*throw new ForbiddenException\('([^']+)'\)/g,
+        ),
+      ].map(([, message]) => message);
+      expect(refusals).toHaveLength(2);
+      for (const message of refusals) {
+        show.mockResolvedValueOnce(true as never);
+        const work = vi.fn().mockRejectedValueOnce(refusal(message)).mockResolvedValueOnce(undefined);
+        await expect(withPinIfAsked(work)).resolves.toBe(true);
+      }
+    });
+
+    it('does nothing more when the person cancels', async () => {
+      const work = vi.fn().mockRejectedValue(refusal('Unlock your session to share'));
+      show.mockResolvedValueOnce(undefined as never);
+      await expect(withPinIfAsked(work)).resolves.toBe(false);
+      expect(work).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes any other refusal on, without a prompt', async () => {
+      const work = () => Promise.reject(refusal('Not allowed'));
+      await expect(withPinIfAsked(work)).rejects.toThrow('refused');
+      expect(show).not.toHaveBeenCalled();
+    });
   });
 
   it('remembers only the photos that locking an album will lock', async () => {

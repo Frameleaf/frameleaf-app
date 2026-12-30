@@ -139,6 +139,7 @@
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
   import { locale } from '$lib/stores/preferences.store';
+  import { todayDateInput } from '$lib/frameleaf/photography/date-input';
   import '$lib/frameleaf/photography/workspace.css';
 
   type PhotoFilter = 'all' | 'selected' | 'edited';
@@ -147,7 +148,7 @@
     name: '',
     client: '',
     type: shootTypes[0] as Shoot['type'],
-    date: new Date().toISOString().slice(0, 10),
+    date: todayDateInput(),
     albumId,
   });
   /** A key press that belongs to a field, not to culling. */
@@ -1368,6 +1369,7 @@
       {:else if section === 'branding'}<PhotographyBranding
           photoId={samplePhotoId}
           onSaved={() => {
+            void loadStudio();
             void reload();
           }}
           onDesignWatermark={() => (section = 'watermarks')}
@@ -1555,7 +1557,7 @@
                     >{$t('frameleaf_photography_batch_raw')}</Button
                   >{/if}
               </div>
-              <p class="phw-small">
+              <p class="phw-small phw-keys-hint">
                 {$t('frameleaf_photography_culling_hint')}
               </p>
               {#if batchOpen && selected.length > 1}<PhotographyNativeSync {photos} assetIds={selected} />{/if}

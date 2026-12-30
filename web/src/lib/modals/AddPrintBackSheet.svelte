@@ -3,6 +3,7 @@
    * FL-967: "Add back of print". Recent photos to choose from, an upload, and "Choose from library", which shows
    * more of the library in the same grid (there is no separate library picker to open).
    */
+  import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { setPrintBack } from '$lib/services/print-back.service.svelte';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -102,19 +103,19 @@
     {/each}
   </div>
   <div class="sources">
-    <button type="button" class="fl-button" disabled={busy} onclick={() => void upload()}>
+    <Button disabled={busy} onclick={() => void upload()}>
       <Icon icon={mdiUpload} size="16" aria-hidden="true" />{$t('frameleaf_print_back_upload')}
-    </button>
-    <button type="button" class="fl-button" disabled={busy || !nextPage} onclick={() => void loadMore()}>
+    </Button>
+    <Button disabled={busy || !nextPage} onclick={() => void loadMore()}>
       <Icon icon={mdiImageSearchOutline} size="16" aria-hidden="true" />{$t('frameleaf_print_back_choose_library')}
-    </button>
+    </Button>
   </div>
   {#if errorText}<p class="error" role="alert">{errorText}</p>{/if}
   <footer>
-    <button type="button" class="fl-button" disabled={busy} onclick={() => (open = false)}>{$t('cancel')}</button>
-    <button type="button" class="fl-button fl-button-primary" disabled={busy || !selected} onclick={() => void save()}>
+    <Button disabled={busy} onclick={() => (open = false)}>{$t('cancel')}</Button>
+    <Button variant="primary" disabled={busy || !selected} onclick={() => void save()}>
       {$t('frameleaf_print_back_add_action')}
-    </button>
+    </Button>
   </footer>
 </Dialog>
 

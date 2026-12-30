@@ -51,6 +51,7 @@
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import type { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
+  import { withBase } from '$lib/utils/base-path';
   import { Route } from '$lib/route';
   import {
     getAlbumAssetsActions,
@@ -160,7 +161,9 @@
     ),
   );
 
-  const exitDestination = $derived(isSharedSpace ? Route.sharing() : Route.albums());
+  const exitDestination = $derived(
+    isSharedSpace ? Route.sharing() : isDesignWorkspace ? withBase('/pro') : Route.albums(),
+  );
   const showingOwnerBadges = $derived(timeline?.showAssetOwners ?? false);
   const hasContributorEditors = $derived(
     currentAlbum.shared && currentAlbum.albumUsers.some((entry) => entry.role === AlbumUserRole.Editor),
@@ -501,6 +504,10 @@
       timeline.suspendTransitions = true;
     }
     if (assetViewerManager.isViewing) {
+      return;
+    }
+    if (isActivityPanelOpen) {
+      isActivityPanelOpen = false;
       return;
     }
     if (itemsViewInstance?.clearSelection()) {

@@ -30,6 +30,7 @@
   import {
     mdiChevronDown,
     mdiChevronUp,
+    mdiClose,
     mdiDeleteOutline,
     mdiHeart,
     mdiHeartOutline,
@@ -396,7 +397,15 @@
     onClose();
   }}
 >
-  <!-- No header of its own: it sits under the Sharing panel's "Comments in …" heading. -->
+  <!-- About one item it sits under the Sharing panel's "Comments in …" heading; about the space it has its own. -->
+  {#if onClose && !assetId}
+    <header>
+      <h2>{$t('frameleaf_spaces_comments_title')}</h2>
+      <button type="button" class="fl-control" aria-label={$t('frameleaf_album_comments_close')} onclick={onClose}>
+        <Icon icon={mdiClose} size="18" aria-hidden={true} />
+      </button>
+    </header>
+  {/if}
   {#if likes}
     <div class="likes">
       <button
@@ -512,6 +521,34 @@
     block-size: 100%;
     min-block-size: 0;
     color: var(--fl-text);
+  }
+  /* As the album's own panel (ActivityPanel). */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-2) var(--fl-space-3) var(--fl-space-2) var(--fl-space-4);
+    border-block-end: 1px solid var(--fl-border);
+  }
+  h2 {
+    margin: 0;
+    font-size: var(--fl-font-size);
+    font-weight: 600;
+  }
+  header button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: var(--fl-control-height);
+    min-block-size: var(--fl-control-height);
+    color: var(--fl-text);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--fl-radius-control);
+  }
+  header button:hover {
+    background: var(--fl-raised);
   }
   .likes {
     display: flex;

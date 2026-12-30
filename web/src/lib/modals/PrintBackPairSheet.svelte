@@ -3,6 +3,7 @@
    * FL-967: "Pair fronts with backs". The order is an assumption from the upload, so each row can be swapped or
    * left out, and nothing is paired until the owner confirms. A row the server refuses stays here with the reason.
    */
+  import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { swapPair, type PrintPair } from '$lib/frameleaf/print-pairs';
   import { setPrintBack } from '$lib/services/print-back.service.svelte';
@@ -74,25 +75,21 @@
             <span><strong>{$t('frameleaf_print_back_back')}</strong><small>{row.pair.back.name}</small></span>
           </div>
           <div class="actions">
-            <button
-              type="button"
-              class="fl-button"
+            <Button
               disabled={busy}
-              aria-label={$t('frameleaf_print_back_swap_named', { values: { name: row.pair.front.name } })}
+              label={$t('frameleaf_print_back_swap_named', { values: { name: row.pair.front.name } })}
               onclick={() => swap(row)}
             >
               <Icon icon={mdiSwapHorizontal} size="16" aria-hidden="true" />
               {$t('frameleaf_print_back_swap')}
-            </button>
-            <button
-              type="button"
-              class="fl-button"
+            </Button>
+            <Button
               disabled={busy}
-              aria-label={$t('frameleaf_print_back_dont_pair_named', { values: { name: row.pair.front.name } })}
+              label={$t('frameleaf_print_back_dont_pair_named', { values: { name: row.pair.front.name } })}
               onclick={() => leaveOut(row.key)}
             >
               {$t('frameleaf_print_back_dont_pair')}
-            </button>
+            </Button>
           </div>
         </div>
         {#if row.error}<p class="error" role="alert">{row.error}</p>{/if}
@@ -100,15 +97,10 @@
     {/each}
   </ul>
   <footer>
-    <button type="button" class="fl-button" disabled={busy} onclick={() => (open = false)}>{$t('cancel')}</button>
-    <button
-      type="button"
-      class="fl-button fl-button-primary"
-      disabled={busy || rows.length === 0}
-      onclick={() => void submit()}
-    >
+    <Button disabled={busy} onclick={() => (open = false)}>{$t('cancel')}</Button>
+    <Button variant="primary" disabled={busy || rows.length === 0} onclick={() => void submit()}>
       {$t('frameleaf_print_back_pair_action', { values: { count: rows.length } })}
-    </button>
+    </Button>
   </footer>
 </Dialog>
 

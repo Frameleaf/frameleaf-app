@@ -257,4 +257,16 @@ describe('SpaceMediaComments', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('has a title and a close button about the whole space, and none under a photo’s own heading (FL-2512)', async () => {
+    vi.mocked(getSharedSpaceComments).mockResolvedValue({ comments: [] });
+    const onClose = vi.fn();
+    const { rerender } = render(SpaceMediaComments, { spaceId: 'space-1', onClose });
+    expect(await screen.findByRole('heading', { name: en.frameleaf_spaces_comments_title })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_album_comments_close }));
+    expect(onClose).toHaveBeenCalledOnce();
+
+    await rerender({ spaceId: 'space-1', assetId: 'asset-1', onClose });
+    expect(screen.queryByRole('button', { name: en.frameleaf_album_comments_close })).toBeNull();
+  });
 });

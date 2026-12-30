@@ -39,8 +39,10 @@
   aria-describedby={describedBy}
   {disabled}
   onclick={() => {
-    checked = !checked;
-    onChange?.(checked);
+    // A caller may refuse the change (a function binding), so what was asked for is what it hears.
+    const next = !checked;
+    checked = next;
+    onChange?.(next);
   }}
 >
   <span class="track" aria-hidden="true"></span>

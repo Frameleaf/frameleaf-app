@@ -1,5 +1,5 @@
 import { Settings } from 'luxon';
-import { endOfLocalDayIso, localDateInput } from './date-input';
+import { endOfLocalDayIso, localDateInput, todayDateInput } from './date-input';
 
 describe('photography date inputs', () => {
   const previousZone = Settings.defaultZone;
@@ -28,6 +28,18 @@ describe('photography date inputs', () => {
     const saved = endOfLocalDayIso('2026-11-20');
     expect(saved).toBe('2026-11-20T14:59:59.000Z');
     expect(localDateInput(saved)).toBe('2026-11-20');
+  });
+
+  it('starts a new shoot on the day it is here, not the UTC day (FL-2512)', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-30T01:30:00Z') });
+    try {
+      Settings.defaultZone = 'America/Edmonton';
+      expect(todayDateInput()).toBe('2026-12-29');
+      Settings.defaultZone = 'Asia/Tokyo';
+      expect(todayDateInput()).toBe('2026-12-30');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('treats blank and invalid values as no date', () => {

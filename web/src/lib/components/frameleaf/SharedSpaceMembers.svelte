@@ -16,6 +16,7 @@
     sortMembers,
     SPACE_ROLE_OPTIONS,
   } from '$lib/frameleaf/shared-space';
+  import { withPinIfAsked } from '$lib/frameleaf/locked-access';
   import { goto } from '$app/navigation';
   import { Route } from '$lib/route';
   import { handleLeaveAlbum } from '$lib/services/album.service';
@@ -242,10 +243,15 @@
   const setShareLockedItems = async (shareLockedItems: boolean) => {
     busy = true;
     try {
-      localSync = await updateSharedSpaceSync({
-        id: space.id,
-        sharedSpaceSyncUpdateDto: { shareLockedItems },
+      const shared = await withPinIfAsked(async () => {
+        localSync = await updateSharedSpaceSync({
+          id: space.id,
+          sharedSpaceSyncUpdateDto: { shareLockedItems },
+        });
       });
+      if (!shared) {
+        return;
+      }
       status = $t(
         shareLockedItems
           ? 'frameleaf_spaces_sync_share_locked_enabled_status'
@@ -262,7 +268,12 @@
   const confirmRemoveSyncedCopies = async () => {
     busy = true;
     try {
-      localSync = await removeSharedSpaceSyncedCopies({ id: space.id });
+      const removed = await withPinIfAsked(async () => {
+        localSync = await removeSharedSpaceSyncedCopies({ id: space.id });
+      });
+      if (!removed) {
+        return;
+      }
       status = $t('frameleaf_spaces_sync_remove_started', { values: { name: space.albumName } });
     } catch (error) {
       handleError(error, $t('frameleaf_spaces_sync_error'));
@@ -670,7 +681,7 @@
       </span>
       <Toggle
         label={$t('frameleaf_spaces_sync_share_locked')}
-        checked={effectiveSync.shareLockedItems}
+        bind:checked={() => effectiveSync.shareLockedItems, () => {}}
         onLabel={$t('frameleaf_boards_on')}
         offLabel={$t('frameleaf_boards_off')}
         disabled={busy}

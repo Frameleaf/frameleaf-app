@@ -7,6 +7,7 @@ import {
   seoPreview,
   siteAddress,
   siteItems,
+  siteColors,
   slugify,
   toggleSection,
   validDomain,
@@ -19,6 +20,16 @@ const sections: Site['sections'] = (
 ).map((id) => ({ id, on: id !== 'faq' }));
 
 describe('studio site helpers', () => {
+  it('colors the site as its template, or as the brand when the studio chose that (FL-2512)', () => {
+    const brand = { color: '#123456', background: '#101010', textColor: '#fafafa' } as never;
+    const own = siteColors({ template: 'editorial', colours: 'template' as never, brand });
+    expect(own.style).toContain('--ss-accent:#123456');
+    expect(own.style).not.toContain('#101010');
+    const branded = siteColors({ template: 'editorial', colours: 'brand', brand });
+    expect(branded.style).toBe('--ss-accent:#123456;--ss-paper:#101010;--ss-text:#fafafa');
+    expect(branded.theme).toBe('dark');
+  });
+
   it('places Booking among the sections for the editor and stores where it went (FL-1606)', () => {
     const rows = sectionRows({ sections, booking: true, bookingAfter: 'services' });
     expect(rows.map((row) => row.id).slice(2, 6)).toEqual(['about', 'services', 'booking', 'testimonials']);
