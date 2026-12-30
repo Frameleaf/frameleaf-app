@@ -1,5 +1,6 @@
 import {
   getAlbumHierarchy,
+  getAlbumInfo,
   getAlbumRail,
   getAlbumStats,
   type AlbumHierarchyNode,
@@ -49,6 +50,8 @@ class RailSession {
   #newestRead = new Map<string, Promise<void>>();
   #fullAlbums = new Map<string, Promise<AlbumResponseDto[]>>();
   #railJson = new Map<string, string>();
+  /** Counts read from the albums themselves, for the ones the rail's list has not caught up with (`recount`). */
+  #counted = new Map<string, { count: number; listed?: number; at: number }>();
   #generation = 0;
 
   constructor() {
@@ -64,6 +67,7 @@ class RailSession {
     this.#newestRead.clear();
     this.#fullAlbums.clear();
     this.#railJson.clear();
+    this.#counted.clear();
   }
 
   /** Forget one workspace's tree, for a change that may have taken albums away (a delete, a share). */
@@ -103,15 +107,52 @@ class RailSession {
       return;
     }
     if (isLatest()) {
-      const json = JSON.stringify(response.albums);
+      const albums = response.albums.map((album) => this.#withCount(album));
+      const json = JSON.stringify(albums);
       // An unchanged answer keeps the tree (nothing redraws) and the full albums already read for it.
       if (this.#railJson.get(key) === json && Object.hasOwn(this.albums, key)) {
         return;
       }
       this.#railJson.set(key, json);
       this.#fullAlbums.delete(key);
-      this.albums = { ...this.albums, [key]: { tree: buildRailAlbumTree(response.albums), records: response.albums } };
+      this.albums = { ...this.albums, [key]: { tree: buildRailAlbumTree(albums), records: albums } };
     }
+  }
+
+  /**
+   * Count these albums themselves, before their list is read again. The list answers from stored numbers that the
+   * server brings up to date some time after it was asked, so right after a change it still says the old ones.
+   * ponytail: the last 20 albums; a change to more of them at once waits for the list.
+   */
+  async recount(albumIds: string[]): Promise<void> {
+    const generation = this.#generation;
+    const current = authManager.captureSession();
+    await Promise.allSettled(
+      albumIds.slice(-5).map(async (id) => {
+        const { assetCount } = await getAlbumInfo({ id });
+        if (generation === this.#generation && current()) {
+          this.#counted.set(id, { count: assetCount, at: Date.now() });
+        }
+      }),
+    );
+  }
+
+  /** The album with its own count, until the list's number has moved on from the one it had. */
+  #withCount(album: AlbumRailItemDto): AlbumRailItemDto {
+    const counted = this.#counted.get(album.id);
+    if (!counted) {
+      return album;
+    }
+    counted.listed ??= album.assetCount;
+    if (
+      album.assetCount === counted.count ||
+      album.assetCount !== counted.listed ||
+      Date.now() - counted.at > 300_000
+    ) {
+      this.#counted.delete(album.id);
+      return album;
+    }
+    return { ...album, assetCount: counted.count };
   }
 
   /**

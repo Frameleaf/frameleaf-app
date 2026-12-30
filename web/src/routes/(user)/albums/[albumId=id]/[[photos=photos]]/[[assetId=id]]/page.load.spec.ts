@@ -11,7 +11,7 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
 }));
 vi.mock('@frameleaf/ui', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/ui')>()),
-  toastManager: { primary: vi.fn() },
+  toastManager: { info: vi.fn() },
 }));
 vi.mock('@sveltejs/kit', () => ({
   redirect: vi.fn((status: number, location: string) => {
@@ -36,7 +36,7 @@ const refusal = (status: number) =>
 
 describe('album page load', () => {
   beforeEach(() => {
-    vi.mocked(toastManager.primary).mockClear();
+    vi.mocked(toastManager.info).mockClear();
   });
 
   it.each([400, 403, 404])(
@@ -45,7 +45,7 @@ describe('album page load', () => {
       vi.mocked(getAlbumInfo).mockRejectedValue(refusal(status));
 
       await expect(loadPage()).rejects.toEqual({ status: 307, location: '/albums' });
-      expect(toastManager.primary).toHaveBeenCalledWith('frameleaf_album_unavailable');
+      expect(toastManager.info).toHaveBeenCalledWith('frameleaf_album_unavailable');
     },
   );
 
@@ -53,7 +53,7 @@ describe('album page load', () => {
     vi.mocked(getAlbumInfo).mockRejectedValue(refusal(500));
 
     await expect(loadPage()).rejects.toBeInstanceOf(HttpError);
-    expect(toastManager.primary).not.toHaveBeenCalled();
+    expect(toastManager.info).not.toHaveBeenCalled();
   });
 
   it('loads an album that is there', async () => {

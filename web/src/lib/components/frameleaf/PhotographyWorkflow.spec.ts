@@ -434,3 +434,30 @@ it("leaves out the server's own two sentences in the order's history, never a re
   // The numbers of the shoot are on every one of its pages.
   expect(document.querySelector('.phw-small')).not.toBeNull();
 });
+it('says a photograph waits for the client’s approval, in the studio’s words, not the client’s (FL-2512)', async () => {
+  const waiting = structuredClone(workflow);
+  waiting.captures[0].state = 'approval-requested';
+  waiting.orders = [
+    {
+      id: 'o1',
+      recipientId: 'r',
+      roundId: null,
+      captureIds: ['capture'],
+      status: 'accepted',
+      currency: 'CAD',
+      total: 0,
+      terms: '',
+      paymentTiming: 'after-approval',
+      createdAt: '2026-11-01T00:00:00Z',
+      acceptedAt: null,
+      readyCount: 0,
+      editingBlocked: false,
+      items: [],
+      pricing: { includedCount: 0, additionalPrice: 0, collectionPrice: null, bundles: [], option: 'package' },
+    },
+  ] as never;
+  vi.mocked(workflowRequest).mockResolvedValue(waiting);
+  render(PhotographyWorkflow, { shoot, panel: 'orders' });
+  expect((await screen.findAllByText(en.frameleaf_photography_client_blocked_approval)).length).toBeGreaterThan(0);
+  expect(screen.queryByText('Ready for your approval')).toBeNull();
+});

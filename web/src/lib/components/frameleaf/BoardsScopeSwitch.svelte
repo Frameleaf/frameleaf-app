@@ -10,7 +10,7 @@
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import { LibraryScope, updateAsset } from '@frameleaf/sdk';
   import { untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
 
   let {
     assetId,

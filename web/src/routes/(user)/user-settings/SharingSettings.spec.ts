@@ -14,9 +14,21 @@ import SharingSettings from './SharingSettings.svelte';
 vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
 vi.mock('$lib/utils/handle-error', async (original) => ({ ...(await original<object>()), handleError: vi.fn() }));
 
-const server = vi.hoisted(() => ({ visibility: 'sharedWith', isAdmin: false, session: 0, userId: 'me' }));
+const pin = vi.hoisted(() => ({ entered: true }));
+vi.mock('$lib/frameleaf/locked-access', async (original) => ({
+  ...(await original<object>()),
+  withPinIfAsked: async (work: () => Promise<unknown>) => pin.entered && (await work(), true),
+}));
+const server = vi.hoisted(() => ({
+  visibility: 'sharedWith',
+  isAdmin: false,
+  session: 0,
+  userId: 'me',
+  guardianIds: undefined as string[] | undefined,
+}));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: {
+    authenticated: true,
     captureSession: () => {
       const session = server.session;
       return () => session === server.session;
@@ -27,6 +39,12 @@ vi.mock('$lib/managers/auth-manager.svelte', () => ({
       },
       get isAdmin() {
         return server.isAdmin;
+      },
+      get accountKind() {
+        return server.guardianIds ? 'child' : 'adult';
+      },
+      get guardianIds() {
+        return server.guardianIds;
       },
     },
   },
@@ -88,6 +106,9 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     vi.clearAllMocks();
     server.session++;
     server.userId = 'me';
+    server.guardianIds = undefined;
+    sdkMock.getSharedLinkPage.mockResolvedValue({ links: [] } as never);
+    pin.entered = true;
     vi.mocked(confirmFrameleaf).mockReset().mockResolvedValue(true);
     server.visibility = 'sharedWith';
     server.isAdmin = false;
@@ -168,6 +189,46 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     expect(progress).toHaveAttribute('aria-valuenow', '38');
     expect(screen.getByText('Copying 1,240 of 3,200 items')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stop sharing your library with Sam' })).toBeInTheDocument();
+  });
+
+  it('keeps what was chosen, and says nothing was shared, when the PIN it needs is not given (FL-2512)', async () => {
+    pin.entered = false;
+    render(SharingSettings);
+    const add = await screen.findByRole('button', { name: en.frameleaf_sharing_partner_add });
+    await waitFor(() => expect(add).toBeEnabled());
+    await fireEvent.click(add);
+    await shareEverything('Sam');
+    await tick();
+    expect(sdkMock.createPartner).not.toHaveBeenCalled();
+    expect(handleError).not.toHaveBeenCalled();
+    const share = screen.getByRole('button', { name: 'Share with Sam' });
+    expect(share).toBeInTheDocument();
+
+    pin.entered = true;
+    await waitFor(() => expect(share).toBeEnabled());
+    await fireEvent.click(share);
+    await waitFor(() => expect(sdkMock.createPartner).toHaveBeenCalledOnce());
+  });
+
+  it('offers a child nothing the server refuses: no new partner, no stop for a guardian, no links (FL-814)', async () => {
+    server.guardianIds = ['sam'];
+    sdkMock.getPartners.mockImplementation(({ direction }) =>
+      Promise.resolve(direction === 'shared-by' ? [user('sam', 'Sam'), user('kim', 'Kim')] : []),
+    );
+    render(SharingSettings);
+    expect(await screen.findByRole('button', { name: 'Stop sharing your library with Kim' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop sharing your library with Sam' })).toBeNull();
+    expect(screen.queryByRole('button', { name: en.frameleaf_sharing_partner_add })).toBeNull();
+    expect(screen.queryByText(en.frameleaf_sharing_also_links_body)).toBeNull();
+    expect(screen.getByText(en.frameleaf_sharing_also_all_shared_body)).toBeInTheDocument();
+  });
+
+  it('still leads a child to the links it made earlier, to find and stop them (FL-2512)', async () => {
+    server.guardianIds = ['sam'];
+    server.userId = 'child-with-links';
+    sdkMock.getSharedLinkPage.mockResolvedValue({ links: [{ id: 'old' }] } as never);
+    render(SharingSettings);
+    expect(await screen.findByText(en.frameleaf_sharing_also_links_body)).toBeInTheDocument();
   });
 
   it('adds a partner after saying what they will get', async () => {

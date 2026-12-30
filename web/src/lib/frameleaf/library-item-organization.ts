@@ -22,7 +22,12 @@ import { chunk, type BulkPayload } from '$lib/frameleaf/bulk-operations';
 import { invalidateTags } from '$lib/frameleaf/tag-store';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 
-/** Mixed organization changes memberships and tags, never original files or media identity. */
+/**
+ * Mixed organization changes memberships and tags, never original files or media identity.
+ *
+ * Adding stops at the first failure: adding again finishes the job. Taking out goes on, and the rows say what came out
+ * and what did not, so Undo can cover exactly what did; it throws only when nothing came out.
+ */
 export const organizeLibraryItems = async (
   items: LibraryItemDto[],
   keys: string[],
@@ -32,6 +37,7 @@ export const organizeLibraryItems = async (
   operation: 'add' | 'remove' = 'add',
 ): Promise<BulkIdResponseDto[]> => {
   const rows: BulkIdResponseDto[] = [];
+  let failure: unknown;
   const assertCurrent = () => {
     if (!current()) {
       throw new DOMException('Library access changed', 'AbortError');
@@ -57,6 +63,12 @@ export const organizeLibraryItems = async (
     throw new Error('The selection is no longer available');
   }
   if (payload.albumId) {
+    const albumIds = [payload.albumId];
+    // The sidebar, the collections' cards and open albums count again, also when only part of it went through.
+    const announce = (assetIds: string[]) =>
+      assetIds === assets
+        ? eventManager.emit(operation === 'remove' ? 'AlbumRemoveAssets' : 'AlbumAddAssets', { assetIds, albumIds })
+        : eventManager.emit('BookmarksChange');
     for (const [ids, add] of [
       [
         assets,
@@ -73,15 +85,40 @@ export const organizeLibraryItems = async (
             : addBookmarksToAlbum({ id: payload.albumId!, bookmarkIdsDto: { ids } }),
       ],
     ] as const) {
-      for (const batch of chunk(ids)) {
-        assertCurrent();
-        const result = await add(batch);
-        assertCurrent();
-        if (result.some((row) => !row.success && row.error !== BulkIdErrorReason.Duplicate)) {
-          throw new Error('Some album memberships failed');
+      let changed = false;
+      try {
+        for (const batch of chunk(ids)) {
+          assertCurrent();
+          let result: BulkIdResponseDto[];
+          try {
+            result = await add(batch);
+          } catch (error) {
+            if (operation !== 'remove') {
+              throw error;
+            }
+            failure = error;
+            rows.push(...batch.map((id) => ({ id, success: false })));
+            continue;
+          }
+          changed ||= result.some(({ success }) => success);
+          assertCurrent();
+          if (result.some((row) => !row.success && row.error !== BulkIdErrorReason.Duplicate)) {
+            failure = new Error('Some album memberships failed');
+            if (operation !== 'remove') {
+              throw failure;
+            }
+          }
+          rows.push(...result);
         }
-        rows.push(...result);
+      } finally {
+        if (changed && current()) {
+          announce(ids);
+        }
       }
+    }
+    assertCurrent();
+    if (failure && rows.every(({ success }) => !success)) {
+      throw failure;
     }
     return rows;
   }

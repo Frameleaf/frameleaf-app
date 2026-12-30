@@ -40,7 +40,7 @@
 
   let { name, src, annotations, startMode, show, onShowChange, onClose }: Props = $props();
 
-  let mode = $state(untrack(() => (startMode === 'annotate' && annotations.canEdit ? 'annotate' : 'view')));
+  let mode = $state(untrack(() => startMode));
   let tool = $state<AnnotationTool>('select');
   let undoState = $state(history(untrack(() => annotations.items)));
   let moving = false;
@@ -56,7 +56,8 @@
     }
   });
 
-  const annotating = $derived(mode === 'annotate');
+  // Whether this account may annotate is known only once the annotations are read, which can be after the viewer opens.
+  const annotating = $derived(mode === 'annotate' && annotations.canEdit);
   const list = $derived(annotations.items);
   const selected = $derived(annotations.selected);
   const index = $derived(list.findIndex(({ id }) => id === selected));

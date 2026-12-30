@@ -20,6 +20,7 @@
   import { UploadState, type UploadAsset } from '$lib/types';
   import { getByteUnitString } from '$lib/utils/byte-units';
   import { acquireWakeLock, releaseWakeLock } from '$lib/utils/wakelock.svelte';
+  import { LibraryScope } from '@frameleaf/sdk';
   import { Icon, Theme as AppTheme, themeManager } from '@frameleaf/ui';
   import {
     mdiAlertCircleOutline,
@@ -97,6 +98,8 @@
     }
   };
   /** Finished rows ("Clear finished" is offered while uploads continue, UploadPanel.jsx). */
+  /** Boards items never show in Recently Added, so nothing there is worth opening. */
+  const boardsOnly = $derived($uploadAssetsStore.every((item) => item.libraryScope === LibraryScope.Design));
   const finishedCount = $derived(
     $uploadAssetsStore.filter((item) => item.state === UploadState.DONE || item.state === UploadState.DUPLICATED)
       .length,
@@ -567,7 +570,7 @@
               <button type="button" class="fl-button" onclick={() => void forgetAllUnfinished(needsFile)}>
                 {$t('frameleaf_transfer_forget_unfinished')}
               </button>
-            {:else if $stats.success > 0}
+            {:else if $stats.success > 0 && !boardsOnly}
               <!-- The photos that just arrived are one press away; Done only puts the panel away. -->
               <button type="button" class="fl-button" onclick={dismiss}>
                 {$t('done')}
