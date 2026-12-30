@@ -102,17 +102,22 @@
 <!-- In Everyday the header stands on one of the pet's photos, as a person's does (FL-2499). -->
 {#snippet onCover(content: Snippet)}
   {#if look.shell}
-    {@const Cover = look.shell.PersonCover}
-    <Cover
-      id={pet.id}
-      rule="petIds"
-      {name}
-      manager={tab === 'photos' ? timelineManager : undefined}
-      featuredAssetId={pet.featuredAssetId}
-      bind:cover
-    >
+    {#await import('$lib/components/frameleaf/look2/PersonCover.svelte')}
       {@render content()}
-    </Cover>
+    {:then { default: Cover }}
+      <Cover
+        id={pet.id}
+        rule="petIds"
+        {name}
+        manager={tab === 'photos' ? timelineManager : undefined}
+        featuredAssetId={pet.featuredAssetId}
+        bind:cover
+      >
+        {@render content()}
+      </Cover>
+    {:catch}
+      {@render content()}
+    {/await}
   {/if}
 {/snippet}
 

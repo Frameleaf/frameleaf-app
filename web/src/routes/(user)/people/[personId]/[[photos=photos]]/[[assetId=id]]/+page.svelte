@@ -197,17 +197,22 @@
 <!-- In Everyday the header stands on one of their photos (FL-2499). -->
 {#snippet onCover(header: Snippet)}
   {#if look.shell}
-    {@const Cover = look.shell.PersonCover}
-    <Cover
-      id={person.id}
-      rule="personIds"
-      name={person.name || $t('unnamed_person')}
-      manager={tab === 'photos' ? timelineManager : undefined}
-      featuredAssetId={person.featuredAssetId}
-      bind:cover
-    >
+    {#await import('$lib/components/frameleaf/look2/PersonCover.svelte')}
       {@render header()}
-    </Cover>
+    {:then { default: Cover }}
+      <Cover
+        id={person.id}
+        rule="personIds"
+        name={person.name || $t('unnamed_person')}
+        manager={tab === 'photos' ? timelineManager : undefined}
+        featuredAssetId={person.featuredAssetId}
+        bind:cover
+      >
+        {@render header()}
+      </Cover>
+    {:catch}
+      {@render header()}
+    {/await}
   {/if}
 {/snippet}
 
