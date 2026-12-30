@@ -86,7 +86,9 @@ const IntegrityReportResponseItemSchema = z.object({
   ownerName: z.string().nullable().describe('The name of the account the file belongs to, when known'),
   viewable: z
     .boolean()
-    .describe('Whether the signed-in person may download or delete this file: it is their own, or it belongs to no account'),
+    .describe(
+      'Whether the signed-in person may download or delete this file: it is their own, or it belongs to no account',
+    ),
 });
 
 const IntegrityReportResponseSchema = z

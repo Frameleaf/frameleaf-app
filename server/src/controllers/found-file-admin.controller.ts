@@ -177,8 +177,7 @@ export class FoundFileAdminController {
   @Get('leftovers')
   @Endpoint({
     summary: 'List leftover XMP files',
-    description:
-      'A page of unmatched XMP files, oldest first. Each says whether the signed-in person may download it.',
+    description: 'A page of unmatched XMP files, oldest first. Each says whether the signed-in person may download it.',
     history: new HistoryBuilder().added('v3').alpha('v3'),
   })
   @Authenticated({ permission: Permission.Maintenance, admin: true })

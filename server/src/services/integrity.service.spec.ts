@@ -1362,12 +1362,13 @@ function runIntegrityServiceSpecs() {
         nextCursor: undefined,
       });
 
-      const response = await sut.getIntegrityReport(
-        { type: IntegrityReport.UntrackedFile },
-        { user: { id: me } } as never,
-      );
+      const response = await sut.getIntegrityReport({ type: IntegrityReport.UntrackedFile }, {
+        user: { id: me },
+      } as never);
 
-      expect(response.items.map(({ id, fileKind, ownerName, viewable }) => ({ id, fileKind, ownerName, viewable }))).toEqual([
+      expect(
+        response.items.map(({ id, fileKind, ownerName, viewable }) => ({ id, fileKind, ownerName, viewable })),
+      ).toEqual([
         { id: 'r1', fileKind: 'photo', ownerName: 'Taylor', viewable: true },
         { id: 'r2', fileKind: 'sidecar', ownerName: 'Taylor', viewable: true },
         { id: 'r3', fileKind: 'made', ownerName: 'Taylor', viewable: true },
@@ -1378,7 +1379,10 @@ function runIntegrityServiceSpecs() {
     it('refuses deleteIntegrityReport for another account’s file', async () => {
       const me = '00000000-0000-4000-8000-000000000001';
       const mia = '00000000-0000-4000-8000-000000000002';
-      mocks.integrityReport.getById.mockResolvedValue({ id: 'rep-mia', path: `/data/upload/${mia}/IMG_9002.jpg` } as never);
+      mocks.integrityReport.getById.mockResolvedValue({
+        id: 'rep-mia',
+        path: `/data/upload/${mia}/IMG_9002.jpg`,
+      } as never);
       mocks.integrityReport.getReportPhotoOwner.mockResolvedValue(mia);
 
       await expect(sut.deleteIntegrityReport(me, 'rep-mia')).rejects.toThrow('This file belongs to another account');
