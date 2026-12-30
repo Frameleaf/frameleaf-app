@@ -1,15 +1,18 @@
 /**
- * The neutral timeline to another editor's file (FL-1566): OpenTimelineIO, Final Cut Pro XML (1.10),
- * Final Cut Pro 7 XML and a CMX 3600 edit decision list. Each writer is the matching reader run the
- * other way, so a written file reads back to the same clips. `sendBackReport` says, per target, what
- * that kind of file cannot carry, naming the clips.
+ * The neutral timeline to another editor's file (FL-1566, FL-2015): OpenTimelineIO, Final Cut Pro
+ * XML (1.10), Final Cut Pro 7 XML, AAF and a CMX 3600 edit decision list. Each writer is the
+ * matching reader run the other way, so a written file reads back to the same clips.
+ * `sendBackReport` says, per target, what that kind of file cannot carry, naming the clips.
  *
  * Files are named by their file name alone: the other editor relinks them on its own disk.
  */
+import { writeAaf } from 'src/utils/studio-interchange/aaf-writer.js';
 import type { Clip, Marker, Stack, Timeline, Track, TrackChild } from 'src/utils/studio-interchange/model.js';
 import { seconds } from 'src/utils/studio-interchange/model.js';
 
-export type SendBackFormat = 'otio' | 'fcpxml' | 'fcp7' | 'edl';
+export { writeAaf } from 'src/utils/studio-interchange/aaf-writer.js';
+
+export type SendBackFormat = 'otio' | 'fcpxml' | 'fcp7' | 'aaf' | 'edl';
 export type SendBackNote = {
   code: 'effects' | 'titles' | 'upper-tracks' | 'picture-moves' | 'nests' | 'grades';
   clips: string[];
@@ -518,7 +521,7 @@ export const sendBackReport = (timeline: Timeline, format: SendBackFormat): Send
     for (const track of tracks) {
       for (const child of track.children) {
         if (child.type === 'stack') {
-          if (format === 'edl' || format === 'fcpxml') {
+          if (format === 'edl' || format === 'fcpxml' || format === 'aaf') {
             add('nests', child.name);
           }
           visit(child.tracks, true);
@@ -539,13 +542,13 @@ export const sendBackReport = (timeline: Timeline, format: SendBackFormat): Send
           add('effects', child.name);
         }
         const title = child.mediaReference.kind === 'generator' && child.mediaReference.generator === 'title';
-        if (title && format === 'edl') {
+        if (title && (format === 'edl' || format === 'aaf')) {
           add('titles', child.name);
         }
         if (format === 'edl' && !nested && track !== firstVideo && !edlSound.has(track)) {
           add('upper-tracks', child.name);
         }
-        if ((format === 'edl' || format === 'otio') && child.frameleaf?.transform) {
+        if ((format === 'edl' || format === 'otio' || format === 'aaf') && child.frameleaf?.transform) {
           add('picture-moves', child.name);
         }
       }
@@ -557,11 +560,12 @@ export const sendBackReport = (timeline: Timeline, format: SendBackFormat): Send
 
 export const SEND_BACK_FILES: Record<
   SendBackFormat,
-  { extension: string; mediaType: string; write: (timeline: Timeline) => string }
+  { extension: string; mediaType: string; write: (timeline: Timeline) => string | Buffer }
 > = {
   otio: { extension: 'otio', mediaType: 'application/json', write: writeOtio },
   fcpxml: { extension: 'fcpxml', mediaType: 'application/xml', write: writeFcpxml },
   fcp7: { extension: 'xml', mediaType: 'application/xml', write: writeFcp7Xml },
+  aaf: { extension: 'aaf', mediaType: 'application/octet-stream', write: writeAaf },
   edl: { extension: 'edl', mediaType: 'text/plain', write: writeEdl },
 };
 

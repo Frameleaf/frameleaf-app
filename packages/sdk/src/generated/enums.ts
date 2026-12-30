@@ -6565,11 +6565,12 @@ export enum StudioSendBackNoteCode {
   Grades = "grades",
 }
 
-/** Where the project goes: `premiere` gets Final Cut Pro 7 XML (.xml), `resolve` OpenTimelineIO (.otio), `finalcut` Final Cut Pro XML (.fcpxml), `edl` an edit decision list (.edl) any editor imports */
+/** Where the project goes: `premiere` gets Final Cut Pro 7 XML (.xml), `resolve` OpenTimelineIO (.otio), `finalcut` Final Cut Pro XML (.fcpxml), `aaf` an AAF file (.aaf) for Media Composer and Pro Tools, `edl` an edit decision list (.edl) any editor imports */
 export enum StudioSendBackTarget {
   Premiere = "premiere",
   Resolve = "resolve",
   Finalcut = "finalcut",
+  Aaf = "aaf",
   Edl = "edl",
 }
 

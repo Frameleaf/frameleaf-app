@@ -1,10 +1,8 @@
 <script lang="ts">
   /**
-   * Send a Studio project to another video editor (FL-1566, Beta; approved mock 2026-11-26,
+   * Send a Studio project to another video editor (FL-1566, FL-2015, Beta; approved mock 2026-11-26,
    * prototype `StudioSendBack.jsx`). The person picks the editor, sees what that kind of file can't
    * carry, and downloads it. The saved project is what is written; the project is not changed.
-   *
-   * The AAF row of the mock (Media Composer, Pro Tools) waits for an AAF writer and is not offered.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';

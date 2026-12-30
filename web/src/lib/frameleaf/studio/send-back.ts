@@ -3,7 +3,7 @@
  * list of what a file can't carry is grouped for the dialog.
  */
 
-export type SendBackTarget = 'premiere' | 'resolve' | 'finalcut' | 'edl';
+export type SendBackTarget = 'premiere' | 'resolve' | 'finalcut' | 'aaf' | 'edl';
 
 /**
  * Each target's editor and the file it gets. Product and format names are not translated; the edit
@@ -13,13 +13,14 @@ export const SEND_BACK_TARGETS: Record<SendBackTarget, { editor?: string; file?:
   premiere: { editor: 'Premiere Pro', file: 'Final Cut Pro 7 XML (.xml)' },
   resolve: { editor: 'DaVinci Resolve', file: 'OpenTimelineIO (.otio)' },
   finalcut: { editor: 'Final Cut Pro', file: 'Final Cut Pro XML (.fcpxml)' },
+  aaf: { editor: 'Media Composer, Pro Tools', file: 'AAF (.aaf)' },
   edl: {},
 };
 
 /** The OpenTimelineIO archive that also holds the media. */
 export const sendBackArchiveName = (fileName: string) => `${fileName.replace(/\.otio$/i, '')}.otioz`;
 
-export type SendBackGroupCode = 'effects' | 'grades' | 'nests' | 'upper_tracks' | 'edl_cuts';
+export type SendBackGroupCode = 'titles' | 'effects' | 'grades' | 'picture_moves' | 'nests' | 'upper_tracks' | 'edl_cuts';
 export type SendBackGroup = { code: SendBackGroupCode; clips: string[] };
 
 type Note = { code: string; clips: string[] };
@@ -38,8 +39,10 @@ export const sendBackGroups = (target: SendBackTarget, notes: readonly Note[]): 
           { code: 'nests', clips: clipsOf('nests') },
         ]
       : [
+          { code: 'titles', clips: clipsOf('titles') },
           { code: 'effects', clips: clipsOf('effects') },
           { code: 'grades', clips: clipsOf('grades') },
+          { code: 'picture_moves', clips: clipsOf('picture-moves') },
           { code: 'nests', clips: clipsOf('nests') },
         ];
   return groups.filter((group) => group.code === 'edl_cuts' || group.clips.length > 0);

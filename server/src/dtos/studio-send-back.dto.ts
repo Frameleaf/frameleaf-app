@@ -2,9 +2,9 @@ import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 
 export const StudioSendBackTargetSchema = z
-  .enum(['premiere', 'resolve', 'finalcut', 'edl'])
+  .enum(['premiere', 'resolve', 'finalcut', 'aaf', 'edl'])
   .describe(
-    'Where the project goes: `premiere` gets Final Cut Pro 7 XML (.xml), `resolve` OpenTimelineIO (.otio), `finalcut` Final Cut Pro XML (.fcpxml), `edl` an edit decision list (.edl) any editor imports',
+    'Where the project goes: `premiere` gets Final Cut Pro 7 XML (.xml), `resolve` OpenTimelineIO (.otio), `finalcut` Final Cut Pro XML (.fcpxml), `aaf` an AAF file (.aaf) for Media Composer and Pro Tools, `edl` an edit decision list (.edl) any editor imports',
   )
   .meta({ id: 'StudioSendBackTarget' });
 
