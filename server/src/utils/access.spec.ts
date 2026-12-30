@@ -214,4 +214,37 @@ describe('access Set contracts', () => {
     );
     expect(mocks.asset.checkSharedLinkAccess).not.toHaveBeenCalled();
   });
+
+  it('restricts desktop offline grants to owned non-elevated assets and owned unlocked albums (FL-2038)', async () => {
+    const auth = {
+      ...AuthFactory.from().session({ hasElevatedPermission: false }).build(),
+      desktopOfflineGrant: true as const,
+      hideNsfwAssets: true,
+    };
+    mocks.asset.checkOwnerAccess.mockResolvedValue(new Set(['owned']));
+    mocks.asset.checkAlbumAccess.mockResolvedValue(new Set(['shared']));
+    mocks.asset.checkItemShareAccess.mockResolvedValue(new Set(['direct']));
+
+    await expect(
+      checkAccess(access, { auth, permission: Permission.AssetRead, ids: ['owned', 'shared', 'direct'] }),
+    ).resolves.toEqual(new Set(['owned']));
+    expect(mocks.asset.checkOwnerAccess).toHaveBeenCalledWith(
+      auth.user.id,
+      new Set(['owned', 'shared', 'direct']),
+      false,
+      true,
+    );
+    expect(mocks.asset.checkAlbumAccess).not.toHaveBeenCalled();
+    expect(mocks.asset.checkItemShareAccess).not.toHaveBeenCalled();
+
+    mocks.album.checkUnlockedOwnerAccess.mockResolvedValue(new Set(['unlocked-owned']));
+    await expect(
+      checkAccess(access, { auth, permission: Permission.AlbumRead, ids: ['unlocked-owned', 'locked-or-shared'] }),
+    ).resolves.toEqual(new Set(['unlocked-owned']));
+    expect(mocks.album.checkUnlockedOwnerAccess).toHaveBeenCalledWith(
+      auth.user.id,
+      new Set(['unlocked-owned', 'locked-or-shared']),
+    );
+    expect(mocks.album.checkSharedAlbumAccess).not.toHaveBeenCalled();
+  });
 });

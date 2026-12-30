@@ -725,7 +725,7 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
     )
     .$if(allowsHiddenRows(options.visibility), (q) => q.where(sql<SqlBool>`not ${isPrintBack('asset')}`))
     .$if(Boolean(options.albumIds?.length), (q) =>
-      inAlbums(q, options.albumIds!, { withSpaceContent: !options.sharedLink }),
+      inAlbums(q, options.albumIds!, { withSpaceContent: options.withSpaceContent ?? !options.sharedLink }),
     )
     .$if(Boolean(options.tagIds?.length), (q) => hasTags(q, options.tagIds!))
     .$if(options.tagIds === null, (q) =>
@@ -1521,7 +1521,8 @@ export function searchAssetBuilder(kysely: Kysely<DB>, options: AssetSearchBuild
     .$call((q) => withHiddenContentFilter(q, options))
     .$if(Boolean(options.imageEnrichment), (q) => withImageEnrichmentFilter(q, options.imageEnrichment!))
     .$if(Boolean(options.withExif), (q) => q.select(exifJsonProjection))
-    .$if(applyGlobalScope, (q) => q.where(ownershipClause))
+    .$if(Boolean(effectiveScope.ownerOnly), (q) => q.where('asset.ownerId', '=', anyUuid(effectiveScope.userIds)))
+    .$if(applyGlobalScope && !effectiveScope.ownerOnly, (q) => q.where(ownershipClause))
     .where(notLockedOrOwnedBy(effectiveScope.lockedOwnerId || undefined, 'asset'))
     .$if(Boolean(effectiveScope.sharedLink), (q) => q.where('asset.deletedAt', 'is', null))
     .$if(!effectiveScope.sharedLink && Boolean(viewerId), (q) => q.where((eb) => excludeOthersTrash(eb, viewerId!)))

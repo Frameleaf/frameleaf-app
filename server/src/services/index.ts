@@ -71,6 +71,7 @@ import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-
 import { DesktopDeviceService } from 'src/services/desktop-device.service.js';
 import { DesktopMlService } from 'src/services/desktop-ml.service.js';
 import { DesktopOfflineAlbumService } from 'src/services/desktop-offline-album.service.js';
+import { DesktopOfflineGrantService } from 'src/services/desktop-offline-grant.service.js';
 import { DesktopQualificationService } from 'src/services/desktop-qualification.service.js';
 import { DesktopTranscodeService } from 'src/services/desktop-transcode.service.js';
 import { DesktopWorkerAuthService } from 'src/services/desktop-worker-auth.service.js';
@@ -536,6 +537,7 @@ const desktopAndWorkerServices = [
   DesktopDeviceService,
   DesktopMlService,
   DesktopOfflineAlbumService,
+  DesktopOfflineGrantService,
   DesktopQualificationService,
   DesktopTranscodeService,
   DesktopWorkerAuthService,

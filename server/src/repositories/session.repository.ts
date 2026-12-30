@@ -172,6 +172,53 @@ export class SessionRepository {
       .executeTakeFirst();
   }
 
+  /**
+   * FL-2038: Resolves an active session owner and sign-in metadata for a non-elevatable desktop
+   * offline grant without reading token material or PIN elevation expiry.
+   */
+  async getOfflineGrantSession(sessionId: string, ownerId: string) {
+    const row = await this.db
+      .selectFrom('session')
+      .select((eb) => [
+        jsonObjectFrom(
+          eb
+            .selectFrom('user')
+            .select([...columns.authUser, 'user.shouldChangePassword'])
+            .whereRef('user.id', '=', 'session.userId')
+            .where('user.deletedAt', 'is', null)
+            .where('user.importClaimPending', '=', false)
+            .where((userEb) => hasActiveAccountAccess(userEb)),
+        ).as('user'),
+        jsonObjectFrom(
+          eb
+            .selectFrom('session_sign_in')
+            .select([
+              'session_sign_in.methods',
+              'session_sign_in.level',
+              'session_sign_in.source',
+              'session_sign_in.legacy',
+              'session_sign_in.authTime',
+            ])
+            .whereRef('session_sign_in.sessionId', '=', 'session.id'),
+        ).as('signIn'),
+      ])
+      .where('session.id', '=', sessionId)
+      .where('session.userId', '=', ownerId)
+      .where((eb) =>
+        eb.or([eb('session.expiresAt', 'is', null), eb('session.expiresAt', '>', sql<Date>`clock_timestamp()`)]),
+      )
+      .executeTakeFirst();
+
+    if (!row?.user) {
+      return;
+    }
+
+    return {
+      user: row.user,
+      signIn: (row.signIn ?? undefined) as AuthSession['signIn'],
+    };
+  }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   getByUserId(userId: string) {
     const now = DateTime.now().toJSDate();
