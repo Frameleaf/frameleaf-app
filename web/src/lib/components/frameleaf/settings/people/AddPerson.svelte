@@ -133,7 +133,7 @@
         guardianIds.length > 0 ||
         accessEndsDate !== '' ||
         isAdmin ||
-        (spaceTouched && space !== (accountKind === AccountKind.Guest ? 0 : newSpace)) ||
+        (spaceTouched && space !== newSpace) ||
         storageLabel.trim() !== '' ||
         colour !== UserAvatarColor.Green ||
         notify ||

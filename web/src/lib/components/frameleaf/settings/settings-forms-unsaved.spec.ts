@@ -11,7 +11,6 @@ import {
   type CloudBackupStatusResponseDto,
   type CloudMlWalletDto,
   type ICloudConnectionResponseDto,
-  type ICloudConnectionState,
   type ImportConnectionResponseDto,
 } from '@frameleaf/sdk';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
@@ -35,6 +34,7 @@ import Words from '$lib/components/frameleaf/settings/intelligence/Words.svelte'
 import AddPerson from '$lib/components/frameleaf/settings/people/AddPerson.svelte';
 import PersonPage from '$lib/components/frameleaf/settings/people/PersonPage.svelte';
 import LockedEncryptionPage from '$lib/components/frameleaf/settings/security/locked-encryption/LockedEncryptionPage.svelte';
+import { DRIVE_SOURCES } from '$lib/frameleaf/cloud-drives';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
 import { userAdminFactory } from '@test-data/factories/user-factory';
@@ -258,7 +258,7 @@ describe('Settings forms unsaved-changes guard (FL-2520)', () => {
           personIds: [],
           petIds: [],
           tagIds: [],
-          scope: SuppressionScope.All,
+          scope: Object.values(SuppressionScope)[0],
         },
       },
     } as never);
@@ -415,7 +415,7 @@ describe('Settings forms unsaved-changes guard (FL-2520)', () => {
     } as unknown as ImportConnectionResponseDto;
 
     render(DriveFolders, {
-      source: 'nextcloud',
+      source: DRIVE_SOURCES.webdav,
       connection,
       onBack: vi.fn(),
       onNext: vi.fn(),
@@ -431,7 +431,7 @@ describe('Settings forms unsaved-changes guard (FL-2520)', () => {
     const conn: ICloudConnectionResponseDto = {
       id: 'ic-1',
       label: 'Family iCloud',
-      state: 'connected' as ICloudConnectionState,
+      state: 'connected',
       authenticated: true,
       config: {
         libraries: [],
@@ -488,16 +488,17 @@ describe('Settings forms unsaved-changes guard (FL-2520)', () => {
   });
 
   it('15. CloudMlWalletCard: holds when daily cap differs from saved wallet cap', async () => {
-    const wallet: CloudMlWalletDto = {
+    const wallet = {
       balanceUsd: 25,
       heldUsd: 0,
+      availableUsd: 25,
       dailyCapUsd: 20,
-      todaySpendUsd: 0,
+      spentTodayUsd: 0,
       autoTopUp: false,
       updatedAt: '2026-12-30T00:00:00.000Z',
       topUpUrl: null,
       settingsUrl: null,
-    } as CloudMlWalletDto;
+    } as unknown as CloudMlWalletDto;
 
     render(CloudMlWalletCard, { wallet, ready: true });
     assertCleanNavigationAllowed();
