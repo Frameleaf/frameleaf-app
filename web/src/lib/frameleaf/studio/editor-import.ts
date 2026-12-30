@@ -18,6 +18,7 @@ export const EDITOR_IMPORT_PROJECT_EXTENSIONS = [
   'otioz',
   'aaf',
   'edl',
+  'imoviemobile',
 ] as const;
 export const EDITOR_IMPORT_SIDECAR_EXTENSIONS = ['cdl', 'cc', 'ccc', 'cube'] as const;
 export const EDITOR_IMPORT_ACCEPT = [...EDITOR_IMPORT_PROJECT_EXTENSIONS, ...EDITOR_IMPORT_SIDECAR_EXTENSIONS, 'zip']
@@ -42,6 +43,7 @@ const PRIORITY = [
   /\.fcpxml$/i,
   /\.otioz?$/i,
   /\.aaf$/i,
+  /\.imoviemobile$/i,
   /\.xml$/i,
   /\.edl$/i,
 ];

@@ -47,3 +47,10 @@ positions, transitions and speeds).
 licence (`resolve/LICENSE`); their timelines carry sound clips only. `two-clips-dissolve.drt` is made
 from one of them with two video clips and a cross dissolve added, written to the element names Resolve
 uses. Projects exported from Resolve with video, titles and grades are part of FL-1627.
+
+## iMovie for iPhone and iPad (FL-1554)
+
+`imovie-mobile/` holds small `.iMovieMobile` ZIP packages (binary `Project.plist`, `NSKeyedArchiver`
+binary `Project.plist`, and XML `Project.plist`) with carried media entries for testing the `.iMovieMobile`
+reader, exact-bytes carried media resolution, and Studio graph mapping. Real device-exported projects
+with CC0 media are tracked in FL-1627.

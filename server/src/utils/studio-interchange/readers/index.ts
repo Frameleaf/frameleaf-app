@@ -11,6 +11,7 @@ import { InterchangeReadError } from 'src/utils/studio-interchange/readers/commo
 import { readEdl } from 'src/utils/studio-interchange/readers/edl.js';
 import { readFcp7Xml } from 'src/utils/studio-interchange/readers/fcp7.js';
 import { readFcpxml } from 'src/utils/studio-interchange/readers/fcpxml.js';
+import { readImovieMobile } from 'src/utils/studio-interchange/readers/imovie-mobile.js';
 import { readOtio } from 'src/utils/studio-interchange/readers/otio.js';
 import { readPrproj } from 'src/utils/studio-interchange/readers/prproj.js';
 import { readResolve } from 'src/utils/studio-interchange/readers/resolve.js';
@@ -30,6 +31,7 @@ export const INTERCHANGE_EXTENSIONS = [
   'aaf',
   'drp',
   'drt',
+  'imoviemobile',
 ] as const;
 export const INTERCHANGE_SIDECAR_EXTENSIONS = ['cdl', 'cc', 'ccc', 'cube'] as const;
 /** FL-2042: a movie exported from the other editor, to compare the import with. */
@@ -40,10 +42,10 @@ export type InterchangeReadResult = {
   /** Media carried inside the archive, by the path the project uses for it. */
   carried: Map<string, ZipEntry>;
   /**
-   * For a bundle (.fcpxmld, .otioz, .otiod): the project document inside it, as a file of its own
-   * (`fcpxml` or `otio`). The media the bundle carries is not part of it.
+   * For a bundle (.fcpxmld, .otioz, .otiod, .iMovieMobile): the project document inside it, as a file of its own
+   * (`fcpxml`, `otio` or `plist`). The media the bundle carries is not part of it.
    */
-  document?: { extension: 'fcpxml' | 'otio'; bytes: Buffer };
+  document?: { extension: 'fcpxml' | 'otio' | 'plist'; bytes: Buffer };
 };
 
 export const extensionOf = (name: string) => name.split('.').at(-1)?.toLowerCase() ?? '';
@@ -156,6 +158,10 @@ export const readInterchangeFile = async (
     }
     case 'edl': {
       result = { project: readEdl(await whole(), { rate: options.rate }), carried: new Map() };
+      break;
+    }
+    case 'imoviemobile': {
+      result = await readImovieMobile(zip);
       break;
     }
     default: {
