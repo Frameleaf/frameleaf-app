@@ -1244,7 +1244,12 @@
       "path": "patches/0269-fade-beside-silent-clip.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "8f1344e738d02f8293bd7d70c5dfd0b39a540b71686151aae343e09d1213c820"
+    },
+    {
+      "path": "patches/0270-reuse-hdr-signal-renderer.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "50dd26c7087d8580aeffdf8a76233b52530e39e4d3119658bfbe0826cc4514b8"
     }
   ],
-  "sourceSha256": "0c228ee199ff348d620d1ed2ecde2382d9e760f299cbafa6dbabb3971ed0196c"
+  "sourceSha256": "f27890b3ec1a26837320ac40c89a17045a26d558f289bc15068d86f9c321b8d2"
 }

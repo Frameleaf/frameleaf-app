@@ -483,7 +483,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             '97488290d735169ad4007cefb55cef16648c14d59c118bef1582b6c6b2c9bf22' ||
           // FL-2511: in a transition between a clip with sound and one without, the sound fades over the whole transition, in the preview, its meters and the film. It stopped at the cut, halfway through the dissolve.; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '0c228ee199ff348d620d1ed2ecde2382d9e760f299cbafa6dbabb3971ed0196c')),
+            '0c228ee199ff348d620d1ed2ecde2382d9e760f299cbafa6dbabb3971ed0196c' ||
+          // FL-2521: keep one float signal renderer open across frames of an HDR export; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            'f27890b3ec1a26837320ac40c89a17045a26d558f289bc15068d86f9c321b8d2')),
     'SOURCE_BROWSER',
   )
   check(
