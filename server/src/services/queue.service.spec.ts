@@ -215,7 +215,6 @@ function suiteBlock_1() {
           JobName.NotificationsCleanup,
         ].map((name) => ({ name })),
         { name: JobName.LibraryDeleteCheck, data: {} },
-        { name: JobName.LibraryPreviewEviction },
         ...[JobName.MemoryGenerate, JobName.UserSyncUsage].map((name) => ({ name })),
         { data: { force: false, nightly: true }, name: JobName.FacialRecognitionQueueAll },
         { name: JobName.FaceEyeScoreQueueAll, data: {} },

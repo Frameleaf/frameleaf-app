@@ -267,8 +267,12 @@ export class LibraryService extends BaseService {
    * libraries with `evictUnusedPreviews` enabled that have not been viewed for 90 days. Never touches uploaded
    * assets or ahead-mode libraries.
    */
-  @OnJob({ name: JobName.LibraryPreviewEviction, queue: QueueName.BackgroundTask })
-  async handlePreviewEviction(): Promise<JobStatus> {
+  @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
+  async onNightlyDatabaseCleanup(): Promise<void> {
+    await this.evictUnusedPreviews();
+  }
+
+  async evictUnusedPreviews(): Promise<void> {
     const config = await this.getConfig({ withCache: false });
     const onlyOther = previewIsRead(config.machineLearning);
     const cutoff = new Date(Date.now() - PREVIEW_EVICTION_DAYS * 86_400_000);
@@ -321,8 +325,6 @@ export class LibraryService extends BaseService {
     if (totalFiles > 0) {
       this.logger.log(`Evicted ${totalFiles} unused preview file(s) across ${totalAssets} on-demand asset(s)`);
     }
-
-    return JobStatus.Success;
   }
 
   async create(dto: CreateLibraryDto, auth?: AuthDto): Promise<LibraryResponseDto> {

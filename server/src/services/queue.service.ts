@@ -590,8 +590,6 @@ export class QueueService extends BaseService {
         { name: JobName.NotificationsCleanup },
         // FL-2057: ensure deleted libraries are swept even when folder scanning is disabled.
         { name: JobName.LibraryDeleteCheck, data: {} },
-        // FL-2034: evict unviewed previews in on-demand libraries with eviction enabled.
-        { name: JobName.LibraryPreviewEviction },
       );
 
       if (config.nightlyTasks.generateMemories) {

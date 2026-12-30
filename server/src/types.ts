@@ -906,7 +906,6 @@ type LibraryAndStorageJobItem =
   | OptionalJobEntry<JobName.LibraryScanQueueAll>
   | OptionalJobEntry<JobName.LibraryScanRun>
   | JobEntry<JobName.LibraryFolderAlbumSync, IEntityJob>
-  | OptionalJobEntry<JobName.LibraryPreviewEviction>
   | JobEntry<JobName.LibraryDeleteCheck, IBaseJob>;
 
 type PeopleAndEnrichmentJobItem =

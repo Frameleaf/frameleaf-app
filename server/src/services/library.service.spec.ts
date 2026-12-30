@@ -356,9 +356,8 @@ function runLibraryServiceSpecs() {
           '/thumbs/a_preview.jpeg',
         ]);
 
-        const status = await sut.handlePreviewEviction();
+        await sut.onNightlyDatabaseCleanup();
 
-        expect(status).toBe(JobStatus.Success);
         expect(mocks.asset.findStaleOnDemandPreviews).toHaveBeenCalledWith({
           cutoff: expect.any(Date),
           limit: 200,
@@ -378,9 +377,8 @@ function runLibraryServiceSpecs() {
       it('does nothing when no stale on-demand previews exist (FL-2034)', async () => {
         mocks.asset.findStaleOnDemandPreviews.mockResolvedValueOnce([]);
 
-        const status = await sut.handlePreviewEviction();
+        await sut.onNightlyDatabaseCleanup();
 
-        expect(status).toBe(JobStatus.Success);
         expect(mocks.asset.evictOnDemandPreviews).not.toHaveBeenCalled();
         expect(mocks.job.queue).not.toHaveBeenCalled();
       });
