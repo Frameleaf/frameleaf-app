@@ -19,7 +19,9 @@
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
   import { getByteUnitString } from '$lib/utils/byte-units';
+  import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
+    addFoundFileToLibrary,
     AssetMediaSize,
     deleteSpareFoundFiles,
     FoundFileOutcome,
@@ -190,7 +192,10 @@
       if (refusal?.code === 'original_shared') {
         shared = { usedBy: refusal.usedBy };
       } else {
-        failure = $t('frameleaf_found_failed');
+        failure =
+          (isHttpError(error) && (error.status === 400 || error.status === 409)
+            ? getServerErrorMessage(error)
+            : undefined) ?? $t('frameleaf_found_failed');
       }
     } finally {
       working = false;
@@ -218,6 +223,11 @@
     run(async () => {
       const sorted = await sortFoundFileAgain({ id });
       return $t(sortedAgainWords(sorted.outcome), { values: { name: file!.fileName } });
+    });
+  const addToLibrary = () =>
+    run(async () => {
+      await addFoundFileToLibrary({ id });
+      return $t('frameleaf_found_added_to_library', { values: { name: file!.fileName } });
     });
   const deleteCopy = () =>
     run(async () => {
@@ -326,6 +336,7 @@
         {/if}
       {:else if file.outcome === FoundFileOutcome.Left}
         <Button disabled={working} onclick={() => void sortAgain()}>{$t('frameleaf_found_again')}</Button>
+        <Button disabled={working} onclick={() => void addToLibrary()}>{$t('frameleaf_found_add_to_library')}</Button>
       {:else if file.outcome === FoundFileOutcome.Needs}
         <a class="download" href={foundFileUrl(file.id)} download={file.fileName}>{$t('frameleaf_found_download')}</a>
       {/if}

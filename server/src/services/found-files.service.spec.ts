@@ -1674,5 +1674,71 @@ describe(FoundFilesService.name, () => {
         expect(result).toEqual({ deleted: 0, freedBytes: 0, kept: 1, nextCursor: null });
       });
     });
+
+    describe('addToLibrary (FL-2466)', () => {
+      it('adds one Left Alone file directly to the library, skipping matching', async () => {
+        const { sut, found, mediaHealth, integrity } = setup();
+        const row = { ...listed(), outcome: 'left' as const, assetId: null, previousPath: null };
+        found.get.mockResolvedValueOnce(row).mockResolvedValueOnce({ ...row, outcome: 'added', assetId: 'new-asset' });
+        mediaHealth.addUntrackedFile = vi.fn().mockResolvedValue({ outcome: 'added', assetId: 'new-asset' });
+
+        const result = await sut.addToLibrary(auth, ID);
+
+        expect(mediaHealth.addUntrackedFile).toHaveBeenCalledWith(
+          expect.objectContaining({ id: OWNER.id }),
+          photo,
+          mtime,
+          { sha1, sha256, sizeInBytes: 10 },
+        );
+        expect(mediaHealth.placeUntrackedFile).not.toHaveBeenCalled();
+        expect(found.upsert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcome: 'added',
+            assetId: 'new-asset',
+            previousPath: null,
+          }),
+        );
+        expect(integrity.deleteUntrackedByPaths).toHaveBeenCalledWith([photo]);
+        expect(result.outcome).toBe('added');
+      });
+
+      it.each([
+        ['changed', 'The file has changed or is gone since it was read'],
+        ['locked', 'This file belongs to a Locked photo'],
+        ['already-tracked', 'This file is already a photo in the library'],
+        ['duplicate', 'A photo with the same contents is already in this library'],
+        ['wont-open', 'This file will not open as a photo or video'],
+        ['over-limit', 'This account does not have enough storage for this file'],
+      ] as const)('refuses addToLibrary when addUntrackedFile returns %s', async (outcome, message) => {
+        const { sut, found, mediaHealth } = setup();
+        found.get.mockResolvedValue({ ...listed(), outcome: 'left', assetId: null, previousPath: null });
+        mediaHealth.addUntrackedFile = vi.fn().mockResolvedValue({ outcome });
+
+        await expect(sut.addToLibrary(auth, ID)).rejects.toThrow(message);
+        expect(found.upsert).not.toHaveBeenCalled();
+      });
+
+      it('refuses addToLibrary when the file is already tracked on disk', async () => {
+        const { sut, found, integrity } = setup();
+        found.get.mockResolvedValue({ ...listed(), outcome: 'left', assetId: null, previousPath: null });
+        integrity.getTrackedPaths.mockResolvedValue([{ path: photo }]);
+
+        await expect(sut.addToLibrary(auth, ID)).rejects.toThrow('This file is already a photo in the library');
+      });
+    });
+
+    describe('account being deleted (FL-2466 / FL-2463)', () => {
+      it('skips an unmatched file in the folder of an account being deleted instead of recording it as nobody’s', async () => {
+        const { sut, user, found, mediaHealth } = setup();
+        user.getList.mockResolvedValue([{ ...OWNER, deletedAt: new Date() }]);
+        const placed: string[] = [];
+
+        await sut.onUntrackedFound({ paths: [photo], placed });
+
+        expect(mediaHealth.placeUntrackedFile).not.toHaveBeenCalled();
+        expect(found.upsertSorted).not.toHaveBeenCalled();
+        expect(placed).toEqual([]);
+      });
+    });
   });
 });

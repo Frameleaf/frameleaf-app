@@ -95,6 +95,7 @@
     IntegrityCheckOutcome,
     IntegrityReport,
     ManualJobName,
+    remakeMissingDerivedFiles,
     startCorruptAssetScan,
     startMissingAssetScan,
     stopIntegrityChecks,
@@ -521,6 +522,31 @@
     return check ? words(check.id, 'name') : type;
   };
 
+  let remaking = $state(false);
+  let remade = $state(false);
+
+  const remakeMissing = async () => {
+    remaking = true;
+    try {
+      const result = await remakeMissingDerivedFiles();
+      if (result.queued > 0) {
+        remade = true;
+        toastManager.primary(
+          result.skipped > 0
+            ? $t('frameleaf_care_fc_kinds_remakeable_said_skipped', { values: { count: result.skipped } })
+            : $t('frameleaf_care_fc_kinds_remakeable_said'),
+        );
+        await load();
+      } else {
+        toastManager.warning($t('frameleaf_care_fc_kinds_remakeable_none'));
+      }
+    } catch (error) {
+      handleError(error, $t('frameleaf_care_fc_kinds_remakeable_failed'));
+    } finally {
+      remaking = false;
+    }
+  };
+
   const clearList = async (type: IntegrityReport) => {
     if ((await handleClearIntegrityReports(type)) !== undefined) {
       await load();
@@ -708,9 +734,19 @@
               quiet
               name={$t('frameleaf_care_fc_kinds_remakeable', { values: { count: kinds.remakeable } })}
               detail={$t('frameleaf_care_fc_kinds_remakeable_detail')}
-              tone="off"
-              status={$t('frameleaf_care_fc_kinds_remakeable_status')}
-            />
+              tone={remade ? 'good' : 'off'}
+              status={remade
+                ? $t('frameleaf_care_fc_kinds_remakeable_making')
+                : $t('frameleaf_care_fc_kinds_remakeable_status')}
+            >
+              {#snippet action()}
+                {#if !remade}
+                  <Button disabled={remaking} onclick={() => void remakeMissing()}>
+                    {$t('frameleaf_care_fc_kinds_remakeable_action')}
+                  </Button>
+                {/if}
+              {/snippet}
+            </Item>
           {/if}
         </ItemList>
         {#if rawToMatch > 0}

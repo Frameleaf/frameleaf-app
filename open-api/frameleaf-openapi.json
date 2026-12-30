@@ -7158,6 +7158,64 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/admin/found-files/files/{id}/add": {
+      "post": {
+        "description": "Add one file that was left alone directly to its account’s library as a new photo, skipping matching with missing or damaged photos. Refused when the file changed, is Locked, is already a photo’s file, or has the same contents as a photo in that library.",
+        "operationId": "addFoundFileToLibrary",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundFileDetailResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Add a found file that was left alone to the library",
+        "tags": [
+          "Maintenance (admin)"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "maintenance",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/admin/found-files/files/{id}/file": {
       "get": {
         "description": "The file itself, to show its picture. Refused for a file that belongs to another account than the person asking.",
@@ -8462,6 +8520,53 @@
           }
         ],
         "summary": "Check one original file now",
+        "tags": [
+          "Maintenance (admin)"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "maintenance",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/admin/integrity/missing/remake": {
+      "post": {
+        "description": "Queue preview generation and video playback transcoding for missing derived files, skipping every photo whose original is missing or damaged and every folder that cannot be reached.",
+        "operationId": "remakeMissingDerivedFiles",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrityRemakeMissingResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Make missing previews and playback copies again",
         "tags": [
           "Maintenance (admin)"
         ],
@@ -144652,6 +144757,41 @@
           "stray",
           "unreachable",
           "unreadable"
+        ],
+        "type": "object"
+      },
+      "IntegrityRemakeMissingResponseDto": {
+        "properties": {
+          "previews": {
+            "description": "Photos and videos queued for preview generation",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "queued": {
+            "description": "Missing preview and playback files queued to be made again",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Missing files skipped because their original is missing or damaged, or their folder cannot be reached",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "videos": {
+            "description": "Videos queued for playback copy transcoding",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "previews",
+          "queued",
+          "skipped",
+          "videos"
         ],
         "type": "object"
       },

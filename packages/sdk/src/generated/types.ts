@@ -4366,6 +4366,17 @@ export type IntegrityCheckOneResponseDto = {
   result: IntegrityCheckOneResult;
 };
 
+export type IntegrityRemakeMissingResponseDto = {
+  /** Photos and videos queued for preview generation */
+  previews: number;
+  /** Missing preview and playback files queued to be made again */
+  queued: number;
+  /** Missing files skipped because their original is missing or damaged, or their folder cannot be reached */
+  skipped: number;
+  /** Videos queued for playback copy transcoding */
+  videos: number;
+};
+
 export type IntegrityOverviewResponseDto = {
   /** Damaged files, each counted once across both checkers */
   damaged: number;

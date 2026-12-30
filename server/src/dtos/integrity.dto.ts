@@ -85,6 +85,17 @@ const IntegrityReportClearResponseSchema = z
   })
   .meta({ id: 'IntegrityReportClearResponseDto' });
 
+const IntegrityRemakeMissingResponseSchema = z
+  .object({
+    queued: nonNegativeIntField().describe('Missing preview and playback files queued to be made again'),
+    previews: nonNegativeIntField().describe('Photos and videos queued for preview generation'),
+    videos: nonNegativeIntField().describe('Videos queued for playback copy transcoding'),
+    skipped: nonNegativeIntField().describe(
+      'Missing files skipped because their original is missing or damaged, or their folder cannot be reached',
+    ),
+  })
+  .meta({ id: 'IntegrityRemakeMissingResponseDto' });
+
 const IntegrityUnreachableFolderSchema = z
   .object({
     kind: z
@@ -176,6 +187,7 @@ export class IntegrityOverviewResponseDto extends createZodDto(IntegrityOverview
 export class IntegrityFindingAssetsDto extends createZodDto(IntegrityFindingAssetsSchema) {}
 export class IntegrityFindingAssetsResponseDto extends createZodDto(IntegrityFindingAssetsResponseSchema) {}
 export class IntegrityReportClearResponseDto extends createZodDto(IntegrityReportClearResponseSchema) {}
+export class IntegrityRemakeMissingResponseDto extends createZodDto(IntegrityRemakeMissingResponseSchema) {}
 export class IntegrityCheckOneResponseDto extends createZodDto(IntegrityCheckOneResponseSchema) {}
 export class IntegrityReportSummaryResponseDto extends createZodDto(IntegrityReportSummaryResponseSchema) {}
 export class IntegrityCheckRunsResponseDto extends createZodDto(IntegrityCheckRunsResponseSchema) {}

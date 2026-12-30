@@ -588,4 +588,32 @@ describe('File checks (FL-366)', () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'See damaged and missing files' }));
     expect(goto).toHaveBeenCalledWith('/user-settings?area=care&section=files');
   });
+
+  it('offers Make them again for missing previews and playback copies (FL-2466)', async () => {
+    sdkMock.getIntegrityOverview.mockResolvedValue({
+      missing: 12,
+      missingKinds: { originals: 2, sidecars: 0, remakeable: 10 },
+      damaged: 0,
+      unreadable: 0,
+      stray: 0,
+      rawToMatch: 0,
+      unreachable: [],
+      running: [],
+      history: [],
+    });
+    sdkMock.remakeMissingDerivedFiles.mockResolvedValue({
+      queued: 10,
+      previews: 8,
+      videos: 2,
+      skipped: 0,
+    });
+    newStore();
+    render(FileChecks, { pollMs: 60_000 });
+
+    const btn = await screen.findByRole('button', { name: 'Make them again' });
+    await fireEvent.click(btn);
+
+    await vi.waitFor(() => expect(sdkMock.remakeMissingDerivedFiles).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Making them now')).toBeInTheDocument();
+  });
 });

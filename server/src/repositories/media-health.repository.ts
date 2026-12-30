@@ -195,7 +195,7 @@ export type UndoFileFix = {
   assetId: string;
   ownerId: string;
   /** The step that recorded the fix. A later fix or Undo, or an edit saved or removed since it, refuses. */
-  stepId: string;
+  stepId?: string;
   /** The asset as the fix left it, from that step's `undo`: any other file or checksum refuses. */
   expectedOriginalPath: string;
   expectedChecksum: Buffer;
@@ -207,6 +207,10 @@ export type UndoFileFix = {
   relinkTo?: { path: string; digests?: FileDigests; takeChecksum: boolean };
   /** A restore: moves its files, under the lock, once the photo is proven unchanged; the caller puts them back if this fails. */
   moveFiles?: () => Promise<void>;
+  /** FL-2466: refuse (`shared`) when another photo shares the original file. */
+  checkShared?: boolean;
+  /** FL-2466: runs in the same transaction once the undo is recorded (e.g. moving the found_file row to left). */
+  onUndone?: (trx: Kysely<DB>) => Promise<void>;
   /**
    * FL-1364: the kept files the Undo makes the photo's or puts back. Held by their path locks (the ones the Locked
    * seal jobs take) and refused (`sealed`) while one is still sealed for Locked.
@@ -1845,7 +1849,9 @@ export class MediaHealthRepository {
           AND asset_health.evidence->'autoRepairDeclined' IS DISTINCT FROM 'true'::jsonb
           AND NOT EXISTS (SELECT 1 FROM public.asset_health_step step
             WHERE step."healthId" = asset_health.id AND step.step = 'undone'
-              AND step.facts->'redo' IS DISTINCT FROM 'true'::jsonb)
+              AND step.facts->'redo' IS DISTINCT FROM 'true'::jsonb
+              AND (asset_health.evidence->>'retriedAt' IS NULL
+                OR step.at > (asset_health.evidence->>'retriedAt')::timestamptz))
           AND NOT ${putBackUndone(sql.ref('asset.id'))}`,
       );
     const { rows } = await sql<{ id: string }>`
@@ -2245,7 +2251,8 @@ export class MediaHealthRepository {
         return 'changed';
       }
       // compared in SQL, where the step's time keeps its microseconds
-      const { rows } = await sql<{ known: boolean; replaced: boolean; edited: boolean; open: boolean }>`
+      const { rows } = input.stepId
+        ? await sql<{ known: boolean; replaced: boolean; edited: boolean; open: boolean }>`
         SELECT
           EXISTS (SELECT 1 FROM public.asset_health other
             WHERE other."assetId" = ${asset.id}::uuid AND other.id <> ${health.id}::uuid
@@ -2260,12 +2267,41 @@ export class MediaHealthRepository {
             WHERE fix.id = ${input.stepId}::uuid AND edit."updatedAt" > fix.at)
           OR EXISTS (SELECT 1 FROM public.asset_health_step fix
             JOIN public.asset_edit_audit removed ON removed."assetId" = fix."assetId"
-            WHERE fix.id = ${input.stepId}::uuid AND removed."deletedAt" > fix.at) AS edited`.execute(trx);
+            WHERE fix.id = ${input.stepId}::uuid AND removed."deletedAt" > fix.at) AS edited`.execute(trx)
+        : await sql<{ known: boolean; replaced: boolean; edited: boolean; open: boolean }>`
+        SELECT
+          EXISTS (SELECT 1 FROM public.asset_health other
+            WHERE other."assetId" = ${asset.id}::uuid AND other.id <> ${health.id}::uuid
+              AND other."resolvedAt" IS NULL AND other."dismissedAt" IS NULL) AS open,
+          true AS known,
+          false AS replaced,
+          false AS edited`.execute(trx);
       if (!rows[0]?.known || rows[0].replaced || rows[0].edited) {
         return 'changed';
       }
       if (rows[0].open) {
         return 'open';
+      }
+
+      if (input.moveFiles || input.checkShared) {
+        // FL-2160 / FL-2466: never move aside, overwrite, or leave alone a path that another asset shares
+        const { rows: sharers } = await sql`
+          SELECT 1 FROM public.asset other
+          WHERE other.id <> ${asset.id}::uuid
+            AND (other."originalPath" = ${input.expectedOriginalPath}
+              OR (${asset.physicalOriginalFileId}::uuid IS NOT NULL
+                AND other."physicalOriginalFileId" = ${asset.physicalOriginalFileId}::uuid))
+          UNION ALL
+          SELECT 1 FROM public.asset_original o
+          JOIN public.physical_file pf ON pf.id = o."physicalFileId"
+          WHERE o."assetId" <> ${asset.id}::uuid
+            AND (pf.path = ${input.expectedOriginalPath}
+              OR (${asset.physicalOriginalFileId}::uuid IS NOT NULL
+                AND o."physicalFileId" = ${asset.physicalOriginalFileId}::uuid))
+          LIMIT 1`.execute(trx);
+        if (sharers.length > 0) {
+          return 'shared';
+        }
       }
 
       if (target && input.relinkTo) {
@@ -2313,24 +2349,6 @@ export class MediaHealthRepository {
         }
       }
       if (input.moveFiles) {
-        // FL-2160: never move aside or overwrite a path that another asset (universal storage / partner copy) shares
-        const { rows: sharers } = await sql`
-          SELECT 1 FROM public.asset other
-          WHERE other.id <> ${asset.id}::uuid
-            AND (other."originalPath" = ${input.expectedOriginalPath}
-              OR (${asset.physicalOriginalFileId}::uuid IS NOT NULL
-                AND other."physicalOriginalFileId" = ${asset.physicalOriginalFileId}::uuid))
-          UNION ALL
-          SELECT 1 FROM public.asset_original o
-          JOIN public.physical_file pf ON pf.id = o."physicalFileId"
-          WHERE o."assetId" <> ${asset.id}::uuid
-            AND (pf.path = ${input.expectedOriginalPath}
-              OR (${asset.physicalOriginalFileId}::uuid IS NOT NULL
-                AND o."physicalFileId" = ${asset.physicalOriginalFileId}::uuid))
-          LIMIT 1`.execute(trx);
-        if (sharers.length > 0) {
-          return 'shared';
-        }
         await input.moveFiles();
       }
 
@@ -2349,6 +2367,9 @@ export class MediaHealthRepository {
         .where('id', '=', health.id)
         .execute();
       await this.appendSteps(stepsFor(input.steps, health), trx);
+      if (input.onUndone) {
+        await input.onUndone(trx);
+      }
       return 'undone';
     });
   }

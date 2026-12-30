@@ -10,6 +10,7 @@
    * they are. Look in a folder lists only folders the server can already see; any other drive is added
    * in Frameleaf Manager first, which an administrator is linked to and a member is told about.
    */
+  import { goto } from '$app/navigation';
   import { formatDate } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
@@ -32,6 +33,7 @@
     type ProblemKind,
   } from '$lib/frameleaf/file-steps';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
   import { downloadBlob, getAssetMediaUrl } from '$lib/utils';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
@@ -81,6 +83,8 @@
   let problem = $state<FileProblemDto>();
   let loadFailed = $state<string>();
   let failure = $state<string>();
+  /** FL-2466: another photo uses the same file, so Undo stays off; `usedBy` names it only when it is the person's own. */
+  let shared = $state<{ usedBy?: { id: string; name: string } }>();
   let working = $state(false);
   let taken = $state<string>();
   /** The photo is Locked now: the server won't hand over the kept file, so the button isn't offered. */
@@ -220,7 +224,14 @@
       await call();
       finish(message());
     } catch (error) {
-      failure = failureOf(error, statuses);
+      const refusal = isHttpError(error)
+        ? (error.data as { code?: string; usedBy?: { id: string; name: string } } | undefined)
+        : undefined;
+      if (refusal?.code === 'original_shared') {
+        shared = { usedBy: refusal.usedBy };
+      } else {
+        failure = failureOf(error, statuses);
+      }
     } finally {
       working = false;
     }
@@ -409,6 +420,19 @@
       {#if failure}
         <Notice tone="warn">{failure}</Notice>
       {/if}
+      {#if shared}
+        {@const usedBy = shared.usedBy}
+        {#snippet seePhoto()}
+          <Button onclick={() => void goto(Route.viewAsset({ id: usedBy!.id }))}>
+            {$t('frameleaf_found_shared_see')}
+          </Button>
+        {/snippet}
+        <Notice tone="warn" title={$t('frameleaf_found_shared_title')} action={usedBy && seePhoto}>
+          {usedBy
+            ? $t('frameleaf_found_shared_own', { values: { name: usedBy.name } })
+            : $t('frameleaf_found_shared_other')}
+        </Notice>
+      {/if}
       {#if !problem.pictureAllowed}
         <!-- Library care never shows one account another's pictures: no picture and no request for one. -->
         <Notice title={$t('frameleaf_files_story_private_title', { values: { owner: problem.ownerName } })}>
@@ -474,7 +498,11 @@
   </div>
   {#snippet actions()}
     {#each buttons as action (action.id)}
-      <Button variant={action.primary ? 'primary' : 'default'} disabled={working} onclick={() => void action.run()}>
+      <Button
+        variant={action.primary ? 'primary' : 'default'}
+        disabled={working || (action.id === 'undo' && !!shared)}
+        onclick={() => void action.run()}
+      >
         {action.label}
       </Button>
     {/each}
