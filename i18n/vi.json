@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "Đã hoàn thành",
   "frameleaf_analytics_count_failed": "Không thể bắt đầu thống kê. Vui lòng thử lại sau giây lát.",
   "frameleaf_analytics_count_now": "Thống kê ngay",
+  "frameleaf_analytics_counted_last_night": "Đã đếm vào đêm qua.",
   "frameleaf_analytics_counting": "Đang thống kê. Biểu đồ đầu tiên sẽ xuất hiện sau một hoặc hai phút.",
   "frameleaf_analytics_coverage_caption": "Tỷ lệ thư viện mà từng loại phân tích đã xử lý.",
   "frameleaf_analytics_coverage_checksummed": "Đã kiểm tra hư hỏng",

@@ -19,6 +19,7 @@ import {
   type Workflow,
 } from '$lib/frameleaf/photography/workflow-api';
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
+import { sidebarStore } from '$lib/stores/sidebar.svelte';
 import PhotographyWorkspace from '../PhotographyWorkspace.svelte';
 
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn(() => Promise.resolve()) }));
@@ -386,6 +387,20 @@ describe('Clients in Frameleaf 2.0', () => {
 
       await fireEvent.click(screen.getByRole('button', { name: 'Shoots', current: false }));
       expect(await screen.findByRole('heading', { level: 1, name: 'Shoots' })).toBeInTheDocument();
+    });
+
+    it('opens its pages from the menu button on a phone, and closes on the one chosen (FL-2499)', async () => {
+      setLook(true);
+      render(PhotographyWorkspace, { onRemoveFromTopBar: vi.fn() });
+      await waitFor(() => expect(document.querySelector('.fl2-cl-side')).not.toBeNull());
+      const side = document.querySelector<HTMLElement>('.fl2-cl-side')!;
+      const page = within(side).getByRole('button', { name: 'Bookings' });
+      expect(within(side).getByRole('link', { name: 'RAW compatibility' })).toBeInTheDocument();
+      expect(within(side).getByRole('button', { name: 'Stop using Clients' })).toBeInTheDocument();
+      sidebarStore.isOpen = true;
+      await waitFor(() => expect(side).toHaveClass('is-open'));
+      await fireEvent.click(page);
+      await waitFor(() => expect(side).not.toHaveClass('is-open'));
     });
 
     it('opens another shoot from the name, on the same step', async () => {

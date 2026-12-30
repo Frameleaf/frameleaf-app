@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "已完成",
   "frameleaf_analytics_count_failed": "无法开始统计，请稍后再试。",
   "frameleaf_analytics_count_now": "立即统计",
+  "frameleaf_analytics_counted_last_night": "昨晚已统计。",
   "frameleaf_analytics_counting": "正在统计中，首张图表将在一两分钟后显示。",
   "frameleaf_analytics_coverage_caption": "资料库中各项智能识别已处理的占比。",
   "frameleaf_analytics_coverage_checksummed": "已检查损坏情况",

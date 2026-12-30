@@ -30,6 +30,7 @@
   import Pill from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Select from '$lib/components/frameleaf/settings/kit/Select.svelte';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import type { KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import { summariseWork, workState, type WorkRow } from '$lib/frameleaf/computers';
@@ -221,6 +222,12 @@
     (store?.draft as { nightlyTasks?: { quietHours?: boolean } } | undefined)?.nightlyTasks as
       { quietHours?: boolean } | undefined,
   );
+  const effortHelp = $derived(
+    preset ? $t(`frameleaf_bgwork_preset_${preset}_help` as Translations) : $t('frameleaf_bgwork_pace_custom_help'),
+  );
+  const whenHelp = $derived(
+    nightly?.quietHours === false ? $t('frameleaf_bgwork_when_any_help') : $t('frameleaf_bgwork_when_night_help'),
+  );
   const chooseWhen = (value: string) => {
     if (nightly && !locked) {
       nightly.quietHours = value === 'night';
@@ -370,16 +377,38 @@
   </Menu>
 {/snippet}
 
-{#snippet capacityRow()}
-  <Row label={$t('frameleaf_bgwork_capacity')} help={capacityHelp}>
-    <Select
-      label={$t('frameleaf_bgwork_capacity')}
-      value={capacity?.fromEnvironment ? String(capacity.value) : String(jobConfig?.capacity ?? 0)}
-      options={capacityOptions}
-      disabled={locked || !jobConfig || !!capacity?.fromEnvironment}
-      onChange={chooseCapacity}
-    />
-  </Row>
+{#snippet capacityControl()}
+  <Select
+    label={$t('frameleaf_bgwork_capacity')}
+    value={capacity?.fromEnvironment ? String(capacity.value) : String(jobConfig?.capacity ?? 0)}
+    options={capacityOptions}
+    disabled={locked || !jobConfig || !!capacity?.fromEnvironment}
+    onChange={chooseCapacity}
+  />
+{/snippet}
+{#snippet effortControl()}
+  <SegmentedControl
+    label={$t('frameleaf_bgwork_effort')}
+    options={(['light', 'balanced', 'fast'] as const).map((value) => ({
+      value,
+      label: $t(`frameleaf_bgwork_preset_${value}` as Translations),
+    }))}
+    value={preset ?? ''}
+    disabled={locked || !numbers}
+    onChange={choosePace}
+  />
+{/snippet}
+{#snippet whenControl()}
+  <SegmentedControl
+    label={$t('frameleaf_bgwork_when')}
+    options={[
+      { value: 'any', label: $t('frameleaf_bgwork_when_any') },
+      { value: 'night', label: $t('frameleaf_bgwork_when_night') },
+    ]}
+    value={nightly?.quietHours === false ? 'any' : 'night'}
+    disabled={locked || !nightly}
+    onChange={chooseWhen}
+  />
 {/snippet}
 
 {#if unavailable}
@@ -420,49 +449,41 @@
   </Hero>
 {/if}
 
-<Section title={$t('frameleaf_bgwork_pace')}>
-  <Row
-    label={$t('frameleaf_bgwork_effort')}
-    help={preset
-      ? $t(`frameleaf_bgwork_preset_${preset}_help` as Translations)
-      : $t('frameleaf_bgwork_pace_custom_help')}
-  >
-    <SegmentedControl
-      label={$t('frameleaf_bgwork_effort')}
-      options={(['light', 'balanced', 'fast'] as const).map((value) => ({
-        value,
-        label: $t(`frameleaf_bgwork_preset_${value}` as Translations),
-      }))}
-      value={preset ?? ''}
-      disabled={locked || !numbers}
-      onChange={choosePace}
-    />
-  </Row>
-  <Row
-    label={$t('frameleaf_bgwork_when')}
-    help={nightly?.quietHours === false ? $t('frameleaf_bgwork_when_any_help') : $t('frameleaf_bgwork_when_night_help')}
-  >
-    <div class="inline" class:starts={!!list}>
-      <a class="button" href={overnightHref}>{$t('frameleaf_bgwork_overnight_schedule')}</a>
-      <SegmentedControl
-        label={$t('frameleaf_bgwork_when')}
-        options={[
-          { value: 'any', label: $t('frameleaf_bgwork_when_any') },
-          { value: 'night', label: $t('frameleaf_bgwork_when_night') },
-        ]}
-        value={nightly?.quietHours === false ? 'any' : 'night'}
-        disabled={locked || !nightly}
-        onChange={chooseWhen}
-      />
+{#if list}
+  <!-- 2.0: the choices side by side where they fit, each with what it means under it. -->
+  <section class="paces" aria-label={$headingName($t('frameleaf_bgwork_pace'))}>
+    <div>
+      <h3>{$t('frameleaf_bgwork_effort')}</h3>
+      {@render effortControl()}
+      <p>{effortHelp}</p>
     </div>
-  </Row>
-  {#if list && !simple}
-    {@render capacityRow()}
-    <Row label={$t('frameleaf_bgwork_at_once_label')}>
-      <Button onclick={onAtOnce}>{$t('frameleaf_bgwork_set_each_task')}</Button>
+    <div>
+      <h3>{$t('frameleaf_bgwork_when')}</h3>
+      {@render whenControl()}
+      <p>{whenHelp} <a class="pace-link" href={overnightHref}>{$t('frameleaf_bgwork_overnight_schedule')}</a></p>
+    </div>
+    {#if !simple}
+      <div>
+        <h3>{$t('frameleaf_bgwork_capacity')}</h3>
+        {@render capacityControl()}
+        <p>
+          {capacityHelp}
+          <button type="button" class="pace-link" onclick={onAtOnce}>{$t('frameleaf_bgwork_set_each_task')}</button>
+        </p>
+      </div>
+    {/if}
+  </section>
+{:else}
+  <Section title={$t('frameleaf_bgwork_pace')}>
+    <Row label={$t('frameleaf_bgwork_effort')} help={effortHelp}>{@render effortControl()}</Row>
+    <Row label={$t('frameleaf_bgwork_when')} help={whenHelp}>
+      <div class="inline">
+        <a class="button" href={overnightHref}>{$t('frameleaf_bgwork_overnight_schedule')}</a>
+        {@render whenControl()}
+      </div>
     </Row>
-  {/if}
-</Section>
+  </Section>
+{/if}
 
 {#if list}
   {@render list({ menu: featureMenu, stateOf: featureState, stateWords, placeOf })}
@@ -511,7 +532,7 @@
   </Section>
 
   <Section title={$t('frameleaf_bgwork_at_once')}>
-    {@render capacityRow()}
+    <Row label={$t('frameleaf_bgwork_capacity')} help={capacityHelp}>{@render capacityControl()}</Row>
     <Row label={$t('frameleaf_bgwork_at_once_label')} help={$t('frameleaf_bgwork_at_once_help')}>
       <Button onclick={() => onAdvanced()}>
         {$t('frameleaf_bgwork_open_advanced')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
@@ -528,11 +549,41 @@
     justify-content: flex-end;
     gap: var(--fl-space-2);
   }
-  /* 2.0: on a phone the controls line up with those of the other rows */
-  @container kit (max-width: 620px) {
-    .inline.starts {
-      justify-content: flex-start;
-    }
+  .paces {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+    gap: var(--fl-space-6) var(--fl-space-10);
+  }
+  .paces > div {
+    display: grid;
+    justify-items: start;
+    align-content: start;
+    gap: var(--fl-space-2h);
+    min-width: 0;
+  }
+  .paces h3 {
+    margin: 0;
+    font-size: var(--fl-font-callout);
+    font-weight: 600;
+  }
+  .paces p {
+    max-width: 38ch;
+    margin: 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    line-height: 1.5;
+  }
+  .pace-link {
+    min-height: 0;
+    padding: 0;
+    color: var(--fl-accent);
+    background: none;
+    border: 0;
+    font: inherit;
+    text-decoration: none;
+  }
+  .pace-link:hover {
+    text-decoration: underline;
   }
   .hint,
   .menu-note {

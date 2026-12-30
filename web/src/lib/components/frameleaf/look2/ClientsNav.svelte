@@ -4,6 +4,7 @@
   import { menuName } from '$lib/frameleaf/menu-name';
   import { isShootSection, studioPages, type ClientsSection } from '$lib/frameleaf/photography/pages';
   import { Route } from '$lib/route';
+  import { sidebarStore } from '$lib/stores/sidebar.svelte';
   import { Icon } from '@frameleaf/ui';
   import { mdiArrowLeft, mdiCameraOutline, mdiClose, mdiFileImageOutline } from '@mdi/js';
   import type { Snippet } from 'svelte';
@@ -40,7 +41,12 @@
     };
 </script>
 
-<aside class="fl2-cl-side">
+<svelte:window onkeydown={(event) => event.key === 'Escape' && sidebarStore.reset()} />
+
+{#if sidebarStore.isOpen}
+  <button type="button" class="fl2-cl-scrim" aria-label={$t('close')} onclick={() => sidebarStore.reset()}></button>
+{/if}
+<aside class="fl2-cl-side" class:is-open={sidebarStore.isOpen}>
   <div class="fl2-cl-switch"><ViewSwitch /></div>
   <a class="fl2-cl-link" href={Route.photos()}
     ><Icon icon={mdiArrowLeft} size="18" aria-hidden /><span>{$menuName('frameleaf_photography_back_to_library')}</span
@@ -57,8 +63,10 @@
           class="fl2-cl-link"
           aria-current={here === id ? 'page' : undefined}
           disabled={busy}
-          onclick={() => onOpen(id)}
-          ><Icon icon={page.icon} size="18" aria-hidden /><span>{$menuName(page.name)}</span></button
+          onclick={() => {
+            sidebarStore.reset();
+            onOpen(id);
+          }}><Icon icon={page.icon} size="18" aria-hidden /><span>{$menuName(page.name)}</span></button
         >
       {/each}
     {/each}

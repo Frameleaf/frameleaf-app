@@ -42,6 +42,7 @@
     dismissLandmarkAlbum,
     type LandmarkAlbumSuggestion,
   } from '$lib/frameleaf/landmark-albums';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { landmarkKind, type LandmarkCard } from '$lib/frameleaf/landmarks';
   import { studioTemplateById, type StudioTemplateId } from '$lib/frameleaf/memory-intelligence';
   import { formatLocalDateRange } from '$lib/frameleaf/memory-stories';
@@ -63,6 +64,7 @@
     mdiImageSearchOutline,
     mdiMovieOpenOutline,
     mdiMovieOpenPlayOutline,
+    mdiPaw,
     mdiShuffleVariant,
     mdiStarOutline,
   } from '@mdi/js';
@@ -112,6 +114,8 @@
     shortcutCounts: ExploreShortcutCounts;
     /** FL-2294/FL-2300: photos rated four stars or more; 0 leaves the Hidden gems card out, null keeps it. */
     hiddenGemsTotal?: number | null;
+    /** 2.0: one of them, for the card's photo. */
+    hiddenGemsCoverId?: string;
     /** FL-2295: matches per colour card id; a card with 0 is left out, and none show until they arrive. */
     colorCounts?: Record<string, number | null> | null;
     /** FL-2293: photos each "Together" pair shares, by pair id; a pair with 0 is left out. */
@@ -143,6 +147,7 @@
     autoMovies,
     shortcutCounts,
     hiddenGemsTotal = null,
+    hiddenGemsCoverId,
     colorCounts = null,
     togetherCounts = {},
     libraryTotal = null,
@@ -163,6 +168,8 @@
   );
   const tripMemories = $derived(memories.filter((memory) => memory.isTrip).slice(0, 4));
   const madeForYouCount = $derived(autoMoviesEnabled ? memories.filter((memory) => memory.isMadeForYou).length : 0);
+  /** 2.0: the story on the Studio Creations card. */
+  const leadCreation = $derived(autoMoviesEnabled ? memories.find((memory) => memory.isMadeForYou) : undefined);
   const recentDays = $derived(buildExploreRecentDays(recents, 6));
 
   let movieOpen = $state(false);
@@ -268,6 +275,43 @@
   {/if}
 {/snippet}
 
+{#snippet petLinks()}
+  {#each pets as pet (pet.id)}
+    <a href={pet.href} class="el-person">
+      <span class="el-pet">
+        <span class="el-pet-avatar fl-squircle">
+          {@render cover(pet.coverAssetId)}
+        </span>
+        {#if look.isV2}<span class="el-pet-badge"><Icon icon={mdiPaw} size="14" aria-hidden="true" /></span>{/if}
+      </span>
+      <strong>{pet.label || $t('frameleaf_pets_unnamed')}</strong>
+      <small>{countLabel(pet.count)}</small>
+    </a>
+  {/each}
+{/snippet}
+
+{#snippet photoCard(card: {
+  href: string;
+  src: string;
+  icon: string;
+  name: string;
+  title: string;
+  note: string;
+  ai?: boolean;
+})}
+  <a class="el-mini" href={card.href}>
+    <img src={card.src} alt="" loading="lazy" />
+    <span class="el-cover-shade"></span>
+    <span class="el-mini-copy">
+      <span class="el-mini-pill" class:is-ai={card.ai}
+        ><Icon icon={card.icon} size="12" aria-hidden="true" />{card.name}</span
+      >
+      <strong>{card.title}</strong>
+      {#if card.note}<small>{card.note}</small>{/if}
+    </span>
+  </a>
+{/snippet}
+
 <div class="explore-library fl2-page">
   <header class="el-header fl2-head">
     <div>
@@ -292,9 +336,13 @@
   {:else}
     {#if failed.people && people.length === 0}
       {@render failure('people', $t('people'), 0)}
-    {:else if pending || people.length > 0}
+    {:else if pending || people.length > 0 || (look.isV2 && pets.length > 0)}
       <section class="el-section el-rise" style="--i: 0" aria-labelledby="explore-people-heading">
-        {@render heading('explore-people-heading', $t('people'), Route.people())}
+        {@render heading(
+          'explore-people-heading',
+          look.isV2 ? $t('frameleaf_look_name_people_pets') : $t('people'),
+          Route.people(),
+        )}
         <div class="el-people" aria-busy={pending}>
           {#if pending}
             <!-- The row's own size, so the cards below do not move when the people arrive. -->
@@ -313,6 +361,7 @@
                 <small>{countLabel(item.count)}</small>
               </a>
             {/each}
+            {#if look.isV2}{@render petLinks()}{/if}
           {/if}
         </div>
         {#if !pending && togetherPairs.length > 0}
@@ -322,10 +371,19 @@
               {#each togetherPairs as pair (pair.id)}
                 <a class="el-together-pill" href={pair.href}>
                   <span class="el-together-avatars" aria-hidden="true">
-                    <PersonAvatar person={pair.people[0].person} size={22} />
-                    <PersonAvatar person={pair.people[1].person} size={22} />
+                    <PersonAvatar person={pair.people[0].person} size={look.isV2 ? 26 : 22} />
+                    <PersonAvatar person={pair.people[1].person} size={look.isV2 ? 26 : 22} />
                   </span>
-                  <span>{pair.label}</span>
+                  {#if look.isV2}
+                    {@const shared = togetherCounts[pair.id]}
+                    <span class="el-together-name">
+                      <strong>{pair.label}</strong>
+                      {#if shared}<small>{countLabel(shared)}</small>{/if}
+                    </span>
+                    <Icon icon={mdiChevronRight} size="16" aria-hidden="true" />
+                  {:else}
+                    <span>{pair.label}</span>
+                  {/if}
                 </a>
               {/each}
             </div>
@@ -334,25 +392,18 @@
       </section>
     {/if}
 
-    {#if !pending && pets.length > 0}
+    <!-- 2.0 has them in the row above, unless the people could not be read. -->
+    {#if !pending && pets.length > 0 && (!look.isV2 || (failed.people && people.length === 0))}
       <section class="el-section el-rise" style="--i: 0" aria-labelledby="explore-pets-heading">
         {@render heading('explore-pets-heading', $t('frameleaf_pets_title'), Route.pets())}
         <div class="el-people">
-          {#each pets as pet (pet.id)}
-            <a href={pet.href} class="el-person">
-              <span class="el-pet-avatar fl-squircle">
-                {@render cover(pet.coverAssetId)}
-              </span>
-              <strong>{pet.label || $t('frameleaf_pets_unnamed')}</strong>
-              <small>{countLabel(pet.count)}</small>
-            </a>
-          {/each}
+          {@render petLinks()}
         </div>
       </section>
     {/if}
 
     <section class="el-section el-rise" style="--i: 1" aria-label={$t('frameleaf_explore_highlights_label')}>
-      <div class="el-highlights" class:is-plain={!showBestPhotos}>
+      <div class="el-highlights" class:is-plain={!showBestPhotos} class:is-hub={look.isV2}>
         {#if showBestPhotos}
           <a class="el-best fl-continuous-corners" href={Route.bestPhotos()}>
             <!-- The one wide card: a thumbnail stretched across it would be soft. -->
@@ -381,27 +432,50 @@
         <div class="el-hub-side">
           <div class="el-hub-cards">
             {#if hiddenGemsTotal !== 0}
-              <a class="el-hub-card" href={EXPLORE_HIDDEN_GEMS_HREF}>
-                <span class="el-hub-icon is-gems"><Icon icon={mdiDiamondStone} size="18" aria-hidden="true" /></span>
+              {#if look.isV2 && hiddenGemsCoverId}
+                {@render photoCard({
+                  href: EXPLORE_HIDDEN_GEMS_HREF,
+                  src: thumbnail(hiddenGemsCoverId),
+                  icon: mdiDiamondStone,
+                  name: $headingName($t('frameleaf_explore_hidden_gems')),
+                  title: $t('frameleaf_explore_hidden_gems_note'),
+                  note: hiddenGemsTotal ? countLabel(hiddenGemsTotal) : '',
+                })}
+              {:else}
+                <a class="el-hub-card" href={EXPLORE_HIDDEN_GEMS_HREF}>
+                  <span class="el-hub-icon is-gems"><Icon icon={mdiDiamondStone} size="18" aria-hidden="true" /></span>
+                  <span>
+                    <strong>{$t('frameleaf_explore_hidden_gems')}</strong>
+                    <small>{$t('frameleaf_explore_hidden_gems_note')}</small>
+                  </span>
+                  <Icon icon={mdiChevronRight} size="16" aria-hidden="true" />
+                </a>
+              {/if}
+            {/if}
+            {#if look.isV2 && leadCreation}
+              {@render photoCard({
+                href: leadCreation.href,
+                src: leadCreation.src,
+                icon: mdiCreation,
+                name: $t('frameleaf_explore_studio_creations'),
+                title: leadCreation.title,
+                note: $t('frameleaf_library_highlights_story_count', { values: { count: madeForYouCount } }),
+                ai: true,
+              })}
+            {:else}
+              <a class="el-hub-card" href={Route.memories()}>
+                <span class="el-hub-icon is-studio"><Icon icon={mdiCreation} size="18" aria-hidden="true" /></span>
                 <span>
-                  <strong>{$t('frameleaf_explore_hidden_gems')}</strong>
-                  <small>{$t('frameleaf_explore_hidden_gems_note')}</small>
+                  <strong>{$t('frameleaf_explore_studio_creations')}</strong>
+                  <small>
+                    {madeForYouCount > 0
+                      ? $t('frameleaf_library_highlights_story_count', { values: { count: madeForYouCount } })
+                      : $t('frameleaf_explore_studio_creations_note')}
+                  </small>
                 </span>
                 <Icon icon={mdiChevronRight} size="16" aria-hidden="true" />
               </a>
             {/if}
-            <a class="el-hub-card" href={Route.memories()}>
-              <span class="el-hub-icon is-studio"><Icon icon={mdiCreation} size="18" aria-hidden="true" /></span>
-              <span>
-                <strong>{$t('frameleaf_explore_studio_creations')}</strong>
-                <small>
-                  {madeForYouCount > 0
-                    ? $t('frameleaf_library_highlights_story_count', { values: { count: madeForYouCount } })
-                    : $t('frameleaf_explore_studio_creations_note')}
-                </small>
-              </span>
-              <Icon icon={mdiChevronRight} size="16" aria-hidden="true" />
-            </a>
           </div>
           <div class="el-shortcuts">
             {#each shortcuts as shortcut (shortcut.id)}
@@ -1453,6 +1527,100 @@
     height: 100%;
     object-fit: cover;
   }
+  .el-pet {
+    position: relative;
+    display: block;
+  }
+  .el-pet-badge {
+    position: absolute;
+    inset-inline-end: var(--fl-space-1);
+    bottom: var(--fl-space-1);
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 70%);
+    color: var(--fl-viewer-text);
+  }
+  .el-together-name :is(strong, small) {
+    display: block;
+    line-height: 1.25;
+  }
+  .el-together-name small {
+    color: var(--fl-muted);
+  }
+  /* 2.0: Best Photos, the two photo cards over each other, and the shortcuts. */
+  .is-hub {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 2fr);
+    gap: var(--fl-space-3);
+  }
+  .is-hub .el-hub-side {
+    display: grid;
+    grid-template-columns: minmax(220px, 0.85fr) minmax(240px, 0.95fr);
+  }
+  .is-hub .el-hub-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .is-hub .el-hub-card {
+    border-color: transparent;
+  }
+  .el-mini {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    min-height: 112px;
+    overflow: hidden;
+    border-radius: var(--fl-shape-card);
+    background: var(--fl-viewer-raised);
+    color: var(--fl-viewer-text);
+  }
+  .explore-library .el-mini {
+    color: var(--fl-viewer-text);
+  }
+  .el-mini > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 30%;
+  }
+  .el-mini > .el-cover-shade {
+    background: linear-gradient(180deg, rgb(0 0 0 / 20%), rgb(0 0 0 / 82%));
+  }
+  .el-mini-copy {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--fl-space-half);
+    min-width: 0;
+    padding: var(--fl-space-3);
+    text-shadow: 0 1px 2px rgb(0 0 0 / 45%);
+  }
+  .el-mini-copy strong {
+    font-size: var(--fl-font-callout);
+    font-weight: 600;
+  }
+  .explore-library .el-mini-copy small {
+    color: var(--fl-viewer-text);
+  }
+  .el-mini-pill {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: var(--fl-space-1);
+    padding: var(--fl-space-half) var(--fl-space-2);
+    border-radius: var(--fl-radius-pill);
+    background: rgb(0 0 0 / 60%);
+    font-size: var(--fl-font-micro);
+    font-weight: 600;
+  }
+  .el-mini-pill.is-ai {
+    background: var(--fl-ai);
+    color: var(--fl-ai-text);
+    text-shadow: none;
+  }
   .el-hub-side {
     display: flex;
     flex-direction: column;
@@ -1699,7 +1867,15 @@
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
   }
+  @media (max-width: 1050px) {
+    .is-hub {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   @media (max-width: 700px) {
+    .is-hub .el-hub-side {
+      grid-template-columns: minmax(0, 1fr);
+    }
     .el-hub-cards {
       grid-template-columns: 1fr;
     }

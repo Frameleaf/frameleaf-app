@@ -8,6 +8,7 @@ import { look } from '$lib/frameleaf/look.svelte';
 import { isBackupSection, SETTINGS_AREAS, type SettingsHostSection } from '$lib/frameleaf/settings-areas';
 import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
 import { sidebarCollapsed } from '$lib/stores/preferences.store';
+import { sidebarStore } from '$lib/stores/sidebar.svelte';
 import en from '../../../../../../i18n/en.json';
 import KeyedTool from '../../../../test-data/components/KeyedTool.svelte';
 import MockText from '../../../../test-data/components/MockText.svelte';
@@ -574,5 +575,13 @@ describe('Settings in Frameleaf 2.0', () => {
     render(SettingsHost, { sections: everySection });
     expect(document.querySelector('.fl2-settings')).toBeNull();
     expect(screen.getByRole('button', { name: 'Storage & originals' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it("goes from the sidebar's search row to the search field, and closes the sidebar (FL-2499)", async () => {
+    await open('/user-settings');
+    sidebarStore.isOpen = true;
+    await userEvent.click(screen.getByRole('button', { name: en.frameleaf_settings_search_label }));
+    expect(document.querySelector('#settings-search')).toHaveFocus();
+    expect(sidebarStore.isOpen).toBe(false);
   });
 });

@@ -327,4 +327,47 @@ describe('MemoryPlayerPanel (FL-62)', () => {
     isV2.mockRestore();
     isAdvanced.mockRestore();
   });
+
+  it.each([true, false])(
+    'keeps five buttons in 2.0 and everything else in "…" (Advanced: %s, FL-2499)',
+    async (advanced) => {
+      vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+      vi.spyOn(look, 'isAdvanced', 'get').mockReturnValue(advanced);
+      const remove = vi.spyOn(memoryManager, 'removeCurrentAsset').mockResolvedValue();
+      render(MemoryPlayerPanel);
+
+      const actions = document.querySelector<HTMLElement>('.fmp-actions')!;
+      expect(
+        within(actions)
+          .getAllByRole('button')
+          .map((button) => button.getAttribute('aria-label') ?? button.textContent?.trim()),
+      ).toEqual([
+        en.frameleaf_memories_favorite_item,
+        en.frameleaf_memories_style_music,
+        en.frameleaf_memories_share,
+        en.more,
+        en.frameleaf_movie_edit,
+      ]);
+
+      await fireEvent.click(within(actions).getByRole('button', { name: en.more }));
+      const menu = screen.getByRole('menu', { name: en.more });
+      await within(menu).findByRole('menuitem', { name: /timeline/i });
+      const items = within(menu).getAllByRole('menuitem');
+      expect(items.map((item) => item.textContent?.trim().toLowerCase())).toEqual(
+        [
+          en.frameleaf_memories_open_item,
+          en.view_in_timeline,
+          en.frameleaf_memories_remove_item,
+          en.frameleaf_memories_highlight,
+          en.frameleaf_memories_export,
+        ].map((name) => name.toLowerCase()),
+      );
+      // The item the menu was opened on stays while a choice is made.
+      expect(screen.getByRole('button', { name: en.frameleaf_memories_play })).toBeInTheDocument();
+      await fireEvent.click(items[2]);
+      expect(remove).toHaveBeenCalledTimes(1);
+
+      vi.restoreAllMocks();
+    },
+  );
 });

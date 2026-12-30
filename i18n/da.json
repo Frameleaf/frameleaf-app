@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "Fuldført",
   "frameleaf_analytics_count_failed": "Optællingen kunne ikke startes. Prøv igen om lidt.",
   "frameleaf_analytics_count_now": "Tæl nu",
+  "frameleaf_analytics_counted_last_night": "Optalt i nat.",
   "frameleaf_analytics_counting": "Tæller nu. Det første diagram vises om et par minutter.",
   "frameleaf_analytics_coverage_caption": "Den andel af dit bibliotek, som hver slags forståelse har nået.",
   "frameleaf_analytics_coverage_checksummed": "Kontrolleret for skader",

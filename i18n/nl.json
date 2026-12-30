@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "Voltooid",
   "frameleaf_analytics_count_failed": "Het tellen kon niet worden gestart. Probeer het over een moment opnieuw.",
   "frameleaf_analytics_count_now": "Nu tellen",
+  "frameleaf_analytics_counted_last_night": "Vannacht geteld.",
   "frameleaf_analytics_counting": "Bezig met tellen. De eerste grafiek verschijnt over een minuut of twee.",
   "frameleaf_analytics_coverage_caption": "Het aandeel van je bibliotheek dat elke soort inzicht heeft bereikt.",
   "frameleaf_analytics_coverage_checksummed": "Gecontroleerd op beschadiging",

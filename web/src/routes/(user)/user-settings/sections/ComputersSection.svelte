@@ -553,6 +553,111 @@
   });
 </script>
 
+{#snippet eachComputer()}
+  <Section title={$t('frameleaf_computers_each')} description={$t('frameleaf_computers_each_description')}>
+    {#each computers as computer (computer.key)}
+      {@const state = status(computer)}
+      <Row
+        label={name(computer)}
+        help={[
+          $t(`frameleaf_computers_where_${whereOf(computer)}` as Translations),
+          platform(computer),
+          computer.card,
+          state.words,
+          helps(computer).length > 0 ? list(helps(computer)) : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      >
+        {#if computer.place === 'cloud'}
+          <a class="button" href={commandCenterUrl('cloud', 'cloud-processing')}>
+            {$t('frameleaf_computers_manage')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
+          </a>
+        {:else if desktopOnly(computer) && !hasDesktopDetails(computer)}
+          <Button
+            variant="danger"
+            label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
+            onclick={() => askRemove(computer)}
+          >
+            {$t('frameleaf_computers_remove')}
+          </Button>
+        {:else}
+          <Button
+            label={$t('frameleaf_computers_manage_named', { values: { name: name(computer) } })}
+            onclick={() => void manage(computer)}
+          >
+            {$t('frameleaf_computers_manage')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
+          </Button>
+          {#if computer.desktops.length > 0}
+            <Button
+              variant="danger"
+              label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
+              onclick={() => askRemove(computer)}
+            >
+              {$t('frameleaf_computers_remove')}
+            </Button>
+          {/if}
+        {/if}
+      </Row>
+    {/each}
+    <div bind:this={technical}>
+      <Advanced summary={$t('frameleaf_computers_technical')}>
+        <div class="operators">
+          <section
+            id="studio-helpers"
+            class="anchor operator"
+            bind:this={studioDetails}
+            aria-labelledby="studio-helpers-title"
+          >
+            <h3 id="studio-helpers-title">{$t('frameleaf_computers_details_studio')}</h3>
+            <RenderWorkersSection
+              data={data.render}
+              store={renderState}
+              part="helpers"
+              {enrolRequest}
+              onChanged={() => void refresh()}
+            />
+          </section>
+          <section
+            id="ml-destinations"
+            class="anchor operator"
+            bind:this={aiDetails}
+            aria-labelledby="ml-destinations-title"
+          >
+            <h3 id="ml-destinations-title">{$t('frameleaf_computers_details_ai')}</h3>
+            <p>{$t('frameleaf_computers_details_ai_help')}</p>
+            <MlDestinationsPanel
+              {destinations}
+              {routes}
+              {addRequest}
+              showRoutes={false}
+              onChanged={(next) => {
+                if (next) {
+                  destinations = next.destinations;
+                  routes = next.routes;
+                }
+                void refresh();
+              }}
+            />
+          </section>
+          {#if inventory}
+            <section class="operator" aria-labelledby="checks-title">
+              <h3 id="checks-title">{$t('frameleaf_computers_details_checks')}</h3>
+              <p>{$t('frameleaf_computers_checks_description')}</p>
+              <WorkerInventoryPanel
+                {inventory}
+                {destinations}
+                refreshKey={inventoryKey}
+                onInventory={(next) => (inventory = next)}
+              />
+            </section>
+          {/if}
+        </div>
+      </Advanced>
+    </div>
+  </Section>
+{/snippet}
+
 <KitPage>
   {#if detailComputer}
     {@const device = detailComputer.desktops[0]}
@@ -849,113 +954,13 @@
          person, Connections, History, then what is set somewhere else. The operator managers (addresses,
          access keys, connection codes, what each computer reported) stay reachable, closed under Each
          computer, since the app has no page for one computer yet. -->
-      <Section title={$t('frameleaf_computers_each')} description={$t('frameleaf_computers_each_description')}>
-        {#each computers as computer (computer.key)}
-          {@const state = status(computer)}
-          <Row
-            label={name(computer)}
-            help={[
-              $t(`frameleaf_computers_where_${whereOf(computer)}` as Translations),
-              platform(computer),
-              computer.card,
-              state.words,
-              helps(computer).length > 0 ? list(helps(computer)) : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          >
-            {#if computer.place === 'cloud'}
-              <a class="button" href={commandCenterUrl('cloud', 'cloud-processing')}>
-                {$t('frameleaf_computers_manage')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
-              </a>
-            {:else if desktopOnly(computer) && !hasDesktopDetails(computer)}
-              <Button
-                variant="danger"
-                label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
-                onclick={() => askRemove(computer)}
-              >
-                {$t('frameleaf_computers_remove')}
-              </Button>
-            {:else}
-              <Button
-                label={$t('frameleaf_computers_manage_named', { values: { name: name(computer) } })}
-                onclick={() => void manage(computer)}
-              >
-                {$t('frameleaf_computers_manage')}<Icon icon={mdiChevronRight} size="16" aria-hidden />
-              </Button>
-              {#if computer.desktops.length > 0}
-                <Button
-                  variant="danger"
-                  label={$t('frameleaf_computers_remove_named', { values: { name: name(computer) } })}
-                  onclick={() => askRemove(computer)}
-                >
-                  {$t('frameleaf_computers_remove')}
-                </Button>
-              {/if}
-            {/if}
-          </Row>
-        {/each}
-        <div bind:this={technical}>
-          <Advanced summary={$t('frameleaf_computers_technical')}>
-            <div class="operators">
-              <section
-                id="studio-helpers"
-                class="anchor operator"
-                bind:this={studioDetails}
-                aria-labelledby="studio-helpers-title"
-              >
-                <h3 id="studio-helpers-title">{$t('frameleaf_computers_details_studio')}</h3>
-                <RenderWorkersSection
-                  data={data.render}
-                  store={renderState}
-                  part="helpers"
-                  {enrolRequest}
-                  onChanged={() => void refresh()}
-                />
-              </section>
-              <section
-                id="ml-destinations"
-                class="anchor operator"
-                bind:this={aiDetails}
-                aria-labelledby="ml-destinations-title"
-              >
-                <h3 id="ml-destinations-title">{$t('frameleaf_computers_details_ai')}</h3>
-                <p>{$t('frameleaf_computers_details_ai_help')}</p>
-                <MlDestinationsPanel
-                  {destinations}
-                  {routes}
-                  {addRequest}
-                  showRoutes={false}
-                  onChanged={(next) => {
-                    if (next) {
-                      destinations = next.destinations;
-                      routes = next.routes;
-                    }
-                    void refresh();
-                  }}
-                />
-              </section>
-              {#if inventory}
-                <section class="operator" aria-labelledby="checks-title">
-                  <h3 id="checks-title">{$t('frameleaf_computers_details_checks')}</h3>
-                  <p>{$t('frameleaf_computers_checks_description')}</p>
-                  <WorkerInventoryPanel
-                    {inventory}
-                    {destinations}
-                    refreshKey={inventoryKey}
-                    onInventory={(next) => (inventory = next)}
-                  />
-                </section>
-              {/if}
-            </div>
-          </Advanced>
-        </div>
-      </Section>
+      {#if !look.isAdvanced}{@render eachComputer()}{/if}
       <WhereWorkRuns
         part={look.isAdvanced ? 'both' : 'advanced'}
         draft={advancedDraft}
         refreshKey={inventoryKey}
         onAdd={() => void addComputer()}
+        first={look.isAdvanced ? eachComputer : undefined}
       >
         {#snippet between()}
           <RenderWorkersSection data={data.render} store={renderState} part="limits" />

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatDateTime } from '$lib/frameleaf/date-format';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
@@ -18,6 +19,7 @@
   import { onDestroy, onMount } from 'svelte';
   import type { Translations } from 'svelte-i18n';
   import { t } from '$lib/frameleaf/american';
+  import { menuName } from '$lib/frameleaf/menu-name';
 
   /**
    * FL-1606: Clients › Bookings, built to the approved mock (frameleaf-prototype#67). Requests from the studio website
@@ -198,7 +200,7 @@
       >{$t('frameleaf_clients_bookings_requests')}</button
     >
     <button type="button" role="tab" aria-selected={tab === 'types'} onclick={() => (tab = 'types')}
-      >{$t('frameleaf_clients_booking_types')}</button
+      >{look.isV2 ? $menuName('frameleaf_clients_booking_types') : $t('frameleaf_clients_booking_types')}</button
     >
   </div>
 

@@ -201,7 +201,7 @@
     margin-inline: 0 auto;
   }
   /* A page of data uses the whole pane, as it does in the classic look. */
-  .cc-main > .cc-page:has(.kit-page.wide, .analytics) {
+  .cc-main > .cc-page:has(.kit-page.wide) {
     max-width: none;
   }
   .kit-page {
@@ -211,14 +211,15 @@
   .cc-page > .kit-page + .kit-page {
     margin-top: var(--fl-space-3);
   }
-  :is(.cc-page-heading, .kit-page-heading) h1 {
+  :is(.cc-page-heading, .kit-page-heading, .analytics .page-heading) h1 {
     font-size: 34px;
     font-weight: 700;
     letter-spacing: -0.02em;
     line-height: 1.15;
     text-wrap: balance;
   }
-  :is(.cc-page-heading, .kit-page-heading) p {
+  :is(.cc-page-heading, .kit-page-heading) p,
+  .analytics .page-heading > div > p:last-child {
     font-size: var(--fl-font-size);
   }
   /* The sidebar says where you are. */
@@ -453,6 +454,11 @@
     min-height: 44px;
   }
 }
+@media (min-width: 701px) {
+  .fl2-settings .fl2-set-nav > .fl2-set-find {
+    display: none;
+  }
+}
 @media (max-width: 700px) {
   :root[data-look='2'] .fl2-settings {
     /* The drawer lies over the page, so it is a shade of its own. */
@@ -468,11 +474,17 @@
       border: 0;
       background: none;
     }
+    /* The page's title comes first: the search shows once it is asked for (the sidebar's row, the keyboard) or used. */
+    .cc-context-bar:not(:focus-within, :has(input:not(:placeholder-shown))) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
     .cc-main {
       padding: var(--fl-space-4) var(--fl-gutter) var(--fl-space-12);
-    }
-    :is(.cc-page-heading, .kit-page-heading) h1 {
-      font-size: 28px;
     }
     .kit-page {
       gap: var(--fl-space-6);
@@ -493,4 +505,54 @@
 /* The facts under a storage bar are not part of the bar. */
 :root[data-look='2'] .kit-meter + .kit-facts {
   margin-top: var(--fl-space-4);
+}
+
+/* ---- Library Analytics, in the shapes of the other settings pages ---- */
+:root[data-look='2'] .fl2-settings .analytics {
+  .notice {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .notice p {
+    font-size: var(--fl-font-callout);
+  }
+  .badge {
+    padding: var(--fl-space-half) var(--fl-space-2);
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background: var(--fl-raised);
+    font-size: var(--fl-font-small);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .notice[data-state='stale'] .badge {
+    color: var(--fl-warning);
+  }
+  .export {
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: var(--fl-raised);
+    font-size: var(--fl-font-small);
+    font-weight: 500;
+  }
+  .export:hover {
+    background: var(--fl-hover);
+  }
+  .jump {
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: var(--fl-control-track);
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .jump a[aria-current='true'] {
+    background: var(--fl-tab-on);
+    color: var(--fl-text);
+  }
+  :is(.kicker, .an-kicker, .an-subhead) {
+    font-size: var(--fl-font-small);
+    letter-spacing: 0;
+    text-transform: none;
+  }
 }

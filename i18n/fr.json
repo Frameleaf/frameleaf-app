@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "Terminé",
   "frameleaf_analytics_count_failed": "Impossible de lancer le comptage. Réessayez dans un instant.",
   "frameleaf_analytics_count_now": "Compter maintenant",
+  "frameleaf_analytics_counted_last_night": "Compté la nuit dernière.",
   "frameleaf_analytics_counting": "Comptage en cours. Le premier graphique apparaîtra dans une ou deux minutes.",
   "frameleaf_analytics_coverage_caption": "La part de votre bibliothèque couverte par chaque type d’analyse.",
   "frameleaf_analytics_coverage_checksummed": "Intégrité vérifiée",

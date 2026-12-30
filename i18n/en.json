@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "Completed",
   "frameleaf_analytics_count_failed": "The count could not be started. Try again in a moment.",
   "frameleaf_analytics_count_now": "Count now",
+  "frameleaf_analytics_counted_last_night": "Counted last night.",
   "frameleaf_analytics_counting": "Counting now. The first chart appears in a minute or two.",
   "frameleaf_analytics_coverage_caption": "The share of your library each kind of understanding has reached.",
   "frameleaf_analytics_coverage_checksummed": "Checked for damage",

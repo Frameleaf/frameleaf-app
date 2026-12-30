@@ -367,6 +367,27 @@
   .phw-search:focus-within {
     border-color: var(--fl-accent);
   }
+  .bookings > .tabs {
+    justify-self: start;
+    gap: 0;
+    padding: 3px; /* fl-tokens-allow: the chosen tab's inset in its track */
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: var(--fl-control-track);
+  }
+  .bookings > .tabs > button {
+    min-height: 34px;
+    margin: 0;
+    padding: 0 var(--fl-space-4);
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    color: var(--fl-text);
+    font-size: var(--fl-font-callout);
+    white-space: nowrap;
+  }
+  .bookings > .tabs > button[aria-selected='true'] {
+    background: var(--fl-tab-on);
+  }
   .fl-control:is(.default, .primary, .danger) {
     border-radius: var(--fl-shape-chip);
     box-shadow: none;
@@ -380,7 +401,7 @@
   }
 }
 
-/* ---- Phones: the pages are one row that scrolls sideways, as in the classic look ---- */
+/* ---- Phones: the page first, and its sidebar in the menu ---- */
 @media (max-width: 800px) {
   :root[data-look='2'] .fl2-clients .phw-header {
     flex-wrap: wrap;
@@ -410,46 +431,50 @@
       grid-template-columns: minmax(0, 1fr);
     }
   }
+}
+.fl2-cl-scrim {
+  display: none;
+}
+@media (max-width: 700px) {
+  /* The drawer of the Library and Settings: hidden from the keyboard and screen readers while it is closed. */
   .fl2-cl-side {
-    flex: none;
-    padding: var(--fl-space-2) 0;
-    overflow: visible;
+    position: fixed;
+    inset-block: var(--fl-topbar-height-phone) 0;
+    inset-inline-start: 0;
+    z-index: 60;
+    width: min(var(--fl-rail-width), 85vw);
+    padding-top: var(--fl-space-3);
+    background: var(--fl-panel);
+    box-shadow: var(--fl-shadow-4);
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition:
+      transform var(--fl-duration-dock-out) var(--fl-snappy),
+      visibility 0s linear var(--fl-duration-dock-out);
 
-    nav {
+    &:dir(rtl) {
+      transform: translateX(100%);
+    }
+    &.is-open {
+      visibility: visible;
+      transform: none;
+      transition:
+        transform var(--fl-duration) var(--fl-spring),
+        visibility 0s;
+    }
+    .fl2-cl-link {
+      min-height: 44px;
+    }
+    .phw-studio-brand {
       display: flex;
-      gap: var(--fl-space-1);
-      padding-inline: calc(var(--fl-gutter) - var(--fl-space-2));
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
-    nav > .fl2-cl-link {
-      min-height: 40px;
-      margin: 0;
-      background: var(--fl-raised);
-      white-space: nowrap;
-    }
-    nav > .fl2-cl-link[aria-current='page'] {
-      background: var(--fl-accent);
-    }
-    > .fl2-cl-link {
-      margin-inline: calc(var(--fl-gutter) - var(--fl-space-2));
-      padding-inline: 0;
-    }
-    :is(.fl2-cl-group, .phw-studio-brand, .fl2-cl-local, .fl2-cl-switch) {
-      display: none;
     }
   }
-  .fl2-cl-foot {
-    display: flex;
-    flex-wrap: wrap;
-    column-gap: var(--fl-space-4);
-    padding-inline: calc(var(--fl-gutter) - var(--fl-space-2));
-
-    > .fl2-cl-link {
-      margin: 0;
-      padding-inline: 0;
-      color: var(--fl-muted);
-      font-size: var(--fl-font-small);
-    }
+  .fl2-cl-scrim {
+    position: fixed;
+    inset: var(--fl-topbar-height-phone) 0 0;
+    z-index: 59;
+    display: block;
+    border: 0;
+    background: var(--fl-scrim);
   }
 }

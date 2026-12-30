@@ -3,6 +3,9 @@
   import ExplorePanel from '$lib/components/frameleaf/ExplorePanel.svelte';
   import PlacesRestoringNotice from '$lib/components/frameleaf/PlacesRestoringNotice.svelte';
   import PageShell from '$lib/components/layouts/UserPageLayout.svelte';
+  import { withSearchDefaults } from '$lib/components/discovery/query';
+  import { EXPLORE_HIDDEN_GEMS_FILTER } from '$lib/frameleaf/explore';
+  import { look } from '$lib/frameleaf/look.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import Portal from '$lib/elements/Portal.svelte';
   import { viewerZoomInPlace } from '$lib/frameleaf/viewer-zoom';
@@ -17,7 +20,13 @@
   import { restoreScroll } from '$lib/utils/restore-scroll';
   import { getAltText } from '$lib/utils/thumbnail-util';
   import { fromISODateTimeUTCToObject, toTimelineAsset } from '$lib/utils/timeline-util';
-  import { AssetTypeEnum, getAssetInfo, type AssetResponseDto, type MemorySlimAssetDto } from '@frameleaf/sdk';
+  import {
+    AssetTypeEnum,
+    getAssetInfo,
+    searchAssets,
+    type AssetResponseDto,
+    type MemorySlimAssetDto,
+  } from '@frameleaf/sdk';
   import type { Snapshot } from '@sveltejs/kit';
   import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -30,6 +39,26 @@
   let resolvedFacets = $state<ExploreFacetSection | null>(null);
   let resolvedColorCounts = $state<Record<string, number | null> | null>(null);
   let isRetrying = $state(false);
+  /** 2.0 draws Hidden Gems with one of its photos: another than the Best Photos card's, when there is one. */
+  let hiddenGemsCoverId = $state<string>();
+  $effect(() => {
+    if (!look.isV2 || !data.hiddenGemsTotal) {
+      return;
+    }
+    const best = data.bestPhotosPreview.cover?.id;
+    let active = true;
+    searchAssets({ metadataSearchDto: { size: 2, filter: withSearchDefaults(EXPLORE_HIDDEN_GEMS_FILTER) } })
+      .then(({ assets: { items } }) => {
+        if (active) {
+          hiddenGemsCoverId = (items.find(({ id }) => id !== best) ?? items[0])?.id;
+        }
+      })
+      // Without one the card keeps its icon.
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  });
 
   function bindDeferredSection<T>(source: () => Promise<T>, assign: (value: T) => void): void {
     $effect(() => {
@@ -232,6 +261,7 @@
     autoMovies={(authManager.preferences.memories as { autoMovies?: boolean } | undefined)?.autoMovies ?? true}
     shortcutCounts={{ ...data.shortcutCounts, withoutPeople: resolvedFacets?.withoutPeople ?? null }}
     hiddenGemsTotal={data.hiddenGemsTotal}
+    {hiddenGemsCoverId}
     colorCounts={resolvedColorCounts}
     togetherCounts={resolvedFacets?.togetherCounts ?? {}}
     failed={{

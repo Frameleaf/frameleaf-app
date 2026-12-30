@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "مكتملة",
   "frameleaf_analytics_count_failed": "تعذّر بدء الإحصاء. حاول مرة أخرى بعد قليل.",
   "frameleaf_analytics_count_now": "إحصاء الآن",
+  "frameleaf_analytics_counted_last_night": "تم الإحصاء الليلة الماضية.",
   "frameleaf_analytics_counting": "جارٍ الإحصاء الآن. سيظهر الرسم البياني الأول خلال دقيقة أو دقيقتين.",
   "frameleaf_analytics_coverage_caption": "النسبة التي وصل إليها كل نوع من الفهم والتحليل في مكتبتك.",
   "frameleaf_analytics_coverage_checksummed": "تم فحصها للتلف",

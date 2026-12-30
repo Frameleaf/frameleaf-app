@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "Abgeschlossen",
   "frameleaf_analytics_count_failed": "Die Zählung konnte nicht gestartet werden. Versuche es gleich noch einmal.",
   "frameleaf_analytics_count_now": "Jetzt zählen",
+  "frameleaf_analytics_counted_last_night": "Letzte Nacht gezählt.",
   "frameleaf_analytics_counting": "Es wird gezählt. Das erste Diagramm erscheint in ein bis zwei Minuten.",
   "frameleaf_analytics_coverage_caption": "Der Anteil deiner Bibliothek, den jede Art von Verständnis erreicht hat.",
   "frameleaf_analytics_coverage_checksummed": "Auf Beschädigung geprüft",

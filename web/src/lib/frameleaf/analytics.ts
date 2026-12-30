@@ -900,6 +900,19 @@ export const rebuiltGrowthRun = (report: AnalyticsReportResponseDto) => {
   return { from: first, to: last, firstReading: reading?.through ?? null };
 };
 
+/** The nightly count ran in the night before this report was read, by this device's clock. */
+export const countedLastNight = ({ generatedAt, history }: AnalyticsReportResponseDto) => {
+  if (!history.lastObservedAt) {
+    return false;
+  }
+  const evening = new Date(generatedAt);
+  evening.setHours(-6, 0, 0, 0);
+  const morning = new Date(generatedAt);
+  morning.setHours(9, 0, 0, 0);
+  const counted = new Date(history.lastObservedAt);
+  return counted >= evening && counted <= morning;
+};
+
 /** Whether growth history can be drawn at all, and why not. */
 export const historyNotice = (report: AnalyticsReportResponseDto) => {
   if (report.history.state === AnalyticsState.Unknown) {

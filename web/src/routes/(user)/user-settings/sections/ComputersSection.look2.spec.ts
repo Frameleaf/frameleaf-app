@@ -220,4 +220,16 @@ describe('Computers in Frameleaf 2.0', () => {
       expect(await leave('/user-settings?area=storage')).not.toHaveBeenCalled();
     },
   );
+
+  it.each([true, false])('lists who does what before each computer in Advanced (read: %s, FL-2499)', async (read) => {
+    if (!read) {
+      sdkMock.listMlDestinations.mockRejectedValue(new Error('offline'));
+    }
+    await open({ design: LookDesign.V2, view: LookView.Advanced });
+    const first = read
+      ? await screen.findByRole('region', { name: 'Where work runs' })
+      : await screen.findByText(en.frameleaf_workruns_unread);
+    const each = screen.getByRole('region', { name: 'Each computer' });
+    expect(first.compareDocumentPosition(each) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });

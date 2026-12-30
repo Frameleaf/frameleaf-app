@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import LibraryAnalytics from '$lib/components/frameleaf/analytics/LibraryAnalytics.svelte';
 import { analyticsInsightsFixture, analyticsReportFixture } from '$lib/frameleaf/analytics.fixture';
+import { look } from '$lib/frameleaf/look.svelte';
 import en from '../../../../../../i18n/en.json';
 
 /**
@@ -529,5 +530,26 @@ describe('LibraryAnalytics', () => {
     expect(screen.getByText('2,350 m')).toBeInTheDocument();
     const bar = await screen.findByRole('navigation', { name: 'Sections of this page' });
     expect(await within(bar).findByRole('link', { name: 'Magic' })).toHaveAttribute('href', '#an-magic');
+  });
+
+  it('says in 2.0 when the library was counted, and only when that was last night (FL-2499)', () => {
+    const isV2 = vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    const base = analyticsReportFixture();
+    const report = (observed: Date) =>
+      analyticsReportFixture({
+        generatedAt: new Date(2026, 8, 19, 14).toISOString(),
+        history: { ...base.history, state: AnalyticsState.Measured, lastObservedAt: observed.toISOString() },
+      });
+    const { unmount } = render(LibraryAnalytics, { report: report(new Date(2026, 8, 19, 0, 5)) });
+    expect(screen.getByText(/Counted last night\./)).toBeInTheDocument();
+    expect(screen.queryByText('Live')).not.toBeInTheDocument();
+    unmount();
+
+    for (const observed of [new Date(2026, 8, 19, 13), new Date(2026, 8, 18, 0, 5)]) {
+      const view = render(LibraryAnalytics, { report: report(observed) });
+      expect(screen.queryByText(/Counted last night\./)).not.toBeInTheDocument();
+      view.unmount();
+    }
+    isV2.mockRestore();
   });
 });

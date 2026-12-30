@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "เสร็จสมบูรณ์",
   "frameleaf_analytics_count_failed": "ไม่สามารถเริ่มการนับได้ ลองอีกครั้งในอีกสักครู่",
   "frameleaf_analytics_count_now": "นับตอนนี้",
+  "frameleaf_analytics_counted_last_night": "นับเมื่อคืนนี้",
   "frameleaf_analytics_counting": "กำลังนับอยู่ แผนภูมิแรกจะปรากฏในหนึ่งหรือสองนาที",
   "frameleaf_analytics_coverage_caption": "สัดส่วนของคลังที่ระบบวิเคราะห์และทำความเข้าใจได้ในแต่ละด้าน",
   "frameleaf_analytics_coverage_checksummed": "ตรวจสอบความเสียหายแล้ว",

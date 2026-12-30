@@ -3666,6 +3666,7 @@
   "frameleaf_analytics_completed": "সম্পন্ন",
   "frameleaf_analytics_count_failed": "গণনা শুরু করা যায়নি। একটু পর আবার চেষ্টা করুন।",
   "frameleaf_analytics_count_now": "এখনই গণনা করুন",
+  "frameleaf_analytics_counted_last_night": "গত রাতে গণনা করা হয়েছে।",
   "frameleaf_analytics_counting": "এখন গণনা চলছে। এক-দুই মিনিটের মধ্যে প্রথম চার্টটি দেখা যাবে।",
   "frameleaf_analytics_coverage_caption": "আপনার লাইব্রেরির কত অংশে প্রতিটি ধরনের বিশ্লেষণ সম্পন্ন হয়েছে।",
   "frameleaf_analytics_coverage_checksummed": "ক্ষতিগ্রস্ত কি না পরীক্ষিত",
