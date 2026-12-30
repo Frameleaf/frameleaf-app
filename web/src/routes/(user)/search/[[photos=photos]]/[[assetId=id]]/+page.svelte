@@ -1035,6 +1035,7 @@
     class="search-page"
     class:fl2-search-page={look2}
     class:has-filters={look2 && filterSection}
+    class:has-info={look2 && inspectorShown && assets.length > 0 && discovery?.mode !== 'speech'}
     bind:clientWidth={viewportWidth}
   >
     {#if look2 && discovery}
@@ -1288,7 +1289,7 @@
         </div>
       {:else if hasStructuredOrLegacyQuery && assets.length > 0}
         <div class="search-body">
-          <div class="search-grid" bind:clientWidth={resultsWidth}>
+          <div class="search-grid" class:is-flush={look2 && !isListView} bind:clientWidth={resultsWidth}>
             <ResultsView
               assets={timelineItems}
               sections={relevanceSplit
@@ -1298,6 +1299,7 @@
                   ]
                 : undefined}
               layout={isListView ? 'list' : everyday ? 'timeline' : undefined}
+              look2={!!look2}
               tileOverlay={everywhere ? whyFound : undefined}
               selectionMode={everyday && picking}
               downloadFileName={archiveFilename}
@@ -1386,11 +1388,12 @@
     </section>
   </div>
 
-  {#if hasStructuredOrLegacyQuery && discovery?.mode !== 'speech' && !isEmptyResultState}
+  <!-- 2.0 has the count in the title and the size in View. -->
+  {#if !look2 && hasStructuredOrLegacyQuery && discovery?.mode !== 'speech' && !isEmptyResultState}
     <div class="frameleaf search-status" data-theme={activeTheme}>
       <LibraryStatusBar
-        count={look2Count?.total ?? assets.length}
-        more={look2Count ? look2Count.capped : moreResultsAvailable}
+        count={assets.length}
+        more={moreResultsAvailable}
         selected={librarySession.selection.length}
         saved
         hidden={librarySession.selection.length > 0}

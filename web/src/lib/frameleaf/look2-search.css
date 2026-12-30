@@ -942,6 +942,10 @@
   white-space: nowrap;
   pointer-events: none;
 }
+/* Why a photo was found shows on the one pointed at: "Found in" says it for all of them. */
+.fl-tile:not(:hover, :focus-within) .fl2-why {
+  display: none;
+}
 .fl2-phone-labels {
   display: none;
 }
@@ -1036,6 +1040,46 @@
   position: sticky;
   top: 0;
   z-index: 5;
+}
+/* Photos run from edge to edge, as in the Library; what is written keeps the page's gutter. */
+.fl2-search-page .search-grid.is-flush {
+  --fl2-bleed: calc(var(--fl-page-inline, var(--fl-space-4)) + var(--fl-space-2));
+  margin-inline-start: calc(-1 * var(--fl2-bleed));
+
+  &:last-child {
+    margin-inline-end: calc(-1 * var(--fl2-bleed));
+  }
+  .fl-tile,
+  .fl-tile.has-caption .fl-tile-open {
+    border-radius: 0;
+  }
+  .search-section {
+    padding-inline: var(--fl2-bleed);
+  }
+  .fl-tile-caption {
+    padding-inline: var(--fl-space-2);
+  }
+}
+/* Info stands the full height of the page at its edge, as in the Library. */
+.search-page.fl2-search-page.has-info {
+  padding-inline-end: 336px; /* fl-tokens-allow: the width of Info beside the photos */
+
+  .search-grid.is-flush {
+    margin-inline-end: calc(-1 * var(--fl2-bleed));
+  }
+  .search-panel {
+    position: fixed;
+    z-index: 6;
+    top: var(--fl-topbar-height);
+    bottom: 0;
+    inset-inline-end: 0;
+    width: 320px; /* fl-tokens-allow: the width of Info beside the photos */
+    max-height: none;
+    box-sizing: border-box;
+    border-width: 0;
+    border-inline-start-width: 1px;
+    border-radius: 0;
+  }
 }
 .search-page.fl2-search-page.has-filters {
   padding-inline-end: 340px; /* fl-tokens-allow: the width of All Filters beside the photos */

@@ -938,9 +938,10 @@ describe('2.0 looking in one place (FL-2484)', () => {
 });
 
 describe('2.0 counting a search by filters alone (FL-2499)', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     addMessages('dev', en);
     vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    await look.loadShell();
     paletteCount.load = () => Promise.resolve({ total: 40, capped: false });
   });
   afterEach(() => {
@@ -952,14 +953,10 @@ describe('2.0 counting a search by filters alone (FL-2499)', () => {
     vi.mocked(searchAssets).mockResolvedValue(result(['a', 'b', 'c'], 'next'));
     const query = { ...emptyDiscoveryQuery(), filter: { isFavorite: { eq: true } } };
     state.url = new URL(discoveryUrl(query), 'http://localhost');
-    const { container } = render(SearchPage);
-    const bar = await waitFor(() => {
-      const found = container.querySelector('.search-status');
-      expect(found).toHaveTextContent('40');
-      return found;
-    });
+    render(SearchPage);
+    await waitFor(() => expect(screen.getByTestId('search-count')).toHaveTextContent('40'));
     await fireEvent.click(screen.getByRole('button', { name: 'Trash the first result' }));
-    await waitFor(() => expect(bar).toHaveTextContent('39'));
+    await waitFor(() => expect(screen.getByTestId('search-count')).toHaveTextContent('39'));
   });
 
   it('asks for the number again when something left the results before it arrived', async () => {
@@ -971,10 +968,10 @@ describe('2.0 counting a search by filters alone (FL-2499)', () => {
       .mockResolvedValue({ total: 39, capped: false });
     const query = { ...emptyDiscoveryQuery(), filter: { isFavorite: { eq: true } } };
     state.url = new URL(discoveryUrl(query), 'http://localhost');
-    const { container } = render(SearchPage);
+    render(SearchPage);
     await fireEvent.click(await screen.findByRole('button', { name: 'Trash the first result' }));
     first({ total: 40, capped: false });
-    await waitFor(() => expect(container.querySelector('.search-status')).toHaveTextContent('39'));
-    expect(container.querySelector('.search-status')).not.toHaveTextContent('40');
+    await waitFor(() => expect(screen.getByTestId('search-count')).toHaveTextContent('39'));
+    expect(screen.getByTestId('search-count')).not.toHaveTextContent('40');
   });
 });

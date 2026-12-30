@@ -27,8 +27,10 @@
     timelineRowHeight,
     type CellGridOptions,
     type TileLayout,
+    LOOK2_GAP,
   } from '$lib/frameleaf/library-grid';
   import { libraryGridPreferences, type LibraryGridPreferences } from '$lib/frameleaf/library-grid-preferences.svelte';
+  import { captionsFor } from '$lib/frameleaf/library-view';
   import { libraryView } from '$lib/frameleaf/library-view.svelte';
   import { animateFlip } from '$lib/frameleaf/motion';
   import type { LibrarySessionStore } from '$lib/frameleaf/library-session.svelte';
@@ -59,6 +61,8 @@
     ratingFor?: (asset: TimelineAsset) => number | null;
     /** The tile layout; by default the session's (Timeline, Browse or Work). */
     layout?: TileLayout;
+    /** Frameleaf 2.0's photos: a hairline between them, and a caption in Work only when View asks for one. */
+    look2?: boolean;
     /**
      * A public shared-link page: the plain Browse grid whatever this device last used, and no zoom
      * (LibraryView `publicView`). Defaults to whether this session is a shared link.
@@ -106,6 +110,7 @@
     onSelect,
     ratingFor,
     layout,
+    look2 = false,
     publicView = authManager.isSharedLink,
     tileOverlay,
     cellOverlay,
@@ -135,10 +140,17 @@
   const selecting = $derived(selection.length > 0 || (selectionMode && !singleSelect));
 
   const tileLayout = $derived<TileLayout>(publicView || cellOptions ? 'browse' : (layout ?? session.layout));
-  const cells = $derived(
-    cellOptions ??
-      (tileLayout === 'timeline' ? null : cellGridOptions(tileLayout, preferences.thumbnailSize, preferences.phone)),
-  );
+  const cells = $derived.by(() => {
+    if (cellOptions || tileLayout === 'timeline') {
+      return cellOptions ?? null;
+    }
+    const options = cellGridOptions(tileLayout, preferences.thumbnailSize, preferences.phone);
+    if (!look2 || tileLayout === 'list') {
+      return options;
+    }
+    const { time, names } = captionsFor(libraryView.value, tileLayout);
+    return { ...options, gap: LOOK2_GAP, captionHeight: time || names ? options.captionHeight : 0 };
+  });
   const grid = $derived(cells ? cellGrid(entries.length, width, cells) : null);
 
   /**
@@ -217,7 +229,7 @@
   const justifiedRowHeight = $derived(timelineRowHeight(maxMd ? 100 : 235, preferences.thumbnailSize));
   const geometry = $derived(
     filledJustifiedLayout(grid ? [] : entries.map((entry) => (entry.kind === 'asset' ? entry.asset.ratio : 1)), {
-      spacing: maxMd ? 8 : 12,
+      spacing: look2 ? LOOK2_GAP : maxMd ? 8 : 12,
       heightTolerance: 0.5,
       // Thumbnail size scales the Timeline rows too, as in the library.
       rowHeight: justifiedRowHeight,
