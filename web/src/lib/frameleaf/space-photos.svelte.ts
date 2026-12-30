@@ -1,4 +1,10 @@
-import { getAssetsInfo, searchAssets, type AssetOrder, type AssetResponseDto } from '@frameleaf/sdk';
+import {
+  getAlbumMapMarkers,
+  getAssetsInfo,
+  searchAssets,
+  type AssetOrder,
+  type AssetResponseDto,
+} from '@frameleaf/sdk';
 import { SPACE_TIMELINE_PAGE } from '$lib/frameleaf/shared-space';
 
 /**
@@ -30,15 +36,27 @@ const PLACE_PAGE = 200;
 /**
  * One place's photos, by the ids its map markers name (FL-2499). Never by city name, which the server
  * translates, and never by going through the whole space: a place asks only for its own items.
+ *
+ * The first page asks the map again and keeps only what is still in the space: reading by id alone
+ * would still give an owner their own photo after another member took it out.
  */
-export const fetchPlace =
-  (assetIds: string[]): SpacePageFetcher =>
-  async ({ page }) => {
+export const fetchPlace = (assetIds: string[]): SpacePageFetcher => {
+  let ids = assetIds;
+  return async ({ spaceId, page }) => {
+    if (page === 1) {
+      const markers = await getAlbumMapMarkers({ id: spaceId });
+      const present = new Set(markers.map(({ id }) => id));
+      ids = assetIds.filter((id) => present.has(id));
+    }
+    if (ids.length === 0) {
+      return { items: [], nextPage: null };
+    }
     const { assets } = await getAssetsInfo({
-      assetInfoBatchDto: { ids: assetIds.slice((page - 1) * PLACE_PAGE, page * PLACE_PAGE) },
+      assetInfoBatchDto: { ids: ids.slice((page - 1) * PLACE_PAGE, page * PLACE_PAGE) },
     });
-    return { items: assets, nextPage: page * PLACE_PAGE < assetIds.length ? String(page + 1) : null };
+    return { items: assets, nextPage: page * PLACE_PAGE < ids.length ? String(page + 1) : null };
   };
+};
 
 export class SpacePhotoSet {
   assets = $state<AssetResponseDto[]>([]);
@@ -52,6 +70,7 @@ export class SpacePhotoSet {
   readonly #order: AssetOrder | undefined;
   readonly #fetch: SpacePageFetcher;
   readonly #onError: ((error: unknown) => void) | undefined;
+  readonly #whole: SpacePhotoSet | undefined;
   /** Bumped on every reload, so an answer to an older request is dropped rather than mixed in. */
   #generation = 0;
 
@@ -60,17 +79,21 @@ export class SpacePhotoSet {
     order,
     fetch = searchSpace,
     onError,
+    whole,
   }: {
     spaceId: string;
     order?: AssetOrder;
     fetch?: SpacePageFetcher;
     /** Told about a failed page; the set itself only records that it failed. */
     onError?: (error: unknown) => void;
+    /** The space's full list, when this set is only part of it: what is removed or changed here is there too. */
+    whole?: SpacePhotoSet;
   }) {
     this.spaceId = spaceId;
     this.#order = order;
     this.#fetch = fetch;
     this.#onError = onError;
+    this.#whole = whole;
   }
 
   /** Load one page. Page 1 replaces the list; any later page is appended. */
@@ -136,6 +159,7 @@ export class SpacePhotoSet {
       return;
     }
     this.assets = this.assets.filter(({ id }) => !removed.has(id));
+    this.#whole?.remove(removed);
   }
 
   /** An item the viewer changed (a favourite, a rating, a new description). */
@@ -144,6 +168,7 @@ export class SpacePhotoSet {
     if (index !== -1) {
       this.assets[index] = asset;
     }
+    this.#whole?.replace(asset);
   }
 
   indexOf(id: string | undefined | null): number {

@@ -112,14 +112,36 @@ describe('SpacePhotoSet', () => {
 });
 
 describe('fetchPlace', () => {
+  const markersOf = (ids: string[]) =>
+    ids.map((id) => ({ id, city: 'Banff', state: null, country: null, lat: 1, lon: 1 }));
+
+  it('leaves out what was taken out of the space since the places were read', async () => {
+    sdkMock.getAssetsInfo.mockReset();
+    sdkMock.getAssetsInfo.mockImplementation(({ assetInfoBatchDto: { ids } }) =>
+      Promise.resolve({ assets: ids.map((id) => assetFactory.build({ id })) }),
+    );
+    sdkMock.getAlbumMapMarkers.mockResolvedValueOnce(markersOf(['b', 'c']));
+    const photos = new SpacePhotoSet({ spaceId: 'space-1', fetch: fetchPlace(['a', 'b']) });
+
+    await photos.load(1);
+    expect(sdkMock.getAlbumMapMarkers).toHaveBeenCalledWith({ id: 'space-1' });
+    expect(photos.assets.map(({ id }) => id)).toEqual(['b']);
+
+    sdkMock.getAssetsInfo.mockClear();
+    sdkMock.getAlbumMapMarkers.mockResolvedValueOnce([]);
+    await photos.reload();
+    expect(photos.assets).toEqual([]);
+    expect(photos.exhausted).toBe(true);
+    expect(sdkMock.getAssetsInfo).not.toHaveBeenCalled();
+  });
+
   it('reads a large place 200 at a time and stops at its last item', async () => {
     sdkMock.getAssetsInfo.mockImplementation(({ assetInfoBatchDto: { ids } }) =>
       Promise.resolve({ assets: ids.map((id) => assetFactory.build({ id })) }),
     );
-    const photos = new SpacePhotoSet({
-      spaceId: 'space-1',
-      fetch: fetchPlace(Array.from({ length: 250 }, (_, index) => `item-${index}`)),
-    });
+    const ids = Array.from({ length: 250 }, (_, index) => `item-${index}`);
+    sdkMock.getAlbumMapMarkers.mockResolvedValue(markersOf(ids));
+    const photos = new SpacePhotoSet({ spaceId: 'space-1', fetch: fetchPlace(ids) });
 
     await photos.load(1);
     expect(photos.assets).toHaveLength(200);

@@ -334,6 +334,7 @@
       ? new SpacePhotoSet({
           spaceId,
           fetch: fetchPlace(spaceOrder === AssetOrder.Asc ? [...shownPlace.assetIds].reverse() : shownPlace.assetIds),
+          whole: spacePhotos,
           onError: (error) => handleError(error, $t('frameleaf_spaces_error_timeline')),
         })
       : spacePhotos,
@@ -373,7 +374,6 @@
         }
 
         photos.remove(assetIds);
-        spacePhotos.remove(assetIds);
         void onRefresh();
       },
       // FL-55: a role changed elsewhere (the server's AlbumUserUpdateV1) re-reads the space, so a
@@ -399,6 +399,7 @@
           return;
         }
         assetViewerManager.showAssetViewer(false);
+        shownPlace = undefined;
         photos.remove(photos.assets.map(({ id }) => id));
         toastManager.primary($t('frameleaf_album_access_removed', { values: { name: space.albumName } }));
         void goto(Route.sharing());

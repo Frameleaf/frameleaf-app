@@ -3,6 +3,7 @@ import {
   AlbumUserRole,
   NotificationType,
   type AlbumResponseDto,
+  type AssetResponseDto,
   type NotificationDto,
 } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
@@ -21,6 +22,7 @@ import SharedSpaceDetail from './SharedSpaceDetail.svelte';
 const app = vi.hoisted(() => ({
   page: { url: new URL('http://localhost/sharing/space-1'), state: {} },
   timeline: undefined as { place?: string; photos: SpacePhotoSet } | undefined,
+  viewer: undefined as { onAssetChange: (asset: AssetResponseDto) => void; onRemove: (id: string) => void } | undefined,
 }));
 vi.mock('$app/state', () => ({ page: app.page }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), replaceState: vi.fn(async () => {}) }));
@@ -41,7 +43,9 @@ vi.mock('./SharedSpaceNewSince.svelte', stub);
 vi.mock('./SharedSpaceActivity.svelte', stub);
 vi.mock('./SharedSpaceMembers.svelte', stub);
 vi.mock('./SpaceMediaComments.svelte', stub);
-vi.mock('./ResultsAssetViewer.svelte', stub);
+vi.mock('./ResultsAssetViewer.svelte', () => ({
+  default: (_anchor: unknown, props: NonNullable<typeof app.viewer>) => void (app.viewer = props),
+}));
 vi.mock('$lib/components/shared-components/map/Map.svelte', stub);
 
 const me = userAdminFactory.build({ id: 'me', name: 'Me' });
@@ -175,6 +179,38 @@ describe('a shared space in Frameleaf 2.0 (FL-2499)', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Show everything' }));
     expect(app.timeline?.place).toBeUndefined();
+  });
+
+  it('keeps what was removed or changed in a place that way under "Show everything"', async () => {
+    const items = ['a', 'b', 'c', 'd'].map((id) => assetFactory.build({ id, isFavorite: false }));
+    sdkMock.searchAssets.mockResolvedValue({
+      assets: { items, nextPage: null, nextCursor: null, count: 4, total: 4, facets: [] },
+      albums: { items: [], count: 0, total: 0, facets: [] },
+    });
+    sdkMock.getAssetsInfo.mockResolvedValue({ assets: items.slice(1) });
+    sdkMock.getAlbumMapMarkers.mockResolvedValue(
+      ['b', 'c', 'd'].map((id) => ({ id, city: 'Banff', state: null, country: null, lat: 1, lon: 1 })),
+    );
+    const shown = () => app.timeline?.photos.assets.map(({ id }) => id);
+    renderSpace(spaceAs(AlbumUserRole.Owner));
+    await app.timeline?.photos.load(1);
+    expect(shown()).toEqual(['a', 'b', 'c', 'd']);
+
+    await fireEvent.click(tab('Places'));
+    await fireEvent.click(await screen.findByRole('button', { name: /Banff/ }));
+    await app.timeline?.photos.load(1);
+    expect(shown()).toEqual(['b', 'c', 'd']);
+
+    // The selection bar, then the viewer.
+    app.timeline?.photos.remove(['b']);
+    app.viewer?.onRemove('c');
+    app.viewer?.onAssetChange({ ...items[3], isFavorite: true });
+    expect(shown()).toEqual(['d']);
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Show everything' }));
+    expect(app.timeline?.place).toBeUndefined();
+    expect(shown()).toEqual(['a', 'd']);
+    expect(app.timeline?.photos.assets[1].isFavorite).toBe(true);
   });
 
   it('drops the place when another tab is opened', async () => {
