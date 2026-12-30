@@ -1211,6 +1211,12 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     evidence: 'translateCaptions',
   },
   {
+    pattern: 'machineLearning.studioAudio.translateModel',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/editing/StudioStatus.svelte',
+    evidence: 'translateModel',
+  },
+  {
     pattern: 'machineLearning.studioAudio.voiceCleanup',
     kind: 'control',
     file: 'src/lib/components/frameleaf/settings/editing/StudioStatus.svelte',

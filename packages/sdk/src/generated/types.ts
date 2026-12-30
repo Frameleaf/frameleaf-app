@@ -3413,8 +3413,10 @@ export type AdminConfigSpeechDto = {
 export type AdminConfigStudioAudioDto = {
   /** Enable MusicGen background music for movies */
   movieMusic: boolean;
-  /** Enable M2M100 Studio caption translation */
+  /** Enable Studio caption translation */
   translateCaptions: boolean;
+  /** Studio caption translation model (m2m100-418m default; translategemma-4b on GPU workers) */
+  translateModel?: 'm2m100-418m' | 'translategemma-4b';
   /** Enable DeepFilterNet3 Studio voice cleanup */
   voiceCleanup: boolean;
 };
