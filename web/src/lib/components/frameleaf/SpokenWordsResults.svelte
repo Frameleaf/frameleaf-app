@@ -216,6 +216,33 @@
     clear();
     stop();
   });
+  const escapeRegex = (value: string) => value.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+
+  const highlightParts = (text: string, rawQuery: string): { text: string; match: boolean }[] => {
+    const terms = rawQuery
+      .trim()
+      .split(/\s+/)
+      .map((term) => term.replaceAll(/^["']+|["']+$/g, ''))
+      .filter((term) => term.length > 0);
+    if (terms.length === 0) {
+      return [{ text, match: false }];
+    }
+    const pattern = new RegExp(`(${terms.map(escapeRegex).join('|')})`, 'gi');
+    const parts: { text: string; match: boolean }[] = [];
+    let last = 0;
+    for (const found of text.matchAll(pattern)) {
+      const index = found.index ?? 0;
+      if (index > last) {
+        parts.push({ text: text.slice(last, index), match: false });
+      }
+      parts.push({ text: found[0], match: true });
+      last = index + found[0].length;
+    }
+    if (last < text.length) {
+      parts.push({ text: text.slice(last), match: false });
+    }
+    return parts.length > 0 ? parts : [{ text, match: false }];
+  };
 </script>
 
 <OnEvents
@@ -258,7 +285,11 @@
                 onclick={() => void open(item, hit.startMs)}
                 aria-label={$t('frameleaf_moments_play_from', { values: { time: formatMomentTime(hit.startMs) } })}
                 >{formatMomentTime(hit.startMs)}</button
-              ><q>{hit.text}</q>
+              ><q
+                >{#each highlightParts(hit.text, query.text) as part, index (index)}{#if part.match}<mark
+                      >{part.text}</mark
+                    >{:else}{part.text}{/if}{/each}</q
+              >
             </li>
           {/each}
         </ul>
@@ -313,6 +344,12 @@
   }
   q {
     overflow-wrap: anywhere;
+  }
+  q mark {
+    background: color-mix(in srgb, var(--fl-accent) 24%, transparent);
+    color: inherit;
+    border-radius: 3px;
+    padding: 0 2px;
   }
   li button {
     flex-shrink: 0;

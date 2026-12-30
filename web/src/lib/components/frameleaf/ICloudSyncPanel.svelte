@@ -1228,6 +1228,13 @@
             <p id="ic-problem-bandwidth" class="ic-problem" role="alert">{problemMessage('bandwidth')}</p>
           {/if}
           <p class="ic-hint">{$t('frameleaf_icloud_limits_hint')}</p>
+          {#if controls?.rescan}
+            <div class="ic-toolbar">
+              <Button disabled={busy} onclick={() => void control(ICloudControlAction.Rescan)}>
+                {$t('frameleaf_icloud_rescan')}
+              </Button>
+            </div>
+          {/if}
         </Advanced>
       </section>
     </div>
@@ -1251,23 +1258,26 @@
         <Button disabled={busy} onclick={() => void control(ICloudControlAction.Resume)}>
           {$t('frameleaf_icloud_resume')}
         </Button>
-      {:else}
-        <Button disabled={busy || !controls?.pause} onclick={() => void control(ICloudControlAction.Pause)}>
+      {:else if controls?.pause}
+        <Button disabled={busy} onclick={() => void control(ICloudControlAction.Pause)}>
           {$t('frameleaf_icloud_pause')}
         </Button>
       {/if}
     </div>
-    <div class="ic-toolbar ic-toolbar-more">
-      <Button disabled={busy || !controls?.cancel} onclick={() => void control(ICloudControlAction.Cancel)}>
-        {$t('frameleaf_icloud_cancel')}
-      </Button>
-      <Button disabled={busy || !controls?.retry} onclick={() => void control(ICloudControlAction.Retry)}>
-        {$t('frameleaf_icloud_retry')}
-      </Button>
-      <Button disabled={busy || !controls?.rescan} onclick={() => void control(ICloudControlAction.Rescan)}>
-        {$t('frameleaf_icloud_rescan')}
-      </Button>
-    </div>
+    {#if controls?.cancel || controls?.retry}
+      <div class="ic-toolbar ic-toolbar-more">
+        {#if controls?.cancel}
+          <Button disabled={busy} onclick={() => void control(ICloudControlAction.Cancel)}>
+            {$t('frameleaf_icloud_cancel')}
+          </Button>
+        {/if}
+        {#if controls?.retry}
+          <Button disabled={busy} onclick={() => void control(ICloudControlAction.Retry)}>
+            {$t('frameleaf_icloud_retry')}
+          </Button>
+        {/if}
+      </div>
+    {/if}
 
     <section class="ic-result-panel" aria-labelledby="ic-reconciliation">
       <h3 id="ic-reconciliation">{$t('frameleaf_icloud_reconciliation')}</h3>

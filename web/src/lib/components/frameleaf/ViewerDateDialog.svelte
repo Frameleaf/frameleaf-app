@@ -32,7 +32,7 @@
     toIsoDate,
     type ZoneOption,
   } from '$lib/modals/timezone-utils';
-  import { saveThroughSpace } from '$lib/frameleaf/space-details.svelte';
+  import { isSavingThroughSpace, saveThroughSpace, spaceDetails } from '$lib/frameleaf/space-details.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { handleError } from '$lib/utils/handle-error';
   import { updateAssets, type AssetResponseDto, type DateDetail } from '@frameleaf/sdk';
@@ -225,6 +225,11 @@
           : $t('frameleaf_info_enter_valid_date')}
       </p>
     {/if}
+    {#if isSavingThroughSpace(asset)}
+      <p class="mv-dialog-copy">
+        {$t('frameleaf_spaces_save_for_everyone_hint', { values: { space: spaceDetails.spaceName } })}
+      </p>
+    {/if}
   </form>
   {#snippet actions()}
     <button type="button" class="button" onclick={() => (open = false)}>{$t('cancel')}</button>
@@ -234,7 +239,7 @@
       class="button primary"
       disabled={(field.sure === 'day' ? !takenAt || !targetZone : !valid) || saving}
     >
-      {$t('save')}
+      {isSavingThroughSpace(asset) ? $t('frameleaf_spaces_save_for_everyone') : $t('save')}
     </button>
   {/snippet}
 </Dialog>
