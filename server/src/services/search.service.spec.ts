@@ -1104,6 +1104,43 @@ function suiteBlock_1() {
       expect(explored).toEqual([...marked, ...marked]);
     });
 
+    it('marks a partner’s Locked copy with partnerLocked in search results after the PIN (FL-2517)', async () => {
+      const { auth } = partnerSetup();
+      const ownLocked = getForAsset(
+        assetFactoryMod.AssetFactory.create({ ownerId: auth.user.id, visibility: AssetVisibility.Locked }),
+      );
+      const partnerLocked = getForAsset(
+        assetFactoryMod.AssetFactory.create({ ownerId: auth.user.id, visibility: AssetVisibility.Locked }),
+      );
+      const partnerOpen = getForAsset(
+        assetFactoryMod.AssetFactory.create({ ownerId: auth.user.id, visibility: AssetVisibility.Timeline }),
+      );
+      mocks.search.searchMetadata.mockResolvedValue({
+        items: [ownLocked, partnerLocked, partnerOpen],
+        nextPage: null,
+        nextCursor: null,
+      } as never);
+      mocks.partnerOrigin.getPartnerCopyAssetIds.mockResolvedValue(new Set([partnerLocked.id, partnerOpen.id]));
+
+      const result = await sut.searchMetadata(auth, { size: 50 });
+      expect(result.assets.items.map(({ id, partnerLocked: pl }) => ({ id, partnerLocked: pl }))).toEqual([
+        { id: ownLocked.id, partnerLocked: undefined },
+        { id: partnerLocked.id, partnerLocked: true },
+        { id: partnerOpen.id, partnerLocked: undefined },
+      ]);
+      expect(mocks.partnerOrigin.getPartnerCopyAssetIds).toHaveBeenCalledWith(
+        [ownLocked.id, partnerLocked.id],
+        auth.user.id,
+      );
+
+      // Without elevated PIN session, partnerLocked is not queried or disclosed
+      mocks.partnerOrigin.getPartnerCopyAssetIds.mockClear();
+      const unpinned = { ...auth, session: { ...auth.session!, hasElevatedPermission: false } };
+      const unpinnedResult = await sut.searchMetadata(unpinned, { size: 50 });
+      expect(unpinnedResult.assets.items.every((item) => item.partnerLocked === undefined)).toBe(true);
+      expect(mocks.partnerOrigin.getPartnerCopyAssetIds).not.toHaveBeenCalled();
+    });
+
     it("searches only the viewer's own library, with Locked media scoped to its owner (FL-326)", async () => {
       const { auth } = partnerSetup();
       const scoped = expect.objectContaining({

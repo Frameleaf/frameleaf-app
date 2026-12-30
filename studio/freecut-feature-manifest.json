@@ -5075,9 +5075,9 @@
           "0162-voice-cleanup.patch",
           "0188-sound-crossfades.patch",
           "0200-transition-sound-curve.patch",
-          "0270-title-and-edge-transitions.patch"
+          "0271-title-and-edge-transitions.patch"
         ],
-        "note": "FL-103 closeout 2026-10-14. FL-598 adds BS.1770 dialogue loudness matching through clip volume and a loudness report on the decoded export. FL-623 saves the target and adds an optional true-peak master limiter. FL-637 adds Clean up voice: one clip at a time, the cleaned sound a project audio import the clip plays in preview and export, with the original kept. FL-1555 adds crossfades between two sound clips and a per-transition sound curve (constant power, constant gain, exponential) in preview, meters and export (studio/spec/sound.md); 0200 adds the transition panel's Sound choice and alignment picture. FL-1617 (0270) allows transitions on title (text) clips and one-sided edge transitions blending against transparency.",
+        "note": "FL-103 closeout 2026-10-14. FL-598 adds BS.1770 dialogue loudness matching through clip volume and a loudness report on the decoded export. FL-623 saves the target and adds an optional true-peak master limiter. FL-637 adds Clean up voice: one clip at a time, the cleaned sound a project audio import the clip plays in preview and export, with the original kept. FL-1555 adds crossfades between two sound clips and a per-transition sound curve (constant power, constant gain, exponential) in preview, meters and export (studio/spec/sound.md); 0200 adds the transition panel's Sound choice and alignment picture. FL-1617 (0271) allows transitions on title (text) clips and one-sided edge transitions blending against transparency.",
         "status": "shipped"
       },
       "id": "readme.audio.1",

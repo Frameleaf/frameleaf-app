@@ -214,7 +214,10 @@ describe('EmailRepository', () => {
       expect(rendered.text).toContain('test email');
       expect(rendered.html).toContain('font-size:16px');
       expect(rendered.html).toContain('padding:48px');
-      expect(rendered.html).toContain('Overpass');
+      expect(rendered.html).toContain('-apple-system');
+      expect(rendered.html).not.toContain('Overpass');
+      expect(rendered.html).not.toContain('fonts.gstatic.com');
+      expect(rendered.html).not.toContain('fonts.googleapis.com');
       expect(rendered.html).toContain('Frameleaf');
     });
 

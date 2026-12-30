@@ -1,0 +1,295 @@
+diff --git a/src/headless/main.ts b/src/headless/main.ts
+--- a/src/headless/main.ts
++++ b/src/headless/main.ts
+@@ -61,7 +61,7 @@ import {
+ import { editProject } from './edit'
+ import { seedMediaLibrary } from './seed-media'
+ import { assertReadableVideos, shownItems } from './readable-videos'
+-import { renderCompositionSignalFrame } from './signal-frame'
++import { openCompositionSignalRenderer, renderCompositionSignalFrame } from './signal-frame'
+ import {
+   buildMediaMetadataMap,
+   collectSourceRangeFindings,
+@@ -1064,7 +1064,17 @@ interface HeadlessSignalFrameInput extends Pick<
+   signal?: AbortSignal
+ }
+ 
+-async function renderFrameSignal(input: HeadlessSignalFrameInput) {
++interface HeadlessSignalSessionInput extends Omit<
++  HeadlessSignalFrameInput,
++  'frame' | 'atSeconds'
++> {}
++
++async function prepareSignalComposition(
++  input: HeadlessSignalSessionInput,
++  resolveRange?: (
++    view: ReturnType<typeof extractTimeline>,
++  ) => { inPoint: number; outPoint: number } | undefined,
++) {
+   input.signal?.throwIfAborted()
+   if (input.target !== 'pq' && input.target !== 'hlg' && input.target !== 'sdr-display')
+     throw new Error('Unsupported signal target')
+@@ -1080,7 +1090,7 @@ async function renderFrameSignal(input: HeadlessSignalFrameInput) {
+   }
+   const gpuAvailable = await detectWebGpuOnce()
+   input.signal?.throwIfAborted()
+-  const frame = resolveTargetFrame(view, input)
++  const range = resolveRange ? resolveRange(view) : input.range
+   const validationWarnings = [
+     ...projectWarningsToHeadless(view.projectWarnings),
+     ...sourceRangeWarnings(
+@@ -1103,11 +1113,46 @@ async function renderFrameSignal(input: HeadlessSignalFrameInput) {
+   await assertGpuForComposition(composition, view.compositions)
+   composition.tracks = await resolveMediaUrls(composition.tracks, { useProxy: false })
+   if (input.strict) {
+-    const range = input.range ?? { inPoint: frame, outPoint: frame + 1 }
+     const shown = shownItems(composition.tracks, view.compositions, range, view.transitions)
+     await assertReadableVideos(shown, input.media)
+   }
+   input.signal?.throwIfAborted()
++  return { view, composition, warnings: [...validationWarnings, ...warnings] }
++}
++
++/**
++ * FL-2521: Prepare the project, check readable videos, load LUTs and preload media once so a film
++ * (or slice of it) draws every frame on the same float renderer.
++ */
++async function openSignalSession(input: HeadlessSignalSessionInput) {
++  const { view, composition, warnings } = await prepareSignalComposition(input)
++  const renderer = await openCompositionSignalRenderer(composition, {
++    priorityFrame: input.range?.inPoint,
++    signal: input.signal,
++    hdrRasters: input.hdrRasters,
++  })
++  return {
++    warnings,
++    async renderFrame(frame: number, signal?: AbortSignal) {
++      const rendered = await renderer.renderFrame(frame, input.target, signal)
++      return {
++        ...rendered,
++        frame,
++        atSeconds: frame / view.fps,
++        target: input.target,
++        warnings,
++      }
++    },
++    dispose: () => renderer.dispose(),
++  }
++}
++
++async function renderFrameSignal(input: HeadlessSignalFrameInput) {
++  let frame = 0
++  const { view, composition, warnings } = await prepareSignalComposition(input, (v) => {
++    frame = resolveTargetFrame(v, input)
++    return input.range ?? { inPoint: frame, outPoint: frame + 1 }
++  })
+   const signal = await renderCompositionSignalFrame(
+     composition,
+     frame,
+@@ -1120,7 +1165,7 @@ async function renderFrameSignal(input: HeadlessSignalFrameInput) {
+     frame,
+     atSeconds: frame / view.fps,
+     target: input.target,
+-    warnings: [...validationWarnings, ...warnings],
++    warnings,
+   }
+ }
+ 
+@@ -1330,6 +1375,7 @@ interface FreecutHeadlessApi {
+   renderProject: typeof renderProject
+   renderFrame: typeof renderFrame
+   renderFrameSignal: typeof renderFrameSignal
++  openSignalSession: typeof openSignalSession
+   dumpLayout: typeof dumpLayout
+   editProject: typeof editProject
+   normalizeProject: typeof normalizeProjectForHeadless
+@@ -1420,6 +1466,7 @@ window.freecut = {
+   renderProject,
+   renderFrame,
+   renderFrameSignal,
++  openSignalSession,
+   dumpLayout,
+   editProject,
+   normalizeProject: normalizeProjectForHeadless,
+diff --git a/src/headless/signal-frame.test.ts b/src/headless/signal-frame.test.ts
+--- a/src/headless/signal-frame.test.ts
++++ b/src/headless/signal-frame.test.ts
+@@ -1,6 +1,6 @@
+ // @vitest-environment node
+ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+-import { renderCompositionSignalFrame } from './signal-frame'
++import { openCompositionSignalRenderer, renderCompositionSignalFrame } from './signal-frame'
+ 
+ const boundary = vi.hoisted(() => ({ create: vi.fn() }))
+ vi.mock('@/features/export/utils/client-render-engine', () => ({
+@@ -100,3 +100,45 @@ describe('headless composition signal frame resource boundary', () => {
+     expect(renderer.dispose).toHaveBeenCalledTimes(1)
+   })
+ })
++
++describe('FL-2521 reusable composition signal renderer', () => {
++  it('creates and preloads the renderer once across multiple frames, then disposes once', async () => {
++    const { renderer } = setup()
++    renderer.renderFrameSignal.mockImplementation(async (frame: number) => ({
++      width: 16,
++      height: 16,
++      rgba: new Float32Array([frame, 0, 0, 1]),
++    }))
++    const session = await openCompositionSignalRenderer(composition, { priorityFrame: 10 })
++    try {
++      const a = await session.renderFrame(10, 'pq')
++      const b = await session.renderFrame(11, 'pq')
++      const c = await session.renderFrame(12, 'pq')
++      expect([a.rgba[0], b.rgba[0], c.rgba[0]]).toEqual([10, 11, 12])
++      expect(boundary.create).toHaveBeenCalledTimes(1)
++      expect(renderer.preload).toHaveBeenCalledTimes(1)
++      expect(renderer.preload.mock.calls[0]?.[0]).toMatchObject({ priorityFrame: 10 })
++      expect(renderer.dispose).not.toHaveBeenCalled()
++    } finally {
++      session.dispose()
++      session.dispose()
++    }
++    expect(renderer.dispose).toHaveBeenCalledTimes(1)
++    await expect(session.renderFrame(13, 'pq')).rejects.toThrow(/disposed/)
++  })
++
++  it('disposes the renderer when preload fails or is aborted', async () => {
++    const { renderer } = setup()
++    const controller = new AbortController()
++    renderer.preload.mockImplementation(() => new Promise(() => {}))
++    const opening = openCompositionSignalRenderer(composition, {
++      priorityFrame: 0,
++      signal: controller.signal,
++    })
++    await Promise.resolve()
++    await Promise.resolve()
++    controller.abort()
++    await expect(opening).rejects.toThrow()
++    expect(renderer.dispose).toHaveBeenCalledTimes(1)
++  }, 200)
++})
+diff --git a/src/headless/signal-frame.ts b/src/headless/signal-frame.ts
+--- a/src/headless/signal-frame.ts
++++ b/src/headless/signal-frame.ts
+@@ -3,20 +3,54 @@ import type { HdrRasterInput } from '@/features/export/utils/hdr-raster-sources'
+ import { createCompositionRenderer } from '@/features/export/utils/client-render-engine'
+ import { loadCompositionLutReferences } from '@/features/export/utils/lut-reference-preload'
+ 
+-/** Own one real float renderer; no image Blob or 8-bit canvas capture is returned. */
+-export async function renderCompositionSignalFrame(
++export type SignalTarget = 'pq' | 'hlg' | 'sdr-display'
++
++export interface CompositionSignalRenderer {
++  renderFrame(
++    frame: number,
++    target: SignalTarget,
++    signal?: AbortSignal,
++  ): Promise<{ width: number; height: number; rgba: Float32Array }>
++  dispose(): void
++}
++
++async function raceAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
++  signal?.throwIfAborted()
++  if (!signal) return promise
++  let rejectAbort!: (reason: unknown) => void
++  const aborted = new Promise<never>((_, reject) => {
++    rejectAbort = reject
++  })
++  const onAbort = () => rejectAbort(signal.reason)
++  signal.addEventListener('abort', onAbort, { once: true })
++  try {
++    const result = await Promise.race([promise, aborted])
++    signal.throwIfAborted()
++    return result
++  } finally {
++    signal.removeEventListener('abort', onAbort)
++  }
++}
++
++/**
++ * FL-2521: Open one real float renderer and preload its media and LUTs once so a whole film (or
++ * slice of it) can draw every frame without rebuilding the renderer or reopening every file.
++ */
++export async function openCompositionSignalRenderer(
+   composition: CompositionInputProps & { width: number; height: number },
+-  frame: number,
+-  target: 'pq' | 'hlg' | 'sdr-display',
+-  signal?: AbortSignal,
+-  hdrRasters?: Readonly<Record<string, HdrRasterInput>>,
+-) {
++  options: {
++    priorityFrame?: number
++    signal?: AbortSignal
++    hdrRasters?: Readonly<Record<string, HdrRasterInput>>
++  } = {},
++): Promise<CompositionSignalRenderer> {
++  const { priorityFrame, signal, hdrRasters } = options
+   signal?.throwIfAborted()
+   const canvas = new OffscreenCanvas(composition.width, composition.height)
+   const ctx = canvas.getContext('2d')
+   if (!ctx) throw new Error('Signal frame requires a composition context')
+-  // Frameleaf (FL-1558): every LUT kept with the project is read before the frame is drawn and
+-  // held until it is.
++  // Frameleaf (FL-1558): every LUT kept with the project is read before the first frame is drawn
++  // and held until the renderer is disposed.
+   const releaseLuts = await loadCompositionLutReferences(composition, { strict: true })
+   let renderer: Awaited<ReturnType<typeof createCompositionRenderer>>
+   try {
+@@ -36,25 +70,41 @@ export async function renderCompositionSignalFrame(
+     renderer.dispose()
+     releaseLuts()
+   }
+-  let rejectAbort!: (reason: unknown) => void
+-  const aborted = new Promise<never>((_, reject) => {
+-    rejectAbort = reject
+-  })
+-  const onAbort = () => rejectAbort(signal?.reason)
+-  signal?.addEventListener('abort', onAbort, { once: true })
+   try {
+     // Creation can finish after cancellation; the acquired renderer still belongs to this call.
+     signal?.throwIfAborted()
+-    // Frameleaf (FL-2511): as every other export does. Without it a frame came from a video element that
+-    // gives up seeking after 150 ms, and compound clips had nothing to draw.
+-    // ponytail: opens every file of the project for each frame; keep one renderer if long films crawl.
+-    await Promise.race([renderer.preload({ priorityFrame: frame, signal }), aborted])
+-    signal?.throwIfAborted()
+-    const result = await Promise.race([renderer.renderFrameSignal(frame, target), aborted])
+-    signal?.throwIfAborted()
+-    return result
+-  } finally {
+-    signal?.removeEventListener('abort', onAbort)
++    // Frameleaf (FL-2511): as every other export does. Without it a frame came from a video element
++    // that gives up seeking after 150 ms, and compound clips had nothing to draw.
++    await raceAbort(renderer.preload({ priorityFrame, signal }), signal)
++  } catch (error) {
+     dispose()
++    throw error
++  }
++  return {
++    async renderFrame(frame, target, frameSignal) {
++      if (disposed) throw new Error('Signal renderer has been disposed')
++      return raceAbort(renderer.renderFrameSignal(frame, target), frameSignal)
++    },
++    dispose,
++  }
++}
++
++/** Own one real float renderer; no image Blob or 8-bit canvas capture is returned. */
++export async function renderCompositionSignalFrame(
++  composition: CompositionInputProps & { width: number; height: number },
++  frame: number,
++  target: SignalTarget,
++  signal?: AbortSignal,
++  hdrRasters?: Readonly<Record<string, HdrRasterInput>>,
++) {
++  const session = await openCompositionSignalRenderer(composition, {
++    priorityFrame: frame,
++    signal,
++    hdrRasters,
++  })
++  try {
++    return await session.renderFrame(frame, target, signal)
++  } finally {
++    session.dispose()
+   }
+ }

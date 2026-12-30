@@ -881,6 +881,76 @@ describe(PrintService.name, () => {
       expect(prints.updateProject).toHaveBeenCalled();
     });
 
+    it('refuses adding a partner’s Locked photo to a book or calendar, even after the PIN, while allowing own Locked photos (FL-2517)', async () => {
+      const PARTNER_LOCKED = '5b1c0d2e-0000-4000-8000-0000000000a3';
+      const OWN_LOCKED = '5b1c0d2e-0000-4000-8000-0000000000a4';
+      const openBook = {
+        sizeId: '28x21',
+        cover: 'hard',
+        pages: 24,
+        coverId: PHOTO,
+        title: 'Summer',
+        spreads: [spread('s1', [PHOTO], 'Day one')],
+      };
+      const openCalendar = {
+        year: 2027,
+        start: 0,
+        region: 'No holidays',
+        weekStart: 0,
+        sizeId: 'wall-a4',
+        months: Array.from({ length: 12 }, (_, month) => ({ month, year: 2027, photoId: PHOTO })),
+      };
+      prints.getAssetFacts.mockImplementation((ids) =>
+        Promise.resolve(
+          [
+            facts(),
+            facts({ id: PARTNER_LOCKED, locked: true, partnerCopy: true }),
+            facts({ id: OWN_LOCKED, locked: true, partnerCopy: false }),
+          ].filter(({ id }) => ids.includes(id)),
+        ),
+      );
+      prints.getHiddenFromSession.mockResolvedValue(new Set());
+
+      // Book: refuses partner's Locked photo even when unlocked (elevated)
+      prints.getProject.mockResolvedValue(stored({ kind: 'book', pages: openBook }));
+      await expect(
+        sut.updateProject(unlocked, ORDER, {
+          revision: 3,
+          title: 'Summer',
+          book: { ...openBook, coverId: PARTNER_LOCKED },
+        } as never),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prints.updateProject).not.toHaveBeenCalled();
+
+      // Calendar: refuses partner's Locked photo even when unlocked (elevated)
+      prints.getProject.mockResolvedValue(stored({ kind: 'calendar', productId: 'wall-a4', pages: openCalendar }));
+      await expect(
+        sut.updateProject(unlocked, ORDER, {
+          revision: 3,
+          title: '2027',
+          calendar: {
+            ...openCalendar,
+            months: openCalendar.months.map((entry, idx) =>
+              idx === 0 ? { ...entry, photoId: PARTNER_LOCKED } : entry,
+            ),
+          },
+        } as never),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prints.updateProject).not.toHaveBeenCalled();
+
+      // Book: allows the owner's own Locked photo after the PIN
+      prints.getProject.mockResolvedValue(stored({ kind: 'book', pages: openBook }));
+      prints.updateProject.mockResolvedValue(
+        stored({ kind: 'book', revision: 4, pages: { ...openBook, coverId: OWN_LOCKED } }),
+      );
+      await sut.updateProject(unlocked, ORDER, {
+        revision: 3,
+        title: 'Summer',
+        book: { ...openBook, coverId: OWN_LOCKED },
+      } as never);
+      expect(prints.updateProject).toHaveBeenCalledTimes(1);
+    });
+
     it.each([false, true])(
       'keeps no preview; made from an encrypted file (%s) it is made in memory',
       async (sealed) => {
@@ -2132,6 +2202,227 @@ describe(PrintService.name, () => {
         );
         await sut.handleOrderSync();
         expect(printCloud.ackEvents).toHaveBeenCalledWith(['e1']);
+      });
+    });
+
+    describe('store pickup crash recovery (FL-2519)', () => {
+      const cloudOrderId = '55555555-5555-4555-8555-555555555555';
+      const at = '2026-12-21T15:00:00.000Z';
+      const store = {
+        storeNumber: '1012',
+        providerId: 'walgreens' as const,
+        name: 'Walgreens #1012',
+        address: '151 N State St',
+        city: 'Chicago',
+        state: 'IL',
+        postcode: '60601',
+        phone: '(312) 555-0142',
+        distanceMiles: 0.6,
+        hours: '7:00 AM – 10:00 PM',
+        readyEstimate: 'Ready in about 1 hour',
+      };
+      const pickupDto = (expectedTotal: number) => ({
+        items: [line],
+        speedId: 'pickup_1hr' as const,
+        providerId: 'walgreens' as const,
+        fulfillmentMode: 'pickup' as const,
+        pickupStore: store,
+        consentAccepted: true,
+        address: {
+          name: 'Me',
+          line1: store.address,
+          line2: '',
+          city: store.city,
+          region: store.state,
+          postcode: store.postcode,
+          country: 'United States',
+          countryCode: 'US',
+          phone: '3125550199',
+        },
+        paymentToken: null,
+        expectedTotal,
+        idempotencyKey: KEY,
+      });
+      const slot = {
+        index: 0,
+        fileId: 'pickup-file-1',
+        uploadUrl: 'https://uploads.frameleaf.app/pickup-file-1',
+        method: 'PUT' as const,
+        headers: { 'content-type': 'image/jpeg' },
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      };
+      const pickupCloudStatus = (overrides: Record<string, unknown> = {}) => ({
+        cloudOrderId,
+        serverOrderId: ORDER,
+        checkoutId: '66666666-6666-4666-8666-666666666666',
+        providerId: 'walgreens' as const,
+        fulfillmentMode: 'pickup' as const,
+        checkoutMode: 'pay_in_store' as const,
+        status: 'ordered',
+        paymentStatus: 'pay_in_store',
+        filesReady: false,
+        labOrderId: null,
+        pickupCode: 'WG-7742',
+        pickupStore: store,
+        currency: 'USD',
+        totals: { subtotal: 650, shipping: 0, tax: 33, total: 683 },
+        events: { ordered: at },
+        tracking: null,
+        problem: null,
+        reprint: null,
+        failureReason: null,
+        submittedAt: null,
+        arrivesFrom: null,
+        arrivesTo: null,
+        ...overrides,
+      });
+
+      let stored: PrintOrderRow | undefined;
+      let printCloud: ReturnType<
+        typeof linkedCloud<{
+          createOrder: ReturnType<typeof vi.fn>;
+          getOrder: ReturnType<typeof vi.fn>;
+          uploadFile: ReturnType<typeof vi.fn>;
+          submitFiles: ReturnType<typeof vi.fn>;
+          pullEvents: ReturnType<typeof vi.fn>;
+          ackEvents: ReturnType<typeof vi.fn>;
+        }>
+      >;
+
+      beforeEach(() => {
+        stored = undefined;
+        printCloud = linkedCloud({
+          createOrder: vi.fn().mockResolvedValue({
+            cloudOrderId,
+            checkoutId: '66666666-6666-4666-8666-666666666666',
+            checkoutUrl: null,
+            checkoutExpiresAt: '2026-12-22T00:00:00.000Z',
+            providerId: 'walgreens',
+            fulfillmentMode: 'pickup',
+            checkoutMode: 'pay_in_store',
+            status: 'ordered',
+            paymentStatus: 'pay_in_store',
+            currency: 'USD',
+            totals: { subtotal: 650, shipping: 0, tax: 33, total: 683 },
+            uploadSlots: [slot],
+            pickupCode: 'WG-7742',
+          }),
+          getOrder: vi.fn().mockResolvedValue(pickupCloudStatus()),
+          uploadFile: vi.fn().mockResolvedValue(undefined),
+          submitFiles: vi.fn().mockResolvedValue(pickupCloudStatus({ status: 'printing', submittedAt: at })),
+          pullEvents: vi.fn().mockResolvedValue([]),
+          ackEvents: vi.fn().mockResolvedValue(undefined),
+        });
+        Object.assign(sut, { printCloud });
+
+        prints.createOrder.mockImplementation((input) => {
+          if (stored) return Promise.resolve({ order: stored, created: false });
+          stored = orderRow({ ...input, payment: 'pending', paymentId: null, createdAt: new Date() });
+          return Promise.resolve({ order: stored, created: true });
+        });
+        prints.getOrder.mockImplementation(() => Promise.resolve(stored));
+        prints.getOrderByKey.mockImplementation(() => Promise.resolve(stored));
+        prints.getOrders.mockImplementation(() => Promise.resolve(stored?.payment === 'paid' ? [stored] : []));
+        prints.getPendingOrders.mockImplementation(() =>
+          Promise.resolve(stored?.payment === 'pending' ? [stored] : []),
+        );
+        prints.updateOrder.mockImplementation((_id, patch) => {
+          if (!stored) return Promise.resolve(undefined);
+          stored = { ...stored, ...patch } as PrintOrderRow;
+          return Promise.resolve(stored);
+        });
+        prints.setPayment.mockImplementation((_id, payment, paymentId = null) => {
+          if (!stored || stored.payment === 'paid') return Promise.resolve(undefined);
+          stored = { ...stored, payment, paymentId };
+          return Promise.resolve(stored);
+        });
+        prints.getPreparingOrderIds.mockResolvedValue([]);
+        prints.getOpenOrderIds.mockResolvedValue([]);
+        prints.purgeUnpaidOrders.mockResolvedValue(undefined);
+        prints.purgeTrashedProjects.mockResolvedValue([]);
+        vi.spyOn(sut as unknown as { renderPhotoFile: () => Promise<string> }, 'renderPhotoFile').mockResolvedValue(
+          '/tmp/pickup-1.jpg',
+        );
+      });
+
+      const stopAfterSavingCloudPickupOrder = async () => {
+        const pickupQuote = await sut.quote(auth, {
+          items: [line],
+          country: 'US',
+          providerId: 'walgreens',
+          fulfillmentMode: 'pickup',
+        });
+        // Simulate server stopping right after saving Cloud's pickup order and before markPaid runs.
+        prints.setPayment.mockRejectedValueOnce(new Error('server stopped'));
+        await expect(sut.createOrder(auth, pickupDto(pickupQuote.totals.total))).rejects.toThrow('server stopped');
+        expect(stored).toMatchObject({ payment: 'pending', cloudOrderId, fulfilment: 'preparing' });
+        expect(mocks.job.queue).not.toHaveBeenCalled();
+        return pickupQuote;
+      };
+
+      it('settles a stopped pickup order on retry, lists it, and sends its files', async () => {
+        const pickupQuote = await stopAfterSavingCloudPickupOrder();
+
+        const retried = await sut.createOrder(auth, pickupDto(pickupQuote.totals.total));
+        expect(retried.payment).toBe('paid');
+        expect(retried.pickupCode).toBe('WG-7742');
+        expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PrintOrderRender, data: { id: ORDER } });
+
+        const list = await sut.getOrders(auth);
+        expect(list.orders.map((order) => order.id)).toEqual([ORDER]);
+
+        await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Success);
+        expect(printCloud.uploadFile).toHaveBeenCalledWith(slot, '/tmp/pickup-1.jpg');
+        expect(printCloud.submitFiles).toHaveBeenCalledWith(ME, cloudOrderId, ['pickup-file-1']);
+        expect(stored).toMatchObject({ payment: 'paid', fulfilment: 'submitted' });
+      });
+
+      it('settles a stopped pickup order via settlePendingOrders (getOrders / restart), lists it, and sends its files', async () => {
+        await stopAfterSavingCloudPickupOrder();
+
+        const list = await sut.getOrders(auth);
+        expect(list.orders).toHaveLength(1);
+        expect(list.orders[0]).toMatchObject({ id: ORDER, payment: 'paid', pickupCode: 'WG-7742' });
+        expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PrintOrderRender, data: { id: ORDER } });
+
+        await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Success);
+        expect(printCloud.uploadFile).toHaveBeenCalledWith(slot, '/tmp/pickup-1.jpg');
+        expect(printCloud.submitFiles).toHaveBeenCalledWith(ME, cloudOrderId, ['pickup-file-1']);
+        expect(stored).toMatchObject({ payment: 'paid', fulfilment: 'submitted' });
+      });
+
+      it('settles a stopped pickup order via applyCloudOrder when synced directly', async () => {
+        await stopAfterSavingCloudPickupOrder();
+
+        const synced = await sut.syncOrder(stored!);
+        expect(synced).toMatchObject({ id: ORDER, payment: 'paid' });
+        expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PrintOrderRender, data: { id: ORDER } });
+      });
+
+      it('settles a stopped pickup order via pullCloudEvents even if cloudOrderId was not saved yet', async () => {
+        stored = orderRow({ payment: 'pending', paymentId: null, cloudOrderId: null, createdAt: new Date() });
+        printCloud.pullEvents.mockResolvedValue([
+          {
+            ...pickupCloudStatus(),
+            id: 'evt-pickup-1',
+            type: 'order.created',
+            createdAt: at,
+          },
+        ]);
+
+        await sut.handleOrderSync();
+        expect(stored).toMatchObject({ payment: 'paid', cloudOrderId });
+        expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PrintOrderRender, data: { id: ORDER } });
+        expect(printCloud.ackEvents).toHaveBeenCalledWith(['evt-pickup-1']);
+      });
+
+      it('marks a cancelled pay_in_store pickup order as failed instead of queueing its files', async () => {
+        await stopAfterSavingCloudPickupOrder();
+        printCloud.getOrder.mockResolvedValue(pickupCloudStatus({ status: 'cancelled' }));
+
+        await sut.settlePendingOrders(ME);
+        expect(stored).toMatchObject({ payment: 'failed' });
+        expect(mocks.job.queue).not.toHaveBeenCalled();
       });
     });
   });

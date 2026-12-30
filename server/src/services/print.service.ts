@@ -218,6 +218,9 @@ const exists = (file: string) =>
     .catch(() => false);
 /** Whether `cloudOrderId` points to a real Frameleaf Cloud order rather than a local sandbox stub. */
 const isCloudOrderId = (id: string | null | undefined): id is string => Boolean(id && !id.startsWith('sandbox-'));
+/** Whether Cloud considers the order settled so this server should list it and send its print files. */
+const isCloudSettled = (cloud: { paymentStatus: string; status: string }) =>
+  cloud.paymentStatus === 'paid' || (cloud.paymentStatus === 'pay_in_store' && cloud.status !== 'cancelled');
 
 const mapCloudStatus = (status: string): string => {
   switch (status) {
@@ -1254,7 +1257,7 @@ export class PrintService extends BaseService {
       } catch {
         throw this.unconfirmed();
       }
-      if (cloud.paymentStatus === 'paid') {
+      if (isCloudSettled(cloud)) {
         return this.markPaid(order.id, order.cloudOrderId);
       }
       if (cloud.paymentStatus === 'failed' || cloud.status === 'cancelled') {
@@ -1364,7 +1367,7 @@ export class PrintService extends BaseService {
       if (isCloudOrderId(order.cloudOrderId) && this.printCloud) {
         try {
           const cloud = await this.printCloud.getOrder(order.ownerId, order.cloudOrderId);
-          if (cloud.paymentStatus === 'paid') {
+          if (isCloudSettled(cloud)) {
             await this.markPaid(order.id, order.cloudOrderId);
           } else if (cloud.paymentStatus === 'failed' || cloud.status === 'cancelled') {
             await this.printRepository.setPayment(order.id, 'failed');
@@ -1641,7 +1644,7 @@ export class PrintService extends BaseService {
     order: PrintOrderRow,
     cloud: CloudPrintOrderStatus,
   ): Promise<PrintOrderRow | undefined> {
-    if (order.payment !== 'paid' && cloud.paymentStatus === 'paid') {
+    if (order.payment !== 'paid' && isCloudSettled(cloud)) {
       return this.markPaid(order.id, order.cloudOrderId!);
     }
     if (order.payment === 'pending') {
@@ -2103,7 +2106,7 @@ export class PrintService extends BaseService {
     const affected = new Map<string, { order: PrintOrderRow; eventIds: string[] }>();
     for (const event of events) {
       let order = await this.printRepository.getOrder(event.serverOrderId);
-      if (order && order.payment !== 'paid' && event.paymentStatus === 'paid') {
+      if (order && order.payment !== 'paid' && isCloudSettled(event)) {
         // no answer came when the order was made there, so its Cloud id was never saved; its files are sent to it
         if (!order.cloudOrderId) {
           await this.printRepository.updateOrder(order.id, { cloudOrderId: event.cloudOrderId });
@@ -2253,7 +2256,7 @@ export class PrintService extends BaseService {
     const added = this.projectFacts({ kind: project.kind, productId, pages: document }).photoIds.filter(
       (photoId) => !before.has(photoId),
     );
-    if (added.length > 0) await this.requireAccess({ auth, permission: Permission.AssetView, ids: added });
+    if (added.length > 0) await this.printableFacts(auth, added);
     const updated = await this.printRepository.updateProject(id, dto.revision, {
       title: dto.title,
       productId,
