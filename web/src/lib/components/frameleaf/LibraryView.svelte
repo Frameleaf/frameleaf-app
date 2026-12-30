@@ -2626,7 +2626,7 @@
     />
   {:else if title && bare}
     <h1 class="fl2-page-title">{title}</h1>
-  {:else if !title && !(ownHead && !everyday)}
+  {:else if !title && (!ownHead || everyday)}
     {@render look2Notes(head)}
   {/if}
 {/snippet}

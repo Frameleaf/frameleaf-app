@@ -103,7 +103,6 @@
   import {
     AssetMediaSize,
     AssetTypeEnum,
-    AssetVisibility,
     MemoryExportStatus,
     cancelMemoryExport,
     createMemoryExport,
