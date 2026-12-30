@@ -558,7 +558,7 @@
    * so passkey registration or authenticator setup can run against the authenticated endpoints.
    * Keeps the password only in memory until the second step completes or the step advances.
    */
-  const ensureAdminAccount = async (): Promise<boolean> => {
+  const ensureAdminAccount = async (saveNow = true): Promise<boolean> => {
     if (choices.accountCreated) {
       return true;
     }
@@ -592,12 +592,14 @@
     accountSessionPending = true;
     setup = withAccount;
     saveLocalSetup(withAccount);
-    try {
-      await updateFrameleafSetup({
-        frameleafSetupUpdateDto: { flow: FrameleafSetupFlow.New, progress: toProgress(withAccount) },
-      });
-    } catch {
-      // the server also reads one account with nothing uploaded as a new server
+    if (saveNow) {
+      try {
+        await updateFrameleafSetup({
+          frameleafSetupUpdateDto: { flow: FrameleafSetupFlow.New, progress: toProgress(withAccount) },
+        });
+      } catch {
+        // the server also reads one account with nothing uploaded as a new server
+      }
     }
     return true;
   };
@@ -800,7 +802,7 @@
           await startAdminAuthenticator();
           return false;
         }
-        if (!(await ensureAdminAccount())) {
+        if (!(await ensureAdminAccount(false))) {
           return false;
         }
         await finalizeAccountStep();
