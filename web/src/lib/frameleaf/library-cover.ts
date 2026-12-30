@@ -1,4 +1,4 @@
-import { AssetVisibility } from '@frameleaf/sdk';
+import { mayLeave } from '$lib/frameleaf/may-leave';
 import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
 
 export type LibraryCover = {
@@ -19,10 +19,11 @@ const byCount = (names: string[]) => {
 
 /**
  * The 2.0 Library's cover (FL-2482) from the photos of one day: the best rated wide photo, or else any photo,
- * and who and where that day was. Locked photos are never a cover, nor counted in its words.
+ * and who and where that day was. Photos that are Locked, or hidden by a Locked rule, are never a
+ * cover, nor counted in its words, not even with the PIN entered.
  */
 export const libraryCover = (day: readonly TimelineAsset[]): LibraryCover | null => {
-  const photos = day.filter((asset) => asset.visibility !== AssetVisibility.Locked && !asset.isTrashed);
+  const photos = day.filter((asset) => mayLeave(asset) && !asset.isTrashed);
   const best = (assets: TimelineAsset[]) => [...assets].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)).at(0);
   const still = photos.filter((asset) => !asset.isVideo);
   const asset = best(still.filter((item) => item.ratio >= 1.2)) ?? best(still) ?? photos.at(0);

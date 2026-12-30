@@ -28,8 +28,11 @@ describe('libraryCover (FL-2482)', () => {
     expect(cover?.place).toBe('Banff');
   });
 
-  it('never shows, names or places a Locked photo', () => {
-    const locked = photo({ rating: 5, people: ['Secret'], city: 'Hidden', visibility: AssetVisibility.Locked });
+  it.each([
+    ['a Locked photo', { visibility: AssetVisibility.Locked }],
+    ['a photo hidden by a Locked rule', { hiddenByRules: true }],
+  ])('never shows, names or places %s', (_, hidden) => {
+    const locked = photo({ rating: 5, people: ['Secret'], city: 'Hidden', ...hidden });
     expect(libraryCover([locked])).toBeNull();
     expect(libraryCover([locked, photo({ id: 'open' })])).toMatchObject({
       asset: { id: 'open' },
