@@ -35,9 +35,35 @@ type SignalConvention =
   | 'video-level';
 
 export type LogCurveId =
-  'apple-log' | 's-log3' | 'v-log' | 'canon-log' | 'canon-log2' | 'canon-log3' | 'f-log' | 'f-log2' | 'n-log' | 'd-log';
+  | 'apple-log'
+  | 's-log3'
+  | 'v-log'
+  | 'canon-log'
+  | 'canon-log2'
+  | 'canon-log3'
+  | 'f-log'
+  | 'f-log2'
+  | 'n-log'
+  | 'd-log'
+  | 'arri-logc3'
+  | 'arri-logc4'
+  | 'red-log3g10'
+  | 'bmd-film-gen5'
+  | 'davinci-intermediate';
 
-export type LogGamutId = 'rec709' | 'rec2020' | 's-gamut3' | 's-gamut3-cine' | 'v-gamut' | 'cinema-gamut' | 'd-gamut';
+export type LogGamutId =
+  | 'rec709'
+  | 'rec2020'
+  | 's-gamut3'
+  | 's-gamut3-cine'
+  | 'v-gamut'
+  | 'cinema-gamut'
+  | 'd-gamut'
+  | 'awg3'
+  | 'awg4'
+  | 'red-wide-gamut'
+  | 'bmd-wide-gamut'
+  | 'davinci-wide-gamut';
 
 export interface LogProfile {
   curve: LogCurveId;
@@ -85,6 +111,34 @@ const NLOG_CUT_CODE = 452;
 // 0.0929 = 95/1023, the same code value as S-Log3 and F-Log, so the formula is read in code values.
 const DLOG = { cut1: 0.0078, slope: 6.025, offset: 0.0929, a: 0.9892, b: 0.0108, c: 0.256663, d: 0.584555 };
 const DLOG_CUT2 = DLOG.slope * DLOG.cut1 + DLOG.offset;
+
+// ARRI LogC3 EI 800 (ARRI, "ALEXA Log C Curve — Usage in VFX", 2017).
+const LOGC3 = { cut: 0.010591, a: 5.555556, b: 0.052272, c: 0.24719, d: 0.385537, e: 5.367655, f: 0.092809 };
+const LOGC3_CUT_ENC = LOGC3.e * LOGC3.cut + LOGC3.f;
+
+// ARRI LogC4 (ARRI, "LogC4 Specification", 2022).
+const LOGC4_A = (2 ** 18 - 16) / 117.45;
+const LOGC4_B = (1023 - 95) / 1023;
+const LOGC4_C = 95 / 1023;
+const LOGC4_S = (7 * Math.LN2 * 2 ** (7 - (14 * LOGC4_C) / LOGC4_B)) / (LOGC4_A * LOGC4_B);
+const LOGC4_T = (2 ** (14 * (-LOGC4_C / LOGC4_B) + 6) - 64) / LOGC4_A;
+
+// RED Log3G10 (RED, "White Paper on REDWideGamutRGB and Log3G10", v2).
+const LOG3G10 = { a: 0.224282, b: 155.975327, c: 0.01, g: 15.1927 };
+
+// Blackmagic Film Gen 5 (Blackmagic Design, "Blackmagic Generation 5 Color Science").
+const BMD_GEN5 = {
+  a: 0.08692876065491224,
+  b: 0.005494072432257808,
+  c: 0.5300133392291939,
+  d: 8.283605932402494,
+  e: 0.09246575342465753,
+  linCut: 0.005,
+};
+const BMD_GEN5_LOG_CUT = BMD_GEN5.d * BMD_GEN5.linCut + BMD_GEN5.e;
+
+// DaVinci Intermediate (Blackmagic Design, "DaVinci Wide Gamut Intermediate", 2020).
+const DI = { a: 0.0075, b: 7, c: 0.07329248, m: 10.44426855, linCut: 0.00262409, logCut: 0.02740668 };
 
 /** Canon's formulas take linear divided by 0.9 (the "reflection" input of the Canon Log white papers). */
 const CANON_REFLECTION = 0.9;
@@ -195,6 +249,43 @@ export const LOG_CURVES: Record<LogCurveId, LogCurve> = {
       return code < NLOG_CUT_CODE ? (code / 650) ** 3 - 0.0075 : Math.exp((code - 619) / 150);
     },
   },
+  'arri-logc3': {
+    label: 'ARRI LogC3',
+    convention: 'video-level',
+    encode: (x) => (x > LOGC3.cut ? LOGC3.c * Math.log10(LOGC3.a * x + LOGC3.b) + LOGC3.d : LOGC3.e * x + LOGC3.f),
+    decode: (y) =>
+      y > LOGC3_CUT_ENC ? (10 ** ((y - LOGC3.d) / LOGC3.c) - LOGC3.b) / LOGC3.a : (y - LOGC3.f) / LOGC3.e,
+  },
+  'arri-logc4': {
+    label: 'ARRI LogC4',
+    convention: 'video-level',
+    encode: (x) =>
+      x >= LOGC4_T ? ((Math.log2(LOGC4_A * x + 64) - 6) / 14) * LOGC4_B + LOGC4_C : (x - LOGC4_T) / LOGC4_S,
+    decode: (y) => (y >= 0 ? (2 ** (14 * ((y - LOGC4_C) / LOGC4_B) + 6) - 64) / LOGC4_A : y * LOGC4_S + LOGC4_T),
+  },
+  'red-log3g10': {
+    label: 'RED Log3G10',
+    convention: 'video-level',
+    encode: (x) => {
+      const shifted = x + LOG3G10.c;
+      return shifted < 0 ? shifted * LOG3G10.g : LOG3G10.a * Math.log10(shifted * LOG3G10.b + 1);
+    },
+    decode: (y) => (y < 0 ? y / LOG3G10.g : (10 ** (y / LOG3G10.a) - 1) / LOG3G10.b) - LOG3G10.c,
+  },
+  'bmd-film-gen5': {
+    label: 'Blackmagic Film Gen 5',
+    convention: 'video-level',
+    encode: (x) =>
+      x < BMD_GEN5.linCut ? BMD_GEN5.d * x + BMD_GEN5.e : BMD_GEN5.a * Math.log(x + BMD_GEN5.b) + BMD_GEN5.c,
+    decode: (y) =>
+      y < BMD_GEN5_LOG_CUT ? (y - BMD_GEN5.e) / BMD_GEN5.d : Math.exp((y - BMD_GEN5.c) / BMD_GEN5.a) - BMD_GEN5.b,
+  },
+  'davinci-intermediate': {
+    label: 'DaVinci Intermediate',
+    convention: 'video-level',
+    encode: (x) => (x <= DI.linCut ? x * DI.m : (Math.log2(x + DI.a) + DI.b) * DI.c),
+    decode: (y) => (y <= DI.logCut ? y / DI.m : 2 ** (y / DI.c - DI.b) - DI.a),
+  },
 };
 
 type Chromaticity = [number, number];
@@ -217,6 +308,26 @@ export const LOG_GAMUTS: Record<LogGamutId, Gamut> = {
   'v-gamut': { label: 'V-Gamut', red: [0.73, 0.28], green: [0.165, 0.84], blue: [0.1, -0.03] },
   'cinema-gamut': { label: 'Cinema Gamut', red: [0.74, 0.27], green: [0.17, 1.14], blue: [0.08, -0.1] },
   'd-gamut': { label: 'D-Gamut', red: [0.71, 0.31], green: [0.21, 0.88], blue: [0.09, -0.08] },
+  awg3: { label: 'ARRI Wide Gamut 3', red: [0.684, 0.313], green: [0.221, 0.848], blue: [0.0861, -0.102] },
+  awg4: { label: 'ARRI Wide Gamut 4', red: [0.7347, 0.2653], green: [0.1424, 0.8576], blue: [0.0991, -0.0308] },
+  'red-wide-gamut': {
+    label: 'REDWideGamutRGB',
+    red: [0.780308, 0.304253],
+    green: [0.121595, 1.493994],
+    blue: [0.095612, -0.084589],
+  },
+  'bmd-wide-gamut': {
+    label: 'Blackmagic Wide Gamut',
+    red: [0.7177215, 0.3171181],
+    green: [0.228041, 0.861569],
+    blue: [0.1005841, -0.0820452],
+  },
+  'davinci-wide-gamut': {
+    label: 'DaVinci Wide Gamut',
+    red: [0.8, 0.313],
+    green: [0.1682, 0.9877],
+    blue: [0.079, -0.1155],
+  },
 };
 
 type Matrix3 = [[number, number, number], [number, number, number], [number, number, number]];

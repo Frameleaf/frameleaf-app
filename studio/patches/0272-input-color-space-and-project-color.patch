@@ -1,0 +1,1871 @@
+diff --git a/src/features/export/utils/canvas-effects.test.ts b/src/features/export/utils/canvas-effects.test.ts
+index e487e61bd1..e7c396fb24 100644
+--- a/src/features/export/utils/canvas-effects.test.ts
++++ b/src/features/export/utils/canvas-effects.test.ts
+@@ -1,5 +1,5 @@
+ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+-import type { AdjustmentItem } from '@/types/timeline'
++import type { AdjustmentItem, VideoItem } from '@/types/timeline'
+ import type { ItemEffect } from '@/types/effects'
+ import type { EffectsPipeline } from '@/infrastructure/gpu-effects'
+ import { HdrRenderUnavailableError } from './hdr-video-sources'
+@@ -14,6 +14,8 @@ vi.mock('./canvas-masks', () => ({
+ 
+ import {
+   getAdjustmentLayerEffects,
++  getGpuEffectInstances,
++  prependInputColorSpaceEffect,
+   renderEffectsFromMaskedSource,
+   type AdjustmentLayerWithTrackOrder,
+ } from './canvas-effects'
+@@ -189,3 +191,53 @@ describe('renderEffectsFromMaskedSource', () => {
+     })
+   })
+ })
++
++describe('prependInputColorSpaceEffect (FL-1618)', () => {
++  const baseVideo: VideoItem = {
++    id: 'vid-1',
++    type: 'video',
++    trackId: 'track-1',
++    from: 0,
++    durationInFrames: 60,
++    label: 'Clip',
++    src: 'clip.mp4',
++  }
++
++  it('leaves effects untouched for auto or identity BT.709/sRGB clips', () => {
++    const userEffect = createGpuEffect('user-1', 0.5)
++    expect(prependInputColorSpaceEffect(baseVideo, [userEffect])).toEqual([userEffect])
++    expect(
++      prependInputColorSpaceEffect({ ...baseVideo, inputColorSpace: { transfer: 'auto' } }, [
++        userEffect,
++      ]),
++    ).toEqual([userEffect])
++    expect(
++      prependInputColorSpaceEffect(
++        { ...baseVideo, inputColorSpace: { transfer: 'rec709', gamut: 'rec709' } },
++        [userEffect],
++      ),
++    ).toEqual([userEffect])
++  })
++
++  it('prepends gpu-input-color-space-v1 before user effects for log or wide-gamut clips', () => {
++    const userEffect = createGpuEffect('user-1', 0.5)
++    const result = prependInputColorSpaceEffect(
++      { ...baseVideo, inputColorSpace: { transfer: 's-log3', range: 'tv' } },
++      [userEffect],
++    )
++    expect(result).toHaveLength(2)
++    expect(result[0]!.effect).toEqual({
++      type: 'gpu-effect',
++      gpuEffectType: 'gpu-input-color-space-v1',
++      params: {
++        transfer: 's-log3',
++        gamut: 's-gamut3-cine',
++        range: 'tv',
++      },
++    })
++    expect(result[1]).toBe(userEffect)
++
++    const gpuInstances = getGpuEffectInstances(result)
++    expect(gpuInstances[0]!.type).toBe('gpu-input-color-space-v1')
++  })
++})
+diff --git a/src/features/export/utils/canvas-effects.ts b/src/features/export/utils/canvas-effects.ts
+index 13fb221556..822298903e 100644
+--- a/src/features/export/utils/canvas-effects.ts
++++ b/src/features/export/utils/canvas-effects.ts
+@@ -10,6 +10,11 @@ import type { AdjustmentItem, TimelineItem } from '@/types/timeline'
+ import { createLogger } from '@/shared/logging/logger'
+ import type { EffectsPipeline, GpuEffectInstance } from '@/infrastructure/gpu-effects'
+ import { resolveLutReferenceEffect } from '@/infrastructure/gpu-effects/lut/lut-references'
++import { INPUT_COLOR_SPACE_EFFECT_ID } from '@/infrastructure/gpu-effects/effects/input-color-space'
++import {
++  isIdentityInputColorSpace,
++  resolveInputColorSpace,
++} from '@/shared/graphics/color/input-color-space'
+ import { applyMasks, type MaskCanvasSettings } from './canvas-masks'
+ import type { CanvasPool } from './canvas-pool'
+ import { HdrRenderUnavailableError } from './hdr-video-sources'
+@@ -210,6 +215,43 @@ export function getAdjustmentLayerEffects(
+     })
+ }
+ 
++/**
++ * FL-1618: Build the execution-only input colour space decode effect for a video
++ * or image clip when it declares a non-auto/non-identity `inputColorSpace`.
++ */
++export function createInputColorSpaceEffect(item: TimelineItem): ItemEffect | null {
++  if (item.type !== 'video' && item.type !== 'image') return null
++  if (isIdentityInputColorSpace(item.inputColorSpace)) return null
++  const resolved = resolveInputColorSpace(item.inputColorSpace)
++  return {
++    id: `${item.id}::input-color-space`,
++    enabled: true,
++    effect: {
++      type: 'gpu-effect',
++      gpuEffectType: INPUT_COLOR_SPACE_EFFECT_ID,
++      params: {
++        transfer: resolved.transfer,
++        gamut: resolved.gamut,
++        range: resolved.range,
++      },
++    },
++  }
++}
++
++/**
++ * FL-1618: Prepend the clip's input colour space decode pass BEFORE its user
++ * and adjustment-layer effects so camera log / wide-gamut footage is decoded
++ * into the working space prior to grading.
++ */
++export function prependInputColorSpaceEffect(
++  item: TimelineItem,
++  effects: ItemEffect[],
++): ItemEffect[] {
++  const decodeEffect = createInputColorSpaceEffect(item)
++  if (!decodeEffect) return effects
++  return [decodeEffect, ...effects]
++}
++
+ /**
+  * Combine item's own effects with adjustment layer effects.
+  * Adjustment effects are applied first, then item effects.
+diff --git a/src/features/export/utils/canvas-item-renderer/composition.ts b/src/features/export/utils/canvas-item-renderer/composition.ts
+index 0bb38145e8..6eb1b08f65 100644
+--- a/src/features/export/utils/canvas-item-renderer/composition.ts
++++ b/src/features/export/utils/canvas-item-renderer/composition.ts
+@@ -14,6 +14,7 @@ import {
+   renderEffectsFromMaskedSource,
+   getAdjustmentLayerEffects,
+   combineEffects,
++  prependInputColorSpaceEffect,
+   type AdjustmentLayerWithTrackOrder,
+ } from '../canvas-effects'
+ import { applyMasks, buildPreparedMask, type MaskCanvasSettings } from '../canvas-masks'
+@@ -195,7 +196,10 @@ export async function renderCompositionItem(
+           (itemId) => subData.keyframesMap.get(itemId),
+           subCanvasSettings.fps,
+         )
+-        const combinedEffects = combineEffects(itemEffects, adjEffects)
++        const combinedEffects = prependInputColorSpaceEffect(
++          subItem,
++          combineEffects(itemEffects, adjEffects),
++        )
+         const hasEffects = combinedEffects.length > 0
+ 
+         if (!hasEffects && applicableMasks.length === 0) {
+diff --git a/src/features/export/utils/canvas-item-renderer/gpu.ts b/src/features/export/utils/canvas-item-renderer/gpu.ts
+index 5cc92ec467..7b945b3670 100644
+--- a/src/features/export/utils/canvas-item-renderer/gpu.ts
++++ b/src/features/export/utils/canvas-item-renderer/gpu.ts
+@@ -43,7 +43,12 @@ import {
+   scaleShapeItemForCanvas,
+   scaleTextItemForCanvas,
+ } from '../canvas-render-scale'
+-import { combineEffects, getAdjustmentLayerEffects, getGpuEffectInstances } from '../canvas-effects'
++import {
++  combineEffects,
++  getAdjustmentLayerEffects,
++  getGpuEffectInstances,
++  prependInputColorSpaceEffect,
++} from '../canvas-effects'
+ import {
+   getItemRenderTimelineSpan,
+   resolveCompositionSourceFrame,
+@@ -1162,7 +1167,7 @@ async function renderGpuSubCompChildrenToTexture(
+         (itemId) => subData.keyframesMap.get(itemId),
+         subData.fps,
+       )
+-      const effects = combineEffects(itemEffects, adjEffects)
++      const effects = prependInputColorSpaceEffect(item, combineEffects(itemEffects, adjEffects))
+       if (
+         effects.some((effect) => effect.enabled && effect.effect.type !== 'gpu-effect') ||
+         (effects.some((effect) => effect.enabled) && !rctx.gpuPipeline)
+diff --git a/src/features/export/utils/canvas-item-renderer/transition.ts b/src/features/export/utils/canvas-item-renderer/transition.ts
+index 007a5ad7fe..ee8659cb8d 100644
+--- a/src/features/export/utils/canvas-item-renderer/transition.ts
++++ b/src/features/export/utils/canvas-item-renderer/transition.ts
+@@ -16,6 +16,7 @@ import {
+   renderEffectsFromMaskedSource,
+   getGpuEffectInstances,
+   combineEffects,
++  prependInputColorSpaceEffect,
+   getAdjustmentLayerEffects,
+   type EffectSourceMask,
+ } from '../canvas-effects'
+@@ -692,7 +693,10 @@ function resolveParticipantRenderStateForSpan<TItem extends TimelineItem>(
+   return {
+     item: effectiveClip,
+     transform,
+-    effects: combineEffects(itemEffects, adjustmentEffects),
++    effects: prependInputColorSpaceEffect(
++      effectiveClip,
++      combineEffects(itemEffects, adjustmentEffects),
++    ),
+     renderSpan,
+   }
+ }
+diff --git a/src/features/export/utils/frame-render-tasks.ts b/src/features/export/utils/frame-render-tasks.ts
+index 833ca3d7bd..57345b7f38 100644
+--- a/src/features/export/utils/frame-render-tasks.ts
++++ b/src/features/export/utils/frame-render-tasks.ts
+@@ -9,6 +9,7 @@ import { resolveAnimatedColorEffects } from '@/features/export/deps/keyframes'
+ import {
+   combineEffects,
+   getAdjustmentLayerEffects,
++  prependInputColorSpaceEffect,
+   renderEffectsFromMaskedSource,
+   type AdjustmentLayerWithTrackOrder,
+ } from './canvas-effects'
+@@ -152,7 +153,10 @@ export async function renderItemWithEffects(
+     getCurrentKeyframes,
+     canvasSettings.fps,
+   )
+-  const combinedEffects = combineEffects(itemEffects, adjEffects)
++  const combinedEffects = prependInputColorSpaceEffect(
++    effectiveItem,
++    combineEffects(itemEffects, adjEffects),
++  )
+   const applicableMasks = activeMasks.filter((mask) =>
+     doesMaskAffectTrack(mask.trackOrder, trackOrder),
+   )
+diff --git a/src/features/preview/hooks/use-gpu-effects-overlay.ts b/src/features/preview/hooks/use-gpu-effects-overlay.ts
+index 417518cd7b..067d7e1a5b 100644
+--- a/src/features/preview/hooks/use-gpu-effects-overlay.ts
++++ b/src/features/preview/hooks/use-gpu-effects-overlay.ts
+@@ -18,11 +18,17 @@ import { hasCornerPin } from '@/features/preview/deps/composition-runtime'
+ import { hasActiveSubjectCutout } from '@/features/preview/deps/export-contract'
+ import { isTextMotionActive } from '@/shared/typography/text-motion'
+ import { needsCanvasTitlePaint } from '@/shared/typography/text-paint'
++import { isIdentityInputColorSpace } from '@/shared/graphics/color/input-color-space'
+ 
+ function hasEnabledGpuEffect(effects: ItemEffect[] | undefined): boolean {
+   return effects?.some((e) => e.enabled && e.effect.type === 'gpu-effect') ?? false
+ }
+ 
++function hasActiveInputColorSpace(item: TimelineItem): boolean {
++  if (item.type !== 'video' && item.type !== 'image') return false
++  return !isIdentityInputColorSpace(item.inputColorSpace)
++}
++
+ function hasRenderableBlendMode(item: TimelineItem): boolean {
+   if (item.type === 'shape' && item.isMask) return false
+   return item.blendMode !== undefined && item.blendMode !== 'normal'
+@@ -54,6 +60,7 @@ function hasCanvasTitlePaint(item: TimelineItem): boolean {
+ function needsRenderedOverlayPath(item: TimelineItem): boolean {
+   return (
+     hasEnabledGpuEffect(item.effects) ||
++    hasActiveInputColorSpace(item) ||
+     hasRenderableBlendMode(item) ||
+     hasCornerPin(item.cornerPin) ||
+     hasTextMotionSpec(item) ||
+@@ -173,6 +180,7 @@ export function buildContinuousPreviewOverlayIndex(
+   const candidateItems = items.filter((item) => {
+     const effectiveEffects = previewEffectsByItemId?.get(item.id) ?? item.effects
+     if (hasEnabledGpuEffect(effectiveEffects)) return true
++    if (hasActiveInputColorSpace(item)) return true
+     if (hasRenderableBlendMode(item)) return true
+     if (hasCornerPin(item.cornerPin)) return true
+     if (hasTextMotionSpec(item)) return true
+@@ -242,6 +250,7 @@ export function shouldForceContinuousPreviewOverlayFromIndex(
+     }
+     const effectiveEffects = previewEffectsByItemId?.get(item.id) ?? item.effects
+     if (hasEnabledGpuEffect(effectiveEffects)) return true
++    if (hasActiveInputColorSpace(item)) return true
+     if (hasRenderableBlendMode(item)) return true
+     if (hasCornerPin(item.cornerPin)) return true
+     if (hasCanvasTitlePaint(item)) return true
+@@ -374,6 +383,7 @@ export function shouldForceContinuousPreviewOverlayInWindow(
+     }
+     const effectiveEffects = previewEffectsByItemId?.get(item.id) ?? item.effects
+     if (hasEnabledGpuEffect(effectiveEffects)) return true
++    if (hasActiveInputColorSpace(item)) return true
+     if (hasRenderableBlendMode(item)) return true
+     if (hasCornerPin(item.cornerPin)) return true
+     if (hasCanvasTitlePaint(item)) return true
+diff --git a/src/features/project-bundle/schemas/project-schema.ts b/src/features/project-bundle/schemas/project-schema.ts
+index 4786c67c71..c727ef65f0 100644
+--- a/src/features/project-bundle/schemas/project-schema.ts
++++ b/src/features/project-bundle/schemas/project-schema.ts
+@@ -7,6 +7,10 @@
+ 
+ import { z } from 'zod'
+ import { TEXT_STYLE_PRESET_IDS } from '@/shared/typography/text-style-preset-ids'
++import {
++  INPUT_COLOR_GAMUTS,
++  INPUT_COLOR_TRANSFERS,
++} from '@/shared/graphics/color/input-color-space'
+ import { SNAPSHOT_VERSION } from '../types/snapshot'
+ 
+ // ============================================================================
+@@ -448,6 +452,12 @@ const compositionControlSchema = z.object({
+   ),
+ })
+ 
++const inputColorSpaceSchema = z.object({
++  transfer: z.enum(INPUT_COLOR_TRANSFERS),
++  gamut: z.enum(INPUT_COLOR_GAMUTS).optional(),
++  range: z.enum(['tv', 'pc']).optional(),
++})
++
+ const timelineItemSchema = z
+   .object({
+     id: z.string().min(1),
+@@ -635,6 +645,8 @@ const timelineItemSchema = z
+     // Layer compositing
+     blendMode: z.string().optional(),
+     cornerPin: cornerPinSchema.optional(),
++    // FL-1618: per-clip input colour space & log decode
++    inputColorSpace: inputColorSpaceSchema.optional(),
+   })
+   .passthrough()
+ 
+@@ -744,6 +756,15 @@ const timelineSchema = z
+ // Project Resolution Schema
+ // ============================================================================
+ 
++const projectColorManagementSchema = z.object({
++  workingRange: z.enum(['sdr', 'hdr']).optional(),
++  workingSpace: z.enum(['srgb-bt709', 'linear-bt709', 'davinci-wide-gamut']).optional(),
++  outputColorSpace: z.enum(['rec709', 'display-p3', 'rec2020-pq', 'rec2020-hlg']).optional(),
++  referenceWhiteNits: z.number().positive().optional(),
++  masteringPeakNits: z.number().positive().optional(),
++  sdrMonitoring: z.enum(['none', 'bt2390']).optional(),
++})
++
+ const projectResolutionSchema = z.object({
+   width: z.number().int().min(320).max(7680),
+   height: z.number().int().min(240).max(4320),
+@@ -752,6 +773,7 @@ const projectResolutionSchema = z.object({
+     .string()
+     .regex(/^#[0-9A-Fa-f]{6}$/)
+     .optional(),
++  colorManagement: projectColorManagementSchema.optional(),
+ })
+ 
+ // ============================================================================
+diff --git a/Users/adamtaylor/Github/immich-worktrees/fl-1618-colour-space-log-decode/studio/engine/src/infrastructure/gpu-effects/effects/input-color-space.test.ts b/src/infrastructure/gpu-effects/effects/input-color-space.test.ts
+new file mode 100644
+index 0000000000..a00d7c1112
+--- /dev/null
++++ b/src/infrastructure/gpu-effects/effects/input-color-space.test.ts
+@@ -0,0 +1,54 @@
++// @vitest-environment node
++import { describe, expect, it } from 'vite-plus/test'
++import { GPU_EFFECT_REGISTRY, getGpuEffect, isLinearHdrEffectType } from '../registry'
++import { INPUT_COLOR_SPACE_EFFECT_ID } from './input-color-space'
++import {
++  INPUT_COLOR_GAMUTS,
++  INPUT_COLOR_TRANSFERS,
++  getInputColorSpaceMatrix,
++} from '@/shared/graphics/color/input-color-space'
++
++describe('gpu-input-color-space-v1 execution-only effect (FL-1618)', () => {
++  it('is registered as execution-only and linear-HDR capable', () => {
++    expect(GPU_EFFECT_REGISTRY.has(INPUT_COLOR_SPACE_EFFECT_ID)).toBe(false)
++    const effect = getGpuEffect(INPUT_COLOR_SPACE_EFFECT_ID)
++    expect(effect).toBeDefined()
++    expect(effect!.id).toBe(INPUT_COLOR_SPACE_EFFECT_ID)
++    expect(effect!.uniformSize).toBe(64)
++    expect(isLinearHdrEffectType(INPUT_COLOR_SPACE_EFFECT_ID)).toBe(true)
++  })
++
++  it('packs valid 64-byte uniforms with gamut matrix for every transfer and gamut', () => {
++    const effect = getGpuEffect(INPUT_COLOR_SPACE_EFFECT_ID)!
++    for (const transfer of INPUT_COLOR_TRANSFERS) {
++      const uniforms = effect.packUniforms({ transfer }, 1920, 1080)
++      expect(uniforms).toBeInstanceOf(Float32Array)
++      expect(uniforms!.byteLength).toBe(64)
++      expect(Array.from(uniforms!).every(Number.isFinite)).toBe(true)
++    }
++
++    for (const gamut of INPUT_COLOR_GAMUTS) {
++      const uniforms = effect.packUniforms(
++        { transfer: 'arri-logc4', gamut, range: 'tv' },
++        1920,
++        1080,
++      )!
++      const m = getInputColorSpaceMatrix(gamut)
++      // config: transferId=16, isTv=1, usesShoulder=1, refWhite=203
++      expect(uniforms[0]).toBe(16)
++      expect(uniforms[1]).toBe(1)
++      expect(uniforms[2]).toBe(1)
++      expect(uniforms[3]).toBe(203)
++      // 3x3 matrix rows at offsets 4, 8, 12
++      expect(uniforms[4]).toBeCloseTo(m[0][0], 5)
++      expect(uniforms[5]).toBeCloseTo(m[0][1], 5)
++      expect(uniforms[6]).toBeCloseTo(m[0][2], 5)
++      expect(uniforms[8]).toBeCloseTo(m[1][0], 5)
++      expect(uniforms[9]).toBeCloseTo(m[1][1], 5)
++      expect(uniforms[10]).toBeCloseTo(m[1][2], 5)
++      expect(uniforms[12]).toBeCloseTo(m[2][0], 5)
++      expect(uniforms[13]).toBeCloseTo(m[2][1], 5)
++      expect(uniforms[14]).toBeCloseTo(m[2][2], 5)
++    }
++  })
++})
+diff --git a/Users/adamtaylor/Github/immich-worktrees/fl-1618-colour-space-log-decode/studio/engine/src/infrastructure/gpu-effects/effects/input-color-space.ts b/src/infrastructure/gpu-effects/effects/input-color-space.ts
+new file mode 100644
+index 0000000000..38b7704dd0
+--- /dev/null
++++ b/src/infrastructure/gpu-effects/effects/input-color-space.ts
+@@ -0,0 +1,394 @@
++import type { GpuEffectDefinition } from '../types'
++import {
++  DEFAULT_GAMUT_FOR_TRANSFER,
++  INPUT_COLOR_GAMUTS,
++  INPUT_COLOR_TRANSFERS,
++  getInputColorSpaceMatrix,
++  isLogTransfer,
++  type InputColorGamut,
++  type InputColorTransfer,
++} from '@/shared/graphics/color/input-color-space'
++import { DEFAULT_REFERENCE_WHITE_NITS } from '@/shared/graphics/color/managed-color'
++import { LINEAR_GRADE_WGSL } from './linear-grade'
++
++export const INPUT_COLOR_SPACE_EFFECT_ID = 'gpu-input-color-space-v1'
++
++const TRANSFER_SHADER_IDS: Record<InputColorTransfer, number> = {
++  auto: 0,
++  srgb: 0,
++  'display-p3': 0,
++  rec709: 1,
++  'rec2020-sdr': 1,
++  'rec2020-pq': 3,
++  'rec2020-hlg': 4,
++  'apple-log': 5,
++  's-log3': 6,
++  'v-log': 7,
++  'canon-log': 8,
++  'canon-log2': 9,
++  'canon-log3': 10,
++  'f-log': 11,
++  'f-log2': 12,
++  'n-log': 13,
++  'd-log': 14,
++  'arri-logc3': 15,
++  'arri-logc4': 16,
++  'red-log3g10': 17,
++  'bmd-film-gen5': 18,
++  'davinci-intermediate': 19,
++}
++
++const VALID_TRANSFERS: ReadonlySet<string> = new Set(INPUT_COLOR_TRANSFERS)
++const VALID_GAMUTS: ReadonlySet<string> = new Set(INPUT_COLOR_GAMUTS)
++
++function parseTransfer(raw: unknown): InputColorTransfer {
++  return typeof raw === 'string' && VALID_TRANSFERS.has(raw) ? (raw as InputColorTransfer) : 'auto'
++}
++
++function parseGamut(raw: unknown, transfer: InputColorTransfer): InputColorGamut {
++  if (typeof raw === 'string' && VALID_GAMUTS.has(raw)) {
++    return raw as InputColorGamut
++  }
++  return DEFAULT_GAMUT_FOR_TRANSFER[transfer]
++}
++
++/**
++ * Execution-only GPU pass (FL-1618) that decodes a clip's declared input colour space
++ * (all 15 camera log curves + sRGB / Rec.709 / Display P3 / Rec.2020 SDR / PQ / HLG)
++ * and converts its gamut to BT.709 before any user or adjustment-layer effects run.
++ *
++ * - In SDR (`!FL_EXTENDED_RANGE`): outputs sRGB BT.709 in [0, 1], with a filmic
++ *   highlight shoulder (`softClip`) for log and HDR transfers.
++ * - In HDR (`FL_EXTENDED_RANGE`): outputs linear BT.709 (1.0 = reference white)
++ *   without [0, 1] clamping, bounded only by `fl_range3` (rgba16float finite range).
++ */
++export const inputColorSpace: GpuEffectDefinition = {
++  id: INPUT_COLOR_SPACE_EFFECT_ID,
++  name: 'Input Colour Space',
++  category: 'color',
++  entryPoint: 'inputColorSpaceFragment',
++  uniformSize: 64,
++  shader: /* wgsl */ `
++struct InputColorSpaceParams {
++  // x: transferId, y: isTvRange (0 or 1), z: usesFilmicShoulder (0 or 1), w: refWhiteNits
++  config: vec4f,
++  matRow0: vec4f,
++  matRow1: vec4f,
++  matRow2: vec4f,
++};
++
++@group(0) @binding(0) var texSampler: sampler;
++@group(0) @binding(1) var inputTex: texture_2d<f32>;
++@group(0) @binding(2) var<uniform> params: InputColorSpaceParams;
++
++${LINEAR_GRADE_WGSL}
++
++fn fl_ics_srgb_decode_ch(v: f32) -> f32 {
++  let a = abs(v);
++  let curve = pow((a + 0.055) / 1.055, 2.4);
++  return sign(v) * select(curve, a / 12.92, a <= 0.04045);
++}
++
++fn fl_ics_srgb_encode_ch(v: f32) -> f32 {
++  let a = abs(v);
++  let curve = 1.055 * pow(a, 1.0 / 2.4) - 0.055;
++  return sign(v) * select(curve, a * 12.92, a <= 0.0031308);
++}
++
++fn fl_ics_bt709_decode_ch(v: f32) -> f32 {
++  let a = abs(v);
++  let curve = pow((a + 0.099) / 1.099, 1.0 / 0.45);
++  return sign(v) * select(curve, a / 4.5, a < 0.081);
++}
++
++fn fl_ics_pq_decode_ch(v: f32, refWhite: f32) -> f32 {
++  let m1 = 2610.0 / 16384.0;
++  let m2 = (2523.0 / 4096.0) * 128.0;
++  let c1 = 3424.0 / 4096.0;
++  let c2 = (2413.0 / 4096.0) * 32.0;
++  let c3 = (2392.0 / 4096.0) * 32.0;
++  let e = pow(clamp(v, 0.0, 1.0), 1.0 / m2);
++  let num = max(e - c1, 0.0);
++  let den = max(c2 - c3 * e, 1e-6);
++  return (10000.0 * pow(num / den, 1.0 / m1)) / refWhite;
++}
++
++fn fl_ics_hlg_inv_oetf_ch(v: f32) -> f32 {
++  let a = 0.17883277;
++  let b = 0.28466892;
++  let c = 0.55991073;
++  let e = clamp(v, 0.0, 1.0);
++  if (e <= 0.5) {
++    return (e * e) / 3.0;
++  }
++  return (exp((e - c) / a) + b) / 12.0;
++}
++
++fn fl_ics_to_code_signal(v: f32, isTv: bool) -> f32 {
++  if (isTv) {
++    return (v * 876.0 + 64.0) / 1023.0;
++  }
++  return v;
++}
++
++fn fl_ics_decode_channel(v: f32, transferId: i32, isTv: bool, refWhite: f32) -> f32 {
++  switch (transferId) {
++    // 0: sRGB / Display P3 / auto
++    case 0: {
++      return fl_ics_srgb_decode_ch(v);
++    }
++    // 1: Rec.709 / Rec.2020 SDR
++    case 1: {
++      return fl_ics_bt709_decode_ch(v);
++    }
++    // 3: Rec.2020 PQ
++    case 3: {
++      return fl_ics_pq_decode_ch(v, refWhite);
++    }
++    // 5: Apple Log (video-level)
++    case 5: {
++      let pt = 0.20846018;
++      if (v >= pt) {
++        return exp2((v - 0.69336945) / 0.08550479) - 0.00964052;
++      }
++      if (v >= 0.0) {
++        return sqrt(max(v / 47.28711236, 0.0)) - 0.05641088;
++      }
++      return -0.05641088;
++    }
++    // 6: S-Log3 (code-value)
++    case 6: {
++      let s = fl_ics_to_code_signal(v, isTv);
++      let cutCode = 171.2102946929;
++      if (s >= cutCode / 1023.0) {
++        return pow(10.0, (s * 1023.0 - 420.0) / 261.5) * 0.19 - 0.01;
++      }
++      return ((s * 1023.0 - 95.0) * 0.01125) / (cutCode - 95.0);
++    }
++    // 7: V-Log (code-value)
++    case 7: {
++      let s = fl_ics_to_code_signal(v, isTv);
++      if (s < 0.181) {
++        return (s - 0.125) / 5.6;
++      }
++      return pow(10.0, (s - 0.598206) / 0.241514) - 0.00873;
++    }
++    // 8: Canon Log (video-level)
++    case 8: {
++      let offset = 0.12512248;
++      let slope = 0.45310179;
++      let scale = 10.1596;
++      if (v < offset) {
++        return -((pow(10.0, (offset - v) / slope) - 1.0) / scale) * 0.9;
++      }
++      return ((pow(10.0, (v - offset) / slope) - 1.0) / scale) * 0.9;
++    }
++    // 9: Canon Log 2 (video-level)
++    case 9: {
++      let offset = 0.092864125;
++      let slope = 0.24136077;
++      let scale = 87.09937546;
++      if (v < offset) {
++        return -((pow(10.0, (offset - v) / slope) - 1.0) / scale) * 0.9;
++      }
++      return ((pow(10.0, (v - offset) / slope) - 1.0) / scale) * 0.9;
++    }
++    // 10: Canon Log 3 (video-level)
++    case 10: {
++      let offset = 0.12512219;
++      let slope = 0.36726845;
++      let scale = 14.98325;
++      let lowCut = 0.0974654728;
++      let highCut = 0.1527789072;
++      if (v < lowCut) {
++        return -((pow(10.0, (0.12783901 - v) / slope) - 1.0) / scale) * 0.9;
++      }
++      if (v <= highCut) {
++        return ((v - offset) / 1.9754798) * 0.9;
++      }
++      return ((pow(10.0, (v - 0.12240537) / slope) - 1.0) / scale) * 0.9;
++    }
++    // 11: F-Log (code-value)
++    case 11: {
++      let s = fl_ics_to_code_signal(v, isTv);
++      let cut2 = 0.1006387116;
++      if (s >= cut2) {
++        return (pow(10.0, (s - 0.790453) / 0.344676) - 0.009468) / 0.555556;
++      }
++      return (s - 0.092864) / 8.735631;
++    }
++    // 12: F-Log2 (code-value)
++    case 12: {
++      let s = fl_ics_to_code_signal(v, isTv);
++      let cut2 = 0.1006867208;
++      if (s >= cut2) {
++        return (pow(10.0, (s - 0.384316) / 0.245281) - 0.064829) / 5.555556;
++      }
++      return (s - 0.092864) / 8.799461;
++    }
++    // 13: N-Log (code-value)
++    case 13: {
++      let s = fl_ics_to_code_signal(v, isTv);
++      let code = s * 1023.0;
++      if (code < 452.0) {
++        let q = code / 650.0;
++        return q * q * q - 0.0075;
++      }
++      return exp((code - 619.0) / 150.0);
++    }
++    // 14: D-Log (code-value)
++    case 14: {
++      let s = fl_ics_to_code_signal(v, isTv);
++      let cut2 = 0.139895;
++      if (s <= cut2) {
++        return (s - 0.0929) / 6.025;
++      }
++      return (pow(10.0, (s - 0.584555) / 0.256663) - 0.0108) / 0.9892;
++    }
++    // 15: ARRI LogC3 EI 800 (video-level)
++    case 15: {
++      let cutEnc = 0.1496578341;
++      if (v > cutEnc) {
++        return (pow(10.0, (v - 0.385537) / 0.247190) - 0.052272) / 5.555556;
++      }
++      return (v - 0.092809) / 5.367655;
++    }
++    // 16: ARRI LogC4 (video-level)
++    case 16: {
++      let a = 2231.8263090676883;
++      let b = 928.0 / 1023.0;
++      let c = 95.0 / 1023.0;
++      let s = 0.1135972086105891;
++      let t = -0.01805699611991131;
++      if (v >= 0.0) {
++        return (exp2(14.0 * ((v - c) / b) + 6.0) - 64.0) / a;
++      }
++      return v * s + t;
++    }
++    // 17: RED Log3G10 (video-level)
++    case 17: {
++      if (v < 0.0) {
++        return v / 15.1927 - 0.01;
++      }
++      return (pow(10.0, v / 0.224282) - 1.0) / 155.975327 - 0.01;
++    }
++    // 18: Blackmagic Film Gen 5 (video-level)
++    case 18: {
++      let logCut = 0.1338837831;
++      if (v < logCut) {
++        return (v - 0.0924657534) / 8.2836059324;
++      }
++      return exp((v - 0.5300133392) / 0.0869287607) - 0.0054940724;
++    }
++    // 19: DaVinci Intermediate (video-level)
++    case 19: {
++      if (v <= 0.02740668) {
++        return v / 10.44426855;
++      }
++      return exp2(v / 0.07329248 - 7.0) - 0.0075;
++    }
++    default: {
++      return fl_ics_srgb_decode_ch(v);
++    }
++  }
++}
++
++fn fl_ics_soft_clip(linear: f32) -> f32 {
++  let knee = 0.6;
++  if (linear <= knee) {
++    return max(0.0, linear);
++  }
++  let over = linear - knee;
++  return knee + over / (1.0 + over / (1.0 - knee));
++}
++
++@fragment
++fn inputColorSpaceFragment(input: VertexOutput) -> @location(0) vec4f {
++  let color = textureSample(inputTex, texSampler, input.uv);
++  // In HDR working space, 8-bit SDR/log sources were sRGB-decoded on ingest;
++  // re-encode to recover the raw camera signal before decoding the input curve.
++  let raw = fl_grade_encode3(color.rgb);
++  let transferId = i32(round(params.config.x));
++  let isTv = params.config.y > 0.5;
++  let usesShoulder = params.config.z > 0.5;
++  let refWhite = max(params.config.w, 1.0);
++
++  var linear: vec3f;
++  if (transferId == 4) {
++    let scene = vec3f(
++      fl_ics_hlg_inv_oetf_ch(raw.r),
++      fl_ics_hlg_inv_oetf_ch(raw.g),
++      fl_ics_hlg_inv_oetf_ch(raw.b),
++    );
++    let ys = max(dot(scene, vec3f(0.2627, 0.678, 0.0593)), 0.0);
++    let gain = select(0.0, 1000.0 * pow(ys, 0.2), ys > 0.0);
++    linear = (scene * gain) / refWhite;
++  } else {
++    linear = vec3f(
++      fl_ics_decode_channel(raw.r, transferId, isTv, refWhite),
++      fl_ics_decode_channel(raw.g, transferId, isTv, refWhite),
++      fl_ics_decode_channel(raw.b, transferId, isTv, refWhite),
++    );
++  }
++
++  let bt709 = vec3f(
++    dot(params.matRow0.xyz, linear),
++    dot(params.matRow1.xyz, linear),
++    dot(params.matRow2.xyz, linear),
++  );
++
++  if (FL_EXTENDED_RANGE) {
++    return vec4f(fl_range3(bt709), color.a);
++  }
++
++  var displayLinear: vec3f;
++  if (usesShoulder) {
++    displayLinear = vec3f(
++      fl_ics_soft_clip(bt709.r),
++      fl_ics_soft_clip(bt709.g),
++      fl_ics_soft_clip(bt709.b),
++    );
++  } else {
++    displayLinear = clamp(bt709, vec3f(0.0), vec3f(1.0));
++  }
++
++  let encoded = vec3f(
++    fl_ics_srgb_encode_ch(displayLinear.r),
++    fl_ics_srgb_encode_ch(displayLinear.g),
++    fl_ics_srgb_encode_ch(displayLinear.b),
++  );
++  return vec4f(clamp(encoded, vec3f(0.0), vec3f(1.0)), color.a);
++}`,
++  params: {
++    transfer: { type: 'text', label: 'Transfer', default: 'auto' },
++    gamut: { type: 'text', label: 'Gamut', default: 'rec709' },
++    range: { type: 'text', label: 'Range', default: 'pc' },
++  },
++  packUniforms: (p) => {
++    const transfer = parseTransfer(p.transfer)
++    const gamut = parseGamut(p.gamut, transfer)
++    const isTv = p.range === 'tv' ? 1 : 0
++    const usesShoulder =
++      isLogTransfer(transfer) || transfer === 'rec2020-pq' || transfer === 'rec2020-hlg' ? 1 : 0
++    const transferId = TRANSFER_SHADER_IDS[transfer]
++    const m = getInputColorSpaceMatrix(gamut)
++    return new Float32Array([
++      transferId,
++      isTv,
++      usesShoulder,
++      DEFAULT_REFERENCE_WHITE_NITS,
++      m[0][0],
++      m[0][1],
++      m[0][2],
++      0,
++      m[1][0],
++      m[1][1],
++      m[1][2],
++      0,
++      m[2][0],
++      m[2][1],
++      m[2][2],
++      0,
++    ])
++  },
++}
+diff --git a/src/infrastructure/gpu-effects/registry.ts b/src/infrastructure/gpu-effects/registry.ts
+index da4d391373..3f9e87b508 100644
+--- a/src/infrastructure/gpu-effects/registry.ts
++++ b/src/infrastructure/gpu-effects/registry.ts
+@@ -7,6 +7,7 @@ import * as distortEffects from './effects/distort'
+ import * as stylizeEffects from './effects/stylize'
+ import * as keyingEffects from './effects/keying'
+ import * as gradeEffects from './effects/grade'
++import * as inputColorSpaceEffects from './effects/input-color-space'
+ 
+ export const GPU_EFFECT_REGISTRY = new Map<string, GpuEffectDefinition>()
+ 
+@@ -31,8 +32,12 @@ function isEffectDefinition(obj: unknown): obj is GpuEffectDefinition {
+   )
+ }
+ 
+-/** File LUTs exist only at execution, materialised from a verified file; no graph names them. */
+-const EXECUTION_ONLY_EFFECTS = new Set(['gpu-file-lut-v1', 'gpu-file-lut-1d-v1'])
++/** Execution-only effects are materialised at render time; no user-facing catalogue lists them. */
++const EXECUTION_ONLY_EFFECTS = new Set([
++  'gpu-file-lut-v1',
++  'gpu-file-lut-1d-v1',
++  'gpu-input-color-space-v1',
++])
+ 
+ function registerEffects(effects: Record<string, unknown>) {
+   Object.values(effects).forEach((effect) => {
+@@ -54,6 +59,7 @@ registerEffects(gradeEffects)
+ export function getGpuEffect(id: string): GpuEffectDefinition | undefined {
+   if (id === 'gpu-file-lut-v1') return lutEffects.fileLut3d
+   if (id === 'gpu-file-lut-1d-v1') return lutEffects.fileLut1d
++  if (id === 'gpu-input-color-space-v1') return inputColorSpaceEffects.inputColorSpace
+   return GPU_EFFECT_REGISTRY.get(id)
+ }
+ 
+@@ -100,6 +106,8 @@ const LINEAR_HDR_EFFECT_TYPES: ReadonlySet<string> = new Set([
+   'gpu-hue-curves',
+   'gpu-file-lut-v1',
+   'gpu-file-lut-1d-v1',
++  // FL-1618: per-clip input colour space and log decode pass.
++  'gpu-input-color-space-v1',
+ ])
+ 
+ export function isLinearHdrEffectType(type: string): boolean {
+diff --git a/Users/adamtaylor/Github/immich-worktrees/fl-1618-colour-space-log-decode/studio/engine/src/shared/graphics/color/input-color-space.test.ts b/src/shared/graphics/color/input-color-space.test.ts
+new file mode 100644
+index 0000000000..fa15b97c8c
+--- /dev/null
++++ b/src/shared/graphics/color/input-color-space.test.ts
+@@ -0,0 +1,217 @@
++// @vitest-environment node
++import { describe, expect, it } from 'vite-plus/test'
++import {
++  DEFAULT_GAMUT_FOR_TRANSFER,
++  INPUT_COLOR_GAMUTS,
++  INPUT_COLOR_TRANSFERS,
++  INPUT_GAMUTS,
++  LOG_CURVES,
++  LOG_CURVE_IDS,
++  bt709InverseOetf,
++  decodeInputColorSpace,
++  getInputColorSpaceMatrix,
++  isIdentityInputColorSpace,
++  isLogTransfer,
++  resolveInputColorSpace,
++  softClip,
++  type LogCurveId,
++} from './input-color-space'
++import {
++  BT2020_TO_BT709,
++  pqEncode,
++  srgbEncodeExtended,
++  workingToSignal,
++} from './managed-color'
++
++describe('input colour space & log decode (FL-1618)', () => {
++  it('defines all 15 published log curves and 13 gamuts with valid defaults', () => {
++    expect(LOG_CURVE_IDS).toHaveLength(15)
++    expect(INPUT_COLOR_GAMUTS).toHaveLength(13)
++    for (const transfer of INPUT_COLOR_TRANSFERS) {
++      const gamut = DEFAULT_GAMUT_FOR_TRANSFER[transfer]
++      expect(INPUT_GAMUTS[gamut]).toBeDefined()
++    }
++    for (const curveId of LOG_CURVE_IDS) {
++      expect(isLogTransfer(curveId)).toBe(true)
++      expect(LOG_CURVES[curveId]).toBeDefined()
++    }
++    expect(isLogTransfer('auto')).toBe(false)
++    expect(isLogTransfer('srgb')).toBe(false)
++    expect(isLogTransfer('rec2020-pq')).toBe(false)
++  })
++
++  it('round-trips encode/decode across shadow, 18% grey, and highlight reflectance for all 15 log curves', () => {
++    const levels = [0, 0.002, 0.01, 0.05, 0.18, 0.5, 1.0, 4.0, 12.0]
++    for (const curveId of LOG_CURVE_IDS) {
++      const curve = LOG_CURVES[curveId]
++      for (const linear of levels) {
++        const encoded = curve.encode(linear)
++        expect(Number.isFinite(encoded), `${curveId} encode(${linear})`).toBe(true)
++        const decoded = curve.decode(encoded)
++        expect(decoded, `${curveId} round-trip at ${linear}`).toBeCloseTo(linear, 5)
++      }
++    }
++  })
++
++  it('matches published 18% grey encoded values for all 15 log curves', () => {
++    const published18Grey: Record<LogCurveId, [number, number]> = {
++      'apple-log': [0.4883, 3],
++      's-log3': [420 / 1023, 5],
++      'v-log': [0.4233, 4],
++      'canon-log': [0.3434, 4],
++      'canon-log2': [0.3983, 4],
++      'canon-log3': [0.3434, 4],
++      'f-log': [0.4593, 4],
++      'f-log2': [0.391, 4],
++      'n-log': [372 / 1023, 3],
++      'd-log': [0.3988, 4],
++      'arri-logc3': [0.391, 4],
++      'arri-logc4': [0.2784, 4],
++      'red-log3g10': [1 / 3, 4],
++      'bmd-film-gen5': [0.3836, 4],
++      'davinci-intermediate': [0.336, 4],
++    }
++
++    for (const [curveId, [expected, precision]] of Object.entries(published18Grey) as Array<
++      [LogCurveId, [number, number]]
++    >) {
++      const encoded = LOG_CURVES[curveId].encode(0.18)
++      expect(encoded, `${curveId} 18% grey`).toBeCloseTo(expected, precision)
++    }
++  })
++
++  it('preserves D65 white (row sums = 1) for every gamut-to-BT.709 matrix', () => {
++    for (const gamut of INPUT_COLOR_GAMUTS) {
++      const m = getInputColorSpaceMatrix(gamut)
++      for (const [rowIdx, row] of m.entries()) {
++        const sum = row[0] + row[1] + row[2]
++        expect(sum, `${gamut} row ${rowIdx} sum`).toBeCloseTo(1, 5)
++      }
++    }
++    // Rec.709 is exact identity
++    expect(getInputColorSpaceMatrix('rec709')).toEqual([
++      [1, 0, 0],
++      [0, 1, 0],
++      [0, 0, 1],
++    ])
++    // Rec.2020 matrix matches BT2020_TO_BT709 in managed-color.ts
++    const rec2020 = getInputColorSpaceMatrix('rec2020')
++    for (let r = 0; r < 3; r++) {
++      const actualRow = rec2020[r]!
++      const expectedRow = BT2020_TO_BT709[r]!
++      for (let c = 0; c < 3; c++) {
++        expect(actualRow[c]!).toBeCloseTo(expectedRow[c]!, 4)
++      }
++    }
++    // Display P3 red is wider than Rec.709 red -> produces negative G/B in linear BT.709
++    const p3 = getInputColorSpaceMatrix('display-p3')
++    expect(p3[0][0]).toBeGreaterThan(1)
++    expect(p3[1][0]).toBeLessThan(0)
++  })
++
++  it('identifies identity vs active input colour space specs', () => {
++    expect(isIdentityInputColorSpace(undefined)).toBe(true)
++    expect(isIdentityInputColorSpace({ transfer: 'auto' })).toBe(true)
++    expect(isIdentityInputColorSpace({ transfer: 'srgb' })).toBe(true)
++    expect(isIdentityInputColorSpace({ transfer: 'rec709', gamut: 'rec709' })).toBe(true)
++
++    expect(isIdentityInputColorSpace({ transfer: 'display-p3' })).toBe(false)
++    expect(isIdentityInputColorSpace({ transfer: 'srgb', gamut: 'display-p3' })).toBe(false)
++    expect(isIdentityInputColorSpace({ transfer: 'rec2020-sdr' })).toBe(false)
++    expect(isIdentityInputColorSpace({ transfer: 'rec2020-pq' })).toBe(false)
++    expect(isIdentityInputColorSpace({ transfer: 'rec2020-hlg' })).toBe(false)
++    expect(isIdentityInputColorSpace({ transfer: 's-log3' })).toBe(false)
++    expect(isIdentityInputColorSpace({ transfer: 'arri-logc4' })).toBe(false)
++  })
++
++  it('decodes 18% grey accurately in both SDR (sRGB) and HDR (linear) for all 15 log curves', () => {
++    const expectedSdrGrey = srgbEncodeExtended(0.18)
++    for (const curveId of LOG_CURVE_IDS) {
++      const encoded = LOG_CURVES[curveId].encode(0.18)
++      const sdr = decodeInputColorSpace([encoded, encoded, encoded], { transfer: curveId }, 'sdr')
++      const hdr = decodeInputColorSpace([encoded, encoded, encoded], { transfer: curveId }, 'hdr')
++      for (let ch = 0; ch < 3; ch++) {
++        expect(sdr[ch], `${curveId} SDR 18% grey ch ${ch}`).toBeCloseTo(expectedSdrGrey, 4)
++        expect(hdr[ch], `${curveId} HDR 18% grey ch ${ch}`).toBeCloseTo(0.18, 4)
++      }
++    }
++  })
++
++  it('handles tv-range code-value log streams without distorting video-level curves', () => {
++    // S-Log3 is code-value: 18% grey is code 420/1023, which on tv range sits at (420 - 64) / 876
++    const tvGrey = (420 - 64) / 876
++    const hdr = decodeInputColorSpace(
++      [tvGrey, tvGrey, tvGrey],
++      { transfer: 's-log3', range: 'tv' },
++      'hdr',
++    )
++    expect(hdr[0]).toBeCloseTo(0.18, 4)
++
++    // ARRI LogC3 is video-level: range: 'tv' does not apply code-value un-expansion
++    const logc3Grey = LOG_CURVES['arri-logc3'].encode(0.18)
++    const hdrLogc3 = decodeInputColorSpace(
++      [logc3Grey, logc3Grey, logc3Grey],
++      { transfer: 'arri-logc3', range: 'tv' },
++      'hdr',
++    )
++    expect(hdrLogc3[0]).toBeCloseTo(0.18, 4)
++  })
++
++  it('soft-clips log highlights in SDR and preserves unclipped highlights & wide gamut in HDR', () => {
++    expect(softClip(0.18)).toBe(0.18)
++    expect(softClip(0.6)).toBe(0.6)
++    expect(softClip(4.0)).toBeGreaterThan(0.6)
++    expect(softClip(4.0)).toBeLessThan(1.0)
++
++    const highlightEncoded = LOG_CURVES['arri-logc4'].encode(4.0)
++    const sdr = decodeInputColorSpace(
++      [highlightEncoded, highlightEncoded, highlightEncoded],
++      { transfer: 'arri-logc4' },
++      'sdr',
++    )
++    expect(sdr[0]).toBeGreaterThan(0.8)
++    expect(sdr[0]).toBeLessThanOrEqual(1.0)
++
++    const hdr = decodeInputColorSpace(
++      [highlightEncoded, highlightEncoded, highlightEncoded],
++      { transfer: 'arri-logc4' },
++      'hdr',
++    )
++    expect(hdr[0]).toBeCloseTo(4.0, 3)
++
++    // Saturated AWG4 green produces negative linear BT.709 R/B in HDR without clamping
++    const awg4Green = [
++      LOG_CURVES['arri-logc4'].encode(0.0),
++      LOG_CURVES['arri-logc4'].encode(0.5),
++      LOG_CURVES['arri-logc4'].encode(0.0),
++    ] as const
++    const hdrGreen = decodeInputColorSpace(awg4Green, { transfer: 'arri-logc4', gamut: 'awg4' }, 'hdr')
++    expect(hdrGreen[1]).toBeGreaterThan(0.5)
++    expect(Math.min(...hdrGreen)).toBeLessThan(0)
++  })
++
++  it('decodes standard transfers (Display P3, Rec.709, Rec.2020 PQ and HLG)', () => {
++    // Display P3 white stays white in SDR (no shoulder compression)
++    const p3WhiteSdr = decodeInputColorSpace([1, 1, 1], { transfer: 'display-p3' }, 'sdr')
++    p3WhiteSdr.forEach((v) => expect(v).toBeCloseTo(1, 5))
++
++    // PQ 203 nits maps to 1.0 in HDR linear BT.709
++    const pqRef = pqEncode(203)
++    const pqHdr = decodeInputColorSpace([pqRef, pqRef, pqRef], { transfer: 'rec2020-pq' }, 'hdr')
++    pqHdr.forEach((v) => expect(v).toBeCloseTo(1, 3))
++
++    // HLG reference white (75%) maps to ~1.0 in HDR linear BT.709
++    const hlgRef = workingToSignal([1, 1, 1], 'hlg')
++    const hlgHdr = decodeInputColorSpace(hlgRef, { transfer: 'rec2020-hlg' }, 'hdr')
++    hlgHdr.forEach((v) => expect(v).toBeCloseTo(1, 2))
++
++    // Rec.709 inverse OETF is monotonic and maps 0 -> 0, 1 -> 1
++    expect(bt709InverseOetf(0)).toBe(0)
++    expect(bt709InverseOetf(1)).toBeCloseTo(1, 6)
++    expect(resolveInputColorSpace(undefined)).toEqual({
++      transfer: 'auto',
++      gamut: 'rec709',
++      range: 'pc',
++    })
++  })
++})
+diff --git a/Users/adamtaylor/Github/immich-worktrees/fl-1618-colour-space-log-decode/studio/engine/src/shared/graphics/color/input-color-space.ts b/src/shared/graphics/color/input-color-space.ts
+new file mode 100644
+index 0000000000..6f700f2eb8
+--- /dev/null
++++ b/src/shared/graphics/color/input-color-space.ts
+@@ -0,0 +1,628 @@
++/**
++ * FL-1618: Per-clip input colour space and log decode.
++ *
++ * Pure TypeScript reference implementation of camera log curves, standard SDR/HDR
++ * transfers, and D65 gamut matrices (SMPTE RP 177). Matches `server/src/utils/log-video.ts`
++ * for all 15 log curves and 12 log gamuts, and adds standard SDR/HDR transfers and Display P3.
++ *
++ * Pipeline:
++ *   encoded signal -> range un-expansion (if code-value curve on tv range)
++ *     -> transfer decode (scene/display linear)
++ *     -> 3x3 gamut-to-BT.709 matrix (D65 -> D65)
++ *     -> SDR: filmic highlight shoulder (log/HDR) + sRGB encode, clamped to [0, 1]
++ *     -> HDR: linear BT.709 without clamping (1.0 = reference white)
++ */
++
++import {
++  DEFAULT_REFERENCE_WHITE_NITS,
++  hlgInverseOetf,
++  hlgOotf,
++  pqDecode,
++  srgbDecodeExtended,
++  srgbEncodeExtended,
++  type Rgb,
++  type WorkingRange,
++} from './managed-color'
++
++export const LOG_CURVE_IDS = [
++  'apple-log',
++  's-log3',
++  'v-log',
++  'canon-log',
++  'canon-log2',
++  'canon-log3',
++  'f-log',
++  'f-log2',
++  'n-log',
++  'd-log',
++  'arri-logc3',
++  'arri-logc4',
++  'red-log3g10',
++  'bmd-film-gen5',
++  'davinci-intermediate',
++] as const
++
++export type LogCurveId = (typeof LOG_CURVE_IDS)[number]
++
++export const STANDARD_INPUT_TRANSFERS = [
++  'auto',
++  'rec709',
++  'srgb',
++  'display-p3',
++  'rec2020-sdr',
++  'rec2020-pq',
++  'rec2020-hlg',
++] as const
++
++export const INPUT_COLOR_TRANSFERS = [...STANDARD_INPUT_TRANSFERS, ...LOG_CURVE_IDS] as const
++
++export type InputColorTransfer = (typeof INPUT_COLOR_TRANSFERS)[number]
++
++export const INPUT_COLOR_GAMUTS = [
++  'rec709',
++  'display-p3',
++  'rec2020',
++  's-gamut3',
++  's-gamut3-cine',
++  'v-gamut',
++  'cinema-gamut',
++  'd-gamut',
++  'awg3',
++  'awg4',
++  'red-wide-gamut',
++  'bmd-wide-gamut',
++  'davinci-wide-gamut',
++] as const
++
++export type InputColorGamut = (typeof INPUT_COLOR_GAMUTS)[number]
++
++export type InputColorRange = 'tv' | 'pc'
++
++export interface ClipInputColorSpace {
++  transfer: InputColorTransfer
++  gamut?: InputColorGamut
++  range?: InputColorRange
++}
++
++export interface ResolvedClipInputColorSpace {
++  transfer: InputColorTransfer
++  gamut: InputColorGamut
++  range: InputColorRange
++}
++
++export type Matrix3 = readonly [
++  readonly [number, number, number],
++  readonly [number, number, number],
++  readonly [number, number, number],
++]
++
++type SignalConvention = 'code-value' | 'video-level'
++
++export interface LogCurveDefinition {
++  label: string
++  convention: SignalConvention
++  /** Scene-linear reflectance (0.18 = 18% grey) to normalised encoded signal. */
++  encode: (linear: number) => number
++  /** Normalised encoded signal back to scene-linear reflectance. */
++  decode: (signal: number) => number
++}
++
++// ============================================================================
++// Published Log Curve Constants (matching server/src/utils/log-video.ts)
++// ============================================================================
++
++// Apple Log (Apple, "Apple Log Profile" white paper, 2023).
++const APPLE = {
++  r0: -0.05641088,
++  rt: 0.01,
++  sigma: 47.28711236,
++  beta: 0.00964052,
++  gamma: 0.08550479,
++  delta: 0.69336945,
++}
++const APPLE_PT = APPLE.sigma * (APPLE.rt - APPLE.r0) ** 2
++
++// S-Log3 (Sony, "Technical Summary for S-Gamut3.Cine/S-Log3 and S-Gamut3/S-Log3").
++const SLOG3_CUT_CODE = 171.2102946929
++
++// V-Log (Panasonic, "V-Log/V-Gamut Reference Manual").
++const VLOG = { cut1: 0.01, cut2: 0.181, b: 0.00873, c: 0.241514, d: 0.598206 }
++
++// F-Log and F-Log2 (Fujifilm, "F-Log Data Sheet" and "F-Log2 Data Sheet").
++const FLOG = { a: 0.555556, b: 0.009468, c: 0.344676, d: 0.790453, e: 8.735631, f: 0.092864, cut1: 0.00089 }
++const FLOG2 = { a: 5.555556, b: 0.064829, c: 0.245281, d: 0.384316, e: 8.799461, f: 0.092864, cut1: 0.000889 }
++
++// N-Log (Nikon, "N-Log Specification Document").
++const NLOG_CUT_LINEAR = 0.328
++const NLOG_CUT_CODE = 452
++
++// D-Log (DJI, "White Paper on D-Log and D-Gamut of DJI Cinema Color System", 2017).
++const DLOG = { cut1: 0.0078, slope: 6.025, offset: 0.0929, a: 0.9892, b: 0.0108, c: 0.256663, d: 0.584555 }
++const DLOG_CUT2 = DLOG.slope * DLOG.cut1 + DLOG.offset
++
++// ARRI LogC3 EI 800 (ARRI, "ALEXA Log C Curve — Usage in VFX", 2017).
++const LOGC3 = { cut: 0.010591, a: 5.555556, b: 0.052272, c: 0.24719, d: 0.385537, e: 5.367655, f: 0.092809 }
++const LOGC3_CUT_ENC = LOGC3.e * LOGC3.cut + LOGC3.f
++
++// ARRI LogC4 (ARRI, "LogC4 Specification", 2022).
++const LOGC4_A = (2 ** 18 - 16) / 117.45
++const LOGC4_B = (1023 - 95) / 1023
++const LOGC4_C = 95 / 1023
++const LOGC4_S = (7 * Math.LN2 * 2 ** (7 - (14 * LOGC4_C) / LOGC4_B)) / (LOGC4_A * LOGC4_B)
++const LOGC4_T = (2 ** (14 * (-LOGC4_C / LOGC4_B) + 6) - 64) / LOGC4_A
++
++// RED Log3G10 (RED, "White Paper on REDWideGamutRGB and Log3G10", v2).
++const LOG3G10 = { a: 0.224282, b: 155.975327, c: 0.01, g: 15.1927 }
++
++// Blackmagic Film Gen 5 (Blackmagic Design, "Blackmagic Generation 5 Color Science").
++const BMD_GEN5 = {
++  a: 0.08692876065491224,
++  b: 0.005494072432257808,
++  c: 0.5300133392291939,
++  d: 8.283605932402494,
++  e: 0.09246575342465753,
++  linCut: 0.005,
++}
++const BMD_GEN5_LOG_CUT = BMD_GEN5.d * BMD_GEN5.linCut + BMD_GEN5.e
++
++// DaVinci Intermediate (Blackmagic Design, "DaVinci Wide Gamut Intermediate", 2020).
++const DI = { a: 0.0075, b: 7.0, c: 0.07329248, m: 10.44426855, linCut: 0.00262409, logCut: 0.02740668 }
++
++const CANON_REFLECTION = 0.9
++
++const fFlog = (k: typeof FLOG): LogCurveDefinition['encode'] => {
++  return (x) => (x >= k.cut1 ? k.c * Math.log10(k.a * x + k.b) + k.d : k.e * x + k.f)
++}
++
++const fFlogInverse = (k: typeof FLOG): LogCurveDefinition['decode'] => {
++  const cut2 = k.e * k.cut1 + k.f
++  return (y) => (y >= cut2 ? (10 ** ((y - k.d) / k.c) - k.b) / k.a : (y - k.f) / k.e)
++}
++
++const canonCurve = (
++  label: string,
++  segments: {
++    slope: number
++    offset: number
++    scale: number
++    mid?: [number, number]
++    neg?: number
++    pos?: number
++  },
++): LogCurveDefinition => {
++  const { slope, scale } = segments
++  const negOffset = segments.neg ?? segments.offset
++  const posOffset = segments.pos ?? segments.offset
++  const mid = segments.mid
++  const encodeX = (x: number) => {
++    if (mid && Math.abs(x) <= mid[0]) {
++      return mid[1] * x + segments.offset
++    }
++    return x < 0
++      ? -slope * Math.log10(-x * scale + 1) + negOffset
++      : slope * Math.log10(x * scale + 1) + posOffset
++  }
++  const lowCut = mid ? encodeX(-mid[0]) : encodeX(0)
++  const highCut = mid ? encodeX(mid[0]) : encodeX(0)
++  return {
++    label,
++    convention: 'video-level',
++    encode: (linear) => encodeX(linear / CANON_REFLECTION),
++    decode: (y) => {
++      let x: number
++      if (y < lowCut) {
++        x = -(10 ** ((negOffset - y) / slope) - 1) / scale
++      } else if (mid && y <= highCut) {
++        x = (y - segments.offset) / mid[1]
++      } else {
++        x = (10 ** ((y - posOffset) / slope) - 1) / scale
++      }
++      return x * CANON_REFLECTION
++    },
++  }
++}
++
++export const LOG_CURVES: Record<LogCurveId, LogCurveDefinition> = {
++  'apple-log': {
++    label: 'Apple Log',
++    convention: 'video-level',
++    encode: (r) => {
++      if (r >= APPLE.rt) {
++        return APPLE.gamma * Math.log2(r + APPLE.beta) + APPLE.delta
++      }
++      return r >= APPLE.r0 ? APPLE.sigma * (r - APPLE.r0) ** 2 : 0
++    },
++    decode: (p) => {
++      if (p >= APPLE_PT) {
++        return 2 ** ((p - APPLE.delta) / APPLE.gamma) - APPLE.beta
++      }
++      return p >= 0 ? Math.sqrt(p / APPLE.sigma) + APPLE.r0 : APPLE.r0
++    },
++  },
++  's-log3': {
++    label: 'S-Log3',
++    convention: 'code-value',
++    encode: (x) =>
++      x >= 0.01125
++        ? (420 + Math.log10((x + 0.01) / (0.18 + 0.01)) * 261.5) / 1023
++        : (x * (SLOG3_CUT_CODE - 95)) / 0.01125 / 1023 + 95 / 1023,
++    decode: (y) =>
++      y >= SLOG3_CUT_CODE / 1023
++        ? 10 ** ((y * 1023 - 420) / 261.5) * (0.18 + 0.01) - 0.01
++        : ((y * 1023 - 95) * 0.01125) / (SLOG3_CUT_CODE - 95),
++  },
++  'v-log': {
++    label: 'V-Log',
++    convention: 'code-value',
++    encode: (x) => (x < VLOG.cut1 ? 5.6 * x + 0.125 : VLOG.c * Math.log10(x + VLOG.b) + VLOG.d),
++    decode: (y) => (y < VLOG.cut2 ? (y - 0.125) / 5.6 : 10 ** ((y - VLOG.d) / VLOG.c) - VLOG.b),
++  },
++  'canon-log': canonCurve('Canon Log', { slope: 0.45310179, scale: 10.1596, offset: 0.12512248 }),
++  'canon-log2': canonCurve('Canon Log 2', {
++    slope: 0.24136077,
++    scale: 87.09937546,
++    offset: 0.092864125,
++  }),
++  'canon-log3': canonCurve('Canon Log 3', {
++    slope: 0.36726845,
++    scale: 14.98325,
++    offset: 0.12512219,
++    mid: [0.014, 1.9754798],
++    neg: 0.12783901,
++    pos: 0.12240537,
++  }),
++  'f-log': { label: 'F-Log', convention: 'code-value', encode: fFlog(FLOG), decode: fFlogInverse(FLOG) },
++  'f-log2': {
++    label: 'F-Log2',
++    convention: 'code-value',
++    encode: fFlog(FLOG2),
++    decode: fFlogInverse(FLOG2),
++  },
++  'n-log': {
++    label: 'N-Log',
++    convention: 'code-value',
++    encode: (y) => (y < NLOG_CUT_LINEAR ? 650 * Math.cbrt(y + 0.0075) : 150 * Math.log(y) + 619) / 1023,
++    decode: (v) => {
++      const code = v * 1023
++      return code < NLOG_CUT_CODE ? (code / 650) ** 3 - 0.0075 : Math.exp((code - 619) / 150)
++    },
++  },
++  'd-log': {
++    label: 'D-Log',
++    convention: 'code-value',
++    encode: (x) =>
++      x <= DLOG.cut1 ? DLOG.slope * x + DLOG.offset : DLOG.c * Math.log10(DLOG.a * x + DLOG.b) + DLOG.d,
++    decode: (y) =>
++      y <= DLOG_CUT2 ? (y - DLOG.offset) / DLOG.slope : (10 ** ((y - DLOG.d) / DLOG.c) - DLOG.b) / DLOG.a,
++  },
++  'arri-logc3': {
++    label: 'ARRI LogC3',
++    convention: 'video-level',
++    encode: (x) =>
++      x > LOGC3.cut ? LOGC3.c * Math.log10(LOGC3.a * x + LOGC3.b) + LOGC3.d : LOGC3.e * x + LOGC3.f,
++    decode: (y) =>
++      y > LOGC3_CUT_ENC ? (10 ** ((y - LOGC3.d) / LOGC3.c) - LOGC3.b) / LOGC3.a : (y - LOGC3.f) / LOGC3.e,
++  },
++  'arri-logc4': {
++    label: 'ARRI LogC4',
++    convention: 'video-level',
++    encode: (x) =>
++      x >= LOGC4_T
++        ? ((Math.log2(LOGC4_A * x + 64) - 6) / 14) * LOGC4_B + LOGC4_C
++        : (x - LOGC4_T) / LOGC4_S,
++    decode: (y) =>
++      y >= 0 ? (2 ** (14 * ((y - LOGC4_C) / LOGC4_B) + 6) - 64) / LOGC4_A : y * LOGC4_S + LOGC4_T,
++  },
++  'red-log3g10': {
++    label: 'RED Log3G10',
++    convention: 'video-level',
++    encode: (x) => {
++      const shifted = x + LOG3G10.c
++      return shifted < 0 ? shifted * LOG3G10.g : LOG3G10.a * Math.log10(shifted * LOG3G10.b + 1)
++    },
++    decode: (y) => (y < 0 ? y / LOG3G10.g : (10 ** (y / LOG3G10.a) - 1) / LOG3G10.b) - LOG3G10.c,
++  },
++  'bmd-film-gen5': {
++    label: 'Blackmagic Film Gen 5',
++    convention: 'video-level',
++    encode: (x) =>
++      x < BMD_GEN5.linCut
++        ? BMD_GEN5.d * x + BMD_GEN5.e
++        : BMD_GEN5.a * Math.log(x + BMD_GEN5.b) + BMD_GEN5.c,
++    decode: (y) =>
++      y < BMD_GEN5_LOG_CUT
++        ? (y - BMD_GEN5.e) / BMD_GEN5.d
++        : Math.exp((y - BMD_GEN5.c) / BMD_GEN5.a) - BMD_GEN5.b,
++  },
++  'davinci-intermediate': {
++    label: 'DaVinci Intermediate',
++    convention: 'video-level',
++    encode: (x) => (x <= DI.linCut ? x * DI.m : (Math.log2(x + DI.a) + DI.b) * DI.c),
++    decode: (y) => (y <= DI.logCut ? y / DI.m : 2 ** (y / DI.c - DI.b) - DI.a),
++  },
++}
++
++export function isLogTransfer(transfer: InputColorTransfer): transfer is LogCurveId {
++  return transfer in LOG_CURVES
++}
++
++// ============================================================================
++// Published Gamut Primaries (all D65) and SMPTE RP 177 Matrix Derivation
++// ============================================================================
++
++type Chromaticity = readonly [number, number]
++
++export interface GamutPrimaries {
++  label: string
++  red: Chromaticity
++  green: Chromaticity
++  blue: Chromaticity
++}
++
++const D65: Chromaticity = [0.3127, 0.329]
++
++export const INPUT_GAMUTS: Record<InputColorGamut, GamutPrimaries> = {
++  rec709: { label: 'Rec.709', red: [0.64, 0.33], green: [0.3, 0.6], blue: [0.15, 0.06] },
++  'display-p3': { label: 'Display P3', red: [0.68, 0.32], green: [0.265, 0.69], blue: [0.15, 0.06] },
++  rec2020: { label: 'Rec.2020', red: [0.708, 0.292], green: [0.17, 0.797], blue: [0.131, 0.046] },
++  's-gamut3': { label: 'S-Gamut3', red: [0.73, 0.28], green: [0.14, 0.855], blue: [0.1, -0.05] },
++  's-gamut3-cine': {
++    label: 'S-Gamut3.Cine',
++    red: [0.766, 0.275],
++    green: [0.225, 0.8],
++    blue: [0.089, -0.087],
++  },
++  'v-gamut': { label: 'V-Gamut', red: [0.73, 0.28], green: [0.165, 0.84], blue: [0.1, -0.03] },
++  'cinema-gamut': { label: 'Cinema Gamut', red: [0.74, 0.27], green: [0.17, 1.14], blue: [0.08, -0.1] },
++  'd-gamut': { label: 'D-Gamut', red: [0.71, 0.31], green: [0.21, 0.88], blue: [0.09, -0.08] },
++  awg3: { label: 'ARRI Wide Gamut 3', red: [0.684, 0.313], green: [0.221, 0.848], blue: [0.0861, -0.102] },
++  awg4: { label: 'ARRI Wide Gamut 4', red: [0.7347, 0.2653], green: [0.1424, 0.8576], blue: [0.0991, -0.0308] },
++  'red-wide-gamut': {
++    label: 'REDWideGamutRGB',
++    red: [0.780308, 0.304253],
++    green: [0.121595, 1.493994],
++    blue: [0.095612, -0.084589],
++  },
++  'bmd-wide-gamut': {
++    label: 'Blackmagic Wide Gamut',
++    red: [0.7177215, 0.3171181],
++    green: [0.228041, 0.861569],
++    blue: [0.1005841, -0.0820452],
++  },
++  'davinci-wide-gamut': {
++    label: 'DaVinci Wide Gamut',
++    red: [0.8, 0.313],
++    green: [0.1682, 0.9877],
++    blue: [0.079, -0.1155],
++  },
++}
++
++export const DEFAULT_GAMUT_FOR_TRANSFER: Record<InputColorTransfer, InputColorGamut> = {
++  auto: 'rec709',
++  rec709: 'rec709',
++  srgb: 'rec709',
++  'display-p3': 'display-p3',
++  'rec2020-sdr': 'rec2020',
++  'rec2020-pq': 'rec2020',
++  'rec2020-hlg': 'rec2020',
++  'apple-log': 'rec2020',
++  's-log3': 's-gamut3-cine',
++  'v-log': 'v-gamut',
++  'canon-log': 'cinema-gamut',
++  'canon-log2': 'cinema-gamut',
++  'canon-log3': 'cinema-gamut',
++  'f-log': 'rec2020',
++  'f-log2': 'rec2020',
++  'n-log': 'rec2020',
++  'd-log': 'd-gamut',
++  'arri-logc3': 'awg3',
++  'arri-logc4': 'awg4',
++  'red-log3g10': 'red-wide-gamut',
++  'bmd-film-gen5': 'bmd-wide-gamut',
++  'davinci-intermediate': 'davinci-wide-gamut',
++}
++
++type MutableMatrix3 = [
++  [number, number, number],
++  [number, number, number],
++  [number, number, number],
++]
++
++const IDENTITY_MATRIX3: Matrix3 = [
++  [1, 0, 0],
++  [0, 1, 0],
++  [0, 0, 1],
++]
++
++function multiplyMat3(a: Matrix3, b: Matrix3): MutableMatrix3 {
++  return a.map((row) =>
++    [0, 1, 2].map((j) => row[0] * b[0][j]! + row[1] * b[1][j]! + row[2] * b[2][j]!),
++  ) as MutableMatrix3
++}
++
++function applyMat3(m: Matrix3, v: Rgb): [number, number, number] {
++  return [
++    m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
++    m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2],
++    m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2],
++  ]
++}
++
++function invertMat3(m: Matrix3): MutableMatrix3 {
++  const [[a, b, c], [d, e, f], [g, h, i]] = m
++  const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
++  return [
++    [(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det],
++    [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det],
++    [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det],
++  ]
++}
++
++function chromaticityToXyz([x, y]: Chromaticity): [number, number, number] {
++  return [x / y, 1, (1 - x - y) / y]
++}
++
++function rgbToXyz({ red, green, blue }: GamutPrimaries): MutableMatrix3 {
++  const [r, g, b] = [chromaticityToXyz(red), chromaticityToXyz(green), chromaticityToXyz(blue)]
++  const primaries: MutableMatrix3 = [
++    [r[0], g[0], b[0]],
++    [r[1], g[1], b[1]],
++    [r[2], g[2], b[2]],
++  ]
++  const [sr, sg, sb] = applyMat3(invertMat3(primaries), chromaticityToXyz(D65))
++  return primaries.map((row) => [row[0] * sr, row[1] * sg, row[2] * sb]) as MutableMatrix3
++}
++
++const REC709_XYZ_TO_RGB = invertMat3(rgbToXyz(INPUT_GAMUTS.rec709))
++const GAMUT_TO_BT709_CACHE = new Map<InputColorGamut, Matrix3>([['rec709', IDENTITY_MATRIX3]])
++
++/** Linear source-gamut RGB -> linear BT.709 RGB (D65 -> D65, SMPTE RP 177). */
++export function getInputColorSpaceMatrix(gamut: InputColorGamut): Matrix3 {
++  const cached = GAMUT_TO_BT709_CACHE.get(gamut)
++  if (cached) return cached
++  const matrix = multiplyMat3(REC709_XYZ_TO_RGB, rgbToXyz(INPUT_GAMUTS[gamut]))
++  GAMUT_TO_BT709_CACHE.set(gamut, matrix)
++  return matrix
++}
++
++// ============================================================================
++// Transfer Helpers & CPU Reference Decode
++// ============================================================================
++
++const SHOULDER_KNEE = 0.6
++
++/**
++ * Filmic highlight shoulder matching `server/src/utils/log-video.ts`: identity up to
++ * 0.6 (preserving 18% grey and midtones), then rational roll-off approaching 1.0.
++ */
++export function softClip(linear: number): number {
++  if (linear <= SHOULDER_KNEE) {
++    return Math.max(0, linear)
++  }
++  const over = linear - SHOULDER_KNEE
++  return SHOULDER_KNEE + over / (1 + over / (1 - SHOULDER_KNEE))
++}
++
++/** Inverse BT.709 OETF (ITU-R BT.709-6), extended by odd symmetry. */
++export function bt709InverseOetf(encoded: number): number {
++  const a = Math.abs(encoded)
++  const linear = a < 0.081 ? a / 4.5 : ((a + 0.099) / 1.099) ** (1 / 0.45)
++  return Math.sign(encoded) * linear
++}
++
++export function resolveInputColorSpace(
++  spec: ClipInputColorSpace | undefined,
++): ResolvedClipInputColorSpace {
++  const transfer: InputColorTransfer = spec?.transfer ?? 'auto'
++  const gamut: InputColorGamut = spec?.gamut ?? DEFAULT_GAMUT_FOR_TRANSFER[transfer]
++  const range: InputColorRange = spec?.range ?? 'pc'
++  return { transfer, gamut, range }
++}
++
++/**
++ * True when the clip uses default/automatic colour handling or standard BT.709/sRGB
++ * without any gamut or transfer conversion needed.
++ */
++export function isIdentityInputColorSpace(spec: ClipInputColorSpace | undefined): boolean {
++  if (!spec || spec.transfer === 'auto') return true
++  if (
++    (spec.transfer === 'srgb' || spec.transfer === 'rec709') &&
++    (!spec.gamut || spec.gamut === 'rec709')
++  ) {
++    return true
++  }
++  return false
++}
++
++const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
++
++/**
++ * Decode a clip's encoded RGB pixel from its declared input colour space into
++ * Studio's working space:
++ * - SDR (`'sdr'`): sRGB BT.709 in [0, 1], with filmic highlight shoulder (`softClip`)
++ *   for scene-referred log and HDR (PQ/HLG) transfers.
++ * - HDR (`'hdr'`): linear BT.709 without clamping (1.0 = reference white; negative
++ *   values preserve wide-gamut colours and values > 1 preserve highlights).
++ */
++export function decodeInputColorSpace(
++  rgb: Rgb,
++  spec: ClipInputColorSpace | undefined,
++  workingRange: WorkingRange = 'sdr',
++): [number, number, number] {
++  if (!spec || spec.transfer === 'auto') {
++    if (workingRange === 'hdr') {
++      return [
++        srgbDecodeExtended(rgb[0]),
++        srgbDecodeExtended(rgb[1]),
++        srgbDecodeExtended(rgb[2]),
++      ]
++    }
++    return [rgb[0], rgb[1], rgb[2]]
++  }
++
++  const { transfer, gamut, range } = resolveInputColorSpace(spec)
++  let linear: [number, number, number]
++  let usesFilmicShoulder = false
++
++  if (isLogTransfer(transfer)) {
++    usesFilmicShoulder = true
++    const curve = LOG_CURVES[transfer]
++    const toSignal =
++      curve.convention === 'code-value' && range === 'tv'
++        ? (v: number) => (v * 876 + 64) / 1023
++        : (v: number) => v
++    linear = [
++      curve.decode(toSignal(rgb[0])),
++      curve.decode(toSignal(rgb[1])),
++      curve.decode(toSignal(rgb[2])),
++    ]
++  } else if (transfer === 'rec2020-pq') {
++    usesFilmicShoulder = true
++    linear = [
++      pqDecode(rgb[0]) / DEFAULT_REFERENCE_WHITE_NITS,
++      pqDecode(rgb[1]) / DEFAULT_REFERENCE_WHITE_NITS,
++      pqDecode(rgb[2]) / DEFAULT_REFERENCE_WHITE_NITS,
++    ]
++  } else if (transfer === 'rec2020-hlg') {
++    usesFilmicShoulder = true
++    const nits = hlgOotf([hlgInverseOetf(rgb[0]), hlgInverseOetf(rgb[1]), hlgInverseOetf(rgb[2])])
++    linear = [
++      nits[0] / DEFAULT_REFERENCE_WHITE_NITS,
++      nits[1] / DEFAULT_REFERENCE_WHITE_NITS,
++      nits[2] / DEFAULT_REFERENCE_WHITE_NITS,
++    ]
++  } else if (transfer === 'rec709' || transfer === 'rec2020-sdr') {
++    linear = [
++      bt709InverseOetf(rgb[0]),
++      bt709InverseOetf(rgb[1]),
++      bt709InverseOetf(rgb[2]),
++    ]
++  } else {
++    // 'srgb' | 'display-p3'
++    linear = [
++      srgbDecodeExtended(rgb[0]),
++      srgbDecodeExtended(rgb[1]),
++      srgbDecodeExtended(rgb[2]),
++    ]
++  }
++
++  const bt709 = applyMat3(getInputColorSpaceMatrix(gamut), linear)
++
++  if (workingRange === 'hdr') {
++    return bt709
++  }
++
++  if (usesFilmicShoulder) {
++    return [
++      clamp01(srgbEncodeExtended(softClip(bt709[0]))),
++      clamp01(srgbEncodeExtended(softClip(bt709[1]))),
++      clamp01(srgbEncodeExtended(softClip(bt709[2]))),
++    ]
++  }
++
++  return [
++    clamp01(srgbEncodeExtended(clamp01(bt709[0]))),
++    clamp01(srgbEncodeExtended(clamp01(bt709[1]))),
++    clamp01(srgbEncodeExtended(clamp01(bt709[2]))),
++  ]
++}
+diff --git a/src/shared/graphics/color/managed-color.test.ts b/src/shared/graphics/color/managed-color.test.ts
+index dab1f2c966..186c2abe31 100644
+--- a/src/shared/graphics/color/managed-color.test.ts
++++ b/src/shared/graphics/color/managed-color.test.ts
+@@ -26,6 +26,8 @@ describe('managed colour reference transforms (FL-97)', () => {
+   it('makes a project HDR only when it places a PQ or HLG source (owner decision)', () => {
+     expect(resolveColorManagement(undefined)).toEqual({
+       workingRange: 'sdr',
++      workingSpace: 'srgb-bt709',
++      outputColorSpace: 'rec709',
+       referenceWhiteNits: 203,
+       masteringPeakNits: 1000,
+       sdrMonitoring: 'bt2390',
+@@ -34,6 +36,8 @@ describe('managed colour reference transforms (FL-97)', () => {
+     expect(workingRangeOfSources(['sdr', 'hlg'])).toBe('hdr')
+     expect(workingRangeOfSources(['pq'])).toBe('hdr')
+     expect(resolveColorManagement(undefined, 'hdr').workingRange).toBe('hdr')
++    expect(resolveColorManagement(undefined, 'hdr').workingSpace).toBe('linear-bt709')
++    expect(resolveColorManagement(undefined, 'hdr').outputColorSpace).toBe('rec2020-pq')
+     // A stored range cannot turn a project with HDR sources back to SDR.
+     expect(resolveColorManagement({ workingRange: 'sdr' }, 'hdr').workingRange).toBe('hdr')
+     expect(
+@@ -44,12 +48,48 @@ describe('managed colour reference transforms (FL-97)', () => {
+       }),
+     ).toEqual({
+       workingRange: 'hdr',
++      workingSpace: 'linear-bt709',
++      outputColorSpace: 'rec2020-pq',
+       referenceWhiteNits: 203,
+       masteringPeakNits: 203,
+       sdrMonitoring: 'bt2390',
+     })
+   })
+ 
++  it('resolves project workingSpace and outputColorSpace settings (FL-1618)', () => {
++    expect(resolveColorManagement({ workingSpace: 'linear-bt709' })).toMatchObject({
++      workingRange: 'hdr',
++      workingSpace: 'linear-bt709',
++      outputColorSpace: 'rec2020-pq',
++    })
++    expect(
++      resolveColorManagement({
++        workingSpace: 'davinci-wide-gamut',
++        outputColorSpace: 'rec2020-hlg',
++      }),
++    ).toMatchObject({
++      workingRange: 'hdr',
++      workingSpace: 'davinci-wide-gamut',
++      outputColorSpace: 'rec2020-hlg',
++    })
++    expect(
++      resolveColorManagement({
++        workingSpace: 'srgb-bt709',
++        outputColorSpace: 'display-p3',
++      }),
++    ).toMatchObject({
++      workingRange: 'sdr',
++      workingSpace: 'srgb-bt709',
++      outputColorSpace: 'display-p3',
++    })
++    // HDR sources still upgrade workingRange & workingSpace even if stored as srgb-bt709.
++    expect(resolveColorManagement({ workingSpace: 'srgb-bt709' }, 'hdr')).toMatchObject({
++      workingRange: 'hdr',
++      workingSpace: 'linear-bt709',
++      outputColorSpace: 'rec2020-pq',
++    })
++  })
++
+   it('reads the source transfer from a decoder colour description', () => {
+     expect(transferOfColorSpace({ transfer: 'pq' })).toBe('pq')
+     expect(transferOfColorSpace({ transfer: 'hlg' })).toBe('hlg')
+diff --git a/src/shared/graphics/color/managed-color.ts b/src/shared/graphics/color/managed-color.ts
+index 04ba76d8ab..e07066a35a 100644
+--- a/src/shared/graphics/color/managed-color.ts
++++ b/src/shared/graphics/color/managed-color.ts
+@@ -29,6 +29,8 @@
+  */
+ 
+ export type WorkingRange = 'sdr' | 'hdr'
++export type WorkingColorSpace = 'srgb-bt709' | 'linear-bt709' | 'davinci-wide-gamut'
++export type OutputColorSpace = 'rec709' | 'display-p3' | 'rec2020-pq' | 'rec2020-hlg'
+ export type HdrTransfer = 'pq' | 'hlg'
+ export type ToneMapPolicy = 'none' | 'bt2390'
+ 
+@@ -44,7 +46,11 @@ export class HdrRenderUnavailableError extends Error {
+ }
+ 
+ export interface ProjectColorManagement {
+-  workingRange: WorkingRange
++  workingRange?: WorkingRange
++  /** FL-1618: Project working colour space. Linear/wide-gamut spaces imply HDR working range. */
++  workingSpace?: WorkingColorSpace
++  /** FL-1618: Project target output colour space. */
++  outputColorSpace?: OutputColorSpace
+   /** cd/m² represented by working value 1.0 in an HDR project. */
+   referenceWhiteNits?: number
+   /** Assumed mastering peak for monitoring/tone mapping and HLG's nominal display. */
+@@ -63,6 +69,8 @@ export const HLG_NOMINAL_PEAK_NITS = 1000
+ 
+ export interface ResolvedColorManagement {
+   workingRange: WorkingRange
++  workingSpace: WorkingColorSpace
++  outputColorSpace: OutputColorSpace
+   referenceWhiteNits: number
+   masteringPeakNits: number
+   sdrMonitoring: ToneMapPolicy
+@@ -80,8 +88,24 @@ export function resolveColorManagement(
+   const positive = (value: number | undefined, fallback: number) =>
+     typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback
+   const referenceWhiteNits = positive(settings?.referenceWhiteNits, DEFAULT_REFERENCE_WHITE_NITS)
++  const workingSpaceImpliesHdr =
++    settings?.workingSpace === 'linear-bt709' || settings?.workingSpace === 'davinci-wide-gamut'
++  const workingRange: WorkingRange =
++    settings?.workingRange === 'hdr' || workingSpaceImpliesHdr || sourceRange === 'hdr'
++      ? 'hdr'
++      : 'sdr'
++  const workingSpace: WorkingColorSpace =
++    settings?.workingSpace === 'linear-bt709' || settings?.workingSpace === 'davinci-wide-gamut'
++      ? settings.workingSpace
++      : workingRange === 'hdr'
++        ? 'linear-bt709'
++        : 'srgb-bt709'
++  const outputColorSpace: OutputColorSpace =
++    settings?.outputColorSpace ?? (workingRange === 'hdr' ? 'rec2020-pq' : 'rec709')
+   return {
+-    workingRange: settings?.workingRange === 'hdr' || sourceRange === 'hdr' ? 'hdr' : 'sdr',
++    workingRange,
++    workingSpace,
++    outputColorSpace,
+     referenceWhiteNits,
+     masteringPeakNits: Math.max(
+       referenceWhiteNits,
+diff --git a/src/types/timeline.ts b/src/types/timeline.ts
+index 5728beca40..2f58b30097 100644
+--- a/src/types/timeline.ts
++++ b/src/types/timeline.ts
+@@ -9,6 +9,7 @@ import type { TextMotionSpec } from './text-motion'
+ import type { TextLayoutDrafts, TextSpan, TextStyleFields } from './text'
+ import type { CompositionControlOverrides } from './composition-controls'
+ import type { CaptionWord, WordCaptionLook } from './word-captions'
++import type { ClipInputColorSpace } from '@/shared/graphics/color/input-color-space'
+ 
+ export interface TimelineItemCornerPin {
+   topLeft: [number, number]
+@@ -256,6 +257,8 @@ export type VideoItem = BaseTimelineItem & {
+    * preview and export; the source is never changed.
+    */
+   stabilisation?: VideoStabilisation
++  /** FL-1618: per-clip input colour space and log decode override. */
++  inputColorSpace?: ClipInputColorSpace
+ }
+ 
+ export type VoiceCleanupNoise = 'wind' | 'hum' | 'background' | 'echo'
+@@ -324,6 +327,8 @@ export type ImageItem = BaseTimelineItem & {
+   // Source dimensions (intrinsic size from media metadata)
+   sourceWidth?: number
+   sourceHeight?: number
++  /** FL-1618: per-clip input colour space and log decode override. */
++  inputColorSpace?: ClipInputColorSpace
+ }
+ 
+ export type LottieItem = BaseTimelineItem & {

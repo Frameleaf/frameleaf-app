@@ -13,6 +13,8 @@ Where the engine's behaviour is accidental, the page says **implementation-defin
 | Field | Values | Read as |
 | --- | --- | --- |
 | `workingRange` | `"sdr"`, `"hdr"` | `"hdr"` forces an HDR project. Any other value, `"sdr"` included, forces nothing: the sources still decide (H3). |
+| `workingSpace` | `"srgb-bt709"`, `"linear-bt709"`, `"davinci-wide-gamut"` | Optional (FL-1618). `"linear-bt709"` and `"davinci-wide-gamut"` select linear HDR working range; defaults to `"linear-bt709"` when HDR else `"srgb-bt709"`. |
+| `outputColorSpace` | `"rec709"`, `"display-p3"`, `"rec2020-pq"`, `"rec2020-hlg"` | Optional (FL-1618). Default export/delivery colour space; defaults to `"rec2020-pq"` when HDR else `"rec709"`. |
 | `referenceWhiteNits` | number > 0 | W, the luminance in cd/m² of working value 1.0 in an HDR project. Default 203. |
 | `masteringPeakNits` | number > 0 | P, the source peak of the SDR tone map (H12, H13). Default 1000. It has no other use: it is not the HLG nominal peak (H7) and it is not delivery metadata (H15). |
 | `sdrMonitoring` | `"bt2390"`, `"none"` | How an HDR project is converted for an SDR display (H13). Default `"bt2390"`. |

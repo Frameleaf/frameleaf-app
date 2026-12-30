@@ -208,7 +208,9 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-2521: keep one float signal renderer open across frames of an HDR export; no composition or raster producer.
     sourceSha256 === 'f27890b3ec1a26837320ac40c89a17045a26d558f289bc15068d86f9c321b8d2' ||
     // FL-1617: transitions on titles and one-sided clip edges; changes no composition or raster producer.
-    sourceSha256 === '9b2d4cb83669e417149be6baa819b56661cf57cff2f48810c1208c69acbb15ce'
+    sourceSha256 === '9b2d4cb83669e417149be6baa819b56661cf57cff2f48810c1208c69acbb15ce' ||
+    // FL-1618: per-clip input colour space / log decode and project colour settings; changes no composition or raster producer.
+    sourceSha256 === '69cf5a827c041dacdf65eff51573f096d3e2d70fa7d3f6374c5206ae055be6e6'
   )
     return {
       ...COMPOSITION_SOURCES,

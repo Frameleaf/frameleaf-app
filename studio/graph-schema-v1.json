@@ -95,10 +95,12 @@
         "frameRate": { "$ref": "#/$defs/positiveRational" },
         "backgroundColor": { "$ref": "#/$defs/hexColour" },
         "colorManagement": {
-          "description": "Managed colour (studio/spec/hdr.md, H1). The engine reads these four fields and never writes the object.",
+          "description": "Managed colour (studio/spec/hdr.md H1, studio/spec/color-management.md FL-1618).",
           "type": "object",
           "properties": {
             "workingRange": { "enum": ["sdr", "hdr"] },
+            "workingSpace": { "enum": ["srgb-bt709", "linear-bt709", "davinci-wide-gamut"] },
+            "outputColorSpace": { "enum": ["rec709", "display-p3", "rec2020-pq", "rec2020-hlg"] },
             "referenceWhiteNits": { "type": "number", "exclusiveMinimum": 0 },
             "masteringPeakNits": { "type": "number", "exclusiveMinimum": 0 },
             "sdrMonitoring": { "enum": ["bt2390", "none"] }
@@ -239,9 +241,62 @@
           ]
         },
         "effects": { "type": "array", "items": { "$ref": "#/$defs/itemEffect" } },
+        "inputColorSpace": { "$ref": "#/$defs/inputColorSpace" },
         "motionModifiers": { "type": "array", "items": { "$ref": "#/$defs/motionModifier" } },
         "motionLayers": { "type": "array" },
-        "blendMode": { "$ref": "#/$defs/blendMode" },
+        "inputColorSpace": {
+      "description": "FL-1618: per-clip input colour space and camera log decode applied before clip grading effects.",
+      "type": "object",
+      "required": ["transfer"],
+      "properties": {
+        "transfer": {
+          "enum": [
+            "auto",
+            "rec709",
+            "srgb",
+            "display-p3",
+            "rec2020-sdr",
+            "rec2020-pq",
+            "rec2020-hlg",
+            "apple-log",
+            "s-log3",
+            "v-log",
+            "canon-log",
+            "canon-log2",
+            "canon-log3",
+            "f-log",
+            "f-log2",
+            "n-log",
+            "d-log",
+            "arri-logc3",
+            "arri-logc4",
+            "red-log3g10",
+            "bmd-film-gen5",
+            "davinci-intermediate"
+          ]
+        },
+        "gamut": {
+          "enum": [
+            "rec709",
+            "display-p3",
+            "rec2020",
+            "s-gamut3",
+            "s-gamut3-cine",
+            "v-gamut",
+            "cinema-gamut",
+            "d-gamut",
+            "awg3",
+            "awg4",
+            "red-wide-gamut",
+            "bmd-wide-gamut",
+            "davinci-wide-gamut"
+          ]
+        },
+        "range": { "enum": ["tv", "pc"] }
+      },
+      "additionalProperties": false
+    },
+    "blendMode": { "$ref": "#/$defs/blendMode" },
         "text": { "type": "string" },
         "color": { "type": "string" },
         "textSpans": { "type": "array", "items": { "$ref": "#/$defs/textSpan" } },
@@ -501,6 +556,58 @@
         }
       },
       "additionalProperties": true
+    },
+    "inputColorSpace": {
+      "description": "FL-1618: per-clip input colour space and camera log decode applied before clip grading effects.",
+      "type": "object",
+      "required": ["transfer"],
+      "properties": {
+        "transfer": {
+          "enum": [
+            "auto",
+            "rec709",
+            "srgb",
+            "display-p3",
+            "rec2020-sdr",
+            "rec2020-pq",
+            "rec2020-hlg",
+            "apple-log",
+            "s-log3",
+            "v-log",
+            "canon-log",
+            "canon-log2",
+            "canon-log3",
+            "f-log",
+            "f-log2",
+            "n-log",
+            "d-log",
+            "arri-logc3",
+            "arri-logc4",
+            "red-log3g10",
+            "bmd-film-gen5",
+            "davinci-intermediate"
+          ]
+        },
+        "gamut": {
+          "enum": [
+            "rec709",
+            "display-p3",
+            "rec2020",
+            "s-gamut3",
+            "s-gamut3-cine",
+            "v-gamut",
+            "cinema-gamut",
+            "d-gamut",
+            "awg3",
+            "awg4",
+            "red-wide-gamut",
+            "bmd-wide-gamut",
+            "davinci-wide-gamut"
+          ]
+        },
+        "range": { "enum": ["tv", "pc"] }
+      },
+      "additionalProperties": false
     },
     "blendMode": {
       "enum": [

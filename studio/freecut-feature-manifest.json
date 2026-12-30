@@ -8983,9 +8983,10 @@
           "0014-effects-float-transport.patch",
           "0039-effect-parameter-meaning.patch",
           "0198-hdr-transitions-and-grades.patch",
+          "0272-input-color-space-and-project-color.patch",
           "b4113f6f99"
         ],
-        "note": "Upstream shader; Frameleaf adds float transport (0014) and parameter meaning (0039). FL-1556 (0198) renders it in linear HDR projects: grades act on the extended sRGB encoding of the working value (sharpen on premultiplied linear light); spec README C4, HDR goldens, linear-hdr-operators.test.mjs and the effects matrix.",
+        "note": "Upstream shader; Frameleaf adds float transport (0014) and parameter meaning (0039). FL-1556 (0198) renders it in linear HDR projects: grades act on the extended sRGB encoding of the working value (sharpen on premultiplied linear light); spec README C4, HDR goldens, linear-hdr-operators.test.mjs and the effects matrix. FL-1618 (0272) adds per-clip inputColorSpace camera log decode (15 log curves including ARRI LogC3/C4, RED Log3G10, Blackmagic Film Gen 5 and DaVinci Intermediate) and project workingSpace/outputColorSpace settings.",
         "status": "shipped"
       },
       "id": "effect.gpu-curves",
@@ -9022,9 +9023,10 @@
           "0014-effects-float-transport.patch",
           "0039-effect-parameter-meaning.patch",
           "0198-hdr-transitions-and-grades.patch",
+          "0272-input-color-space-and-project-color.patch",
           "b4113f6f99"
         ],
-        "note": "Upstream shader; Frameleaf adds float transport (0014) and parameter meaning (0039). FL-1556 (0198) renders it in linear HDR projects: grades act on the extended sRGB encoding of the working value (sharpen on premultiplied linear light); spec README C4, HDR goldens, linear-hdr-operators.test.mjs and the effects matrix.",
+        "note": "Upstream shader; Frameleaf adds float transport (0014) and parameter meaning (0039). FL-1556 (0198) renders it in linear HDR projects: grades act on the extended sRGB encoding of the working value (sharpen on premultiplied linear light); spec README C4, HDR goldens, linear-hdr-operators.test.mjs and the effects matrix. FL-1618 (0272) adds per-clip inputColorSpace camera log decode (15 log curves including ARRI LogC3/C4, RED Log3G10, Blackmagic Film Gen 5 and DaVinci Intermediate) and project workingSpace/outputColorSpace settings.",
         "status": "shipped"
       },
       "id": "effect.gpu-color-wheels",
@@ -9867,9 +9869,10 @@
           "0014-effects-float-transport.patch",
           "0039-effect-parameter-meaning.patch",
           "0198-hdr-transitions-and-grades.patch",
+          "0272-input-color-space-and-project-color.patch",
           "b4113f6f99"
         ],
-        "note": "Upstream shader; Frameleaf adds float transport (0014) and parameter meaning (0039). FL-1556 (0198) renders it in linear HDR projects: grades act on the extended sRGB encoding of the working value (sharpen on premultiplied linear light); spec README C4, HDR goldens, linear-hdr-operators.test.mjs and the effects matrix.",
+        "note": "Upstream shader; Frameleaf adds float transport (0014) and parameter meaning (0039). FL-1556 (0198) renders it in linear HDR projects: grades act on the extended sRGB encoding of the working value (sharpen on premultiplied linear light); spec README C4, HDR goldens, linear-hdr-operators.test.mjs and the effects matrix. FL-1618 (0272) adds per-clip inputColorSpace camera log decode (15 log curves including ARRI LogC3/C4, RED Log3G10, Blackmagic Film Gen 5 and DaVinci Intermediate) and project workingSpace/outputColorSpace settings.",
         "status": "shipped"
       },
       "id": "effect.gpu-sharpen",
