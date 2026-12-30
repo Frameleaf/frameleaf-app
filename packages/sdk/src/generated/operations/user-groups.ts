@@ -129,6 +129,20 @@ export function getMyUserGroups(opts?: RequestOpts) {
   }));
 }
 
+/** Retrieve a group I belong to */
+export function getUserGroup({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: UserGroupResponseDto;
+  }>(`/user-groups/${encodeURIComponent(id)}`, {
+    ...opts,
+  }));
+}
+
 /** Share an album or space with a group */
 export function shareAlbumWithUserGroup({
   albumId, id, userGroupAlbumDto,

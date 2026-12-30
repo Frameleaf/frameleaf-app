@@ -29,8 +29,8 @@ export class UserGroupAdminController {
     description: 'Every household group, its members and what is shared with it.',
     history: added(),
   })
-  getAllUserGroupsAdmin(): Promise<UserGroupResponseDto[]> {
-    return this.service.getAllAdmin();
+  getAllUserGroupsAdmin(@Auth() auth: AuthDto): Promise<UserGroupResponseDto[]> {
+    return this.service.getAllAdmin(auth);
   }
 
   @Post()
@@ -43,15 +43,19 @@ export class UserGroupAdminController {
   @Get(':id')
   @Authenticated({ permission: Permission.AdminUserRead, admin: true })
   @Endpoint({ summary: 'Retrieve a group', history: added() })
-  getUserGroupAdmin(@Param() { id }: UUIDParamDto): Promise<UserGroupResponseDto> {
-    return this.service.getAdmin(id);
+  getUserGroupAdmin(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<UserGroupResponseDto> {
+    return this.service.getAdmin(id, auth);
   }
 
   @Put(':id')
   @Authenticated({ permission: Permission.AdminUserUpdate, admin: true })
   @Endpoint({ summary: 'Rename or recolour a group', history: added() })
-  updateUserGroup(@Param() { id }: UUIDParamDto, @Body() dto: UserGroupUpdateDto): Promise<UserGroupResponseDto> {
-    return this.service.update(id, dto);
+  updateUserGroup(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: UserGroupUpdateDto,
+  ): Promise<UserGroupResponseDto> {
+    return this.service.update(id, dto, auth);
   }
 
   @Delete(':id')
@@ -106,11 +110,22 @@ export class UserGroupController {
   @Authenticated({ permission: Permission.UserRead })
   @Endpoint({
     summary: 'List my groups',
-    description: 'The household groups I am in, with members by name.',
+    description: 'The household groups I am in, with members by name and what is shared with them.',
     history: added(),
   })
   getMyUserGroups(@Auth() auth: AuthDto): Promise<UserGroupResponseDto[]> {
     return this.service.getMine(auth);
+  }
+
+  @Get(':id')
+  @Authenticated({ permission: Permission.UserRead })
+  @Endpoint({
+    summary: 'Retrieve a group I belong to',
+    description: 'One household group I am in, with its members by name and what is shared with it.',
+    history: added(),
+  })
+  getUserGroup(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<UserGroupResponseDto> {
+    return this.service.getOne(auth, id);
   }
 
   @Put(':id/albums/:albumId')

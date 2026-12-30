@@ -227,6 +227,7 @@ const rawRoutes = {
   viewUser: ({ id }: { id: string }) => commandCenterPath('users', 'accounts', { user: id }),
   editUser: ({ id }: { id: string }) => commandCenterPath('users', 'accounts', { user: id, edit: 1 }),
   viewUserGroup: ({ id }: { id: string }) => commandCenterPath('users', 'accounts', { group: id }),
+  viewMyUserGroup: ({ id }: { id: string }) => commandCenterPath('sharing', 'sharing', { group: id }),
   activityLog: (params: { who?: string } = {}) =>
     commandCenterPath('users', 'accounts', { show: 'activity', who: params.who }),
 

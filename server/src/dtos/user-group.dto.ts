@@ -51,6 +51,9 @@ const UserGroupAlbumSchema = z
     albumName: z.string(),
     isSpace: z.boolean().describe('A shared space rather than an album'),
     role: AlbumUserRoleSchema,
+    sharedByName: z.string().nullable().describe('Name of the person who shared this album or space with the group'),
+    assetCount: z.number().int().nonnegative().describe('Visible item count, excluding Locked and rule-hidden items'),
+    albumThumbnailAssetId: z.uuidv4().nullable().describe('Cover asset ID, excluding Locked and rule-hidden items'),
   })
   .meta({ id: 'UserGroupAlbumResponseDto' });
 
@@ -62,10 +65,7 @@ export const UserGroupResponseSchema = z
     createdAt: z.string().meta({ format: 'date-time' }),
     updatedAt: z.string().meta({ format: 'date-time' }),
     members: z.array(UserGroupMemberSchema),
-    albums: z
-      .array(UserGroupAlbumSchema)
-      .optional()
-      .describe('Albums and spaces shared with the group. Returned to administrators only.'),
+    albums: z.array(UserGroupAlbumSchema).optional().describe('Albums and spaces shared with the group.'),
   })
   .meta({ id: 'UserGroupResponseDto' });
 export class UserGroupResponseDto extends createZodDto(UserGroupResponseSchema) {}

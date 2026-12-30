@@ -89597,7 +89597,7 @@
     },
     "/user-groups": {
       "get": {
-        "description": "The household groups I am in, with members by name.",
+        "description": "The household groups I am in, with members by name and what is shared with them.",
         "operationId": "getMyUserGroups",
         "parameters": [],
         "responses": {
@@ -89627,6 +89627,58 @@
           }
         ],
         "summary": "List my groups",
+        "tags": [
+          "User groups"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "user.read"
+      }
+    },
+    "/user-groups/{id}": {
+      "get": {
+        "description": "One household group I am in, with its members by name and what is shared with it.",
+        "operationId": "getUserGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserGroupResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve a group I belong to",
         "tags": [
           "User groups"
         ],
@@ -223170,19 +223222,40 @@
           "albumName": {
             "type": "string"
           },
+          "albumThumbnailAssetId": {
+            "description": "Cover asset ID, excluding Locked and rule-hidden items",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "assetCount": {
+            "description": "Visible item count, excluding Locked and rule-hidden items",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "isSpace": {
             "description": "A shared space rather than an album",
             "type": "boolean"
           },
           "role": {
             "$ref": "#/components/schemas/AlbumUserRole"
+          },
+          "sharedByName": {
+            "description": "Name of the person who shared this album or space with the group",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
           "albumId",
           "albumName",
+          "albumThumbnailAssetId",
+          "assetCount",
           "isSpace",
-          "role"
+          "role",
+          "sharedByName"
         ],
         "type": "object"
       },
@@ -223255,7 +223328,7 @@
       "UserGroupResponseDto": {
         "properties": {
           "albums": {
-            "description": "Albums and spaces shared with the group. Returned to administrators only.",
+            "description": "Albums and spaces shared with the group.",
             "items": {
               "$ref": "#/components/schemas/UserGroupAlbumResponseDto"
             },

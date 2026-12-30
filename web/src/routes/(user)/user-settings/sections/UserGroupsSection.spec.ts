@@ -52,9 +52,33 @@ const family = group({
     { id: 'alex', name: 'Alex' },
   ],
   albums: [
-    { albumId: 'a1', albumName: 'Summer at the lake', isSpace: false, role: AlbumUserRole.Editor },
-    { albumId: 's1', albumName: 'Family recipes', isSpace: true, role: AlbumUserRole.Editor },
-    { albumId: 'a2', albumName: 'Alex growing up', isSpace: false, role: AlbumUserRole.Viewer },
+    {
+      albumId: 'a1',
+      albumName: 'Summer at the lake',
+      isSpace: false,
+      role: AlbumUserRole.Editor,
+      sharedByName: 'Taylor',
+      assetCount: 412,
+      albumThumbnailAssetId: 'cover-lake',
+    },
+    {
+      albumId: 's1',
+      albumName: 'Family recipes',
+      isSpace: true,
+      role: AlbumUserRole.Editor,
+      sharedByName: 'Morgan',
+      assetCount: 86,
+      albumThumbnailAssetId: 'cover-recipes',
+    },
+    {
+      albumId: 'a2',
+      albumName: 'Alex growing up',
+      isSpace: false,
+      role: AlbumUserRole.Viewer,
+      sharedByName: 'Taylor',
+      assetCount: 1,
+      albumThumbnailAssetId: null,
+    },
   ],
 });
 const kids = group({
@@ -152,7 +176,7 @@ describe("A group's page (FL-805)", () => {
     sdkMock.getAllUserGroupsAdmin.mockResolvedValue([family, kids]);
   });
 
-  it('shows the members by name and what is shared with the group, with its role', async () => {
+  it('shows the members by name and what is shared with the group, with its role, sharer, count and cover', async () => {
     render(UserGroupDetail, { id: FAMILY, users });
 
     expect(await screen.findByRole('heading', { name: 'Family', level: 1 })).toBeInTheDocument();
@@ -160,9 +184,49 @@ describe("A group's page (FL-805)", () => {
     expect(screen.getByText('3 albums and spaces shared with the group')).toBeInTheDocument();
     expect(screen.getByText('Taylor (you)')).toBeInTheDocument();
     expect(screen.getByText('Summer at the lake')).toBeInTheDocument();
+    expect(screen.getByText('Album · 412 items')).toBeInTheDocument();
+    expect(screen.getByText('Space · 86 items')).toBeInTheDocument();
+    expect(screen.getByText('Album · 1 item')).toBeInTheDocument();
+    expect(screen.getAllByText('Shared by Taylor')).toHaveLength(2);
+    expect(screen.getByText('Shared by Morgan')).toBeInTheDocument();
     expect(screen.getAllByText('Contributor')).toHaveLength(2);
     expect(screen.getByText('Viewer')).toBeInTheDocument();
+    expect(document.querySelectorAll('img.cover')).toHaveLength(2);
+    expect(document.querySelectorAll('.cover-fallback')).toHaveLength(1);
     expect(document.body.textContent).not.toContain('@example.test');
+  });
+
+  it("shows a member's read-only view of a group with no edit controls (FL-2007)", async () => {
+    sdkMock.getUserGroup.mockResolvedValue(family);
+    render(UserGroupDetail, { id: FAMILY, readOnly: true, users: [taylor, morgan] });
+
+    expect(await screen.findByRole('heading', { name: 'Family', level: 1 })).toBeInTheDocument();
+    expect(sdkMock.getUserGroup).toHaveBeenCalledWith({ id: FAMILY });
+    expect(sdkMock.getUserGroupAdmin).not.toHaveBeenCalled();
+    expect(
+      screen.getByText('Only administrators can make and change groups. You can see the groups you’re in.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Summer at the lake')).toBeInTheDocument();
+    expect(screen.getByText('Album · 412 items')).toBeInTheDocument();
+    expect(screen.getByText('Shared by Morgan')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rename…' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete…' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add people' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Remove .* from Family/ })).not.toBeInTheDocument();
+  });
+
+  it("lists only the member's own groups in read-only mode without New group (FL-2007)", async () => {
+    sdkMock.getMyUserGroups.mockResolvedValue([family]);
+    render(UserGroupsSection, { readOnly: true, users: [taylor, morgan] });
+
+    expect(await screen.findByText('Family')).toBeInTheDocument();
+    expect(sdkMock.getMyUserGroups).toHaveBeenCalled();
+    expect(sdkMock.getAllUserGroupsAdmin).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'New group' })).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Open Family' }));
+    expect(navigation.goto).toHaveBeenCalledWith(expect.stringContaining(`area=sharing`));
+    expect(navigation.goto).toHaveBeenCalledWith(expect.stringContaining(`group=${FAMILY}`));
   });
 
   it("labels each member with their account type and shows the Users list's avatar", async () => {

@@ -12,6 +12,7 @@ import { UserGroup } from 'src/repositories/album-user.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { endSpaceMemberSync, getSpaceSyncMembers } from 'src/services/partner-copy.service.js';
+import { everyOwnersRules } from 'src/utils/hidden-content.js';
 import { isSharedSpace } from 'src/utils/shared-space.js';
 
 /**
@@ -26,28 +27,28 @@ export class UserGroupService extends BaseService {
 
   /* administrators */
 
-  async getAllAdmin(): Promise<UserGroupResponseDto[]> {
-    return this.mapGroups(await this.albumUserRepository.getUserGroups(), { withAlbums: true });
+  async getAllAdmin(auth?: AuthDto): Promise<UserGroupResponseDto[]> {
+    return this.mapGroups(await this.albumUserRepository.getUserGroups(), { withAlbums: true, auth });
   }
 
-  async getAdmin(id: string): Promise<UserGroupResponseDto> {
-    const [group] = await this.mapGroups([await this.findOrFail(id)], { withAlbums: true });
+  async getAdmin(id: string, auth?: AuthDto): Promise<UserGroupResponseDto> {
+    const [group] = await this.mapGroups([await this.findOrFail(id)], { withAlbums: true, auth });
     return group;
   }
 
   async create(auth: AuthDto, { name, color, userIds = [] }: UserGroupCreateDto): Promise<UserGroupResponseDto> {
     await this.requireUsers(userIds);
     const group = await this.albumUserRepository.createUserGroup({ name, color: color ?? null }, userIds);
-    return this.getAdmin(group.id);
+    return this.getAdmin(group.id, auth);
   }
 
-  async update(id: string, dto: UserGroupUpdateDto): Promise<UserGroupResponseDto> {
+  async update(id: string, dto: UserGroupUpdateDto, auth?: AuthDto): Promise<UserGroupResponseDto> {
     await this.findOrFail(id);
     await this.albumUserRepository.updateUserGroup(id, {
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.color !== undefined && { color: dto.color }),
     });
-    return this.getAdmin(id);
+    return this.getAdmin(id, auth);
   }
 
   /** Deleting a group takes away only the access it gave; direct shares stay. */
@@ -67,7 +68,7 @@ export class UserGroupService extends BaseService {
     await this.requireUsers(userIds);
     await this.albumUserRepository.addUserGroupMembers(id, userIds);
     await this.reconcile(auth, await this.grantedAlbumIds(id));
-    return this.getAdmin(id);
+    return this.getAdmin(id, auth);
   }
 
   async removeMembers(auth: AuthDto, id: string, { userIds }: UserGroupMembersDto): Promise<UserGroupResponseDto> {
@@ -76,14 +77,23 @@ export class UserGroupService extends BaseService {
     // reconciling works from the roster as it now stands, so if this stops part way, removing the same people again
     // finishes taking their access away
     await this.reconcile(auth, await this.grantedAlbumIds(id));
-    return this.getAdmin(id);
+    return this.getAdmin(id, auth);
   }
 
   /* members */
 
-  /** The groups I am in, for the share sheet. Members see each other by name, never by email. */
+  /** The groups I am in, for the share sheet and the member's groups list. Members see each other by name, never by email. */
   async getMine(auth: AuthDto): Promise<UserGroupResponseDto[]> {
-    return this.mapGroups(await this.albumUserRepository.getUserGroups(auth.user.id), { withAlbums: false });
+    return this.mapGroups(await this.albumUserRepository.getUserGroups(auth.user.id), { withAlbums: true, auth });
+  }
+
+  /** One group I belong to (or any group for an administrator), read-only for members. */
+  async getOne(auth: AuthDto, id: string): Promise<UserGroupResponseDto> {
+    if (!auth.user.isAdmin && !(await this.albumUserRepository.isUserGroupMember(id, auth.user.id))) {
+      throw new NotFoundException('Group not found');
+    }
+    const [group] = await this.mapGroups([await this.findOrFail(id)], { withAlbums: true, auth });
+    return group;
   }
 
   async shareAlbum(auth: AuthDto, id: string, albumId: string, { role }: UserGroupAlbumDto): Promise<void> {
@@ -227,19 +237,23 @@ export class UserGroupService extends BaseService {
 
   private async mapGroups(
     groups: UserGroup[],
-    { withAlbums }: { withAlbums: boolean },
+    { withAlbums, auth }: { withAlbums: boolean; auth?: AuthDto },
   ): Promise<UserGroupResponseDto[]> {
     const ids = groups.map(({ id }) => id);
     const members = await this.albumUserRepository.getUserGroupMembers(ids);
     const grants = withAlbums ? await this.albumUserRepository.getGroupGrants({ groupIds: ids }) : [];
-    const albums = new Map<string, { albumName: string; kind: string }>();
+    const albums = new Map<string, { albumName: string; kind: string; albumThumbnailAssetId: string | null }>();
     const missingAlbumIds: string[] = [];
     for (const grant of grants) {
       if (albums.has(grant.albumId)) {
         continue;
       }
       if (grant.albumName !== undefined && grant.albumKind !== undefined) {
-        albums.set(grant.albumId, { albumName: grant.albumName, kind: grant.albumKind });
+        albums.set(grant.albumId, {
+          albumName: grant.albumName,
+          kind: grant.albumKind,
+          albumThumbnailAssetId: grant.albumThumbnailAssetId ?? null,
+        });
       } else {
         missingAlbumIds.push(grant.albumId);
       }
@@ -247,9 +261,42 @@ export class UserGroupService extends BaseService {
     for (const albumId of new Set(missingAlbumIds)) {
       const album = await this.albumRepository.getById(albumId, { withAssets: false });
       if (album) {
-        albums.set(albumId, { albumName: album.albumName, kind: album.kind });
+        albums.set(albumId, {
+          albumName: album.albumName,
+          kind: album.kind,
+          albumThumbnailAssetId: album.albumThumbnailAssetId ?? null,
+        });
       }
     }
+
+    const albumIds = [...albums.keys()];
+    const countByAlbum = new Map<string, number>();
+    const coverByAlbum = new Map<string, string | null>();
+    if (withAlbums && albumIds.length > 0) {
+      const viewer = auth?.suppressedContent;
+      const [metadata, covers] = await Promise.all([
+        this.albumRepository.getMetadataForIds(albumIds, {
+          excludeNsfw: true,
+          ...everyOwnersRules,
+          hiddenContent: viewer,
+        }),
+        this.albumRepository.getNewestPictureIds(
+          albumIds,
+          1,
+          viewer,
+          albumIds.map((albumId) => albums.get(albumId)?.albumThumbnailAssetId ?? null),
+        ),
+      ]);
+      for (const row of metadata ?? []) {
+        countByAlbum.set(row.albumId, row.assetCount);
+      }
+      if (covers) {
+        for (const [albumId, pictureIds] of covers) {
+          coverByAlbum.set(albumId, pictureIds[0] ?? null);
+        }
+      }
+    }
+
     return groups.map((group) => ({
       id: group.id,
       name: group.name,
@@ -260,11 +307,14 @@ export class UserGroupService extends BaseService {
       ...(withAlbums && {
         albums: grants
           .filter(({ groupId, albumId }) => groupId === group.id && albums.has(albumId))
-          .map(({ albumId, role }) => ({
+          .map(({ albumId, role, sharedByName }) => ({
             albumId,
             albumName: albums.get(albumId)!.albumName,
             isSpace: isSharedSpace({ kind: albums.get(albumId)!.kind }),
             role,
+            sharedByName: sharedByName ?? null,
+            assetCount: countByAlbum.get(albumId) ?? 0,
+            albumThumbnailAssetId: coverByAlbum.get(albumId) ?? null,
           })),
       }),
     }));
