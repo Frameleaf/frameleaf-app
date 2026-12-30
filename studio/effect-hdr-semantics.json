@@ -8,20 +8,20 @@
     "gpu-ascii": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-block-glitch": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-blocks": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-box-blur": {
       "sdrParity": true,
@@ -56,8 +56,8 @@
     "gpu-color-glitch": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-color-wheels": {
       "sdrParity": true,
@@ -74,8 +74,8 @@
     "gpu-crt": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-curves": {
       "sdrParity": true,
@@ -86,20 +86,20 @@
     "gpu-dither": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-droste": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "linear-display-bt709-v1",
+      "semantics": "SDR retains pinned geometry and hardware straight-RGBA sampling. HDR retains the same coordinates, bilinearly samples premultiplied linear light, and returns signed straight RGB with binary16 coverage; zero stored coverage clears RGB."
     },
     "gpu-edge-detect": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-exposure": {
       "sdrParity": true,
@@ -110,8 +110,8 @@
     "gpu-fluted-glass": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-gaussian-blur": {
       "sdrParity": true,
@@ -122,26 +122,26 @@
     "gpu-glass-mosaic": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-glow": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-gradient-map": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-grain": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-grayscale": {
       "sdrParity": true,
@@ -152,8 +152,8 @@
     "gpu-halftone": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-hue-curves": {
       "sdrParity": true,
@@ -164,14 +164,14 @@
     "gpu-hue-shift": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-ink": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-invert": {
       "sdrParity": true,
@@ -182,14 +182,14 @@
     "gpu-kaleidoscope": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "linear-display-bt709-v1",
+      "semantics": "SDR retains pinned geometry and hardware straight-RGBA sampling. HDR retains the same coordinates, bilinearly samples premultiplied linear light, and returns signed straight RGB with binary16 coverage; zero stored coverage clears RGB."
     },
     "gpu-levels": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-lift-gamma-gain": {
       "sdrParity": true,
@@ -206,8 +206,8 @@
     "gpu-mirror": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "linear-display-bt709-v1",
+      "semantics": "SDR retains pinned geometry and hardware straight-RGBA sampling. HDR retains the same coordinates, bilinearly samples premultiplied linear light, and returns signed straight RGB with binary16 coverage; zero stored coverage clears RGB."
     },
     "gpu-motion-blur": {
       "sdrParity": true,
@@ -218,14 +218,14 @@
     "gpu-pixel-sort": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-pixel-sort-hq": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-pixelate": {
       "sdrParity": true,
@@ -236,32 +236,32 @@
     "gpu-posterize": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-power-window": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-radial-blur": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "linear-display-bt709-v1",
+      "semantics": "HDR filters linear display-light BT.709 (1.0 = 203 cd/m²) with the pinned spatial kernel and bounded parameters. Bilinear taps accumulate premultiplied RGB and alpha; the result returns straight alpha, zero RGB for zero coverage, signed binary16 RGB limits, and unclipped headroom. SDR retains pinned encoded straight-RGBA hardware sampling and averaging."
     },
     "gpu-rgb-split": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-ripple-glass": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-saturation": {
       "sdrParity": true,
@@ -272,14 +272,14 @@
     "gpu-scanlines": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-secondary-qualifier": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-sepia": {
       "sdrParity": true,
@@ -302,14 +302,14 @@
     "gpu-threshold": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-trigger-wave": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-twirl": {
       "sdrParity": true,
@@ -320,8 +320,8 @@
     "gpu-vhs": {
       "sdrParity": true,
       "sdrClamped": true,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-vibrance": {
       "sdrParity": true,
@@ -332,8 +332,8 @@
     "gpu-vignette": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
     },
     "gpu-wave": {
       "sdrParity": true,
@@ -344,8 +344,8 @@
     "gpu-zoom-blur": {
       "sdrParity": true,
       "sdrClamped": false,
-      "hdr": "refused",
-      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+      "hdr": "linear-display-bt709-v1",
+      "semantics": "HDR filters linear display-light BT.709 (1.0 = 203 cd/m²) with the pinned spatial kernel and bounded parameters. Bilinear taps accumulate premultiplied RGB and alpha; the result returns straight alpha, zero RGB for zero coverage, signed binary16 RGB limits, and unclipped headroom. SDR retains pinned encoded straight-RGBA hardware sampling and averaging."
     }
   },
   "historicalEncodedHdr": {

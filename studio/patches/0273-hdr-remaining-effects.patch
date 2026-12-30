@@ -1,0 +1,448 @@
+diff --git a/src/infrastructure/gpu-effects/effects-pipeline.ts b/src/infrastructure/gpu-effects/effects-pipeline.ts
+index 36ebe84..ab373e4 100644
+--- a/src/infrastructure/gpu-effects/effects-pipeline.ts
++++ b/src/infrastructure/gpu-effects/effects-pipeline.ts
+@@ -25,7 +25,12 @@ interface DataTextureCacheEntry {
+   height: number
+   depth: number
+ }
+-import { GPU_EFFECT_REGISTRY, getGpuEffect, isLinearHdrEffectType } from './registry'
++import {
++  GPU_EFFECT_REGISTRY,
++  getGpuEffect,
++  isEncodedHdrEffectType,
++  isLinearHdrEffectType,
++} from './registry'
+ 
+ function getLogger() {
+   return createLogger('EffectsPipeline')
+@@ -88,6 +93,30 @@ fn convertFragment(input: VertexOutput) -> @location(0) vec4f {
+ }
+ `
+ 
++// FL-1648: Encoded HDR bridge for stylised and display-encoded GPU effects.
++// Encodes linear display-light BT.709 to extended sRGB (H5, odd) before the
++// effect runs, and decodes the straight result back to linear light afterwards,
++// clamping RGB to binary16 range and rounding coverage with fl_half_coverage.
++export const ENCODED_EFFECT_BRIDGE_SHADER = /* wgsl */ `
++${FULLSCREEN_VERTEX}
++${effectRangeWgsl(true)}
++${MANAGED_COLOR_WGSL}
++override encodeDirection: bool = true;
++@group(0) @binding(1) var inputTex: texture_2d<f32>;
++@fragment
++fn bridgeFragment(input: VertexOutput) -> @location(0) vec4f {
++  let c = textureLoad(inputTex, vec2i(input.position.xy), 0);
++  if (encodeDirection) {
++    let a = clamp(c.a, 0.0, 1.0);
++    if (a <= 0.0) { return vec4f(0.0); }
++    return vec4f(fl_srgb_encode(c.rgb), a);
++  }
++  let coverage = fl_half_coverage(c.a);
++  if (coverage <= 0.0) { return vec4f(0.0); }
++  return vec4f(fl_range3(fl_srgb_decode(c.rgb)), coverage);
++}
++`
++
+ type GpuExternalImageSource =
+   | OffscreenCanvas
+   | HTMLCanvasElement
+@@ -123,6 +152,7 @@ export class EffectsPipeline {
+   private computePipelines = new Map<string, GPUComputePipeline>()
+   private computeBindGroupLayouts = new Map<string, GPUBindGroupLayout>()
+   private conversionPipelines = new Map<string, GPURenderPipeline>()
++  private encodedBridgePipelines = new Map<'encode' | 'decode', GPURenderPipeline>()
+   private sampler: GPUSampler
+   private blitPipeline: GPURenderPipeline | null = null
+   private blitBindGroupLayout: GPUBindGroupLayout | null = null
+@@ -564,8 +594,8 @@ export class EffectsPipeline {
+       // Bind groups are cached by pass, effect type, and input view identity.
+       // Uniform contents change via writeBuffer, but each encoded pass gets a
+       // stable buffer object of its own, so the cached group stays valid.
+-      const viewKey = inputView === this.pingView ? 'ping' : 'pong'
+       const extended = format === 'rgba16float' && this.workingRange === 'hdr'
++      const useEncodedBridge = extended && isEncodedHdrEffectType(effect.type)
+       const pipelineKey = `${effect.type}:${format}${extended ? ':hdr' : ''}`
+ 
+       // Compute-variant effects: read input via textureLoad, scatter to the
+@@ -579,6 +609,13 @@ export class EffectsPipeline {
+         const computeLayout = this.computeBindGroupLayouts.get(pipelineKey)
+         if (!computePipeline || !computeLayout) continue
+ 
++        if (useEncodedBridge) {
++          this.runEncodedBridgePass(commandEncoder, inputView, outputView, true)
++          ;[inputTex, outputTex] = [outputTex, inputTex]
++          ;[inputView, outputView] = [outputView, inputView]
++        }
++
++        const viewKey = inputView === this.pingView ? 'ping' : 'pong'
+         const cacheKey = `${effectIndex}:${pipelineKey}:compute:${viewKey}`
+         let bindGroup = this.effectBindGroupCache.get(cacheKey)
+         if (!bindGroup) {
+@@ -600,12 +637,14 @@ export class EffectsPipeline {
+         pass.dispatchWorkgroups(gx, gy, gz)
+         pass.end()
+ 
+-        const tempTexC = inputTex
+-        inputTex = outputTex
+-        outputTex = tempTexC
+-        const tempViewC = inputView
+-        inputView = outputView
+-        outputView = tempViewC
++        ;[inputTex, outputTex] = [outputTex, inputTex]
++        ;[inputView, outputView] = [outputView, inputView]
++
++        if (useEncodedBridge) {
++          this.runEncodedBridgePass(commandEncoder, inputView, outputView, false)
++          ;[inputTex, outputTex] = [outputTex, inputTex]
++          ;[inputView, outputView] = [outputView, inputView]
++        }
+         continue
+       }
+ 
+@@ -623,6 +662,13 @@ export class EffectsPipeline {
+         if (!dataTextureView) continue
+       }
+ 
++      if (useEncodedBridge) {
++        this.runEncodedBridgePass(commandEncoder, inputView, outputView, true)
++        ;[inputTex, outputTex] = [outputTex, inputTex]
++        ;[inputView, outputView] = [outputView, inputView]
++      }
++
++      const viewKey = inputView === this.pingView ? 'ping' : 'pong'
+       const cacheKey = `${effectIndex}:${pipelineKey}:${viewKey}`
+       let bindGroup = this.effectBindGroupCache.get(cacheKey)
+       if (!bindGroup) {
+@@ -654,12 +700,14 @@ export class EffectsPipeline {
+       pass.draw(6)
+       pass.end()
+ 
+-      const tempTex = inputTex
+-      inputTex = outputTex
+-      outputTex = tempTex
+-      const tempView = inputView
+-      inputView = outputView
+-      outputView = tempView
++      ;[inputTex, outputTex] = [outputTex, inputTex]
++      ;[inputView, outputView] = [outputView, inputView]
++
++      if (useEncodedBridge) {
++        this.runEncodedBridgePass(commandEncoder, inputView, outputView, false)
++        ;[inputTex, outputTex] = [outputTex, inputTex]
++        ;[inputView, outputView] = [outputView, inputView]
++      }
+     }
+ 
+     return inputTex
+@@ -915,6 +963,46 @@ export class EffectsPipeline {
+     return true
+   }
+ 
++  private runEncodedBridgePass(
++    encoder: GPUCommandEncoder,
++    inputView: GPUTextureView,
++    outputView: GPUTextureView,
++    encode: boolean,
++  ): void {
++    const key = encode ? 'encode' : 'decode'
++    let pipeline = this.encodedBridgePipelines.get(key)
++    if (!pipeline) {
++      const module = this.device.createShaderModule({
++        label: `effect-hdr-bridge-${key}`,
++        code: ENCODED_EFFECT_BRIDGE_SHADER,
++      })
++      pipeline = this.device.createRenderPipeline({
++        label: `effect-hdr-bridge-${key}-pipeline`,
++        layout: 'auto',
++        vertex: { module, entryPoint: 'vertexMain' },
++        fragment: {
++          module,
++          entryPoint: 'bridgeFragment',
++          targets: [{ format: 'rgba16float' }],
++          constants: { encodeDirection: encode ? 1 : 0 },
++        },
++        primitive: { topology: 'triangle-list' },
++      })
++      this.encodedBridgePipelines.set(key, pipeline)
++    }
++    const group = this.device.createBindGroup({
++      layout: pipeline.getBindGroupLayout(0),
++      entries: [{ binding: 1, resource: inputView }],
++    })
++    const pass = encoder.beginRenderPass({
++      colorAttachments: [{ view: outputView, loadOp: 'clear', storeOp: 'store' }],
++    })
++    pass.setPipeline(pipeline)
++    pass.setBindGroup(0, group)
++    pass.draw(6)
++    pass.end()
++  }
++
+   private copyEffectTexture(
+     encoder: GPUCommandEncoder,
+     source: GPUTexture,
+@@ -1308,6 +1396,7 @@ export class EffectsPipeline {
+     this.pipelines.clear()
+     this.bindGroupLayouts.clear()
+     this.conversionPipelines.clear()
++    this.encodedBridgePipelines.clear()
+     this.computePipelines.clear()
+     this.computeBindGroupLayouts.clear()
+     this.blitPipeline = null
+diff --git a/src/infrastructure/gpu-effects/effects/blur.ts b/src/infrastructure/gpu-effects/effects/blur.ts
+index 94466f2..e6badbf 100644
+--- a/src/infrastructure/gpu-effects/effects/blur.ts
++++ b/src/infrastructure/gpu-effects/effects/blur.ts
+@@ -217,7 +217,7 @@ fn radialBlurFragment(input: VertexOutput) -> @location(0) vec4f {
+   let dir = input.uv - center;
+   let dist = length(dir);
+   if (params.amount < 0.01) {
+-    return textureSample(inputTex, texSampler, input.uv);
++    return fl_blur_output(fl_blur_sample(inputTex, texSampler, input.uv));
+   }
+   var color = vec4f(0.0);
+   let samples = i32(clamp(params.samples, 4.0, 256.0));
+@@ -228,10 +228,10 @@ fn radialBlurFragment(input: VertexOutput) -> @location(0) vec4f {
+     let scale = 1.0 - amount * t * dist;
+     let weight = 1.0 - t * 0.5;
+     let samplePos = center + dir * scale;
+-    color += textureSample(inputTex, texSampler, samplePos) * weight;
++    color += fl_blur_sample(inputTex, texSampler, samplePos) * weight;
+     totalWeight += weight;
+   }
+-  return color / totalWeight;
++  return fl_blur_output(color / totalWeight);
+ }`,
+   params: {
+     amount: {
+@@ -303,9 +303,9 @@ fn zoomBlurFragment(input: VertexOutput) -> @location(0) vec4f {
+     let t = f32(i) / f32(samples - 1);
+     let scale = 1.0 + amount * t;
+     let samplePos = center + dir * scale;
+-    color += textureSample(inputTex, texSampler, samplePos);
++    color += fl_blur_sample(inputTex, texSampler, samplePos);
+   }
+-  return color / f32(samples);
++  return fl_blur_output(color / f32(samples));
+ }`,
+   params: {
+     amount: {
+diff --git a/src/infrastructure/gpu-effects/effects/distort.ts b/src/infrastructure/gpu-effects/effects/distort.ts
+index a34df44..ce91de3 100644
+--- a/src/infrastructure/gpu-effects/effects/distort.ts
++++ b/src/infrastructure/gpu-effects/effects/distort.ts
+@@ -530,7 +530,7 @@ fn kaleidoscopeFragment(input: VertexOutput) -> @location(0) vec4f {
+   var a = fract(angle / segmentAngle) * segmentAngle;
+   if (a > segmentAngle * 0.5) { a = segmentAngle - a; }
+   uv = vec2f(cos(a), sin(a)) * radius + 0.5;
+-  return textureSample(inputTex, texSampler, uv);
++  return fl_blur_output(fl_blur_sample(inputTex, texSampler, uv));
+ }`,
+   params: {
+     segments: {
+@@ -572,7 +572,7 @@ fn mirrorFragment(input: VertexOutput) -> @location(0) vec4f {
+   var uv = input.uv;
+   if (params.horizontal > 0.5 && uv.x > 0.5) { uv.x = 1.0 - uv.x; }
+   if (params.vertical > 0.5 && uv.y > 0.5) { uv.y = 1.0 - uv.y; }
+-  return textureSample(inputTex, texSampler, uv);
++  return fl_blur_output(fl_blur_sample(inputTex, texSampler, uv));
+ }`,
+   params: {
+     horizontal: { type: 'boolean', label: 'Horizontal', default: true },
+@@ -1657,7 +1657,7 @@ fn drosteFragment(input: VertexOutput) -> @location(0) vec4f {
+   let er = exp(z.x);
+   let na = z.y + params.spin;
+   let uv = center + vec2f(cos(na), sin(na)) * er / vec2f(aspect, 1.0);
+-  return textureSample(inputTex, texSampler, fract(uv));
++  return fl_blur_output(fl_blur_sample(inputTex, texSampler, fract(uv)));
+ }`,
+   params: {
+     strength: {
+diff --git a/src/infrastructure/gpu-effects/index.ts b/src/infrastructure/gpu-effects/index.ts
+index 6232a05..0f5cb31 100644
+--- a/src/infrastructure/gpu-effects/index.ts
++++ b/src/infrastructure/gpu-effects/index.ts
+@@ -1,12 +1,16 @@
+ export type { GpuEffectDefinition, GpuEffectInstance } from './types'
+-export { EffectsPipeline } from './effects-pipeline'
++export { ENCODED_EFFECT_BRIDGE_SHADER, EffectsPipeline } from './effects-pipeline'
+ export {
+   GPU_EFFECT_REGISTRY,
+   getGpuEffect,
+   getGpuEffectDefaultParams,
+   getGpuEffectsByCategory,
+   getGpuCategoriesWithEffects,
++  getLinearHdrEffectTypes,
++  getEncodedHdrEffectTypes,
+   isColorGradeEffectType,
++  isDirectLinearHdrEffectType,
++  isEncodedHdrEffectType,
+   isLinearHdrEffectType,
+ } from './registry'
+ export { EFFECT_CLOCK_PARAM } from './effect-clock'
+diff --git a/src/infrastructure/gpu-effects/registry.ts b/src/infrastructure/gpu-effects/registry.ts
+index 3f9e87b..5f2e04d 100644
+--- a/src/infrastructure/gpu-effects/registry.ts
++++ b/src/infrastructure/gpu-effects/registry.ts
+@@ -77,6 +77,9 @@ export function getGpuEffectDefaultParams(id: string): Record<string, number | b
+  * Reviewed in linear display-light BT.709; 1.0 is 203 cd/m². FL-1556 adds the grades:
+  * curves, LUT, colour wheels and chroma key act on the extended sRGB encoding of the
+  * working value (effects/linear-grade.ts); sharpen filters premultiplied linear light.
++ * FL-1648 adds the remaining linear blurs and pure coordinate remaps here, and routes
++ * all remaining stylised and display-encoded effects through the extended sRGB bridge
++ * in EffectsPipeline (`ENCODED_HDR_EFFECT_TYPES`).
+  */
+ const LINEAR_HDR_EFFECT_TYPES: ReadonlySet<string> = new Set([
+   'gpu-brightness',
+@@ -91,10 +94,15 @@ const LINEAR_HDR_EFFECT_TYPES: ReadonlySet<string> = new Set([
+   'gpu-box-blur',
+   'gpu-gaussian-blur',
+   'gpu-motion-blur',
++  'gpu-radial-blur',
++  'gpu-zoom-blur',
+   'gpu-pixelate',
+   'gpu-twirl',
+   'gpu-wave',
+   'gpu-bulge',
++  'gpu-kaleidoscope',
++  'gpu-mirror',
++  'gpu-droste',
+   'gpu-curves',
+   'gpu-lut',
+   'gpu-color-wheels',
+@@ -110,10 +118,64 @@ const LINEAR_HDR_EFFECT_TYPES: ReadonlySet<string> = new Set([
+   'gpu-input-color-space-v1',
+ ])
+ 
+-export function isLinearHdrEffectType(type: string): boolean {
++/**
++ * FL-1648: stylised and display-encoded GPU effects. In an HDR project, EffectsPipeline
++ * encodes linear display-light BT.709 into extended sRGB (H5, odd) before running the
++ * effect with FL_EXTENDED_RANGE = true and decodes the straight result back to linear
++ * light afterwards (clamped to +-65504, binary16 coverage).
++ */
++const ENCODED_HDR_EFFECT_TYPES: ReadonlySet<string> = new Set([
++  'gpu-hue-shift',
++  'gpu-levels',
++  'gpu-secondary-qualifier',
++  'gpu-power-window',
++  'gpu-gradient-map',
++  'gpu-rgb-split',
++  'gpu-trigger-wave',
++  'gpu-fluted-glass',
++  'gpu-ripple-glass',
++  'gpu-glass-mosaic',
++  'gpu-blocks',
++  'gpu-vignette',
++  'gpu-grain',
++  'gpu-posterize',
++  'gpu-glow',
++  'gpu-edge-detect',
++  'gpu-scanlines',
++  'gpu-color-glitch',
++  'gpu-block-glitch',
++  'gpu-crt',
++  'gpu-halftone',
++  'gpu-dither',
++  'gpu-ascii',
++  'gpu-threshold',
++  'gpu-vhs',
++  'gpu-ink',
++  'gpu-pixel-sort',
++  'gpu-pixel-sort-hq',
++])
++
++export function isDirectLinearHdrEffectType(type: string): boolean {
+   return LINEAR_HDR_EFFECT_TYPES.has(type)
+ }
+ 
++export function isEncodedHdrEffectType(type: string): boolean {
++  return ENCODED_HDR_EFFECT_TYPES.has(type)
++}
++
++export function getLinearHdrEffectTypes(): string[] {
++  return [...LINEAR_HDR_EFFECT_TYPES]
++}
++
++export function getEncodedHdrEffectTypes(): string[] {
++  return [...ENCODED_HDR_EFFECT_TYPES]
++}
++
++/** True when the effect has an HDR route (direct linear/grade or extended-sRGB bridge). */
++export function isLinearHdrEffectType(type: string): boolean {
++  return LINEAR_HDR_EFFECT_TYPES.has(type) || ENCODED_HDR_EFFECT_TYPES.has(type)
++}
++
+ /** True when the gpu effect type belongs to the color category (a "grade" effect). */
+ export function isColorGradeEffectType(gpuEffectType: string): boolean {
+   return getGpuEffect(gpuEffectType)?.category === 'color'
+diff --git a/src/infrastructure/gpu-transitions/linear-hdr.test.ts b/src/infrastructure/gpu-transitions/linear-hdr.test.ts
+index 8602cb0..74ba60a 100644
+--- a/src/infrastructure/gpu-transitions/linear-hdr.test.ts
++++ b/src/infrastructure/gpu-transitions/linear-hdr.test.ts
+@@ -1,7 +1,14 @@
+ // @vitest-environment node
+ 
+ import { describe, expect, it } from 'vite-plus/test'
+-import { isLinearHdrEffectType } from '@/infrastructure/gpu-effects/registry'
++import {
++  ENCODED_EFFECT_BRIDGE_SHADER,
++  GPU_EFFECT_REGISTRY,
++  getGpuEffect,
++  isDirectLinearHdrEffectType,
++  isEncodedHdrEffectType,
++  isLinearHdrEffectType,
++} from '@/infrastructure/gpu-effects'
+ import { srgbDecodeExtended } from '@/shared/graphics/color/managed-color'
+ import { getGpuTransition, getGpuTransitionIds } from './registry'
+ import {
+@@ -133,22 +140,32 @@ describe('linear HDR operators', () => {
+     expect(packLinearHdrUniforms('dissolve', dissolve)).toBe(dissolve)
+   })
+ 
+-  it('admits the grading effects and keeps stylised effects refused', () => {
+-    for (const id of [
+-      'gpu-curves',
+-      'gpu-lut',
+-      'gpu-color-wheels',
+-      'gpu-chroma-key',
+-      'gpu-sharpen',
+-      'gpu-brightness',
+-      'gpu-cdl',
+-      'gpu-lift-gamma-gain',
+-      'gpu-hue-curves',
+-      'gpu-file-lut-v1',
+-      'gpu-file-lut-1d-v1',
+-    ])
++  it('admits every registered effect and both file LUTs in HDR with exactly one route (FL-1648)', () => {
++    for (const id of [...GPU_EFFECT_REGISTRY.keys(), 'gpu-file-lut-v1', 'gpu-file-lut-1d-v1']) {
+       expect(isLinearHdrEffectType(id), id).toBe(true)
+-    for (const id of ['gpu-levels', 'gpu-hue-shift', 'gpu-glow', 'gpu-vignette', 'gpu-grain'])
+-      expect(isLinearHdrEffectType(id), id).toBe(false)
++      expect(isDirectLinearHdrEffectType(id) !== isEncodedHdrEffectType(id), id).toBe(true)
++    }
++    expect(isLinearHdrEffectType('gpu-nonexistent')).toBe(false)
++    expect(isDirectLinearHdrEffectType('gpu-nonexistent')).toBe(false)
++    expect(isEncodedHdrEffectType('gpu-nonexistent')).toBe(false)
++
++    // Newly-linear blurs and pure coordinate remaps sample premultiplied linear light.
++    for (const id of [
++      'gpu-radial-blur',
++      'gpu-zoom-blur',
++      'gpu-kaleidoscope',
++      'gpu-mirror',
++      'gpu-droste',
++    ]) {
++      expect(isDirectLinearHdrEffectType(id), id).toBe(true)
++      const def = getGpuEffect(id)!
++      expect(def.shader).toContain('fl_blur_sample')
++      expect(def.shader).toContain('fl_blur_output')
++    }
++
++    // Encoded HDR bridge encodes linear -> extended sRGB, then decodes and bounds back to linear.
++    expect(ENCODED_EFFECT_BRIDGE_SHADER).toContain('fl_srgb_encode(c.rgb)')
++    expect(ENCODED_EFFECT_BRIDGE_SHADER).toContain('fl_range3(fl_srgb_decode(c.rgb))')
++    expect(ENCODED_EFFECT_BRIDGE_SHADER).toContain('fl_half_coverage(c.a)')
+   })
+ })

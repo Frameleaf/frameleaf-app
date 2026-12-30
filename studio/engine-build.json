@@ -1259,7 +1259,12 @@
       "path": "patches/0272-input-color-space-and-project-color.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "f97bc27dd4c972e2f6fc66faa983304884e5fefad7025cbe95560ae2e0743436"
+    },
+    {
+      "path": "patches/0273-hdr-remaining-effects.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "ac3787381b9df826b5a6b4237698d058fc815c1135522882e0b6323d31038ada"
     }
   ],
-  "sourceSha256": "88d7f96606689cc11a0cb6a28440aaceb10f8e50a51c16aab526614bfc80110b"
+  "sourceSha256": "eec2333e1861205b3b5df2e0cea537cb9119a80f42a8da61cfdb98d4c774e46c"
 }
