@@ -31,10 +31,18 @@ describe('Studio measured render progress', () => {
     expect(value?.samples).toHaveLength(8);
     expect(studioRenderProgressOf(operation(value))?.framesPerSecond).toBe(13);
   });
-  it('rejects stale counts, total changes, older timestamps and stage regression', () => {
+  it('follows an HDR10 film whose pictures are drawn a second time', () => {
+    let value = advance(null, 1, report, 0, 100, 1000);
+    value = advance(value, 1, report, 100, 100, 2000);
+    value = advance(value, 1, report, 101, 200, 3000);
+    expect(value).toMatchObject({ processed: 101, total: 200, lastProgressAt: 3000 });
+    // The speed is measured anew: the first pass says nothing about the rest.
+    expect(value?.samples).toEqual([{ at: 3000, frames: 101 }]);
+  });
+  it('rejects stale counts, smaller totals, older timestamps and stage regression', () => {
     const value = advance(null, 1, report, 20, 100, 3000);
     expect(advance(value, 1, report, 10, 100, 4000)).toBeNull();
-    expect(advance(value, 1, report, 30, 200, 4000)).toBeNull();
+    expect(advance(value, 1, report, 30, 50, 4000)).toBeNull();
     expect(advance(value, 1, report, 30, 100, 2000)).toBeNull();
     expect(advance(value, 1, { stage: 'preparing' }, 20, 100, 4000)).toBeNull();
     expect(advance(value, 1, report, 20, 100, 4000)?.lastProgressAt).toBe(3000);

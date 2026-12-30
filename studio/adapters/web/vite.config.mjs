@@ -191,6 +191,8 @@ export default async () => ({
       })),
       { find: '@frameleaf/host', replacement: path.join(repository, 'web/src/lib/frameleaf/studio') },
       { find: '@', replacement: path.join(engine, 'src') },
+      // FL-2511: as the engine's own configuration does. Files that start late are read from zero.
+      { find: /^mediabunny$/, replacement: path.join(engine, 'src/infrastructure/browser/mediabunny.ts') },
     ],
     dedupe: ['react', 'react-dom'],
   },

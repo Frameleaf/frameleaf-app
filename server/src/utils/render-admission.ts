@@ -742,6 +742,15 @@ export type RenderOutputCandidate = {
 export const hdrMasterEvidence = (format: string, transfer: 'smpte2084' | 'arib-std-b67') =>
   `${format}+${transfer === 'smpte2084' ? 'pq' : 'hlg'}`;
 
+/**
+ * FL-2511: the formats a session wrote as an HDR master, or null when it names none and only its colour
+ * precision speaks for it. The bundled worker writes ProRes and AV1 too, but never with an HDR picture.
+ */
+export const hdrMasterFormats = (formats: readonly string[] | null | undefined): string[] | null => {
+  const named = (formats ?? []).flatMap((token) => /^(.+)\+(?:pq|hlg)$/.exec(token)?.[1] ?? []);
+  return named.length > 0 ? [...new Set(named)] : null;
+};
+
 const colorSupported = (
   request: Pick<RenderOutputRequest, 'color' | 'format' | 'minBitDepth' | 'transfer'>,
   candidate: Pick<RenderOutputCandidate, 'colorPrecision' | 'formats'>,
@@ -768,7 +777,11 @@ const colorSupported = (
   }
   // A PQ picture, asked for (HDR10) or kept from PQ sources, needs verified HDR10 output.
   if (color === 'hdr10' || transfer === 'smpte2084') {
-    return precision.hdr10;
+    return (
+      precision.hdr10 &&
+      (!hdrMasterFormats(candidate.formats) ||
+        (candidate.formats ?? []).includes(hdrMasterEvidence(format, 'smpte2084')))
+    );
   }
   if (color === 'dolby-vision') {
     return precision.dolbyVision;

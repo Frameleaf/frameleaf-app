@@ -1,0 +1,106 @@
+diff --git a/src/infrastructure/browser/mediabunny.ts b/src/infrastructure/browser/mediabunny.ts
+new file mode 100644
+--- /dev/null
++++ b/src/infrastructure/browser/mediabunny.ts
+@@ -0,0 +1,87 @@
++/**
++ * Frameleaf (FL-2511): `mediabunny` as the whole editor and the headless renderer import it (`resolve.alias`),
++ * so that every reader counts an MPEG-TS file's time from its first picture or sound.
++ *
++ * A camcorder's MPEG-TS starts at about 1.4 s. The server's playback copy and the export's own copy of it start
++ * at zero. Read as it is, before there is a copy, it began with that much black and silence and was as much too
++ * long. Every other file keeps its times: the browser plays those itself too, on the file's own clock, and the
++ * two must agree. No browser plays MPEG-TS, so all of it comes through here.
++ */
++import {
++  type EncodedPacket,
++  Input,
++  MPEG_TS,
++} from '../../../node_modules/mediabunny/dist/modules/src/index.js'
++
++export * from '../../../node_modules/mediabunny/dist/modules/src/index.js'
++
++/** What this uses of a track inside Mediabunny; its types leave it out. The version is pinned, and a test reads real files. */
++interface Backing {
++  getUnixTimeForTimestamp(timestamp: number): unknown
++  getDurationFromMetadata(options: unknown): Promise<number | null>
++  getFirstPacket(options: unknown): Promise<EncodedPacket | null>
++  getPacket(timestamp: number, options: unknown): Promise<EncodedPacket | null>
++  getKeyPacket(timestamp: number, options: unknown): Promise<EncodedPacket | null>
++  getNextPacket(packet: EncodedPacket, options: unknown): Promise<EncodedPacket | null>
++  getNextKeyPacket(packet: EncodedPacket, options: unknown): Promise<EncodedPacket | null>
++}
++
++/** The track with every time `start` seconds earlier. */
++function startingAt(start: number, track: Backing): Backing {
++  // A track finds the next packet by the packet it handed out, not by its time.
++  const originals = new WeakMap<EncodedPacket, EncodedPacket>()
++  const earlier = (packet: EncodedPacket | null) => {
++    if (!packet) return null
++    const moved = packet.clone({ timestamp: packet.timestamp - start })
++    originals.set(moved, packet)
++    return moved
++  }
++  const original = (packet: EncodedPacket) => originals.get(packet) ?? packet
++  const moved: Partial<Backing> = {
++    getUnixTimeForTimestamp: (timestamp) => track.getUnixTimeForTimestamp(timestamp + start),
++    getDurationFromMetadata: async (options) => {
++      const end = await track.getDurationFromMetadata(options)
++      return end === null ? null : Math.max(0, end - start)
++    },
++    getFirstPacket: async (options) => earlier(await track.getFirstPacket(options)),
++    getPacket: async (timestamp, options) =>
++      earlier(await track.getPacket(timestamp + start, options)),
++    getKeyPacket: async (timestamp, options) =>
++      earlier(await track.getKeyPacket(timestamp + start, options)),
++    getNextPacket: async (packet, options) =>
++      earlier(await track.getNextPacket(original(packet), options)),
++    getNextKeyPacket: async (packet, options) =>
++      earlier(await track.getNextKeyPacket(original(packet), options)),
++  }
++  return new Proxy(track, {
++    get(target, key) {
++      if (Object.hasOwn(moved, key)) return moved[key as keyof Backing]
++      const value: unknown = Reflect.get(target, key)
++      return typeof value === 'function' ? value.bind(target) : value
++    },
++  })
++}
++
++async function fromZero(input: Input, tracks: Backing[]): Promise<Backing[]> {
++  if ((await input.getFormat()) !== MPEG_TS) return tracks
++  const first = await Promise.all(
++    tracks.map((track) => track.getFirstPacket({ metadataOnly: true })),
++  )
++  const start = Math.min(...first.map((packet) => packet?.timestamp ?? Infinity))
++  // Sound that begins just before zero must not move the picture.
++  return start > 0 && Number.isFinite(start)
++    ? tracks.map((track) => startingAt(start, track))
++    : tracks
++}
++
++const reader = Input.prototype as unknown as { _getTrackBackings(): Promise<Backing[]> }
++const readTracks = reader._getTrackBackings
++const known = new WeakMap<object, Promise<Backing[]>>()
++reader._getTrackBackings = function (this: Input) {
++  let tracks = known.get(this)
++  if (!tracks) {
++    tracks = readTracks.call(this as never).then((found) => fromZero(this, found))
++    known.set(this, tracks)
++  }
++  return tracks
++}
+diff --git a/vite.config.ts b/vite.config.ts
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -150,6 +150,10 @@
+   resolve: {
+     alias: {
+       '@': fileURLToPath(new URL('./src', import.meta.url)),
++      // Frameleaf (FL-2511): every reader of media goes through this module.
++      mediabunny: fileURLToPath(
++        new URL('./src/infrastructure/browser/mediabunny.ts', import.meta.url),
++      ),
+     },
+     // Keep every UI dependency on the same React dispatcher. This also prevents
+     // an optimizer refresh from leaving Radix on a stale React module during HMR.

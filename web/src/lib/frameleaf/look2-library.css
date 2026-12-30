@@ -24,6 +24,7 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    object-position: 50% 32%; /* faces are mostly above the middle */
   }
 }
 /* Three quiet shades keep the words readable: under the top bar, under the sidebar, and into the page. */
@@ -58,7 +59,7 @@
 
   h1 {
     margin: 0;
-    font-size: var(--fl-font-display);
+    font-size: clamp(40px, 4.2vw, 56px); /* as Albums and People */
     font-weight: 700;
     line-height: 1.1;
     letter-spacing: -0.03em;
@@ -287,6 +288,11 @@
   > *:not(#fl2, dialog) {
     margin-block: 0;
   }
+}
+/* Without photos there is no row between the name and what follows it. */
+.fl2-cover-title + .fl2-notes,
+.fl2-cover-title + .fl2-notes:not(:has(> *)) + .fl2-notes {
+  padding-block-start: var(--fl-space-5);
 }
 .fl2-notes:not(:has(> *)) {
   display: none;
