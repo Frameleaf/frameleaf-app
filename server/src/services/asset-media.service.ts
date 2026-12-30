@@ -190,7 +190,10 @@ export class AssetMediaService extends BaseService {
     if (this.pendingPreviewViews.size === 0) {
       return this.previewViewFlushPromise;
     }
-    const batch = [...this.pendingPreviewViews.entries()].map(([assetId, viewedAt]) => ({ assetId, viewedAt }));
+    const batch = this.pendingPreviewViews
+      .entries()
+      .map(([assetId, viewedAt]) => ({ assetId, viewedAt }))
+      .toArray();
     this.pendingPreviewViews.clear();
     const run = this.previewViewFlushPromise.then(async () => {
       try {

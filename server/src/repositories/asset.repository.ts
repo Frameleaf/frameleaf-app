@@ -2956,7 +2956,7 @@ export class AssetRepository {
   @GenerateSql({ params: [DummyValue.UUID, AssetFileType.Preview, true] })
   async getForThumbnail(id: string, type: AssetFileType, isEdited: boolean) {
     const hdr = type === AssetFileType.HdrPreview || type === AssetFileType.HdrFullSize;
-    return this.db
+    const row = await this.db
       .selectFrom('asset')
       .where('asset.id', '=', id)
       .leftJoin('asset_file', (join) => {
@@ -2997,6 +2997,7 @@ export class AssetRepository {
       )
       .orderBy('asset_file.isEdited', isEdited ? 'desc' : 'asc')
       .executeTakeFirstOrThrow();
+    return row as Omit<typeof row, 'libraryThumbnailMode'> & { libraryThumbnailMode?: LibraryThumbnailMode | null };
   }
 
   getForOnDemandThumbnail(id: string) {

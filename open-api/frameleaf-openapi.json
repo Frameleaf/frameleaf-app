@@ -145034,6 +145034,7 @@
           "LibrarySyncFiles",
           "LibraryScanQueueAll",
           "LibraryScanRun",
+          "LibraryPreviewEviction",
           "HlsSessionCleanup",
           "MemoryCleanup",
           "MemoryGenerate",
