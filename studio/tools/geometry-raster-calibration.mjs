@@ -429,7 +429,13 @@ export function validateBaseRaster(capture, envelope, binding) {
             'caf494e2439ede86b19cb32c8d8ade0f8e7187a8aff4d6477ca3e96f1319b373' ||
           // FL-2511 deleting on a locked track is refused with a reason; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '55fc29ff903559181e3b82a90f333262114611026c47d25e274f6982eef628a4')),
+            '55fc29ff903559181e3b82a90f333262114611026c47d25e274f6982eef628a4' ||
+          // FL-2511 a voice mix looks up its media like an export; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            'fc982bfb0724589d01907494b1448b8e5b35983468562de7fed55b484fd28290' ||
+          // FL-2511 fonts are never fetched from another server; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '42c63505bad5ed77a0eb069aa755a12b1ed1b6f8928375a96775b5ba9752e5dd')),
     'SOURCE_BROWSER',
   )
   check(

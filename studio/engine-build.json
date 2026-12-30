@@ -1154,7 +1154,17 @@
       "path": "patches/0251-locked-track-refuses-delete.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "f76ee5995bd5e4d9a39595dadb29bb3d587e25e3a047e248ab35151060f01503"
+    },
+    {
+      "path": "patches/0252-voice-mix-media.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "9c43fae632f1b5a2fd076ed4d80b7c912359ff66cefedd69bc0359819266cc7a"
+    },
+    {
+      "path": "patches/0253-no-outside-fonts.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "56ffd1891c45b5701f7965f474855aa0b226741c09250055ce47a80765242429"
     }
   ],
-  "sourceSha256": "55fc29ff903559181e3b82a90f333262114611026c47d25e274f6982eef628a4"
+  "sourceSha256": "42c63505bad5ed77a0eb069aa755a12b1ed1b6f8928375a96775b5ba9752e5dd"
 }
