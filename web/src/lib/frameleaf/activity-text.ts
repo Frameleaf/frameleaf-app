@@ -1,4 +1,4 @@
-import { StudioExportFormat, StudioExportResolution } from '@frameleaf/sdk';
+import { RenderWorkerRefusalReason, StudioExportFormat, StudioExportResolution } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
 import type { ActivityItem } from './activity';
 
@@ -42,3 +42,21 @@ export const activityErrorText = (
   translate: (key: Translations) => string,
 ): string | undefined =>
   item.errorCode === 'bundled_effects_need_gpu' ? translate('frameleaf_studio_export_effects_not_drawn') : item.error;
+
+/**
+ * Why a queued Studio export may wait for good, and what to do: the last computer that looked at it cannot
+ * make it. Undefined for a reason that passes by itself, such as a computer that is busy.
+ */
+export const exportNotTakenKey = (reason: RenderWorkerRefusalReason | null | undefined): Translations | undefined => {
+  switch (reason) {
+    case RenderWorkerRefusalReason.CodecUnsupported: {
+      return 'frameleaf_studio_export_not_taken_format';
+    }
+    case RenderWorkerRefusalReason.GpuMemoryInsufficient: {
+      return 'frameleaf_studio_export_not_taken_memory';
+    }
+    default: {
+      return undefined;
+    }
+  }
+};

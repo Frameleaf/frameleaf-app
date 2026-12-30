@@ -101,7 +101,10 @@ export const takeStudioOpening = (projectId: string | null | undefined): StudioO
 /* The export pill                                                      */
 /* ------------------------------------------------------------------ */
 
-export type StudioExportJob = Pick<MediaOperationDto, 'id' | 'status' | 'progress' | 'resultAssetId'>;
+export type StudioExportJob = Pick<
+  MediaOperationDto,
+  'id' | 'status' | 'progress' | 'resultAssetId' | 'lastAdmissionRefusalReason'
+>;
 export type StudioExportJobPhase = 'queued' | 'working' | 'ready' | 'failed';
 
 export const studioExportJobPhase = (job: Pick<MediaOperationDto, 'status'>): StudioExportJobPhase => {

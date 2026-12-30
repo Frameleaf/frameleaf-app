@@ -35,7 +35,7 @@
     type ActivityItem,
     activityInProgressCount,
   } from '$lib/frameleaf/activity';
-  import { activityDetailText, activityErrorText } from '$lib/frameleaf/activity-text';
+  import { activityDetailText, activityErrorText, exportNotTakenKey } from '$lib/frameleaf/activity-text';
   import { activitySession } from '$lib/frameleaf/activity-session.svelte';
   import { buildArrivals } from '$lib/frameleaf/arrivals';
   import { cloudWorkSession } from '$lib/frameleaf/cloud-work-session.svelte';
@@ -841,6 +841,7 @@
 
   <!-- A job in progress, or one that failed. Its title is one level below the heading it sits under. -->
   {#snippet card(item: ActivityItem, index: number, level: 'h3' | 'h4')}
+    {@const notTaken = exportNotTakenKey(item.notTaken)}
     {@const thumbnail = thumbnailOf(item)}
     <article
       class="fla-job"
@@ -936,6 +937,12 @@
         {#if item.cloud && item.stage === 'starting'}
           <p class="fla-status">
             {$t('frameleaf_activity_cloud_start_note', { values: { workers: item.cloud.plannedWorkers } })}
+          </p>
+        {/if}
+        {#if notTaken}
+          <p class="fla-warn" role="note" data-testid="activity-export-not-taken">
+            <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden={true} />
+            <span>{$t(notTaken)}</span>
           </p>
         {/if}
         {#if item.bulk && item.bulk.retried > 0}
