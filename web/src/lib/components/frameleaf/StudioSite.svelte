@@ -1,6 +1,6 @@
 <script lang="ts">
   import { formatMoney } from '$lib/frameleaf/number-format';
-  import { inquiryProblems, sectionOn, siteTemplate } from '$lib/frameleaf/photography/studio-site';
+  import { inquiryProblems, sectionOn, siteColors, siteTemplate } from '$lib/frameleaf/photography/studio-site';
   import type { InquiryInput, PublicSite, SitePhoto } from '$lib/frameleaf/photography/workflow-api';
   import { locale } from '$lib/stores/preferences.store';
   import type { PhotographyPublicBookingTypeListDto } from '@frameleaf/sdk';
@@ -43,14 +43,7 @@
   const has = (id: PublicSite['sections'][number]['id']) => sectionOn(site.sections, id);
   const showBooking = $derived(site.booking && bookings.length > 0);
   const money = (amount: number, currency: string) => formatMoney(amount, currency, $locale);
-  const style = $derived(
-    [
-      `--ss-accent:${site.brand.color}`,
-      `--ss-paper:${brandColours ? site.brand.background : template.paper}`,
-      `--ss-text:${brandColours ? site.brand.textColor : template.text}`,
-      `--ss-focal:50% ${site.coverFocal}%`,
-    ].join(';'),
-  );
+  const style = $derived(`${siteColors(site).style};--ss-focal:50% ${site.coverFocal}%`);
   const filmFrames = $derived(
     [cover, ...(current?.photos ?? []).filter((photo) => photo.key !== cover?.key)]
       .filter((photo): photo is SitePhoto => !!photo)

@@ -21,7 +21,10 @@ export const t = derived(
         return text;
       }
       const values = typeof id === 'object' ? id.values : options?.values;
-      return Object.values(values ?? {}).some((value) => typeof value === 'string' && american(value) !== value)
+      // One that only chooses between the message's own words ("grey" for "Grey") does not show in the text.
+      return Object.values(values ?? {}).some(
+        (value) => typeof value === 'string' && text.includes(value) && american(value) !== value,
+      )
         ? text
         : american(text);
     }) as typeof $t,

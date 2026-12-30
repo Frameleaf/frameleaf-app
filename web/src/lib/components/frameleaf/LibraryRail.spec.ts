@@ -415,6 +415,8 @@ describe('LibraryRail', () => {
       expect(sdkMock.getAlbumRail).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1000);
       expect(sdkMock.getAlbumRail).toHaveBeenCalledTimes(1);
+      // only the album that changed is counted, once it is quiet (FL-2512)
+      expect(sdkMock.getAlbumInfo.mock.calls).toEqual([[{ id: 'album' }]]);
 
       // a long upload never goes quiet, and the counts still move
       for (let file = 0; file < 12; file++) {
@@ -422,6 +424,7 @@ describe('LibraryRail', () => {
         await vi.advanceTimersByTimeAsync(500);
       }
       expect(sdkMock.getAlbumRail).toHaveBeenCalledTimes(2);
+      expect(sdkMock.getAlbumInfo).toHaveBeenCalledTimes(1);
 
       added(0);
       unmount();

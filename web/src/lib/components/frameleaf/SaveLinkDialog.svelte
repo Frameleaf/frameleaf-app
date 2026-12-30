@@ -179,6 +179,8 @@
 <Dialog title={$t('frameleaf_boards_save_link')} closeLabel={$t('close')} bind:open>
   <form
     class="save-link"
+    id="{id}-form"
+    novalidate
     onsubmit={(event) => {
       event.preventDefault();
       void save();
@@ -242,7 +244,7 @@
     <button type="button" class="button" disabled={busy} onclick={() => (open = false)}>{$t('cancel')}</button>
     <!-- FL-2127: not disabled while the page is read. Leaving the address starts that read between the press
          and the click, which a button disabled in between never gets; saving waits for the read itself. -->
-    <button type="button" class="button primary" disabled={busy || !url.trim()} onclick={() => void save()}
+    <button type="submit" form="{id}-form" class="button primary" disabled={busy || !url.trim()}
       >{$t('frameleaf_boards_save_link_action')}</button
     >
   {/snippet}

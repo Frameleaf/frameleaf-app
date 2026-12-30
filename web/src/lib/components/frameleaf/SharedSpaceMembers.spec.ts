@@ -45,6 +45,11 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   unshareAlbumWithUserGroup: vi.fn(),
 }));
 
+const pin = vi.hoisted(() => ({ entered: true }));
+vi.mock('$lib/frameleaf/locked-access', async (original) => ({
+  ...(await original<object>()),
+  withPinIfAsked: async (work: () => Promise<unknown>) => pin.entered && (await work(), true),
+}));
 let signedInId = 'ada';
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: {
@@ -97,6 +102,7 @@ beforeAll(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   signedInId = 'ada';
+  pin.entered = true;
   addMessages('dev', en);
   vi.mocked(searchUsers).mockResolvedValue([]);
   vi.mocked(getRecipientGroups).mockResolvedValue([]);
@@ -501,6 +507,33 @@ describe('SharedSpaceMembers', () => {
           sharedSpaceSyncUpdateDto: { enabled: true, syncAlbums: false },
         }),
       );
+    });
+
+    it('leaves “Locked items” off when the PIN it needs is not given (FL-2512)', async () => {
+      signedInId = 'bo';
+      const sync = {
+        enabled: true,
+        syncAlbums: true,
+        shareLockedItems: true,
+        backfill: null,
+        copies: { assetCount: 0, albumCount: 0, lockedCount: 0, editedCount: 0, cleanup: null },
+      };
+      vi.mocked(updateSharedSpaceSync).mockResolvedValue(sync);
+      render(SharedSpaceMembers, { space, members, onChanged: vi.fn() });
+      const toggle = screen.getByRole('switch', { name: en.frameleaf_spaces_sync_share_locked });
+      pin.entered = false;
+      await fireEvent.click(toggle);
+      await waitFor(() => expect(toggle).toBeEnabled());
+      expect(updateSharedSpaceSync).not.toHaveBeenCalled();
+      expect(toggle).toHaveAttribute('aria-checked', 'false');
+
+      pin.entered = true;
+      await fireEvent.click(toggle);
+      await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+      expect(updateSharedSpaceSync).toHaveBeenCalledWith({
+        id: 'space-1',
+        sharedSpaceSyncUpdateDto: { shareLockedItems: true },
+      });
     });
 
     it('opens the remove synced copies confirmation dialog and triggers cleanup', async () => {

@@ -129,4 +129,19 @@ describe('SaveLinkDialog', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('frameleaf_boards_save_link_invalid');
     expect(sdkMock.createBookmark).not.toHaveBeenCalled();
   });
+
+  it('saves with Enter: the Save button submits the fields’ own form (FL-2512)', async () => {
+    const onSaved = vi.fn();
+    render(SaveLinkDialog, { open: true, onSaved });
+    const address = screen.getByRole<HTMLInputElement>('textbox', { name: /frameleaf_boards_save_link_address/ });
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: 'frameleaf_boards_save_link_action' });
+    // A browser submits a form on Enter through its submit button, and not while that is disabled.
+    expect(save.type).toBe('submit');
+    expect(save.form).toBe(address.form);
+    expect(save).toBeDisabled();
+    await userEvent.type(address, 'https://example.com/board');
+    await fireEvent.submit(address.form!);
+    await waitFor(() => expect(sdkMock.createBookmark).toHaveBeenCalledOnce());
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+  });
 });

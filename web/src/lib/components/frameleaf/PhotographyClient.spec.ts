@@ -744,3 +744,57 @@ describe('the photograph viewer (FL-2116)', () => {
     expect(await screen.findByRole('dialog', { name: 'No. 007' })).toBeInTheDocument();
   });
 });
+it('downloads the whole finished collection from the tray at the foot (FL-2512)', async () => {
+  const output = (id: string, canDownload: boolean) => ({
+    id,
+    label: 'print',
+    kind: 'print',
+    revisionId: 'approved',
+    approved: true,
+    clientApprovalRequired: false,
+    ready: true,
+    renderStatus: 'ready' as const,
+    branded: false,
+    exportSpec: { format: 'jpeg' as const, quality: 90 as const, maxEdge: 65_535 },
+    url: '/not-used',
+    approvalPreviewUrl: null,
+    canDownload,
+    blockedReason: canDownload ? null : ('payment' as const),
+  });
+  vi.mocked(galleryRequest)
+    .mockResolvedValueOnce({
+      ...structuredClone(view),
+      photos: [{ ...view.photos[0], canDownload: true, outputs: [output('one', true), output('unpaid', false)] }],
+    } as never)
+    .mockResolvedValueOnce({ id: 'all' } as never);
+  vi.mocked(galleryFile).mockResolvedValue(new Blob(['zip'], { type: 'application/zip' }));
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  render(PhotographyClient, { galleryId: 'shoot' });
+  await screen.findByText('Choose your files');
+  // what is ticked for "Download selected files" does not matter here
+  await fireEvent.click(screen.getAllByRole('checkbox').at(-1)!);
+  await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_photography_client_tray_download }));
+  await waitFor(() =>
+    expect(galleryRequest).toHaveBeenCalledWith('shoot', 'scoped', '/zip', 'POST', {
+      outputs: [{ captureId: 'capture', outputId: 'one' }],
+    }),
+  );
+  expect(galleryFile).toHaveBeenCalledWith('shoot', 'scoped', '/zip/all', true);
+});
+it('names the browser tab after the gallery and the studio (FL-2512)', async () => {
+  render(PhotographyClient, { galleryId: 'shoot' });
+  await screen.findByText('The wedding collection');
+  await waitFor(() => expect(document.title).toBe('The wedding collection · North Studio'));
+});
+it('offers only the chapters that hold photographs (FL-2512)', async () => {
+  const chapter = (id: string, title: string) => ({ id, title, description: '' });
+  vi.mocked(galleryRequest).mockResolvedValue({
+    ...structuredClone(view),
+    chapters: [chapter('a', 'Ceremony'), chapter('b', 'Dinner')],
+    presentation: { ...defaultPresentation, showChapters: true },
+    photos: [{ ...view.photos[0], chapterId: 'a' }],
+  } as never);
+  render(PhotographyClient, { galleryId: 'shoot' });
+  expect(await screen.findByRole('button', { name: /Ceremony/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Dinner/ })).toBeNull();
+});

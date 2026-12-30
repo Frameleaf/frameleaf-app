@@ -2,6 +2,7 @@ import {
   AssetVisibility,
   getAlbumInfo,
   getAuthStatus,
+  isHttpError,
   searchAssets,
   unlockAssets,
   updateAlbumInfo,
@@ -15,7 +16,7 @@ import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
 import { requestSessionLock } from '$lib/frameleaf/session-lock';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
-import { handleError } from '$lib/utils/handle-error';
+import { getServerErrorMessage, handleError } from '$lib/utils/handle-error';
 import { getFormatter } from '$lib/utils/i18n';
 
 /**
@@ -85,15 +86,7 @@ export const announceSessionUnlocked = async () => {
   markLocksRevealed();
 };
 
-/**
- * Runs `work`, which takes photos out of Locked, in an unlocked session, asking for the PIN when it is not.
- * False when the person cancels. The pages load again after the work, so they show its result.
- */
-export const withUnlockedSession = async (work: () => Promise<unknown>): Promise<boolean> => {
-  if (sessionAccess.isElevated) {
-    await work();
-    return true;
-  }
+const askForPin = async (work: () => Promise<unknown>): Promise<boolean> => {
   const { default: LockedUnlockModal } = await import('$lib/components/frameleaf/LockedUnlockModal.svelte');
   if (!(await modalManager.show(LockedUnlockModal, {}))) {
     return false;
@@ -104,6 +97,39 @@ export const withUnlockedSession = async (work: () => Promise<unknown>): Promise
     await announceSessionUnlocked();
   }
   return true;
+};
+
+/**
+ * Runs `work`, which takes photos out of Locked, in an unlocked session, asking for the PIN when it is not.
+ * False when the person cancels. The pages load again after the work, so they show its result.
+ */
+export const withUnlockedSession = async (work: () => Promise<unknown>): Promise<boolean> => {
+  if (sessionAccess.isElevated) {
+    await work();
+    return true;
+  }
+  return askForPin(work);
+};
+
+/** The server's refusal of something that needs the session unlocked first (partner and shared space services). */
+const needsUnlockedSession = (error: unknown) =>
+  isHttpError(error) && error.status === 403 && !!getServerErrorMessage(error)?.startsWith('Unlock your session');
+
+/**
+ * Runs `work`, which the server may refuse until the session is unlocked: then it asks for the PIN and runs the
+ * work again (FL-2512). Only the server knows whether it is needed, so nobody is asked for nothing. False when the
+ * person cancels; any other failure is thrown.
+ */
+export const withPinIfAsked = async (work: () => Promise<unknown>): Promise<boolean> => {
+  try {
+    await work();
+    return true;
+  } catch (error) {
+    if (!needsUnlockedSession(error)) {
+      throw error;
+    }
+  }
+  return askForPin(work);
 };
 
 /** Undo of a lock: the photos go back exactly where they were. */

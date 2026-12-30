@@ -152,6 +152,11 @@
   const archiveCount = $derived(readyOutputs.length > 0 ? chosenOutputs.length : downloads.length);
   /** Finished files are ready to keep: the cover calls it the client's finished collection. */
   const finished = $derived(downloads.length > 0 || readyOutputs.length > 0);
+  /** A chapter the studio has put no photographs in yet is nothing for the client to open. */
+  const chapters = $derived(
+    gallery?.chapters.filter(({ id }) => gallery?.photos.some((photo) => photo.chapterId === id)) ?? [],
+  );
+  const finishedCount = $derived(readyOutputs.length || downloads.length);
   const archiveParts = $derived(Math.ceil(archiveCount / 1000));
   const cover = $derived(
     gallery?.photos.find((photo) => photo.id === gallery?.presentation.coverCaptureId) ?? gallery?.photos[0],
@@ -720,6 +725,8 @@
     openedOutput = null;
     marking = false;
     error = '';
+    // What was said about the last photograph is not about this one.
+    notice = '';
     const current = mediaGeneration;
     const request = previewRequest;
     try {
@@ -748,6 +755,7 @@
     opened = photo;
     openedOutput = output;
     marking = false;
+    notice = '';
     const current = mediaGeneration;
     const request = previewRequest;
     try {
@@ -904,8 +912,11 @@
       }
     }
   }
-  async function zip(part = 0) {
-    if (busy || ownerPreview || archiveCount === 0 || !Number.isSafeInteger(part) || part < 0 || part >= archiveParts) {
+  /** `outputs`: the files ticked under Choose your files, or every finished one. */
+  async function zip(part = 0, outputs = chosenOutputs) {
+    const count = readyOutputs.length > 0 ? outputs.length : downloads.length;
+    const parts = Math.ceil(count / 1000);
+    if (busy || ownerPreview || !Number.isSafeInteger(part) || part < 0 || part >= parts) {
       return;
     }
     busy = true;
@@ -914,7 +925,7 @@
       const request = await galleryRequest<{ id: string }>(galleryId, session, '/zip', 'POST', {
         ...(readyOutputs.length > 0
           ? {
-              outputs: chosenOutputs
+              outputs: outputs
                 .slice(part * 1000, (part + 1) * 1000)
                 .map(({ photo, output }) => ({ captureId: photo.id, outputId: output.id })),
             }
@@ -925,7 +936,7 @@
       }
       const blob = await galleryFile(galleryId, session, `/zip/${encodeURIComponent(request.id)}`, true);
       if (!disposed && session) {
-        downloadBlob(blob, `edited-photographs${archiveParts > 1 ? `-part-${part + 1}` : ''}.zip`);
+        downloadBlob(blob, `edited-photographs${parts > 1 ? `-part-${part + 1}` : ''}.zip`);
       }
     } catch (error_) {
       if (!disposed) {
@@ -1165,10 +1176,10 @@
 <svelte:window onkeydown={onDialogKey} />
 
 <svelte:head
-  ><meta name="robots" content="noindex,nofollow,noarchive" /><meta
-    name="referrer"
-    content="no-referrer"
-  /></svelte:head
+  ><title>{gallery ? `${gallery.title} · ${gallery.brand.name}` : (gateBrand?.name ?? 'Frameleaf')}</title><meta
+    name="robots"
+    content="noindex,nofollow,noarchive"
+  /><meta name="referrer" content="no-referrer" /></svelte:head
 >
 {#if gallery}
   <div
@@ -1302,7 +1313,7 @@
             .filter(Boolean)
             .join(' · ')}
         </p>{/if}
-      {#if gallery.presentation.showChapters && gallery.chapters.length > 0}<nav
+      {#if gallery.presentation.showChapters && chapters.length > 0}<nav
           class="pc-chapters"
           aria-label={$t('frameleaf_photography_client_chapters')}
         >
@@ -1314,7 +1325,7 @@
               limit = 80;
               void prepareThumbnails();
             }}>{$t('frameleaf_photography_client_all_photographs')}</button
-          >{#each gallery.chapters as row (row.id)}<button
+          >{#each chapters as row (row.id)}<button
               type="button"
               aria-pressed={chapter === row.id}
               onclick={() => {
@@ -1558,7 +1569,14 @@
               >{$t('frameleaf_photography_client_tray_estimate')}</small
             >
           </div>{/if}
-        {#if finished}<a class="pc-tray-action" href="#your-order">{$t('frameleaf_photography_client_tray_download')}</a
+        {#if finished && finishedCount <= 1000}<button
+            type="button"
+            class="pc-primary"
+            disabled={busy || ownerPreview}
+            onclick={() => zip(0, readyOutputs)}>{$t('frameleaf_photography_client_tray_download')}</button
+          >{:else if finished}<!-- Too many for one download: the parts are listed there. --><a
+            class="pc-tray-action"
+            href="#your-order">{$t('frameleaf_photography_client_tray_download')}</a
           >{:else}<button
             type="button"
             class="pc-primary"

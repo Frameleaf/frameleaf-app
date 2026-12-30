@@ -682,3 +682,8 @@ describe('Frameleaf 2.0 albums page (FL-2485)', () => {
     expect(canJoinSpace(owned({ kind: AlbumKind.Space }), 'me')).toBe(false);
   });
 });
+
+it('shows a new, still empty album in 2.0, and leaves the classic page as it was (FL-2512)', () => {
+  expect(defaultLook2AlbumView.hideEmpty).toBe(false);
+  expect(defaultAlbumDirectoryView.hideEmpty).toBe(true);
+});

@@ -50,6 +50,11 @@ describe('american spelling', () => {
     expect(say('named', { name: 'Favourites 2024' })).toBe('Added to Favourites 2024, your favourite');
   });
 
+  it('spells the message’s own words that a value only chooses between (FL-2512)', () => {
+    addMessages('en', { picked: '{name, select, grey {Grey} other {None}}' });
+    expect(say('picked', { name: 'grey' })).toBe('Gray');
+  });
+
   it('keeps what somebody agrees to or confirms word for word', () => {
     const agreed = 'I agree that my favourite colour is grey, or the order is cancelled';
     const keys = Object.keys(en).filter((key) => /(^|_)(consent|terms|legal|confirm)/.test(key));
