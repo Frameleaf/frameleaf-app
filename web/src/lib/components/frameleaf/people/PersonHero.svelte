@@ -28,6 +28,7 @@
   import { searchPerson, updatePerson, type PersonResponseDto, type PersonStatisticsResponseDto } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
+    mdiAccountArrowRightOutline,
     mdiArrowLeft,
     mdiCakeVariantOutline,
     mdiFlowerTulipOutline,
@@ -44,6 +45,7 @@
     mdiRestore,
   } from '@mdi/js';
   import { DateTime } from 'luxon';
+  import type { Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
   /**
@@ -83,6 +85,10 @@
     onFacesChanged: () => void;
     onOpenAsset: (assetId: string) => void;
     onOpenRecognitionGroups: () => void;
+    /** 2.0: "This is…" asks who they are where the rest about them is (PersonAbout). */
+    onAskAccount?: () => void;
+    /** 2.0 Everyday: draws the header over one of their photos. */
+    frame?: Snippet<[Snippet]>;
   }
 
   let {
@@ -94,6 +100,8 @@
     onFacesChanged,
     onOpenAsset,
     onOpenRecognitionGroups,
+    onAskAccount,
+    frame,
   }: Props = $props();
 
   let editing = $state(false);
@@ -230,159 +238,182 @@
   };
 </script>
 
-<section class="pd-hero" aria-label={$t('frameleaf_people_details_label', { values: { name } })}>
-  <div class="pd-backdrop" style:background-image="url({getPeopleThumbnailUrl(person)})" aria-hidden="true"></div>
-  <div class="pd-hero-content">
-    {#if onBack && look.isV2}
-      <button type="button" class="fl2-pp-back" onclick={onBack}>
-        <Icon icon={mdiArrowLeft} size="18" aria-hidden="true" />{$t('back')}
-      </button>
-    {:else if onBack}
-      <div class="pd-back">
-        <IconButton variant="default" label={$t('frameleaf_people_back')} onclick={onBack}>
-          <Icon icon={mdiArrowLeft} size="20" aria-hidden="true" />
-        </IconButton>
-      </div>
+{#snippet accountItem()}
+  {#if onAskAccount && person.linkedUser !== undefined}
+    <MenuItem onSelect={onAskAccount}>
+      <Icon icon={mdiAccountArrowRightOutline} size="18" aria-hidden="true" />{$menuName(
+        'frameleaf_people_link_this_is',
+      )}
+    </MenuItem>
+  {/if}
+{/snippet}
+
+{#snippet header()}
+  <section class="pd-hero" aria-label={$t('frameleaf_people_details_label', { values: { name } })}>
+    {#if !look.isV2}
+      <div class="pd-backdrop" style:background-image="url({getPeopleThumbnailUrl(person)})" aria-hidden="true"></div>
     {/if}
-    <button
-      type="button"
-      class="pd-avatar"
-      aria-label={$t('frameleaf_people_select_featured_for', { values: { name } })}
-      disabled={assetCount === 0}
-      onclick={() => (featuredOpen = true)}
-    >
-      <PersonAvatar {person} size={128} heroKey="person:{person.id}" heroPage />
-      <span class="pd-avatar-edit" aria-hidden="true"><Icon icon={mdiCameraOutline} size="16" /></span>
-      {#if person.isFavorite}
-        <span class="pd-badge" title={$t('favorite')}><Icon icon={mdiHeart} size="14" aria-hidden="true" /></span>
-      {/if}
-    </button>
-    <div class="pd-identity">
-      {#if editing}
-        <div class="pd-name-editor">
-          <PersonNameField
-            {person}
-            placeholder={unnamed ? $t('add_a_name') : $t('name')}
-            onCommit={(next) => void rename(next)}
-            onCancel={() => (editing = false)}
-          />
+    <div class="pd-hero-content">
+      {#if onBack && look.isV2}
+        <button type="button" class="fl2-pp-back" onclick={onBack}>
+          <Icon icon={mdiArrowLeft} size="18" aria-hidden="true" />
+          <span class:fl2-sr={look.isAdvanced}>{$t('frameleaf_look_name_people_pets')}</span>
+        </button>
+      {:else if onBack}
+        <div class="pd-back">
+          <IconButton variant="default" label={$t('frameleaf_people_back')} onclick={onBack}>
+            <Icon icon={mdiArrowLeft} size="20" aria-hidden="true" />
+          </IconButton>
         </div>
-      {:else}
-        <button
-          type="button"
-          class="pd-name"
-          class:is-unnamed={unnamed}
-          aria-label={unnamed ? $t('add_a_name') : $t('frameleaf_people_rename_person', { values: { name } })}
-          onclick={() => (editing = true)}
-        >
-          <h1>{unnamed ? $t('add_a_name') : name}</h1>
-          <Icon icon={mdiPencilOutline} size="16" aria-hidden="true" />
-        </button>
       {/if}
-      <div class="pd-facts">
-        <span class="pd-fact">
-          <Icon icon={mdiImageMultipleOutline} size="15" aria-hidden="true" />
-          {countLabel ||
-            (assetCount > 0
-              ? $t('frameleaf_people_items_count', { values: { count: assetCount } })
-              : $t('frameleaf_people_no_photos_yet'))}
-        </span>
-        {#if mergedIn > 0}
-          <span class="pd-fact">
-            <Icon icon={mdiCallMerge} size="15" aria-hidden="true" />
-            {$t('frameleaf_people_merged_in', { values: { count: mergedIn } })}
-          </span>
+      <button
+        type="button"
+        class="pd-avatar"
+        aria-label={$t('frameleaf_people_select_featured_for', { values: { name } })}
+        disabled={assetCount === 0}
+        onclick={() => (featuredOpen = true)}
+      >
+        <PersonAvatar {person} size={128} heroKey="person:{person.id}" heroPage />
+        <span class="pd-avatar-edit" aria-hidden="true"><Icon icon={mdiCameraOutline} size="16" /></span>
+        {#if person.isFavorite}
+          <span class="pd-badge" title={$t('favorite')}><Icon icon={mdiHeart} size="14" aria-hidden="true" /></span>
         {/if}
-        <button type="button" class="pd-fact pd-fact-link" onclick={() => (birthdayOpen = true)}>
-          <Icon icon={span ? mdiFlowerTulipOutline : mdiCakeVariantOutline} size="15" aria-hidden="true" />
-          {#if span}
-            {span.born ? span.years : $t('frameleaf_people_died_year', { values: { year: span.years } })}
-          {:else if birthday}
-            {age === null
-              ? $t('frameleaf_people_born', { values: { date: birthday } })
-              : $t('frameleaf_people_born_age', { values: { date: birthday, age } })}
-          {:else}
-            {$t('frameleaf_people_add_birthday')}
-          {/if}
-        </button>
-        {#if person.isHidden}
-          <span class="pd-fact pd-fact-flag">
-            <Icon icon={mdiEyeOffOutline} size="15" aria-hidden="true" />
-            {$t('frameleaf_people_hidden_from_people')}
+      </button>
+      <div class="pd-identity">
+        {#if editing}
+          <div class="pd-name-editor">
+            <PersonNameField
+              {person}
+              placeholder={unnamed ? $t('add_a_name') : $t('name')}
+              onCommit={(next) => void rename(next)}
+              onCancel={() => (editing = false)}
+            />
+          </div>
+        {:else}
+          <button
+            type="button"
+            class="pd-name"
+            class:is-unnamed={unnamed}
+            aria-label={unnamed ? $t('add_a_name') : $t('frameleaf_people_rename_person', { values: { name } })}
+            onclick={() => (editing = true)}
+          >
+            <h1>{unnamed ? $t('add_a_name') : name}</h1>
+            <Icon icon={mdiPencilOutline} size="16" aria-hidden="true" />
+          </button>
+        {/if}
+        <div class="pd-facts">
+          <span class="pd-fact">
+            <Icon icon={mdiImageMultipleOutline} size="15" aria-hidden="true" />
+            {countLabel ||
+              (assetCount > 0
+                ? $t('frameleaf_people_items_count', { values: { count: assetCount } })
+                : $t('frameleaf_people_no_photos_yet'))}
           </span>
+          {#if mergedIn > 0}
+            <span class="pd-fact">
+              <Icon icon={mdiCallMerge} size="15" aria-hidden="true" />
+              {$t('frameleaf_people_merged_in', { values: { count: mergedIn } })}
+            </span>
+          {/if}
+          <button type="button" class="pd-fact pd-fact-link" onclick={() => (birthdayOpen = true)}>
+            <Icon icon={span ? mdiFlowerTulipOutline : mdiCakeVariantOutline} size="15" aria-hidden="true" />
+            {#if span}
+              {span.born ? span.years : $t('frameleaf_people_died_year', { values: { year: span.years } })}
+            {:else if birthday}
+              {age === null
+                ? $t('frameleaf_people_born', { values: { date: birthday } })
+                : $t('frameleaf_people_born_age', { values: { date: birthday, age } })}
+            {:else}
+              {$t('frameleaf_people_add_birthday')}
+            {/if}
+          </button>
+          {#if person.isHidden}
+            <span class="pd-fact pd-fact-flag">
+              <Icon icon={mdiEyeOffOutline} size="15" aria-hidden="true" />
+              {$t('frameleaf_people_hidden_from_people')}
+            </span>
+          {/if}
+        </div>
+        {#if !look.isV2}<PersonAccountLink {person} {name} {onPersonChange} />{/if}
+      </div>
+      <div class="pd-actions" role="toolbar" aria-label={$t('frameleaf_people_person_actions', { values: { name } })}>
+        {#if look.isV2 && !look.isAdvanced}
+          <Button
+            pressed={person.isFavorite}
+            label={$t(person.isFavorite ? 'unfavorite' : 'favorite')}
+            onclick={() => void toggleFavorite()}
+          >
+            <Icon icon={person.isFavorite ? mdiHeart : mdiHeartOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+          </Button>
+          <Menu label={$t('frameleaf_people_more_actions_for', { values: { name } })} align="end">
+            {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden="true" />{/snippet}
+            <MenuItem disabled={assetCount === 0} onSelect={() => (featuredOpen = true)}>
+              <Icon icon={mdiCameraOutline} size="18" aria-hidden="true" />{$menuName(
+                'frameleaf_people_select_featured_for',
+                {
+                  values: { name },
+                },
+              )}
+            </MenuItem>
+            <MenuItem onSelect={() => (birthdayOpen = true)}>
+              <Icon icon={mdiCakeVariantOutline} size="18" aria-hidden="true" />
+              {$menuName(
+                person.birthDate || person.deathDate ? 'frameleaf_people_dates_change' : 'frameleaf_people_dates_add',
+              )}
+            </MenuItem>
+            {@render accountItem()}
+            <MenuItem onSelect={openMerge}>
+              <Icon icon={mdiCallMerge} size="18" aria-hidden="true" />{$menuName('frameleaf_people_merge_into')}
+            </MenuItem>
+            <MenuItem onSelect={() => void toggleHidden()}>
+              <Icon icon={person.isHidden ? mdiEyeOutline : mdiEyeOffOutline} size="18" aria-hidden="true" />
+              {$menuName(person.isHidden ? 'frameleaf_people_show_on_people' : 'frameleaf_people_hide')}
+            </MenuItem>
+            <MenuItem onSelect={openRecognition}>
+              <Icon icon={mdiFaceRecognition} size="18" aria-hidden="true" />{$menuName(
+                'frameleaf_people_fix_recognition',
+              )}
+            </MenuItem>
+            <MenuItem disabled={cannotReset} onSelect={openReset}>
+              <Icon icon={mdiRestore} size="18" aria-hidden="true" />{$menuName('frameleaf_people_reset')}
+            </MenuItem>
+          </Menu>
+        {:else}
+          <Button onclick={openMerge}>
+            <Icon icon={mdiCallMerge} size={ICON_SIZE.lg} aria-hidden="true" />
+            {$t('merge_people')}
+          </Button>
+          <Button onclick={() => void toggleHidden()}>
+            <Icon icon={person.isHidden ? mdiEyeOutline : mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+            {person.isHidden ? $t('frameleaf_people_unhide') : $t('frameleaf_people_hide')}
+          </Button>
+          <Button onclick={() => void toggleFavorite()}>
+            <span class="pd-favorite" class:is-on={person.isFavorite}>
+              <Icon icon={person.isFavorite ? mdiHeart : mdiHeartOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+            </span>
+            {person.isFavorite ? $t('unfavorite') : $t('favorite')}
+          </Button>
+          <!-- With no photos there are no faces to look through, but past changes can still be undone. -->
+          <Button onclick={openRecognition}>
+            <Icon icon={mdiFaceRecognition} size={ICON_SIZE.lg} aria-hidden="true" />
+            {$t('frameleaf_people_fix_recognition')}
+          </Button>
+          <Button disabled={cannotReset} onclick={openReset}>
+            <Icon icon={mdiRestore} size={ICON_SIZE.lg} aria-hidden="true" />
+            {$t('frameleaf_people_reset')}
+          </Button>
+          {#if look.isV2 && onAskAccount && person.linkedUser !== undefined}
+            <Menu label={$t('frameleaf_people_more_actions_for', { values: { name } })} align="end">
+              {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden="true" />{/snippet}
+              {@render accountItem()}
+            </Menu>
+          {/if}
         {/if}
       </div>
-      <PersonAccountLink {person} {name} {onPersonChange} />
     </div>
-    <div class="pd-actions" role="toolbar" aria-label={$t('frameleaf_people_person_actions', { values: { name } })}>
-      {#if look.isV2 && !look.isAdvanced}
-        <Button
-          pressed={person.isFavorite}
-          label={$t(person.isFavorite ? 'unfavorite' : 'favorite')}
-          onclick={() => void toggleFavorite()}
-        >
-          <Icon icon={person.isFavorite ? mdiHeart : mdiHeartOutline} size={ICON_SIZE.lg} aria-hidden="true" />
-        </Button>
-        <Menu label={$t('frameleaf_people_more_actions_for', { values: { name } })} align="end">
-          {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden="true" />{/snippet}
-          <MenuItem disabled={assetCount === 0} onSelect={() => (featuredOpen = true)}>
-            <Icon icon={mdiCameraOutline} size="18" aria-hidden="true" />{$menuName(
-              'frameleaf_people_select_featured_for',
-              {
-                values: { name },
-              },
-            )}
-          </MenuItem>
-          <MenuItem onSelect={() => (birthdayOpen = true)}>
-            <Icon icon={mdiCakeVariantOutline} size="18" aria-hidden="true" />
-            {$menuName(
-              person.birthDate || person.deathDate ? 'frameleaf_people_dates_change' : 'frameleaf_people_dates_add',
-            )}
-          </MenuItem>
-          <MenuItem onSelect={openMerge}>
-            <Icon icon={mdiCallMerge} size="18" aria-hidden="true" />{$menuName('frameleaf_people_merge_into')}
-          </MenuItem>
-          <MenuItem onSelect={() => void toggleHidden()}>
-            <Icon icon={person.isHidden ? mdiEyeOutline : mdiEyeOffOutline} size="18" aria-hidden="true" />
-            {$menuName(person.isHidden ? 'frameleaf_people_show_on_people' : 'frameleaf_people_hide')}
-          </MenuItem>
-          <MenuItem onSelect={openRecognition}>
-            <Icon icon={mdiFaceRecognition} size="18" aria-hidden="true" />{$menuName(
-              'frameleaf_people_fix_recognition',
-            )}
-          </MenuItem>
-          <MenuItem disabled={cannotReset} onSelect={openReset}>
-            <Icon icon={mdiRestore} size="18" aria-hidden="true" />{$menuName('frameleaf_people_reset')}
-          </MenuItem>
-        </Menu>
-      {:else}
-        <Button onclick={openMerge}>
-          <Icon icon={mdiCallMerge} size={ICON_SIZE.lg} aria-hidden="true" />
-          {$t('merge_people')}
-        </Button>
-        <Button onclick={() => void toggleHidden()}>
-          <Icon icon={person.isHidden ? mdiEyeOutline : mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
-          {person.isHidden ? $t('frameleaf_people_unhide') : $t('frameleaf_people_hide')}
-        </Button>
-        <Button onclick={() => void toggleFavorite()}>
-          <span class="pd-favorite" class:is-on={person.isFavorite}>
-            <Icon icon={person.isFavorite ? mdiHeart : mdiHeartOutline} size={ICON_SIZE.lg} aria-hidden="true" />
-          </span>
-          {person.isFavorite ? $t('unfavorite') : $t('favorite')}
-        </Button>
-        <!-- With no photos there are no faces to look through, but past changes can still be undone. -->
-        <Button onclick={openRecognition}>
-          <Icon icon={mdiFaceRecognition} size={ICON_SIZE.lg} aria-hidden="true" />
-          {$t('frameleaf_people_fix_recognition')}
-        </Button>
-        <Button disabled={cannotReset} onclick={openReset}>
-          <Icon icon={mdiRestore} size={ICON_SIZE.lg} aria-hidden="true" />
-          {$t('frameleaf_people_reset')}
-        </Button>
-      {/if}
-    </div>
-  </div>
-</section>
+  </section>
+{/snippet}
+{#if frame}{@render frame(header)}{:else}{@render header()}{/if}
 
 <OnEvents
   onPersonResetFinish={({ personIds }) => {

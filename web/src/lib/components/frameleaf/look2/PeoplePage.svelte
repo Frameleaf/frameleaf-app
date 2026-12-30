@@ -53,6 +53,8 @@
 
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import PageFilter from '$lib/components/frameleaf/look2/PageFilter.svelte';
+  import { pageFinder } from '$lib/frameleaf/page-finder.svelte';
   import { page as route } from '$app/state';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
@@ -119,6 +121,7 @@
     mdiMagnify,
     mdiPawOutline,
     mdiPencilOutline,
+    mdiPlus,
     mdiRestore,
     mdiTagOutline,
     mdiTrashCanOutline,
@@ -231,6 +234,29 @@
   const questions = $derived(merges.length + splits.length);
   const shownStrangers = $derived(everyQuestion ? strangers : strangers.slice(0, 3));
   const onPage = $derived(everyday ? [...leads, ...rest, ...shownStrangers] : shown);
+  // The top bar's search box finds people and pets while this page is open.
+  $effect(() =>
+    pageFinder.offer({
+      kind: 'people',
+      narrows: true,
+      get text() {
+        return search;
+      },
+      set text(value) {
+        search = value;
+      },
+      get found() {
+        return shown.map((row) => ({
+          id: row.id,
+          label: nameOf(row),
+          note: itemsOf(row),
+          person: row.person,
+          icon: mdiPawOutline,
+          run: () => void goto(hrefOf(row)),
+        }));
+      },
+    }),
+  );
   const hiddenCount = $derived(rows.filter(({ isHidden }) => isHidden).length);
   const summary = $derived(
     [
@@ -746,6 +772,12 @@
             <Icon icon={mdiFamilyTree} size="18" aria-hidden={true} />
             <span class="fl2-pp-word">{$t('frameleaf_look_name_family_tree')}</span>
           </a>
+          {#if !everyday}
+            <button type="button" aria-label={$t('frameleaf_person_categories_edit')} onclick={page.editCategories}>
+              <Icon icon={mdiPencilOutline} size="18" aria-hidden={true} />
+              <span class="fl2-pp-word">{$t('frameleaf_person_categories_edit')}</span>
+            </button>
+          {/if}
         {/if}
         {#if everyday}{@render sortMenu()}{/if}
         <Menu label={$t(page ? 'frameleaf_people_more_label' : 'more')} align="end">
@@ -755,7 +787,7 @@
               <Icon icon={mdiEyeOutline} size="18" aria-hidden={true} />{$menuName('frameleaf_people_show_hidden')}
             </MenuItem>
           {/if}
-          {#if page}
+          {#if page && everyday}
             <MenuItem onSelect={page.editCategories}>
               <Icon icon={mdiPencilOutline} size="18" aria-hidden={true} />{$menuName(
                 'frameleaf_person_categories_edit_more',
@@ -798,15 +830,7 @@
         {/if}
       {/if}
       <div class="fl2-pp-tools">
-        <label class="fl2-pp-search">
-          <Icon icon={mdiMagnify} size="17" aria-hidden={true} />
-          <input
-            type="search"
-            bind:value={search}
-            placeholder={$t(page ? 'frameleaf_people_find_a_person' : 'frameleaf_pets_search_placeholder')}
-            aria-label={$t(page ? 'frameleaf_people_find_a_person' : 'frameleaf_pets_search_placeholder')}
-          />
-        </label>
+        <PageFilter bind:text={search} />
         {#if !everyday}
           {#if page && personCategories.list.length > 0 && show !== 'pets'}
             <Menu label={$t('frameleaf_analytics_col_category')} align="end">
@@ -957,6 +981,11 @@
       {/if}
 
       {#if show === 'pets' && !search.trim()}
+        <div class="fl2-pp-new">
+          <Button onclick={() => pets.ask({ type: 'create' })}>
+            <Icon icon={mdiPlus} size="18" aria-hidden={true} />{$t('frameleaf_pets_create')}
+          </Button>
+        </div>
         <div class="fl2-pp-recognition">
           {#if pets.recognition}
             <PetRecognitionPanel

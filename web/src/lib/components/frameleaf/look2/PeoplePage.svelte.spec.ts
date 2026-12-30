@@ -4,6 +4,7 @@ import { createRawSnippet } from 'svelte';
 import { goto } from '$app/navigation';
 import { getIntersectionObserverMock } from '$lib/__mocks__/intersection-observer.mock';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { pageFinder } from '$lib/frameleaf/page-finder.svelte';
 import { personCategories } from '$lib/frameleaf/person-categories.svelte';
 import { toastUndo } from '$lib/frameleaf/toast';
 import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -99,6 +100,34 @@ beforeEach(() => {
 });
 
 describe('People and Pets in Frameleaf 2.0', () => {
+  it('is narrowed by the top bar’s search box, says so, and can be cleared (FL-2499)', async () => {
+    const { unmount } = render(PeoplePage, { page: tools([person('Ada'), person('Bo')]) });
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    expect(screen.queryByRole('searchbox')).toBeNull();
+
+    pageFinder.current!.text = 'ad';
+    await waitFor(() => expect(cards()).toEqual(['Ada']));
+    const [found, ...others] = pageFinder.current!.found;
+    expect(others).toEqual([]);
+    found.run();
+    expect(goto).toHaveBeenCalledWith(expect.stringContaining('/people/Ada'));
+
+    await fireEvent.click(screen.getByRole('button', { name: /frameleaf_search_clear: ad/ }));
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    unmount();
+    expect(pageFinder.current).toBeUndefined();
+  });
+
+  it('has Edit categories on the page in Advanced, and New pet under the pets (FL-2499)', async () => {
+    view.isAdvanced = true;
+    turnTo('/people?show=pets');
+    const page = tools([person('Ada')]);
+    render(PeoplePage, { page });
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_person_categories_edit' }));
+    expect(page.editCategories).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'frameleaf_pets_create' })).toBeInTheDocument();
+  });
+
   it('shows people and pets together, and hidden people only when asked', async () => {
     const page = tools([person('Ada', { assetCount: 9 }), person('Bo', { isHidden: true })]);
     render(PeoplePage, { page });

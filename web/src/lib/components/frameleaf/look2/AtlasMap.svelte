@@ -11,14 +11,16 @@
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import AtlasLayers from '$lib/components/frameleaf/look2/AtlasLayers.svelte';
   import MapScreen, { type MapLook2 } from '$lib/components/frameleaf/MapScreen.svelte';
-  import { daysWords, distanceWords, spotOf, type AtlasItem } from '$lib/frameleaf/atlas';
+  import { daysWords, distanceWords, findAtlas, spotOf, type AtlasItem } from '$lib/frameleaf/atlas';
   import { atlas } from '$lib/frameleaf/atlas.svelte';
   import { landmarkKind } from '$lib/frameleaf/landmarks';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import '$lib/frameleaf/look2-albums.css';
   import '$lib/frameleaf/look2-atlas.css';
+  import { cityRows, MAP_SEARCH_DEBOUNCE_MS, type MapSearchRow } from '$lib/frameleaf/map-search';
   import type { MapArea } from '$lib/frameleaf/map-settings';
   import { namedPlaces } from '$lib/frameleaf/named-places.svelte';
+  import { pageFinder } from '$lib/frameleaf/page-finder.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { memoryManager } from '$lib/managers/memory-manager.svelte';
@@ -28,6 +30,7 @@
   import {
     AssetMediaSize,
     getMemoryStops,
+    searchPlaces,
     type AlbumResponseDto,
     type MemoryStopResponseDto,
     type UserPlaceResponseDto,
@@ -212,6 +215,70 @@
         early,
       );
     }
+  });
+
+  // The map lists nothing: the top bar's search box finds its places, and one chosen there is where the map goes.
+  let wanted = $state('');
+  /** Any town, with photos or without. */
+  let towns = $state.raw<MapSearchRow[]>([]);
+  $effect(() => {
+    const name = wanted.trim();
+    towns = [];
+    if (!name || mode !== 'page' || album) {
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      searchPlaces({ name }, { signal: controller.signal })
+        .then((found) => {
+          if (!controller.signal.aborted) {
+            towns = cityRows(found);
+          }
+        })
+        // The places with photos are still found.
+        .catch(() => {});
+    }, MAP_SEARCH_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  });
+  $effect(() => {
+    if (mode !== 'page' || album) {
+      return;
+    }
+    return pageFinder.offer({
+      kind: 'places',
+      narrows: false,
+      get text() {
+        return wanted;
+      },
+      set text(value) {
+        wanted = value;
+      },
+      get found() {
+        const mine = findAtlas([...atlas.yours, ...atlas.cities, ...atlas.landmarks, ...atlas.communities], wanted);
+        const known = new Set(mine.map(({ name }) => name));
+        return [
+          ...mine.map((item) => ({
+            id: item.id,
+            label: item.name,
+            note: item.where || lineOf(item),
+            icon: mdiMapMarkerOutline,
+            run: () => showPlace(item),
+          })),
+          ...towns
+            .filter(({ name }) => !known.has(name))
+            .map((town) => ({
+              id: town.id,
+              label: town.name,
+              note: town.where,
+              icon: mdiMapMarkerOutline,
+              run: () => showPlace(town, false),
+            })),
+        ];
+      },
+    });
   });
 
   // The place beside the map is where the map looks. Only when that is somewhere else: a count or a cover read since

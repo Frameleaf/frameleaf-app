@@ -5,6 +5,7 @@ import en from '$i18n/en.json';
 import AlbumDirectory from '$lib/components/frameleaf/AlbumDirectory.svelte';
 import { defaultLook2AlbumView } from '$lib/frameleaf/album-directory';
 import { look } from '$lib/frameleaf/look.svelte';
+import { pageFinder } from '$lib/frameleaf/page-finder.svelte';
 import { look2AlbumsView } from '$lib/stores/preferences.store';
 import { renderWithTooltips } from '$tests/helpers';
 import { albumFactory } from '@test-data/factories/album-factory';
@@ -112,7 +113,7 @@ describe('the Albums page in Frameleaf 2.0 (FL-2485)', () => {
     await show();
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Select “Snow”' }));
     expect(screen.getByRole('toolbar')).toBeInTheDocument();
-    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'Lake' } });
+    pageFinder.current!.text = 'Lake'; // typed in the top bar
     await waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
   });
 });

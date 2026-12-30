@@ -13,6 +13,16 @@ Frameleaf 2.0 has two views. You switch between them with the buttons under the 
 
 Each view keeps its own sidebar. **Arrange sidebar…** in the menu of a sidebar item lets you choose what goes where.
 
+## Finding an album, a person or a place
+
+The search box at the top searches your whole library. On Albums, People and Pets, Manage People, and Places it also narrows the page as you type, and lists what is on the page first.
+
+- Press Enter to open the first one, or choose another from the list.
+- Choose **Show all** to stay on the page with only those. Select the words above the list, or clear the search box, to see everything again.
+- Choose **Search everything** to search the library instead.
+
+On the map, the same box finds your places, attractions and any town, and moves the map there.
+
 ## Going back, and coming back again
 
 1. Select your picture in the top corner to open your account menu.

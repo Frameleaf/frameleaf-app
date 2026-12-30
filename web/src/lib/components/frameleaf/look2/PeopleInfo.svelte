@@ -34,6 +34,7 @@
   let person = $state.raw<PersonResponseDto>();
   let statistics = $state.raw<PersonStatisticsResponseDto>();
   let failed = $state(false);
+  let askAccount = $state(false);
 
   // An answer from before the last question, or before a change made here, is old.
   let asked = 0;
@@ -82,8 +83,9 @@
     onFacesChanged={() => void load(row.id)}
     onOpenAsset={(assetId) => void goto(Route.viewAsset({ id: assetId }))}
     onOpenRecognitionGroups={() => void goto(Route.userSettings({ isOpen: OpenQueryParam.SHARING }))}
+    onAskAccount={() => (askAccount = true)}
   />
-  <PersonAbout {person} onPersonChange={change} />
+  <PersonAbout {person} onPersonChange={change} bind:askAccount />
   {#if featureFlagsManager.value.videoUnderstanding}
     {#await import('$lib/components/frameleaf/video-understanding/PersonInVideos.svelte') then { default: PersonInVideos }}
       <PersonInVideos {person} />

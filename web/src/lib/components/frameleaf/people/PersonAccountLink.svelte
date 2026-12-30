@@ -22,6 +22,7 @@
   } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiAccountArrowRightOutline, mdiAccountCheckOutline, mdiShareVariantOutline } from '@mdi/js';
+  import { untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
   /**
@@ -35,9 +36,11 @@
     /** The person's display name ("Unnamed person" when there is none). */
     name: string;
     onPersonChange: (person: PersonResponseDto) => void;
+    /** Set by "This is…" in the person's menu: asks at once, and is cleared. */
+    asking?: boolean;
   }
 
-  let { person, name, onPersonChange }: Props = $props();
+  let { person, name, onPersonChange, asking = $bindable(false) }: Props = $props();
 
   const me = $derived(authManager.user.id);
   const linked = $derived(person.linkedUser ?? null);
@@ -111,6 +114,13 @@
     pickOpen = true;
     void loadUsers();
   };
+
+  $effect(() => {
+    if (asking) {
+      asking = false;
+      untrack(openPicker);
+    }
+  });
 
   const save = async (personUpdateDto: PersonUpdateDto) => {
     const updated = await updatePerson({ id: person.id, personUpdateDto });

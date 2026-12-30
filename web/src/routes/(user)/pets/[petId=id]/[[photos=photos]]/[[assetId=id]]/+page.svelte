@@ -12,6 +12,7 @@
   import { namedArchiveName } from '$lib/frameleaf/archive-name';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
+  import type { PersonCover } from '$lib/frameleaf/person-cover';
   import { petAgeInYears, speciesLabelKey } from '$lib/frameleaf/pets';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
@@ -20,6 +21,7 @@
   import { AssetVisibility } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiArrowLeft, mdiEyeOffOutline } from '@mdi/js';
+  import type { Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
   import type { PageData } from './$types';
 
@@ -55,6 +57,14 @@
   // Frameleaf 2.0 shows the photos or the answers. Another pet starts at the photos, and a photo opens over them;
   // the same pet read again stays where it is.
   let tab = $state('photos');
+  /** The tabs stand in the library's own row; a pet without photos has no such row, and they follow the header. */
+  let tabsInRow = $state(false);
+  let cover = $state.raw<PersonCover | null>(null);
+  const coverOf = $derived(pet.id);
+  $effect(() => {
+    void coverOf; // another pet has a cover of their own
+    cover = null;
+  });
   const place = $derived(`${data.pet.id}:${page.params.assetId ?? ''}`);
   $effect(() => {
     void place;
@@ -85,14 +95,62 @@
      toolbar band span the page and the grid keeps the Library's gutter. -->
 {#snippet header()}
   {#await import('$lib/components/frameleaf/look2/PetPageHeader.svelte') then { default: PetPageHeader }}
-    <PetPageHeader {pet} bind:tab />
+    <PetPageHeader {pet} frame={look.shell && !look.isAdvanced ? onCover : undefined} />
   {/await}
+{/snippet}
+
+<!-- In Everyday the header stands on one of the pet's photos, as a person's does (FL-2499). -->
+{#snippet onCover(content: Snippet)}
+  {#if look.shell}
+    {#await import('$lib/components/frameleaf/look2/PersonCover.svelte')}
+      {@render content()}
+    {:then { default: Cover }}
+      <Cover
+        id={pet.id}
+        rule="petIds"
+        {name}
+        manager={tab === 'photos' ? timelineManager : undefined}
+        featuredAssetId={pet.featuredAssetId}
+        bind:cover
+      >
+        {@render content()}
+      </Cover>
+    {:catch}
+      {@render content()}
+    {/await}
+  {/if}
+{/snippet}
+
+{#snippet tabRow()}
+  {#await import('$lib/components/frameleaf/look2/PersonTabs.svelte') then { default: PersonTabs }}
+    <PersonTabs
+      tabs={[
+        { id: 'photos', label: $t('photos') },
+        { id: 'answers', label: $t('frameleaf_pets_tab_answers') },
+      ]}
+      bind:tab
+      panel={tab === 'photos' ? undefined : 'fl2-tabpanel'}
+    />
+  {/await}
+{/snippet}
+
+{#snippet rowTabs()}
+  <div
+    class="fl2-person-tabs"
+    {@attach () => {
+      tabsInRow = true;
+      return () => (tabsInRow = false);
+    }}
+  >
+    {@render tabRow()}
+  </div>
 {/snippet}
 
 <UserPageLayout scrollbar={false}>
   {#if look.isV2 && tab !== 'photos'}
     <div class="fl2-person">
       {@render header()}
+      <div class="fl2-person-tabs">{@render tabRow()}</div>
       <div class="fl2-pp-panel" id="fl2-tabpanel" role="tabpanel" aria-labelledby="fl2-tab-{tab}">
         <PetDecisions petId={pet.id} species={pet.species} expanded onChanged={() => refresh++} />
       </div>
@@ -105,6 +163,7 @@
         bind:timelineManager
         {options}
         destination={{ kind: 'pet', id: pet.id }}
+        toolbarStart={look.isV2 ? rowTabs : undefined}
         downloadFileName={namedArchiveName(downloadName, $t('frameleaf_archive_name_pet'))}
         onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
         onShortcut={(shortcut) => {
@@ -116,6 +175,7 @@
       >
         {#if look.isV2}
           {@render header()}
+          {#if !tabsInRow}<div class="fl2-person-tabs">{@render tabRow()}</div>{/if}
         {:else}
           <header class="pet-head">
             <div class="pet-identity">

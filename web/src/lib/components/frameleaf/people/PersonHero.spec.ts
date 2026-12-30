@@ -91,6 +91,23 @@ describe('PersonHero (PD-1, PD-2, PD-7, PD-8)', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps “This is…” in the … menu in both views of 2.0, and off the header (FL-2499)', async () => {
+    vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    for (const isAdvanced of [false, true]) {
+      vi.spyOn(look, 'isAdvanced', 'get').mockReturnValue(isAdvanced);
+      const onAskAccount = vi.fn();
+      const person = personFactory.build({ id: 'ada', name: 'Ada', linkedUser: null });
+      const { unmount } = render(PersonHero, props({ person, onAskAccount }));
+      expect(screen.queryByRole('button', { name: /This is…/i })).toBeNull();
+      expect(screen.getByRole('button', { name: 'People and Pets' })).toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', { name: 'More actions for Ada' }));
+      await fireEvent.click(screen.getByRole('menuitem', { name: /This is…/i }));
+      expect(onAskAccount).toHaveBeenCalledOnce();
+      unmount();
+    }
+    vi.restoreAllMocks();
+  });
+
   it('opens Fix recognition on Wrong faces, switches to Changes made, and links to how faces are grouped (FL-1813)', async () => {
     const view = props();
     render(PersonHero, view);

@@ -20,6 +20,7 @@
   import { isMacPlatform } from '$lib/frameleaf/library-shortcuts';
   import '$lib/frameleaf/look2-search.css';
   import { everywhereTerms, FOUND_IN_LABEL_KEYS, ONLY_IN, showsTrouble } from '$lib/frameleaf/search-everywhere';
+  import { pageFinder } from '$lib/frameleaf/page-finder.svelte';
   import { searchLists } from '$lib/frameleaf/search-lists.svelte';
   import { loadPaletteCount, loadPaletteResults } from '$lib/frameleaf/search-options';
   import {
@@ -78,6 +79,7 @@
     mdiClose,
     mdiCreation,
     mdiEyeOffOutline,
+    mdiFilterOutline,
     mdiFolderSearchOutline,
     mdiHeartOutline,
     mdiHelpCircleOutline,
@@ -130,6 +132,7 @@
 
   const listId = $props.id();
   const HITS = 6;
+  const FOUND_ON_PAGE = 5;
   const TYPING_PAUSE_MS = 250;
   const UNDO_MS = 6000;
 
@@ -213,6 +216,29 @@
       void tick().then(() => strip?.scrollTo({ left: strip.scrollWidth }));
     }
   });
+
+  /** The page under the box that is narrowed by what is typed: albums, people or places. Its own results come first. */
+  const finder = $derived(results || scope ? undefined : pageFinder.current);
+  // The page's filter is the box's text. Each follows the other: the page may clear its own, or arrive with one,
+  // so what it has is read first.
+  $effect(() => {
+    const filter = finder?.text ?? '';
+    untrack(() => (text = filter));
+  });
+  $effect(() => {
+    const typed = text;
+    untrack(() => finder && (finder.text = typed));
+  });
+  const PLACEHOLDERS = {
+    albums: 'frameleaf_search2_find_albums',
+    people: 'frameleaf_search2_find_people',
+    places: 'frameleaf_search2_find_places',
+  } as const;
+  const FOUND_TITLES = {
+    albums: 'albums',
+    people: 'frameleaf_look_name_people_pets',
+    places: 'places',
+  } as const;
 
   const includeArchived = $derived(authManager.authenticated && !!authManager.preferences.search?.includeArchived);
   const typing = $derived(text.trim().length > 0);
@@ -347,7 +373,7 @@
 
   type Row = {
     key: string;
-    section: 'first' | 'library' | 'pick' | 'hit' | 'go' | 'recent' | 'saved' | 'ask';
+    section: 'page' | 'first' | 'library' | 'pick' | 'hit' | 'go' | 'recent' | 'saved' | 'ask';
     icon?: string;
     label: string;
     note?: string;
@@ -385,17 +411,19 @@
         )
       : [],
   );
+  // Who and what the page itself finds is listed once.
+  const picks = $derived(finder?.kind === 'people' ? suggestions.filter(({ kind }) => kind !== 'person') : suggestions);
   // The person's own albums and pets, found by name alone, then pages and settings.
   const own = $derived(
     buildCommandIndex({
-      collections: options.albums.map(({ value, label }) => ({
+      collections: (finder?.kind === 'albums' ? [] : options.albums).map(({ value, label }) => ({
         id: value,
         title: label,
         subtitle: $t('album'),
         icon: mdiImageAlbum,
         href: Route.viewAlbum({ id: value }),
       })),
-      people: options.pets.map(({ id, name }) => ({
+      people: (finder?.kind === 'people' ? [] : options.pets).map(({ id, name }) => ({
         id,
         title: name,
         subtitle: $t('frameleaf_pets_title'),
@@ -494,7 +522,36 @@
           : []),
       ];
     }
+    // In the page's own order, those whose name starts with the words first.
+    const starts = ({ label }: { label: string }) =>
+      label.toLocaleLowerCase($locale).startsWith(typed.toLocaleLowerCase($locale));
+    const found = [...(finder?.found ?? [])].sort((a, b) => Number(starts(b)) - Number(starts(a)));
     return [
+      ...found.slice(0, FOUND_ON_PAGE).map((item): Row => ({
+        ...item,
+        key: `page-${item.id}`,
+        section: 'page',
+        run: () => {
+          text = '';
+          onClose();
+          item.run();
+        },
+      })),
+      ...(finder?.narrows && found.length > 1
+        ? [
+            {
+              key: 'page',
+              section: 'page' as const,
+              icon: mdiFilterOutline,
+              label: $t('frameleaf_albums_show_all', { values: { count: found.length.toLocaleString($locale) } }),
+              // The page already shows them; the words stay, in the box and on the page.
+              run: () => {
+                input?.blur();
+                onClose();
+              },
+            },
+          ]
+        : []),
       ...(askOffered && isQuestion(typed)
         ? [
             {
@@ -529,7 +586,7 @@
             },
           ]
         : []),
-      ...suggestions.map((item): Row => ({
+      ...picks.map((item): Row => ({
         key: `pick-${item.kind}-${item.personId ?? item.insert}`,
         section: 'pick',
         icon: item.yourPlace ? mdiMapMarkerRadiusOutline : KIND_ICONS[item.kind],
@@ -727,9 +784,9 @@
         break;
       }
       case 'Tab': {
-        if (!event.shiftKey && suggestions.length > 0) {
+        if (!event.shiftKey && picks.length > 0) {
           event.preventDefault();
-          choose(rows[at]?.suggestion ?? suggestions[0]);
+          choose(rows[at]?.suggestion ?? picks[0]);
         }
         break;
       }
@@ -855,8 +912,8 @@
         placeholder={$t(
           labels.length > 0
             ? 'frameleaf_search2_add_more'
-            : askOffered
-              ? 'frameleaf_look_search'
+            : finder
+              ? PLACEHOLDERS[finder.kind]
               : 'frameleaf_look_search',
         )}
         value={text}
@@ -938,6 +995,12 @@
       {:else}
         <div id="{listId}-list" role="listbox" aria-label={$t('frameleaf_search_title')}>
           {#if typing}
+            {#if finder && has('page')}
+              <section>
+                <h3>{$t(FOUND_TITLES[finder.kind])}</h3>
+                {@render lines('page')}
+              </section>
+            {/if}
             {@render lines('first')}
             {#if understood.length > 0}
               <p class="fl2-understood">

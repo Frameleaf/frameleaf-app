@@ -78,7 +78,8 @@
     color: var(--fl-muted);
   }
 }
-.fl2-people.is-advanced .fl2-pp-head h1 {
+/* Manage People is one table in both views; only its name is as large as the other pages' in Everyday. */
+:root[data-view='advanced'] .fl2-people .fl2-pp-head h1 {
   font-size: 34px;
   letter-spacing: -0.03em;
 }
@@ -134,36 +135,6 @@
   .menu-root > button:is(:hover, [aria-expanded='true']) {
     background: var(--fl-raised);
   }
-}
-.fl2-pp-search {
-  display: flex;
-  align-items: center;
-  gap: var(--fl-space-2);
-  min-height: 40px;
-  padding: 0 var(--fl-space-3h);
-  border-radius: var(--fl-shape-button);
-  background: var(--fl-raised);
-  color: var(--fl-muted);
-
-  input {
-    width: 168px;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    outline: 0;
-    background: none;
-    color: var(--fl-text);
-    font: inherit;
-    text-overflow: ellipsis;
-  }
-  input::placeholder {
-    color: var(--fl-muted);
-    opacity: 1;
-  }
-}
-.fl2-pp-search:focus-within {
-  outline: var(--fl-focus-ring);
-  outline-offset: var(--fl-focus-offset);
 }
 .fl2-pp-tabs {
   display: flex;
@@ -718,6 +689,9 @@
 }
 
 /* ---- Pets ---- */
+.fl2-pp-new {
+  margin-top: var(--fl-space-6);
+}
 .fl2-pp-recognition {
   display: grid;
   gap: var(--fl-space-4h);
@@ -823,33 +797,7 @@
   background: none;
 
   &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    background: linear-gradient(
-      to top,
-      var(--fl-canvas),
-      color-mix(in srgb, var(--fl-canvas) 55%, transparent) 70%,
-      color-mix(in srgb, var(--fl-canvas) 78%, transparent)
-    );
-  }
-  .pd-backdrop {
-    position: absolute;
-    inset: -40px;
-    z-index: 0;
-    display: block;
-    overflow: hidden;
-    clip-path: inset(40px);
-    filter: blur(28px) saturate(0.9);
-    opacity: 0.6;
-    pointer-events: none;
-  }
-  .pd-backdrop img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+    content: none;
   }
   .pd-hero-content {
     position: relative;
@@ -858,8 +806,8 @@
     grid-template-areas: 'back back back' 'avatar identity actions';
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: end;
-    gap: var(--fl-space-16) var(--fl-space-5);
-    padding: var(--fl-space-3) var(--fl-gutter) var(--fl-space-4h);
+    gap: calc(var(--fl-space-16) + var(--fl-space-5)) var(--fl-space-5);
+    padding: var(--fl-space-3) var(--fl-gutter) var(--fl-space-3);
   }
   .fl2-pp-back {
     grid-area: back;
@@ -902,6 +850,8 @@
     opacity: 0;
   }
   .pd-name h1 {
+    overflow-wrap: anywhere;
+    text-align: start;
     margin: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -955,6 +905,10 @@
     background: var(--fl-hover);
   }
 }
+/* What opens from it lies over the row and the photos below. */
+:root[data-look='2'] .pd-hero:has([aria-expanded='true']) {
+  z-index: 6;
+}
 .fl2-pp-round {
   grid-area: avatar;
   width: 128px;
@@ -991,10 +945,6 @@
 :root[data-look='2'] .fl2-pp-info .pd-hero {
   margin: 0;
 
-  &::after,
-  .pd-backdrop {
-    display: none;
-  }
   .pd-hero-content {
     grid-template-areas: 'avatar' 'identity' 'actions';
     grid-template-columns: minmax(0, 1fr);
@@ -1016,15 +966,11 @@
   overflow-y: auto;
   scrollbar-gutter: stable;
 
-  > .fl2-pp-tabs {
-    width: fit-content;
-    margin: 0 var(--fl-gutter) var(--fl-space-5);
-  }
-  > :not(.pd-hero, .fl2-pp-tabs, .fl2-pp-panel),
+  > :not(.pd-hero, .fl2-person-cover, .fl2-person-tabs, .fl2-pp-panel),
   > .fl2-pp-panel > * {
     margin: var(--fl-space-2) var(--fl-gutter) var(--fl-space-8);
   }
-  > :not(.pd-hero, .fl2-pp-tabs, .fl2-pp-panel),
+  > :not(.pd-hero, .fl2-person-cover, .fl2-person-tabs, .fl2-pp-panel),
   > .fl2-pp-panel > .about.about,
   > .fl2-pp-panel > :not(.decisions, .in-videos) {
     padding-inline: 0;
@@ -1033,12 +979,61 @@
   > .pd-notice:not(:has(section)) {
     display: none;
   }
+  /* where the row above the photos has them */
+  > .fl2-person-tabs {
+    margin-top: 15px; /* fl-tokens-allow: the notes' space above that row, and its hairline */
+    padding-inline: var(--fl-gutter);
+  }
 }
-/* Above the photos the tabs stand on the same line as below another tab. */
-.fl-library .fl2-pp-tabs {
-  width: fit-content;
-  max-width: 100%;
-  margin: 0 0 var(--fl-space-2);
+
+/* ---- Everyday: the header on one of their photos (PersonCover) ---- */
+.fl2-person-cover .fl2-cover-title {
+  /* The photo reaches down behind the row with the tabs. */
+  margin-bottom: calc(-1 * (var(--fl-space-16) + var(--fl-space-3)));
+  padding: 0 0 calc(var(--fl-space-16) + var(--fl-space-3));
+}
+:root:has(.fl2-person-cover) .fl2-cover {
+  &::after {
+    background:
+      linear-gradient(to right, color-mix(in srgb, var(--fl-canvas) 92%, transparent) 150px, transparent 420px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--fl-canvas) 78%, transparent), transparent 130px),
+      linear-gradient(
+        to top,
+        var(--fl-canvas) 6%,
+        color-mix(in srgb, var(--fl-canvas) 78%, transparent) 42%,
+        transparent 80%
+      );
+  }
+}
+
+/* ---- The tabs, first in the row above the photos and in the same place below another tab ---- */
+.fl2-person-tabs {
+  display: flex;
+  position: relative;
+  align-items: center;
+  min-width: 0;
+  min-height: 60px;
+}
+.fl2-library-row:has(> .fl2-person-tabs) {
+  flex-wrap: wrap;
+  row-gap: 0;
+
+  > .fl2-person-tabs {
+    order: -1;
+    max-width: 100%;
+    margin-inline-end: auto;
+    min-height: 48px;
+  }
+  > .fl2-tools {
+    margin-inline-start: auto;
+  }
+  > .fl2-bar-count {
+    margin-inline: 0;
+  }
+  /* The header says how many there are; the row says how many a filter leaves. */
+  &:not(:has(.fl2-count)) .fl2-bar-count {
+    display: none;
+  }
 }
 
 /* ---- Family tree: faces on the page itself, no cards ---- */
@@ -1055,9 +1050,10 @@
     gap: 0;
   }
   .ft-title h1 {
-    font-size: 34px;
+    font-size: clamp(40px, 4.2vw, 56px);
     font-weight: 700;
-    letter-spacing: -0.03em;
+    line-height: 1.04;
+    letter-spacing: -0.04em;
   }
   .ft-card {
     border-color: transparent;
@@ -1093,6 +1089,11 @@
   .ft-controls :is(a, button):hover {
     background: var(--fl-raised);
   }
+}
+
+:root[data-look='2'][data-view='advanced'] .ft-page .ft-title h1 {
+  font-size: 34px;
+  letter-spacing: -0.03em;
 }
 
 @media (max-width: 1250px) {
@@ -1133,6 +1134,10 @@
   }
 }
 @media (pointer: coarse) {
+  /* As large below the other tabs as the library makes them above the photos. */
+  .fl2-person :is(.fl2-pp-tabs button, .pd-fact-link) {
+    min-height: 44px;
+  }
   .fl2-pp-more {
     width: 44px;
     height: 44px;
@@ -1149,13 +1154,6 @@
   }
   .fl2-pp-bar > .fl2-pp-tools {
     flex: 1 1 100%;
-  }
-  .fl2-pp-search {
-    flex: 1;
-
-    input {
-      width: 100%;
-    }
   }
   .fl2-pp-leads {
     gap: var(--fl-space-3);
@@ -1207,6 +1205,14 @@
   :root[data-look='2'] .pd-hero .pd-name h1 {
     font-size: 48px;
     white-space: normal;
+  }
+  :root[data-look='2'] .pd-hero .fl2-pp-round {
+    width: 96px;
+    height: 96px;
+  }
+  /* The photo's open space above the face. */
+  .fl2-person-cover .has-picture :is(.pd-avatar, .fl2-pp-round) {
+    margin-top: var(--fl-space-16);
   }
   :root[data-look='2'][data-view='advanced'] .pd-hero {
     .pd-hero-content {

@@ -1,10 +1,11 @@
 import { SearchMatchKind, SearchMatchStatus, type EverywhereSearchResponseDto } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { emptyDiscoveryQuery, readSearchLocation, type DiscoveryQuery } from '$lib/components/discovery/query';
 import type { CommandItem } from '$lib/frameleaf/command-palette';
+import { pageFinder, type PageFinder } from '$lib/frameleaf/page-finder.svelte';
 import { buildSearch, foundInOf, searchWords } from '$lib/frameleaf/search-picks';
 import SearchBox from './SearchBox.svelte';
 
@@ -54,6 +55,83 @@ describe('SearchBox (FL-2484)', () => {
     Element.prototype.scrollIntoView ??= () => {};
     Element.prototype.scrollTo ??= () => {};
     sdkMock.searchEverywhere.mockResolvedValue(answer());
+  });
+
+  describe('on a page of albums, people or places (FL-2499)', () => {
+    let leave: () => void;
+    const people = ['Grandma Ruth', 'Maya', 'Theo'];
+    const opened = vi.fn();
+    const page = (over: Partial<PageFinder> = {}) => {
+      let filter = $state('');
+      const finder = {
+        kind: 'people' as const,
+        narrows: true,
+        get text() {
+          return filter;
+        },
+        set text(value: string) {
+          filter = value;
+        },
+        get found() {
+          return people
+            .filter((name) => name.toLowerCase().includes(filter.toLowerCase()))
+            .map((name) => ({ id: name, label: name, run: () => opened(name) }));
+        },
+        ...over,
+      };
+      leave = pageFinder.offer(finder);
+      return finder;
+    };
+    afterEach(() => leave());
+    const labels = () => screen.getAllByRole('option').map(({ textContent }) => textContent?.trim());
+
+    it('narrows the page as it is typed, lists what is there first, and opens it with Enter', async () => {
+      const finder = page();
+      const { onClose } = open();
+      const box = screen.getByPlaceholderText('frameleaf_search2_find_people');
+      await fireEvent.input(box, { target: { value: 'ma' } });
+      expect(finder.text).toBe('ma');
+      expect(labels().slice(0, 3)).toEqual(['Maya', 'Grandma Ruth', 'frameleaf_albums_show_all']);
+      expect(labels()[3]).toContain('frameleaf_search2_search_all');
+
+      await fireEvent.keyDown(box, { key: 'Enter' });
+      expect(opened).toHaveBeenCalledWith('Maya');
+      expect(onClose).toHaveBeenCalled();
+      expect(goto).not.toHaveBeenCalled();
+      await waitFor(() => expect(finder.text).toBe(''));
+    });
+
+    it('leaves the page narrowed with “Show all”, until the page or the box is cleared', async () => {
+      const finder = page();
+      open();
+      const box = screen.getByRole('combobox');
+      await fireEvent.input(box, { target: { value: 'ma' } });
+      await fireEvent.click(screen.getByRole('option', { name: 'frameleaf_albums_show_all' }));
+      expect(finder.text).toBe('ma');
+      expect(box).toHaveValue('ma');
+      finder.text = '';
+      await waitFor(() => expect(box).toHaveValue(''));
+    });
+
+    it('takes on the words a page arrives with, and lets go of them when it is left', async () => {
+      const finder = page();
+      finder.text = 'Theo';
+      open();
+      await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Theo'));
+      leave();
+      await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue(''));
+      expect(screen.getByPlaceholderText('frameleaf_look_search')).toBeInTheDocument();
+      expect(finder.text).toBe('Theo');
+    });
+
+    it('is still the library’s search with ⌘⏎', async () => {
+      page();
+      open();
+      const box = screen.getByRole('combobox');
+      await fireEvent.input(box, { target: { value: 'ma' } });
+      await fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
+      expect(went()?.text).toBe('ma');
+    });
   });
 
   it('looks everywhere for what was typed when Enter is pressed', async () => {
