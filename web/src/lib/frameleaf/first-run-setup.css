@@ -2131,7 +2131,7 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--fl-space-4);
-  padding: var(--fl-space-1) 0 var(--fl-space-5) var(--fl-space-7);
+  padding: var(--fl-space-1) 0 var(--fl-space-5) var(--fl-space-8);
 }
 .frs-security-setup .qr {
   flex: none;
