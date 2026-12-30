@@ -381,7 +381,7 @@ describe('Studio route, engine absent', () => {
     await waitFor(() => {
       expect(screen.getByTestId('studio-state')).toHaveAttribute('data-phase', 'unavailable');
     });
-    expect(screen.getByText('frameleaf_studio_capability_gpu_worker')).toBeInTheDocument();
+    expect(screen.queryByText('frameleaf_studio_capability_gpu_worker')).not.toBeInTheDocument();
     expect(screen.getByText('frameleaf_studio_capability_render_worker')).toBeInTheDocument();
   });
 

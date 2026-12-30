@@ -1,8 +1,8 @@
 /**
  * What this deployment can actually run (FL-88 consumer, FL-110 owner).
  *
- * Full Studio needs a compatible GPU on the server or a configured worker; ordinary library
- * use and the quick editor stay GPU-free and must never be made to depend on one. The
+ * Studio needs a render worker: the machine-learning container or a paired computer. It draws on a
+ * processor too, only slower. Ordinary library use and the quick editor must never depend on one. The
  * server publishes its capability snapshot at `GET /ml-destinations/capabilities`, built from
  * the last health probe of every configured destination: a workload is available only when
  * a destination is enabled, consented, allowed to run it, probed healthy and reporting that

@@ -123,7 +123,7 @@ export const studioRenderProgressOf = (operation: {
 const EXPORT_FAILURE_GUIDANCE = new Map<string, string>([
   [
     'bundled_effects_need_gpu',
-    'Give the machine-learning container a GPU, or remove the enabled effects, then export again from Studio.',
+    'This project uses effects, transitions or blend modes that the machine-learning container could not draw. Ask your administrator to update that container, or remove them, then export again from Studio.',
   ],
   ['bundled_missing_media', 'Relink the missing media in Studio and confirm source access, then export again.'],
   [

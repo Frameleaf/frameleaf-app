@@ -21,6 +21,7 @@
     ACTIVITY_STAGE_KEYS,
     activityCompletion,
     activityCounts,
+    activityDetailText,
     activityStatusText,
     buildActivityList,
     buildFinishedRows,
@@ -501,7 +502,7 @@
       item.destinationKey && item.destinationKey !== 'frameleaf_activity_destination_local'
         ? $t(item.destinationKey)
         : null,
-      ...item.details,
+      ...item.details.map((detail) => activityDetailText(detail, $t)),
       count > 1 ? $t('frameleaf_activity_finished_times', { values: { count } }) : null,
       item.stage === 'done' && result === $t(item.statusKey) ? null : result,
       item.browserLocal ? $t('frameleaf_activity_this_tab_only') : null,
@@ -877,7 +878,7 @@
           {[
             $t(item.kindKey),
             item.destinationKey ? $t(item.destinationKey) : null,
-            ...item.details,
+            ...item.details.map((detail) => activityDetailText(detail, $t)),
             item.browserLocal ? $t('frameleaf_activity_this_tab_only') : null,
           ]
             .filter(Boolean)

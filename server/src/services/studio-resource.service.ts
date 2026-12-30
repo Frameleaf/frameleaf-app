@@ -52,6 +52,7 @@ import {
   AssetFileType,
   AssetType,
   AssetVisibility,
+  ChecksumAlgorithm,
   ColorTransfer,
   DecodeRefusal,
   JobName,
@@ -184,7 +185,21 @@ export type StudioProjectResourceContext = {
    * their unlocked session (FL-195).
    */
   backgroundRunner?: boolean;
+  /**
+   * Set where bytes are compared with the checksum: a render claim and its publication. An item of an
+   * external library stores a checksum of its path, so its entry carries the SHA-256 of the file
+   * instead (FL-2511). A long film takes a while to read: with `waitMs` the resolution gives up after
+   * that time with {@link StudioSourcesNotReadyError}, while the reading goes on for the next try.
+   */
+  contentChecksums?: { waitMs?: number };
 };
+
+/** The files of external items are still being read; the same resolution succeeds a little later. */
+export class StudioSourcesNotReadyError extends Error {
+  constructor() {
+    super('The source files are still being read.');
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /* Outputs                                                              */
@@ -347,6 +362,7 @@ type AssetRow = Pick<
   Selectable<AssetTable>,
   | 'id'
   | 'ownerId'
+  | 'checksumAlgorithm'
   | 'type'
   | 'visibility'
   | 'deletedAt'
@@ -405,6 +421,8 @@ const restoredVersionUnavailable: Partial<Record<StudioRefusalReason, StudioRest
 
 @Injectable()
 export class StudioResourceService extends BaseService {
+  private fileChecksums = new Map<string, { state: string; checksum: Promise<string> }>();
+
   #secret: string | null = null;
 
   private get secret(): string {
@@ -614,6 +632,11 @@ export class StudioResourceService extends BaseService {
       admissionSources,
     });
 
+    const contents = context.contentChecksums
+      ? await this.readPathOnlySources(references, assetDecisions, context.contentChecksums.waitMs)
+      : new Map<string, string>();
+    const checksumOf = (asset: AssetRow) => contents.get(asset.id) ?? asset.checksum.toString('base64');
+
     const undecodable = await this.findUndecodableVideos(references, assetDecisions);
 
     const decideAsset = (reference: StudioResourceReference): AssetDecision => {
@@ -752,7 +775,7 @@ export class StudioResourceService extends BaseService {
           }
           authorize(reference, {
             ownerId: decision.asset.ownerId,
-            checksum: decision.asset.checksum.toString('base64'),
+            checksum: checksumOf(decision.asset),
             path: decision.asset.originalPath,
             sourceAccess: decision.sourceAccess,
             grant: 'render',
@@ -786,7 +809,7 @@ export class StudioResourceService extends BaseService {
               } else if (decision.asset.type === AssetType.Video) {
                 authorize(reference, {
                   ownerId: decision.asset.ownerId,
-                  checksum: decision.asset.checksum.toString('base64'),
+                  checksum: checksumOf(decision.asset),
                   path: decision.asset.originalPath,
                   sourceAccess: decision.sourceAccess,
                   grant: 'render',
@@ -1539,8 +1562,7 @@ export class StudioResourceService extends BaseService {
               detail: 'Source admission was revoked; resolve the project again.',
             };
       }
-      const checksum = decision.asset.checksum.toString('base64');
-      if (grant.checksum !== checksum) {
+      if (!(await this.isCurrentChecksum(decision.asset, grant.checksum))) {
         return {
           valid: false,
           reason: StudioRefusalReason.ChecksumMismatch,
@@ -1904,6 +1926,104 @@ export class StudioResourceService extends BaseService {
     }
 
     return decisions;
+  }
+
+  /**
+   * The SHA-256 of every readable item whose stored checksum is only of its path (an external library),
+   * by asset id. One whose file cannot be read is refused as offline.
+   */
+  private async readPathOnlySources(
+    references: readonly StudioResourceReference[],
+    decisions: Map<string, AssetDecision>,
+    waitMs?: number,
+  ): Promise<Map<string, string>> {
+    const read = new Set(
+      references
+        .filter(({ kind, source }) =>
+          kind === StudioResourceKind.Audio ? source === 'asset' : kind === StudioResourceKind.LibraryAsset,
+        )
+        .map(({ id }) => id),
+    );
+    const contents = new Map<string, string>();
+    const reading = (async () => {
+      for (const [id, decision] of decisions) {
+        if (!read.has(id) || !decision.ok || decision.asset.checksumAlgorithm !== ChecksumAlgorithm.sha1Path) {
+          continue;
+        }
+        try {
+          contents.set(id, await this.fileChecksum(decision.asset.originalPath));
+        } catch (error) {
+          this.logger.warn(`Studio could not read the original of asset ${id}: ${error}`);
+          decisions.set(id, {
+            ok: false,
+            reason: StudioRefusalReason.Offline,
+            detail: 'The original could not be read from storage.',
+          });
+        }
+      }
+    })();
+    if (waitMs === undefined) {
+      await reading;
+      return contents;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new StudioSourcesNotReadyError()), waitMs);
+    });
+    try {
+      await Promise.race([reading, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+    return contents;
+  }
+
+  /** Whether a grant's checksum is the source's now: the stored one, or the file's where only its path has one. */
+  private async isCurrentChecksum(asset: AssetRow, checksum: string | null | undefined): Promise<boolean> {
+    if (checksum === asset.checksum.toString('base64')) {
+      return true;
+    }
+    if (asset.checksumAlgorithm !== ChecksumAlgorithm.sha1Path) {
+      return false;
+    }
+    const current = await this.fileChecksum(asset.originalPath).catch(() => null);
+    return current !== null && checksum === current;
+  }
+
+  /**
+   * SHA-256 of a file (base64), read once for as long as the file stays the same. The change time is
+   * part of that: it also moves when a file is replaced by one with the same size and date.
+   */
+  private async fileChecksum(path: string): Promise<string> {
+    const stateOf = async () => {
+      const { size, mtimeMs, ctimeMs, ino } = await this.storageRepository.stat(path);
+      return [size, mtimeMs, ctimeMs, ino].join(':');
+    };
+    const state = await stateOf();
+    const known = this.fileChecksums.get(path);
+    if (known?.state === state) {
+      return known.checksum;
+    }
+    const checksum = (async () => {
+      const digest = await this.cryptoRepository.hashFile(path, 'sha256');
+      if ((await stateOf()) !== state) {
+        throw new Error('The file changed while it was read');
+      }
+      return digest.toString('base64');
+    })();
+    this.fileChecksums.delete(path);
+    // ponytail: kept in memory, so a restart reads the files again; store it with the asset if that ever hurts
+    if (this.fileChecksums.size >= STUDIO_MAX_REFERENCES) {
+      this.fileChecksums.delete(this.fileChecksums.keys().next().value!);
+    }
+    const entry = { state, checksum };
+    this.fileChecksums.set(path, entry);
+    checksum.catch(() => {
+      if (this.fileChecksums.get(path) === entry) {
+        this.fileChecksums.delete(path);
+      }
+    });
+    return checksum;
   }
 
   /** Exact binding equality; an unversioned source with any recorded Trash epoch requires re-resolution. */

@@ -179,7 +179,9 @@ While only the textual search model is needed for instant text queries, loading 
 
 ## Studio render worker {#studio-render-worker}
 
-By default the local `frameleaf-machine-learning` container also hosts Frameleaf Studio's render worker. On startup the server writes enrollment credentials to the shared `studio-worker` volume (mounted read-write on `frameleaf-server` and read-only on `frameleaf-machine-learning`), accepted only across the container network. The worker uses the container GPU when available or falls back to CPU (refusing effect-heavy projects on CPU with an explicit reason instead of degrading output silently).
+By default the local `frameleaf-machine-learning` container also hosts Frameleaf Studio's render worker. On startup the server writes enrollment credentials to the shared `studio-worker` volume (mounted read-write on `frameleaf-server` and read-only on `frameleaf-machine-learning`), accepted only across the container network. The worker uses the container GPU when available or falls back to CPU. No graphics card is required: everything Studio offers is drawn on the processor too, only slower.
+
+Update the two containers together. When the machine-learning container is older than the server, **Settings → Computers & background work** says so beside the worker, and without a graphics card Studio refuses to export a film with effects or transitions that the older container cannot draw.
 
 At admission time, the worker encodes verification samples to advertise only formats verified end-to-end: MP4/MOV/MKV with H.264 or HEVC, MP4/MKV/WebM with AV1, MKV/WebM with VP8 or VP9, ProRes 422 in MOV, plus audio-only AAC, MP3, or WAV (audio-only renders stay attached to the project). Captions support burn-in, companion `.srt`, or embedded subtitle tracks. Standard outputs are 8-bit SDR—10-bit HEVC Main10, 10-bit AV1, ProRes 422 HQ, and HDR require a worker verified for 10-bit output, and unavailable options show their reason directly in the export dialog.
 

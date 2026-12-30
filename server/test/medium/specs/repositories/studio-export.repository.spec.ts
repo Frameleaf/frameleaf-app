@@ -370,6 +370,26 @@ describe(StudioExportRepository.name, () => {
       expect((await state(staged.publishId)).result).toBeNull();
     });
 
+    it('gives the film the date it has where the person is, and keeps that when its file is read (FL-2511)', async () => {
+      const context = setup();
+      const { user } = await context.ctx.newUser();
+      const source = await ownSource(context.ctx, user.id);
+      const staged = await stagedExport(context, user.id, [source]);
+      const { createdAssetId } = await context.sut.publish(
+        publication(staged, [source], { timeZone: 'America/Phoenix' }),
+      );
+      const film = await defaultDatabase
+        .selectFrom('asset')
+        .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+        .select(['asset.fileCreatedAt', 'asset.localDateTime', 'asset_exif.timeZone', 'asset_exif.lockedProperties'])
+        .where('asset.id', '=', createdAssetId!)
+        .executeTakeFirstOrThrow();
+      // Phoenix is seven hours behind UTC all year.
+      expect(new Date(film.fileCreatedAt).getTime() - new Date(film.localDateTime).getTime()).toBe(7 * 60 * 60 * 1000);
+      expect(film.timeZone).toBe('America/Phoenix');
+      expect(film.lockedProperties).toEqual(['timeZone']);
+    });
+
     it('stores the canonical still identity atomically without changing source or Live Photo pairing', async () => {
       const context = setup();
       const { user } = await context.ctx.newUser();

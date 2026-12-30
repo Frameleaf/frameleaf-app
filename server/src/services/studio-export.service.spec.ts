@@ -966,6 +966,20 @@ describe(StudioExportService.name, () => {
       );
     });
 
+    it.each([
+      ['America/Edmonton', { timeZone: 'America/Edmonton' }],
+      ['Not/AZone', {}],
+    ])('keeps the time zone %s of the person who asked only when it is one (FL-2511)', async (timeZone, kept) => {
+      studio.authorizeRevision.mockResolvedValue(authorized());
+      repository.createWithRender.mockResolvedValue({
+        operation: operation({ status: MediaOperationStatus.Queued }),
+        version: versionRow({ state: StudioExportVersionState.Rendering }),
+      });
+      await sut.create(auth(), PROJECT, StudioExportCreateDto.schema.parse({ ...(dto as object), timeZone }));
+      const { snapshot } = repository.createWithRender.mock.calls[0][0];
+      expect('timeZone' in snapshot ? { timeZone: snapshot.timeZone } : {}).toEqual(kept);
+    });
+
     it('validates quality at admission and keeps the chosen preset in both durable records', async () => {
       studio.authorizeRevision.mockResolvedValue(authorized());
       repository.createWithRender.mockResolvedValue({
@@ -3037,6 +3051,20 @@ describe(StudioExportService.name, () => {
       expect(input.expectedScope).toBe(StudioExportScope.Project);
       expect(input.path).toContain('/exports/');
       expect(input.path).not.toContain('/upload/');
+    });
+
+    it('compares external items by their contents and gives the film the date where the person is (FL-2511)', async () => {
+      repository.publish.mockResolvedValue(published());
+      const request = job();
+      request.operation.snapshot = { ...request.operation.snapshot, timeZone: 'America/Edmonton' };
+
+      await sut.run(request);
+
+      expect(repository.publish.mock.calls[0][0].timeZone).toBe('America/Edmonton');
+      expect(resources.resolveProjectResources).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ contentChecksums: {} }),
+      );
     });
 
     it('keeps a result the owner asked to keep with its project out of the library (FL-194)', async () => {

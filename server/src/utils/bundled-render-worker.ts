@@ -26,7 +26,7 @@ import z from 'zod';
 import type { GpuWorkingBudgetDecision } from 'src/utils/gpu-working-budget.js';
 import { MediaOperationDestination, MediaOperationKind, RenderWorkerStatus } from 'src/enum.js';
 import { isQualifiedRenderSession } from 'src/utils/render-admission.js';
-import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
+import { STUDIO_ENGINE_REVISION, STUDIO_ENGINE_SOURCE } from 'src/utils/studio-commands.generated.js';
 
 export const BUNDLED_RENDER_WORKER_MARKER = 'frameleaf-bundled-studio-worker-v1';
 
@@ -84,6 +84,21 @@ export const pairedDesktopDeviceOf = (worker: { gpuWorkingBudgetApproval: unknow
 
 export const isPairedDesktopRenderWorker = (worker: { gpuWorkingBudgetApproval: unknown }): boolean =>
   pairedDesktopDeviceOf(worker) !== undefined;
+
+/**
+ * FL-2511: did a worker this server enrolled start with other Studio code than this release has? The engine
+ * digest cannot tell: it names the upstream engine, which stays the same while its patches change. The
+ * bundled worker is as old as its container, so one that reports nothing is older than this check; a
+ * paired desktop is updated on its own, so only what it reports counts.
+ */
+export const isRenderWorkerOutdated = (
+  worker: { gpuWorkingBudgetApproval: unknown },
+  admission: { engineSource?: string | null } | undefined,
+): boolean =>
+  !!admission &&
+  (admission.engineSource
+    ? isServerEnrolledRenderWorker(worker) && admission.engineSource !== STUDIO_ENGINE_SOURCE
+    : isBundledRenderWorker(worker));
 
 /** The workers this server enrols itself: the bundled one and every paired desktop. */
 export const isServerEnrolledRenderWorker = (worker: { gpuWorkingBudgetApproval: unknown }): boolean =>

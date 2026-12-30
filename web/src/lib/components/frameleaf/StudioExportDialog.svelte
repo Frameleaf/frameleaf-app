@@ -92,6 +92,7 @@
   import { locale } from '$lib/stores/preferences.store';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import type { StudioRenderEvidence } from '$lib/frameleaf/studio/host-contract';
+  import { isBeyondOutdatedWorker } from '$lib/frameleaf/studio/outdated-worker';
   import {
     STUDIO_AUDIO_FORMATS,
     STUDIO_STILL_FORMATS,
@@ -114,6 +115,7 @@
     revision = null,
     captionLanguages = [],
     empty = false,
+    graph = null,
     projectSize = null,
     hdrPicture = false,
     mixedHdr = false,
@@ -130,6 +132,8 @@
     mixedHdr?: boolean;
     /** FL-677: nothing is placed on the timeline, so there is nothing to export yet. */
     empty?: boolean;
+    /** The film itself, to see whether a worker with older Studio code can draw it (FL-2511). */
+    graph?: unknown;
     /** FL-2117: the project's own canvas, which the starting size and the presets never go above. */
     projectSize?: { width: number; height: number } | null;
     /** FL-641: other caption languages that go with the export as subtitle files, already named. */
@@ -740,9 +744,11 @@
       ? { inPoint, outPoint }
       : null;
   });
+  const outdatedWorker = $derived(isBeyondOutdatedWorker(graph, renderEvidence, destination));
   const canExport = $derived(
     !busy &&
       !empty &&
+      !outdatedWorker &&
       batchReady &&
       (multiDelivery || verdict.supported) &&
       (!reshaped || framingState === 'ready' || framingState === 'failed') &&
@@ -1244,6 +1250,16 @@
       <p class="note warning" role="status" data-testid="studio-export-empty">
         <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
         {$t('frameleaf_studio_export_empty')}
+      </p>
+    {/if}
+    {#if outdatedWorker}
+      <p class="note warning" role="status" data-testid="studio-export-outdated-worker">
+        <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+        {$t(
+          authManager.authenticated && authManager.user.isAdmin
+            ? 'frameleaf_studio_export_outdated_worker_admin'
+            : 'frameleaf_studio_export_outdated_worker',
+        )}
       </p>
     {/if}
     {#if !verdict.supported}

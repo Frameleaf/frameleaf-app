@@ -60,7 +60,7 @@ Picking a white or green stop updates the caption model setting as usual; on fir
 
 ## Graphics card check and benchmarks
 
-Because the server container (video transcoding and Studio exports) and the machine-learning container (AI analysis) access GPUs independently, **Settings → Computers & background work → Graphics card check** probes each container separately and reports three explicit facts:
+Because the server container (video transcoding) and the machine-learning container (AI analysis and Studio exports) access GPUs independently, **Settings → Computers & background work → Graphics card check** probes each container separately and reports three explicit facts:
 
 - **GPU on the host** — whether PCI inspection inside the container detects a host GPU (WSL2 and Docker Desktop hide host PCI devices, so this shows **Not reported** unless exposed).
 - **Visible to the container** — whether an NVIDIA device, `/dev/dri` render node, `/dev/kfd`, or `/dev/dxg` is passed into the container.

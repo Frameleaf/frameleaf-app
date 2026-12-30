@@ -104,6 +104,14 @@ export const StudioExportResolutionSchema = z
   .describe('Output resolution')
   .meta({ id: 'StudioExportResolution' });
 
+/** FL-2511: a film made late in the evening belongs to that day, not to the next day in UTC. */
+const ExportTimeZoneSchema = z
+  .string()
+  .max(64)
+  .describe(
+    'Your time zone, such as `America/Edmonton`: the finished film gets the date it has there. UTC when absent or unknown',
+  );
+
 const StudioExportCreateSchema = z
   .object({
     expectedRevision: z
@@ -128,6 +136,7 @@ const StudioExportCreateSchema = z
     requestKey: IdentifierSchema.optional().describe(
       'Idempotency key; a repeated submit answers with the first export',
     ),
+    timeZone: ExportTimeZoneSchema.optional(),
     // FL-563
     shape: StudioExportRequestShapeSchema.optional().describe(
       'Defaults to `original`. Landscape, vertical and square exports are SDR video at 720p to 2160p; the project is not changed',
@@ -174,6 +183,7 @@ const StudioExportBatchVariantSchema = StudioExportCreateSchema.omit({
   destination: true,
   cloudConsent: true,
   requestKey: true,
+  timeZone: true,
   smoothMotion: true,
 })
   .extend({ shape: StudioDeliveryShapeSchema })
@@ -183,6 +193,7 @@ const StudioExportBatchCreateSchema = z
   .object({
     expectedRevision: z.int().min(1),
     requestKey: IdentifierSchema,
+    timeZone: ExportTimeZoneSchema.optional(),
     destination: z.enum(['local', 'lan']).meta({ id: 'StudioDeliveryDestination' }),
     variants: z
       .array(StudioExportBatchVariantSchema)

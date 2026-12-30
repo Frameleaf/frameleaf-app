@@ -24,8 +24,14 @@ import { RenderWorkerService } from 'src/services/render-worker.service.js';
 import { StudioExportService } from 'src/services/studio-export.service.js';
 import { StudioPreviewStreamService } from 'src/services/studio-preview-stream.service.js';
 import { StudioPreviewService } from 'src/services/studio-preview.service.js';
-import { StudioAuthorizedManifest, StudioResourceService } from 'src/services/studio-resource.service.js';
+import {
+  StudioAuthorizedManifest,
+  StudioResourceService,
+  StudioSourcesNotReadyError,
+} from 'src/services/studio-resource.service.js';
+import { BUNDLED_RENDER_WORKER_APPROVAL } from 'src/utils/bundled-render-worker.js';
 import { signInputGrant } from 'src/utils/render-admission.js';
+import { STUDIO_ENGINE_SOURCE } from 'src/utils/studio-commands.generated.js';
 import { StudioDestination, StudioResourceKind } from 'src/utils/studio-resources.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { withSyntheticGpuBudget } from 'test/fixtures/gpu-working-budget.stub.js';
@@ -276,6 +282,7 @@ describe(RenderWorkerService.name, () => {
       recordOutputBytes: vi.fn().mockResolvedValue(true),
       recordSessionCapabilities: vi.fn().mockResolvedValue(undefined),
       getSessionCapabilities: vi.fn().mockResolvedValue(undefined),
+      getLastAdmission: vi.fn().mockResolvedValue(undefined),
     } as unknown as RenderWorkerRepository;
 
     operations = {
@@ -356,6 +363,27 @@ describe(RenderWorkerService.name, () => {
     vi.mocked(workers.getWorker).mockResolvedValue(stored);
     expect((await sut.list())[0].kinds).toEqual([MediaOperationKind.StudioExport]);
     expect((await sut.get(stored.id)).kinds).toEqual([MediaOperationKind.StudioExport]);
+  });
+
+  it.each([
+    ['this release', { engineSource: STUDIO_ENGINE_SOURCE }, false],
+    ['other Studio code', { engineSource: 'f'.repeat(64) }, true],
+    ['a container from before it said so', { engineSource: null }, true],
+  ])('says whether its own worker started with older Studio code: %s (FL-2511)', async (_, admission, outdated) => {
+    const stored = workerStub({ gpuWorkingBudgetApproval: BUNDLED_RENDER_WORKER_APPROVAL as never });
+    vi.mocked(workers.listWorkers).mockResolvedValue([stored]);
+    vi.mocked(workers.getLastAdmission).mockResolvedValue(admission);
+    expect((await sut.list())[0].engineOutdated).toBe(outdated);
+  });
+
+  it('says nothing about the code of a worker that never started, or one an administrator enrolled (FL-2511)', async () => {
+    vi.mocked(workers.listWorkers).mockResolvedValue([
+      workerStub({ gpuWorkingBudgetApproval: BUNDLED_RENDER_WORKER_APPROVAL as never }),
+    ]);
+    expect((await sut.list())[0]).not.toHaveProperty('engineOutdated');
+    vi.mocked(workers.listWorkers).mockResolvedValue([workerStub()]);
+    vi.mocked(workers.getLastAdmission).mockResolvedValue({ engineSource: null });
+    expect((await sut.list())[0]).not.toHaveProperty('engineOutdated');
   });
 
   describe('create', () => {
@@ -1108,6 +1136,20 @@ describe(RenderWorkerService.name, () => {
         expect(digests[4]).toBe(digests[0]);
         expect(digests[5]).not.toBe(digests[0]);
         expect(digests[6]).not.toBe(digests[0]);
+      });
+
+      it('leaves a job queued, without a refusal, while the files of external items are being read (FL-2511)', async () => {
+        studioResources.resolveProjectResources.mockRejectedValue(new StudioSourcesNotReadyError());
+
+        await expect(sut.claim(SESSION_A, {} as never)).resolves.toBeUndefined();
+
+        expect(studioResources.resolveProjectResources).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ contentChecksums: { waitMs: expect.any(Number) } }),
+        );
+        expect(workers.claimQueued).not.toHaveBeenCalled();
+        expect(workers.recordRefusal).not.toHaveBeenCalled();
+        expect(workers.recordAudit).not.toHaveBeenCalled();
       });
 
       it('treats a resolver precondition failure (cloud without consent) as an incomplete manifest', async () => {

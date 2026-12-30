@@ -221,6 +221,13 @@ export const MediaOperationSchema = z
       .describe(
         'Which Studio clip job this is when it shares the `studio_transcription` kind with captions, such as `stabilise` or `voice-cleanup`; null otherwise',
       ),
+    renderOperationId: z
+      .string()
+      .nullable()
+      .optional()
+      .describe(
+        'On a `studio_export_publish` job: the render whose film it saves. One export is these two jobs, so show it once',
+      ),
     renderProgress: z
       .object({
         stage: StudioRenderStageSchema,

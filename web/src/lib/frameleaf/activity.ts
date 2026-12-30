@@ -1,4 +1,6 @@
 import {
+  StudioExportFormat,
+  StudioExportResolution,
   StudioRenderStage,
   CloudMlJobPurpose,
   CloudMlJobStage,
@@ -437,6 +439,38 @@ export const activitySettingsDetails = (settings: Record<string, unknown> | unde
 
   return details;
 };
+
+/** A Studio export's format and size as its dialog names them; the server's own words mean nothing to a person. */
+const EXPORT_DETAIL_KEY: Readonly<Record<string, Translations>> = {
+  [StudioExportFormat.Mp4HevcMain10]: 'frameleaf_studio_export_format_hevc',
+  [StudioExportFormat.Mp4H264]: 'frameleaf_studio_export_format_h264',
+  [StudioExportFormat.WebmAv1]: 'frameleaf_studio_export_format_av1',
+  [StudioExportFormat.Prores422Hq]: 'frameleaf_studio_export_format_prores',
+  [StudioExportFormat.Mp4Hevc]: 'frameleaf_studio_export_format_mp4_hevc',
+  [StudioExportFormat.Mp4Av1]: 'frameleaf_studio_export_format_mp4_av1',
+  [StudioExportFormat.MovH264]: 'frameleaf_studio_export_format_mov_h264',
+  [StudioExportFormat.MovHevc]: 'frameleaf_studio_export_format_mov_hevc',
+  [StudioExportFormat.MovProres422]: 'frameleaf_studio_export_format_mov_prores_422',
+  [StudioExportFormat.WebmVp9]: 'frameleaf_studio_export_format_webm_vp9',
+  [StudioExportFormat.WebmVp8]: 'frameleaf_studio_export_format_webm_vp8',
+  [StudioExportFormat.WebmAv1Sdr]: 'frameleaf_studio_export_format_webm_av1_sdr',
+  [StudioExportFormat.MkvH264]: 'frameleaf_studio_export_format_mkv_h264',
+  [StudioExportFormat.MkvHevc]: 'frameleaf_studio_export_format_mkv_hevc',
+  [StudioExportFormat.MkvVp9]: 'frameleaf_studio_export_format_mkv_vp9',
+  [StudioExportFormat.MkvVp8]: 'frameleaf_studio_export_format_mkv_vp8',
+  [StudioExportFormat.MkvAv1]: 'frameleaf_studio_export_format_mkv_av1',
+  [StudioExportFormat.AudioAac]: 'frameleaf_studio_export_format_audio_aac',
+  [StudioExportFormat.AudioMp3]: 'frameleaf_studio_export_format_audio_mp3',
+  [StudioExportFormat.AudioWav]: 'frameleaf_studio_export_format_audio_wav',
+  [StudioExportFormat.SdrJpeg]: 'frameleaf_studio_export_format_sdr_jpeg',
+  [StudioExportFormat.HdrJpeg]: 'frameleaf_studio_export_format_hdr_jpeg',
+  [StudioExportFormat.HdrHeic]: 'frameleaf_studio_export_format_hdr_heic',
+  [StudioExportResolution.Original]: 'original',
+};
+
+/** One settings fragment in words: a Studio export's own name where it is one, else as the server said it. */
+export const activityDetailText = (detail: string, translate: (key: Translations) => string): string =>
+  Object.hasOwn(EXPORT_DETAIL_KEY, detail) ? translate(EXPORT_DETAIL_KEY[detail]) : detail;
 
 const clampPercent = (value: number) => Math.min(100, Math.max(0, Math.round(value)));
 
@@ -968,6 +1002,26 @@ const withoutOutdatedScans = (operations: MediaOperationDto[]) => {
 };
 
 /**
+ * FL-2511: an export is a render and then the saving of its film, two jobs that are one thing to its owner. The
+ * later job stands for both, since it knows the film; finished, it says how long the whole export took.
+ */
+const withoutPublishedRenders = (operations: MediaOperationDto[]): ActivityItem[] => {
+  const saving = new Set(operations.map(({ renderOperationId }) => renderOperationId));
+  const renders = new Map(operations.filter(({ id }) => saving.has(id)).map((render) => [render.id, render]));
+  return operations
+    .filter(({ id }) => !renders.has(id))
+    .map((operation) => {
+      const item = fromMediaOperation(operation);
+      const render = operation.renderOperationId ? renders.get(operation.renderOperationId) : undefined;
+      if (!render || !item.finished || item.failed) {
+        return item;
+      }
+      const { renderProgress, renderStartedAt } = fromMediaOperation(render);
+      return { ...item, renderProgress, renderStartedAt };
+    });
+};
+
+/**
  * Everything, newest first.
  *
  * Running work sorts above finished work regardless of age, because a page whose first row is a
@@ -980,7 +1034,7 @@ export const buildActivityList = (sources: {
   bulk?: BulkOperationRecord[];
 }): ActivityItem[] => {
   const items = [
-    ...withoutOutdatedScans(sources.operations ?? []).map((operation) => fromMediaOperation(operation)),
+    ...withoutPublishedRenders(withoutOutdatedScans(sources.operations ?? [])),
     ...(sources.uploads ?? []).map((upload) => fromUpload(upload)),
     ...(sources.downloads ?? []).map(([key, download]) => fromDownload(key, download)),
     ...(sources.bulk ?? []).map((operation) => fromBulkOperation(operation)),

@@ -23,6 +23,7 @@
   } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
+    mdiAlertOutline,
     mdiCheckCircle,
     mdiCircleOutline,
     mdiCreation,
@@ -64,6 +65,8 @@
     type MovieLength,
     type MovieMood,
   } from '$lib/frameleaf/studio/make-movie';
+  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl, getStudioProjectImportUrl } from '$lib/utils';
@@ -98,6 +101,8 @@
   let songQuery = $state('');
   let title = $state('');
   let canMakeMusic = $state(true);
+  /** FL-2511: false once the server has said nothing can open or export a Studio film; not known is not said. */
+  let canFinish = $state(true);
   let job = $state<StudioMovieDto | null>(null);
   let result = $state<StudioMovieResultDto | null>(null);
   let starting = $state(false);
@@ -152,6 +157,7 @@
       void getMlCapabilities()
         .then(({ studio }) => {
           canMakeMusic = studio.generationWorker === true;
+          canFinish = studio.renderWorker;
         })
         .catch(() => (canMakeMusic = false));
     });
@@ -420,6 +426,17 @@
   size={step === 'result' ? 'medium' : 'default'}
   {onClosed}
 >
+  {#if !canFinish && (step === 'choose' || step === 'result')}
+    <div class="cannot-finish" role="status" data-testid="movie-cannot-finish">
+      <p class="note">
+        <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+        {$t('frameleaf_movie_cannot_finish')}
+      </p>
+      {#if authManager.authenticated && authManager.user.isAdmin}
+        <a href={commandCenterUrl('editing', 'studio')}>{$t('frameleaf_studio_open_settings')}</a>
+      {/if}
+    </div>
+  {/if}
   {#if step === 'choose'}
     <div class="sheet" data-testid="make-movie-sheet">
       <div class="source">
@@ -967,6 +984,12 @@
     gap: var(--fl-space-2);
     margin: 0;
     color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+  }
+  .cannot-finish {
+    display: grid;
+    gap: var(--fl-space-1);
+    margin-block-end: var(--fl-space-3);
     font-size: var(--fl-font-small);
   }
   .error {

@@ -49,6 +49,7 @@
   import { registerFrameStudioEngine } from '$lib/frameleaf/studio/frame-engine';
   import { createStudioBundleHandlers } from '$lib/frameleaf/studio/bundles';
   import { isStudioExportJobSettled, takeStudioOpening, type StudioExportJob } from '$lib/frameleaf/studio/chrome';
+  import { exportJobWithFilm } from '$lib/frameleaf/studio/export-job';
   import { studioBundlePollMs } from '$lib/frameleaf/studio/project-library';
   import { createStudioRestorationHandlers } from '$lib/frameleaf/studio/restoration-jobs';
   import type { StudioRestoreFocus } from '$lib/components/frameleaf/StudioRestorePanel.svelte';
@@ -128,6 +129,7 @@
     type PersonResponseDto,
     AssetRestorationMode,
     MediaOperationDestination,
+    MediaOperationStatus,
     createStudioCutout,
     createStudioExport,
     createStudioExportBatch,
@@ -137,6 +139,7 @@
     getStudioCutout,
     getStudioCutoutSubjects,
     getMediaOperation,
+    getStudioExports,
     resolveStudioProjectSource,
     getStudioRestoredVersion,
     isHttpError,
@@ -1345,11 +1348,13 @@
         toastManager.danger($t('frameleaf_studio_export_unavailable'));
       }
     },
-    // The editor's Restore tab opens the same panel as the header's Restore (FL-1822), on the source
-    // it last showed, and not once the panel can't be used.
-    requestRestore: () => {
+    // The editor's Restore tab opens the same panel as the header's Restore (FL-1822), on the clip
+    // chosen there, else the source it last showed, and not once the panel can't be used.
+    requestRestore: (assetId) => {
       if (!accessLost && !forbidden) {
-        openRestore(restoreRequest?.assetId ?? null, restoreRequest?.focus ?? 'restore');
+        // Another clip starts on Restore; what was asked for before belonged to the clip before.
+        const same = assetId === null || assetId === restoreRequest?.assetId;
+        openRestore(assetId ?? restoreRequest?.assetId ?? null, (same && restoreRequest?.focus) || 'restore');
       }
     },
   };
@@ -1515,7 +1520,11 @@
             return;
           }
           try {
-            const next = await getMediaOperation({ id });
+            const operation = await getMediaOperation({ id });
+            const next: StudioExportJob =
+              operation.status === MediaOperationStatus.Completed && !operation.resultAssetId && operation.projectId
+                ? exportJobWithFilm(operation, (await getStudioExports({ id: operation.projectId })).items)
+                : operation;
             if (exportJob?.id !== id) {
               return;
             }
@@ -2158,6 +2167,7 @@
   revision={storedRevision}
   captionLanguages={captionExportLanguages}
   empty={isEmptyStudioExport(project.graph)}
+  graph={project.graph}
   projectSize={studioProjectSize(project.graph)}
   hdrPicture={studioKeepsHdrPicture(project.graph, sessionState?.resources)}
   mixedHdr={studioMixesHdrKinds(project.graph, sessionState?.resources)}

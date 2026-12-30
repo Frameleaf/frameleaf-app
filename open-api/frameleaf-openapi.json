@@ -156740,6 +156740,11 @@
             "nullable": true,
             "type": "string"
           },
+          "renderOperationId": {
+            "description": "On a `studio_export_publish` job: the render whose film it saves. One export is these two jobs, so show it once",
+            "nullable": true,
+            "type": "string"
+          },
           "renderProgress": {
             "description": "Studio export measurements from the current worker attempt; ETA covers rendering only",
             "nullable": true,
@@ -157013,6 +157018,11 @@
             "type": "number"
           },
           "projectId": {
+            "nullable": true,
+            "type": "string"
+          },
+          "renderOperationId": {
+            "description": "On a `studio_export_publish` job: the render whose film it saves. One export is these two jobs, so show it once",
             "nullable": true,
             "type": "string"
           },
@@ -194333,6 +194343,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "engineSource": {
+            "description": "SHA-256 of the adapted engine source with its patches; a worker older than this field sends none",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
           "enrolmentSecret": {
             "minLength": 16,
             "type": "string"
@@ -195174,6 +195189,10 @@
             "description": "Engine and patch digest the worker must keep reporting",
             "nullable": true,
             "type": "string"
+          },
+          "engineOutdated": {
+            "description": "This server enrolled the worker, and it last started with other Studio code than this release has",
+            "type": "boolean"
           },
           "gpuMemoryBytes": {
             "description": "Administrator ceiling A in bytes; never a measurement",
@@ -207576,6 +207595,11 @@
             "pattern": "^[\\w.:-]{1,128}$",
             "type": "string"
           },
+          "timeZone": {
+            "description": "Your time zone, such as `America/Edmonton`: the finished film gets the date it has there. UTC when absent or unknown",
+            "maxLength": 64,
+            "type": "string"
+          },
           "variants": {
             "items": {
               "$ref": "#/components/schemas/StudioExportBatchVariantDto"
@@ -207769,6 +207793,11 @@
           "subtitleMode": {
             "$ref": "#/components/schemas/StudioExportSubtitleMode",
             "description": "Defaults to `burn`"
+          },
+          "timeZone": {
+            "description": "Your time zone, such as `America/Edmonton`: the finished film gets the date it has there. UTC when absent or unknown",
+            "maxLength": 64,
+            "type": "string"
           }
         },
         "required": [
@@ -211181,6 +211210,10 @@
           },
           "landscapeReframe": {
             "description": "This session renders true 16:9 landscape delivery crops",
+            "type": "boolean"
+          },
+          "limitedDrawing": {
+            "description": "This session draws without a graphics card and with older Studio code, so it cannot draw effects and most transitions; updating the machine-learning container fixes it (FL-2511)",
             "type": "boolean"
           },
           "maxBitDepth": {

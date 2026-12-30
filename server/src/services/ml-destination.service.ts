@@ -37,7 +37,11 @@ import {
   SystemMetadataKey,
 } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
-import { renderDestinationsOf } from 'src/utils/bundled-render-worker.js';
+import {
+  isRenderWorkerOutdated,
+  isServerEnrolledRenderWorker,
+  renderDestinationsOf,
+} from 'src/utils/bundled-render-worker.js';
 import {
   DEFAULT_DESKTOP_AFFINITY_CONFIG,
   DESKTOP_AFFINITY_METADATA_KEY,
@@ -847,9 +851,15 @@ export class MlDestinationService extends BaseService {
       sessions.map(async (entry) => {
         const capabilities = await this.renderWorkerRepository.getSessionCapabilities(entry.session.id);
         const budget = evaluateApprovedRenderSession({ ...entry, capabilities, now: new Date() });
-        return budget.valid && capabilities
-          ? [{ ...entry, capabilities, gpuMemoryBytes: Number(budget.qualifiedBytes) }]
-          : [];
+        if (!budget.valid || !capabilities) {
+          return [];
+        }
+        // FL-2511: older Studio code cannot draw effects and most transitions without a graphics card.
+        const admission = isServerEnrolledRenderWorker(entry.worker)
+          ? await this.renderWorkerRepository.getLastAdmission(entry.worker.id)
+          : undefined;
+        const limitedDrawing = admission?.softwareRenderer === true && isRenderWorkerOutdated(entry.worker, admission);
+        return [{ ...entry, capabilities, limitedDrawing, gpuMemoryBytes: Number(budget.qualifiedBytes) }];
       }),
     );
     const qualified = evaluated.flat();
@@ -957,7 +967,7 @@ export class MlDestinationService extends BaseService {
               worker.kinds.includes(MediaOperationKind.StudioExport) &&
               session.scopes.includes(MediaOperationKind.StudioExport),
           )
-          .map(({ worker, session, capabilities, gpuMemoryBytes }) => {
+          .map(({ worker, session, capabilities, limitedDrawing, gpuMemoryBytes }) => {
             // Paired captions need the session to be bound to the engine it was enrolled with.
             const bound = !!worker.engineDigest && worker.engineDigest === session.engineDigest;
             const paired = (subtitleMode: 'sidecar' | 'embedded') =>
@@ -982,6 +992,7 @@ export class MlDestinationService extends BaseService {
               ...(embedded.length > 0 && { embeddedOutputFormats: embedded }),
               // FL-563: the session derives and renders vertical and square exports.
               ...(capabilities?.formats.includes(REFRAME_PROFILE) && { reframe: true }),
+              ...(limitedDrawing && { limitedDrawing: true }),
               ...(capabilities?.formats.includes(LANDSCAPE_REFRAME_PROFILE) && { landscapeReframe: true }),
               // FL-674: its 10-bit formats are offered for an SDR picture only when it writes one.
               ...(capabilities?.formats.includes(SDR_TEN_BIT_PROFILE) && { sdrTenBit: true }),

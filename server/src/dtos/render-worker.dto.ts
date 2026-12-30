@@ -52,6 +52,10 @@ const RenderWorkerSchema = z
     revokedAt: z.string().meta({ format: 'date-time' }).nullable(),
     createdAt: z.string().meta({ format: 'date-time' }),
     updatedAt: z.string().meta({ format: 'date-time' }),
+    engineOutdated: z
+      .boolean()
+      .optional()
+      .describe('This server enrolled the worker, and it last started with other Studio code than this release has'),
   })
   .meta({ id: 'RenderWorkerDto' });
 
@@ -159,6 +163,11 @@ const RenderWorkerAdmissionSchema = z
     enrolmentSecret: z.string().min(16),
     engineDigest: z.string().trim().min(1).max(200).describe('Digest of the engine and patches actually loaded'),
     conformanceReportedAt: z.string().meta({ format: 'date-time' }).describe('When the conformance check ran'),
+    engineSource: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional()
+      .describe('SHA-256 of the adapted engine source with its patches; a worker older than this field sends none'),
     softwareRenderer: z.boolean().describe('True when the renderer is a software or fallback device'),
     gpuMemoryBytes: GpuMemoryBytesSchema.nullable().describe('Raw measured usable GPU working budget M, in bytes'),
     gpuWorkingBudgetEvidence: GpuWorkingBudgetEvidenceSchema.nullable().optional(),

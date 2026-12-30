@@ -81,12 +81,17 @@ import { RENDER_WORKER_LIMIT_INSTANCE_SUBJECT } from 'src/schema/tables/render-w
 import { StudioExportService } from 'src/services/studio-export.service.js';
 import { StudioPreviewStreamService } from 'src/services/studio-preview-stream.service.js';
 import { StudioPreviewService } from 'src/services/studio-preview.service.js';
-import { StudioAuthorizedManifest, StudioResourceService } from 'src/services/studio-resource.service.js';
+import {
+  StudioAuthorizedManifest,
+  StudioResourceService,
+  StudioSourcesNotReadyError,
+} from 'src/services/studio-resource.service.js';
 import {
   RenderWorkerOrigin,
   isBundledRenderWorker,
   isInternalWorkerOrigin,
   isPairedDesktopRenderWorker,
+  isRenderWorkerOutdated,
   isServerEnrolledRenderWorker,
   pairedDesktopDeviceOf,
   renderDestinationsOf,
@@ -189,7 +194,11 @@ const DEFAULT_INSTANCE_LIMITS: RenderLimits = {
   maxOutputBytes: null,
 };
 
-const mapWorker = (worker: RenderWorker, activeOperations: number): RenderWorkerDto => ({
+const mapWorker = (
+  worker: RenderWorker,
+  activeOperations: number,
+  admission?: Awaited<ReturnType<RenderWorkerRepository['getLastAdmission']>>,
+): RenderWorkerDto => ({
   id: worker.id,
   name: worker.name,
   destination: worker.destination as MediaOperationDestination,
@@ -211,6 +220,8 @@ const mapWorker = (worker: RenderWorker, activeOperations: number): RenderWorker
   revokedAt: asIso(worker.revokedAt),
   createdAt: asRequiredIso(worker.createdAt),
   updatedAt: asRequiredIso(worker.updatedAt),
+  ...(isServerEnrolledRenderWorker(worker) &&
+    admission && { engineOutdated: isRenderWorkerOutdated(worker, admission) }),
 });
 
 const mapLimit = (limit: RenderWorkerLimit): RenderWorkerLimitDto => ({
@@ -273,7 +284,16 @@ type StudioGraphSource =
 
 type ResolvedManifest =
   | { complete: true; manifest: AuthorizedManifest; studio: StudioAuthorizedManifest | null; graph?: unknown }
-  | { complete: false; refused: Array<{ key: string; reason: string }>; lockedFromWorker?: boolean };
+  | {
+      complete: false;
+      refused: Array<{ key: string; reason: string }>;
+      lockedFromWorker?: boolean;
+      /** The files of external items are still being read; nothing is wrong with the job. */
+      notReady?: boolean;
+    };
+
+/** A claim is answered well within the worker's request limit, also while a long external film is being read. */
+const CLAIM_SOURCE_READ_MS = 3000;
 
 const ARTIFACT_UPLOAD_KINDS = new Set<MediaOperationKind>([
   MediaOperationKind.StudioExport,
@@ -422,14 +442,20 @@ export class RenderWorkerService {
 
   async list(): Promise<RenderWorkerDto[]> {
     const workers = await this.repository.listWorkers();
-    return Promise.all(
-      workers.map(async (worker) => mapWorker(worker, await this.repository.countActiveForWorker(worker.id))),
-    );
+    return Promise.all(workers.map((worker) => this.describeWorker(worker)));
   }
 
   async get(id: string): Promise<RenderWorkerDto> {
     const worker = await this.findWorker(id);
-    return mapWorker(worker, await this.repository.countActiveForWorker(worker.id));
+    return this.describeWorker(worker);
+  }
+
+  private async describeWorker(worker: RenderWorker): Promise<RenderWorkerDto> {
+    const [active, admission] = await Promise.all([
+      this.repository.countActiveForWorker(worker.id),
+      this.repository.getLastAdmission(worker.id),
+    ]);
+    return mapWorker(worker, active, admission);
   }
 
   /**
@@ -498,7 +524,7 @@ export class RenderWorkerService {
       detail: { ...dto },
     });
 
-    return mapWorker(updated, await this.repository.countActiveForWorker(id));
+    return this.describeWorker(updated);
   }
 
   /**
@@ -827,9 +853,14 @@ export class RenderWorkerService {
         // Resolve what the job may read *before* taking it. FL-90 walks the graph against the
         // owner's current access; a source that went missing, was trashed, relocked or unshared
         // since submit makes the manifest incomplete, and an incomplete manifest is not rendered.
-        const resolved = await this.resolveManifest(candidate as unknown as MediaOperation, { worker, session });
-        if (!resolved.complete && resolved.lockedFromWorker) {
-          // Nothing is wrong with the export: the bundled worker or the owner's own computer takes it.
+        const resolved = await this.resolveManifest(
+          candidate as unknown as MediaOperation,
+          { worker, session },
+          CLAIM_SOURCE_READ_MS,
+        );
+        if (!resolved.complete && (resolved.lockedFromWorker || resolved.notReady)) {
+          // Nothing is wrong with the export: the bundled worker or the owner's own computer takes it,
+          // or this one does on a later poll, once the files have been read.
           skipped.push(candidate.id);
           continue;
         }
@@ -1831,8 +1862,9 @@ export class RenderWorkerService {
   private async resolveManifest(
     operation: MediaOperation,
     { worker, session }: AuthenticatedRenderWorker,
+    waitMs?: number,
   ): Promise<ResolvedManifest> {
-    const resolved = await this.resolveSources(operation, session.id);
+    const resolved = await this.resolveSources(operation, session.id, waitMs);
     if (!resolved.complete) {
       return resolved;
     }
@@ -1857,7 +1889,11 @@ export class RenderWorkerService {
    * read them would silently produce the wrong output. User-facing exposure is unchanged; only
    * the worker, under this claim, reads them.
    */
-  private async resolveSources(operation: MediaOperation, workerSessionId: string): Promise<ResolvedManifest> {
+  private async resolveSources(
+    operation: MediaOperation,
+    workerSessionId: string,
+    waitMs?: number,
+  ): Promise<ResolvedManifest> {
     const studio = studioContextOf(operation);
 
     if (studio) {
@@ -1900,8 +1936,12 @@ export class RenderWorkerService {
           destination: destination as StudioDestination,
           cloudConsent: studio.cloudConsent === true,
           backgroundRunner: true,
+          contentChecksums: { waitMs },
         });
       } catch (error: Error | any) {
+        if (error instanceof StudioSourcesNotReadyError) {
+          return { complete: false, refused: [], notReady: true };
+        }
         // Consent missing, graph oversized, destination unknown: FL-90 refuses to enumerate at all.
         return { complete: false, refused: [{ key: 'graph', reason: String(error?.message ?? error) }] };
       }

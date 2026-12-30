@@ -130,6 +130,7 @@ describe('bundled Studio worker admission (FL-408)', () => {
       .where('event', '=', RenderWorkerAuditEvent.Admitted)
       .executeTakeFirstOrThrow();
     expect(audit.detail).toMatchObject({ bundled: true, softwareRenderer: true });
+    expect(await sut.getLastAdmission(worker.id)).toMatchObject({ softwareRenderer: true, engineSource: null });
 
     const live = (await sut.listLiveSessions()).find((entry) => entry.worker.id === worker.id);
     if (!live) throw new Error('Expected a live session');

@@ -14,6 +14,7 @@
    *
    * Not on this page yet (FL-363 follow-up): the phones row, which needs a reading for all accounts.
    */
+  import { studioWorkUnavailable } from '$lib/frameleaf/computers';
   import { formatDateTime, formatTime } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -305,7 +306,9 @@
   const aiOff = $derived(settings?.baseline?.machineLearning?.enabled === false);
   const aiState = $derived(aiOff ? 'off' : ml ? mlEndpointState(ml.destinations, ml.routes) : null);
   const studioReady = $derived(compatibility ? gpuStudioState(compatibility) : null);
-  const studioNeedsComputer = $derived(!!compatibility && compatibility.unavailable.length > 0);
+  /** What nothing connected can do: exports, restoration or both. Only restoration needs a graphics card (FL-2511). */
+  const studioMissing = $derived(studioWorkUnavailable(compatibility));
+  const studioNeedsComputer = $derived(studioMissing.length > 0);
   // FL-2030: Frameleaf Cloud has stopped hearing from this server.
   const checkin = new CloudCheckin();
   /** "Jan 2026" for the server's "2026-01". */
@@ -576,11 +579,21 @@
         id: 'studio',
         icon: mdiMovieOpenOutline,
         level: 'optional',
-        title: $t('frameleaf_overview_need_studio'),
-        body: $t('frameleaf_overview_need_studio_body'),
+        title: $t('frameleaf_computers_studio_note_title', {
+          values: { work: studioMissing.length > 1 ? 'both' : studioMissing[0] },
+        }),
+        body: [
+          studioMissing.includes('export') ? $t('frameleaf_computers_studio_cannot') : '',
+          studioMissing.includes('restoration') ? $t('frameleaf_computers_studio_note_body') : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
         actions: [
           { label: $t('frameleaf_overview_add_computer'), href: commandCenterUrl('processing', 'computers') },
-          { label: $t('frameleaf_overview_use_cloud'), href: commandCenterUrl('cloud', 'cloud-processing') },
+          // Exports are never made on Frameleaf Cloud, so it only helps with restoration.
+          ...(studioMissing.includes('restoration')
+            ? [{ label: $t('frameleaf_overview_use_cloud'), href: commandCenterUrl('cloud', 'cloud-processing') }]
+            : []),
         ],
         dismiss: true,
       });

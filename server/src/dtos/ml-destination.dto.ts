@@ -411,6 +411,12 @@ const StudioRenderCandidateSchema = z
       .boolean()
       .optional()
       .describe('This session renders vertical and square exports of its SDR video formats (FL-563)'),
+    limitedDrawing: z
+      .boolean()
+      .optional()
+      .describe(
+        'This session draws without a graphics card and with older Studio code, so it cannot draw effects and most transitions; updating the machine-learning container fixes it (FL-2511)',
+      ),
     landscapeReframe: z.boolean().optional().describe('This session renders true 16:9 landscape delivery crops'),
     sdrTenBit: z
       .boolean()
