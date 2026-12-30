@@ -53,7 +53,7 @@
     wallet?.dailyCapUsd === null || wallet?.dailyCapUsd === undefined ? '' : String(wallet.dailyCapUsd),
   );
   let capInput = $derived(savedCap);
-  guardUnsavedChanges(() => !!wallet && String(capInput ?? '').trim() !== savedCap, {
+  guardUnsavedChanges(() => !!wallet && (capInput ?? '').trim() !== savedCap, {
     onDiscard: () => {
       capInput = savedCap;
     },

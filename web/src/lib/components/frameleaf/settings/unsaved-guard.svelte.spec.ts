@@ -96,7 +96,7 @@ describe('guardUnsavedChanges (FL-2520)', () => {
   });
 
   it('defers to SettingsSaveBar when server settings are also dirty and leaving Settings', () => {
-    let dirty = $state(true);
+    const dirty = $state(true);
     serverDraft.dirty = true;
 
     cleanup = $effect.root(() => {
@@ -123,19 +123,19 @@ describe('guardUnsavedChanges (FL-2520)', () => {
     flushSync();
 
     const cleanEvent = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(cleanEvent);
+    globalThis.dispatchEvent(cleanEvent);
     expect(cleanEvent.defaultPrevented).toBe(false);
 
     dirty = true;
     flushSync();
     const dirtyEvent = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(dirtyEvent);
+    globalThis.dispatchEvent(dirtyEvent);
     expect(dirtyEvent.defaultPrevented).toBe(true);
 
     dirty = false;
     flushSync();
     const revertedEvent = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(revertedEvent);
+    globalThis.dispatchEvent(revertedEvent);
     expect(revertedEvent.defaultPrevented).toBe(false);
   });
 });

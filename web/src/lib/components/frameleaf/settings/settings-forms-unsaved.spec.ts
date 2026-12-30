@@ -134,7 +134,7 @@ describe('Settings forms unsaved-changes guard (FL-2520)', () => {
       people: { enabled: true, sidebarWeb: false },
       sharedLinks: { enabled: true, sidebarWeb: false },
       tags: { enabled: true, sidebarWeb: false },
-      download: { archiveSize: 4294967296, includeEmbeddedVideos: false },
+      download: { archiveSize: 4_294_967_296, includeEmbeddedVideos: false },
       albums: { defaultAssetOrder: 'desc' },
       cast: { gCastEnabled: false },
       emailNotifications: { enabled: true, albumInvite: true, albumUpdate: true },
@@ -195,7 +195,7 @@ describe('Settings forms unsaved-changes guard (FL-2520)', () => {
     const { container } = render(SupporterSection);
     assertCleanNavigationAllowed();
 
-    const input = container.querySelector('form input') as HTMLInputElement;
+    const input = container.querySelector(':scope form input') as HTMLInputElement;
     await fireEvent.input(input, { target: { value: 'FL-I-TEST-1234' } });
     await waitFor(() => expect(ownPreferencesPending.dirty).toBe(true));
 
@@ -290,10 +290,10 @@ describe('Settings forms unsaved-changes guard (FL-2520)', () => {
     } as never);
 
     const { container } = render(LockedEncryptionPage);
-    await waitFor(() => expect(container.querySelector('form input')).not.toBeNull());
+    await waitFor(() => expect(container.querySelector(':scope form input')).not.toBeNull());
     assertCleanNavigationAllowed();
 
-    const input = container.querySelector('form input') as HTMLInputElement;
+    const input = container.querySelector(':scope form input') as HTMLInputElement;
     await fireEvent.input(input, { target: { value: 'my-secret-passphrase' } });
     await assertDirtyNavigationGuarded();
   });
