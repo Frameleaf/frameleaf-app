@@ -61,6 +61,18 @@ describe('where a menu opens (FL-2512)', () => {
     expect(menu.maxHeight).toBe('546px');
   });
 
+  it('keeps its first items out from under the top bar, which lies over the page', async () => {
+    const bar = document.createElement('div');
+    bar.className = 'fl-topbar';
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue({ bottom: 96 } as DOMRect);
+    document.body.append(bar);
+    // 500 above the trigger, of which 96 belong to the bar, 6 to the gap and 8 to the margin
+    const menu = await open({ top: 500, items: 2000 });
+    expect(menu.bottom).toBe('calc(100% + 6px)');
+    expect(menu.maxHeight).toBe('390px');
+    bar.remove();
+  });
+
   it('keeps clear of a phone’s tab bar, which covers the foot of the window', async () => {
     expect((await open({ top: 540 })).bottom).toBe('');
     vi.restoreAllMocks();

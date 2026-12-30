@@ -423,6 +423,35 @@ describe('Boards in Frameleaf 2.0', () => {
     show.mockRestore();
   });
 
+  it('says how many stayed when only some came out, and Undo puts back those that did (FL-2512)', async () => {
+    await look2(LookView.Everyday);
+    const show = vi.spyOn(toastManager, 'show').mockImplementation(() => undefined as never);
+    sdkMock.removeAssetFromAlbum.mockResolvedValue([{ id: 'photo', success: true }]);
+    sdkMock.removeBookmarksFromAlbum.mockRejectedValue(new Error('offline'));
+    sdkMock.addAssetsToAlbum.mockResolvedValue([{ id: 'photo', success: true }]);
+    sdkMock.addBookmarksToAlbum.mockClear();
+    const album = albumFactory.build({
+      id: 'mood',
+      libraryScope: LibraryScope.Design,
+      albumUsers: [{ user, role: AlbumUserRole.Owner }],
+    });
+    open({ album, bulkContext: { albumId: 'mood', isAlbumOwner: true, canEditAlbum: true } });
+    for (const id of ['photo', 'bookmark:book']) {
+      await fireEvent.click((await tile(id)).querySelector('.bg-check')!);
+    }
+    await fireEvent.click(await screen.findByRole('button', { name: /remove_from/ }));
+    await waitFor(() => expect(show).toHaveBeenCalled());
+    const toast = show.mock.lastCall![0] as unknown as {
+      description: string;
+      button: { onclick: () => Promise<void> };
+    };
+    expect(toast.description).toBe('frameleaf_boards_removed_from frameleaf_boards_not_removed');
+    await toast.button.onclick();
+    expect(sdkMock.addAssetsToAlbum).toHaveBeenLastCalledWith({ id: 'mood', bulkIdsDto: { ids: ['photo'] } });
+    expect(sdkMock.addBookmarksToAlbum).not.toHaveBeenCalled();
+    show.mockRestore();
+  });
+
   it('offers nothing in a view-only collection that the server refuses', async () => {
     const theirs = { ...collection('brand'), role: AlbumUserRole.Viewer };
     const puts = ['frameleaf_boards_upload', 'frameleaf_boards_save_link', 'frameleaf_boards_new_collection_inside'];

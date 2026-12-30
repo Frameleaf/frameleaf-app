@@ -128,7 +128,7 @@ class RailSession {
     const generation = this.#generation;
     const current = authManager.captureSession();
     await Promise.allSettled(
-      albumIds.slice(-20).map(async (id) => {
+      albumIds.slice(-5).map(async (id) => {
         const { assetCount } = await getAlbumInfo({ id });
         if (generation === this.#generation && current()) {
           this.#counted.set(id, { count: assetCount, at: Date.now() });

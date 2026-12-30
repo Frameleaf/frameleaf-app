@@ -77,6 +77,7 @@
     linkExpiryValue,
   } from '$lib/frameleaf/link-expiry';
   import { isChildAccount, isMyGuardian } from '$lib/frameleaf/child-account';
+  import { earlierLinks } from '$lib/frameleaf/earlier-links.svelte';
   import { withPinIfAsked } from '$lib/frameleaf/locked-access';
   import { formatCount } from '$lib/frameleaf/number-format';
   import { createOwnPreferencesDraft } from '$lib/frameleaf/own-preferences-draft';
@@ -420,6 +421,7 @@
   }
 
   onMount(async () => {
+    void earlierLinks.load();
     await Promise.all([fetchClusterState(), fetchPartnerLinks(), fetchDirectoryUsers(), fetchRecipientGroups()]);
   });
 
@@ -1138,7 +1140,7 @@
           body: $t('frameleaf_sharing_also_all_shared_body'),
           href: Route.sharing(),
         },
-        ...(child
+        ...(child && !earlierLinks.any
           ? []
           : [
               {

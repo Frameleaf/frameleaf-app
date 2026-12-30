@@ -107,6 +107,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     server.session++;
     server.userId = 'me';
     server.guardianIds = undefined;
+    sdkMock.getSharedLinkPage.mockResolvedValue({ links: [] } as never);
     pin.entered = true;
     vi.mocked(confirmFrameleaf).mockReset().mockResolvedValue(true);
     server.visibility = 'sharedWith';
@@ -220,6 +221,14 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     expect(screen.queryByRole('button', { name: en.frameleaf_sharing_partner_add })).toBeNull();
     expect(screen.queryByText(en.frameleaf_sharing_also_links_body)).toBeNull();
     expect(screen.getByText(en.frameleaf_sharing_also_all_shared_body)).toBeInTheDocument();
+  });
+
+  it('still leads a child to the links it made earlier, to find and stop them (FL-2512)', async () => {
+    server.guardianIds = ['sam'];
+    server.userId = 'child-with-links';
+    sdkMock.getSharedLinkPage.mockResolvedValue({ links: [{ id: 'old' }] } as never);
+    render(SharingSettings);
+    expect(await screen.findByText(en.frameleaf_sharing_also_links_body)).toBeInTheDocument();
   });
 
   it('adds a partner after saying what they will get', async () => {

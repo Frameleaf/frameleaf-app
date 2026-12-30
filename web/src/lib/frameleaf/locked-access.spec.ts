@@ -1,5 +1,7 @@
 import { AlbumUserRole, AssetVisibility } from '@frameleaf/sdk';
 import { modalManager } from '@frameleaf/ui';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import {
   ensureLockedPin,
@@ -125,6 +127,22 @@ describe('locked access (FL-2107)', () => {
       await expect(withPinIfAsked(work)).resolves.toBe(true);
       expect(show).toHaveBeenCalledTimes(1);
       expect(work).toHaveBeenCalledTimes(2);
+    });
+
+    // The server says it in words only, so its own words are the test: change them there and this fails.
+    it.each(['partner', 'shared-space'])('knows each refusal of the %s service that a PIN lifts', async (name) => {
+      const source = await readFile(resolve('../server/src/services', `${name}.service.ts`), 'utf8');
+      const refusals = [
+        ...source.matchAll(
+          /if \((?:pinRecord\.pinCode \|\| hasLockedItems|credentials\.pinCode)\) \{\s*throw new ForbiddenException\('([^']+)'\)/g,
+        ),
+      ].map(([, message]) => message);
+      expect(refusals).toHaveLength(2);
+      for (const message of refusals) {
+        show.mockResolvedValueOnce(true as never);
+        const work = vi.fn().mockRejectedValueOnce(refusal(message)).mockResolvedValueOnce(undefined);
+        await expect(withPinIfAsked(work)).resolves.toBe(true);
+      }
     });
 
     it('does nothing more when the person cancels', async () => {

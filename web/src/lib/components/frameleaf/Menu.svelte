@@ -122,7 +122,9 @@
       menu.style.top = menu.style.bottom = '';
       const gap = menu.offsetTop - anchor.height;
       const below = innerHeight - anchor.bottom - gap - 8;
-      const above = anchor.top - gap - 8;
+      // The top bar lies over the page, but not over a dialog or its own menus.
+      const bar = menu.closest('.fl-topbar, dialog') ? null : document.querySelector('.fl-topbar');
+      const above = anchor.top - Math.max(0, bar?.getBoundingClientRect().bottom ?? 0) - gap - 8;
       // A page ends above a phone's tab bar, which its stylesheet names as this margin.
       const clear = below - (Number(getComputedStyle(menu).scrollMarginBottom.replace('px', '')) || 0);
       upward = above > clear && (upward || menu.scrollHeight > clear);
@@ -133,7 +135,7 @@
       // It grows from the corner it hangs from.
       menu.style.transformOrigin = upward ? `bottom ${fromLeft ? 'left' : 'right'}` : '';
       // At least 200px, for a trigger at the bottom of a page that scrolls.
-      const room = Math.max(200, upward ? above : below);
+      const room = upward ? above : Math.max(200, below);
       const tooTall = menu.scrollHeight > room;
       menu.style.maxHeight = tooTall ? `${room}px` : '';
       menu.style.overflowY = tooTall ? 'auto' : '';

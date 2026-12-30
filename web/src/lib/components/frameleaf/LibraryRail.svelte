@@ -145,7 +145,7 @@
     mdiViewDashboardOutline,
     mdiViewGridOutline,
   } from '@mdi/js';
-  import { debounce } from 'lodash-es';
+  import { debounce, throttle } from 'lodash-es';
   import { onMount, onDestroy, tick, untrack, type Snippet } from 'svelte';
   import type { Translations } from 'svelte-i18n';
   import { locale } from 'svelte-i18n';
@@ -729,18 +729,20 @@
     railSession.dropAlbums(workspaceScope);
     void refreshAlbums();
   };
-  // An upload into an album says so once per file: read the tree when it settles, or every few seconds.
+  // An upload into an album says so once per file: read the tree every few seconds meanwhile, and count the albums
+  // it changed once, when it has settled.
   const recounting = new Set<string>();
-  const refreshAlbumsSoon = debounce(
-    () => {
-      const ids = [...recounting];
-      recounting.clear();
-      void railSession.recount(ids).then(() => refreshAlbums());
-    },
-    1000,
-    { maxWait: 5000 },
-  );
-  onDestroy(() => refreshAlbumsSoon.cancel());
+  const refreshAlbumsMeanwhile = throttle(() => void refreshAlbums(), 5000, { leading: false });
+  const refreshAlbumsSoon = debounce(() => {
+    refreshAlbumsMeanwhile.cancel();
+    const ids = [...recounting];
+    recounting.clear();
+    void railSession.recount(ids).then(() => refreshAlbums());
+  }, 1000);
+  onDestroy(() => {
+    refreshAlbumsMeanwhile.cancel();
+    refreshAlbumsSoon.cancel();
+  });
   onMount(() => {
     void savedSearchesStore.load();
 
@@ -751,6 +753,7 @@
         recounting.add(id);
       }
       refreshBoardsCountsSoon();
+      refreshAlbumsMeanwhile();
       refreshAlbumsSoon();
     };
     return eventManager.on({

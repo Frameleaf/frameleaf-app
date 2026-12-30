@@ -8,6 +8,7 @@
   import { websocketEvents } from '$lib/stores/websocket';
   import { onMount, onDestroy, untrack, type Snippet } from 'svelte';
   import { t } from '$lib/frameleaf/boards-words';
+  import { rememberPlaces, type PlacesTaken } from '$lib/frameleaf/album-places';
   import type { DiscoveryQuery, DiscoveryFilterSection } from '$lib/components/discovery/query';
   import type { IdsFilter } from '@frameleaf/sdk';
   import ResultsView from '$lib/components/frameleaf/ResultsView.svelte';
@@ -859,9 +860,17 @@
   };
   const collectionName = $derived(album?.albumName || $t('unnamed_album'));
   /** Undo of taking items out of a collection: the same ones go back in, wherever the person is by now. */
-  const putBack = async (items: LibraryItemDto[], keys: string[], albumId: string, name: string) => {
+  const putBack = async (
+    items: LibraryItemDto[],
+    keys: string[],
+    albumId: string,
+    name: string,
+    places: PlacesTaken | undefined,
+  ) => {
     try {
+      const restore = await places?.beforeAdding();
       await organizeLibraryItems(items, keys, authManager.user.id, { albumId }, authManager.captureSession());
+      await restore?.(keys);
     } catch {
       toastManager.danger($t('frameleaf_boards_albums_all_failed', { values: { failed: name } }));
     }
@@ -877,6 +886,7 @@
     // Only what is the person's own can be put back in.
     const mayUndo = !!from && ownsLibrarySelection(items, keys, authManager.user.id);
     let removed: string[] = [];
+    let places: PlacesTaken | undefined;
     // FL-2107: a locked album locks what is added to it
     if (targets.length > 0) {
       const current = authManager.captureSession();
@@ -893,9 +903,13 @@
     return runSelection(
       async (keys, owner, current) => {
         if (!payload.albumIds) {
+          if (from && mayUndo && album) {
+            places = await rememberPlaces(album, keys);
+          }
           const rows = await organizeLibraryItems(results.items, keys, owner, payload, current, operation);
           const taken = new Set(rows.filter(({ success }) => success).map(({ id }) => id));
           removed = keys.filter((key) => taken.has(key.replace(/^bookmark:/, '')));
+          places?.removed();
           return;
         }
         const { added, failed } = await organizeIntoAlbums(results.items, keys, owner, payload.albumIds, current);
@@ -910,9 +924,12 @@
       },
       operation === 'remove'
         ? (count) => {
-            const said = $t('frameleaf_boards_removed_from', { values: { count, name } });
+            const out = { values: { count: removed.length, name } };
+            const done = isBoards ? $t('frameleaf_boards_removed_from', out) : $t('assets_removed_count', out);
+            const left = count - removed.length;
+            const said = left > 0 ? `${done} ${$t('frameleaf_boards_not_removed', { values: { count: left } })}` : done;
             if (from && mayUndo && removed.length > 0) {
-              toastUndo(said, () => putBack(items, removed, from, name));
+              toastUndo(said, () => putBack(items, removed, from, name, places));
             } else {
               toastManager.primary(said);
             }

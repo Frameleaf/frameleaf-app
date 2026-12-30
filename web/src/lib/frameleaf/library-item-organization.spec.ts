@@ -174,3 +174,34 @@ describe('Boards selection changes', () => {
     expect(sdkMock.deleteAssets).not.toHaveBeenCalled();
   });
 });
+
+describe('taking items out of an album, when part of it fails (FL-2512)', () => {
+  const ids = Array.from({ length: 501 }, (_, index) => String(index));
+  const many = ids.map((id) => ({ ...items[0], asset: { id, ownerId: 'owner' } })) as LibraryItemDto[];
+  const take = () => organizeLibraryItems(many, ids, 'owner', { albumId: 'album' }, () => true, 'remove');
+  const outcome = (rows: { id: string; success: boolean }[]) =>
+    [true, false].map((success) => rows.filter((row) => row.success === success).length);
+  const all = (request: { bulkIdsDto: { ids: string[] } }) =>
+    Promise.resolve(request.bulkIdsDto.ids.map((id) => ({ id, success: true })));
+
+  it('says what came out when a later batch fails', async () => {
+    sdkMock.removeAssetFromAlbum.mockReset().mockImplementationOnce(all).mockRejectedValueOnce(new Error('offline'));
+    expect(outcome(await take())).toEqual([500, 1]);
+  });
+
+  it('goes on after one item that is refused', async () => {
+    sdkMock.removeAssetFromAlbum
+      .mockReset()
+      .mockImplementationOnce(async (request) => {
+        const rows = await all(request);
+        return [{ id: rows[0].id, success: false, error: 'no_permission' as never }, ...rows.slice(1)];
+      })
+      .mockImplementationOnce(all);
+    expect(outcome(await take())).toEqual([500, 1]);
+  });
+
+  it('fails when nothing came out', async () => {
+    sdkMock.removeAssetFromAlbum.mockReset().mockRejectedValue(new Error('offline'));
+    await expect(take()).rejects.toThrow('offline');
+  });
+});
