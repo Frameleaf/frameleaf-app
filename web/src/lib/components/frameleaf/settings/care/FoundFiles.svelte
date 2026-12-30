@@ -526,8 +526,8 @@
           onclick={() => (openId = file.id)}
         >
           {@render picture(file)}
-          <strong>{file.fileName}</strong>
-          <small>{tileLine(file)}</small>
+          <span class="tile-when">{tileLine(file)}</span>
+          <small class="tile-filename" title={file.fileName}>{file.fileName}</small>
         </button>
         {#if isLeft && file.viewable}
           <span class="tile-actions">
@@ -791,10 +791,10 @@
 </KitPage>
 
 <style>
-  /* care.css `.care-found-grid`: the photos first, as a grid of tiles. */
+  /* care.css `.care-found-grid`: the photos first, as a visual-led grid of tiles. */
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
     gap: var(--fl-space-4);
     margin: 0;
     padding: 0 0 var(--fl-space-4);
@@ -817,16 +817,17 @@
     outline: 2px solid var(--fl-accent);
     outline-offset: 3px;
   }
-  .tile strong {
-    overflow: hidden;
+  .tile-when {
     font-size: var(--fl-font-callout);
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-weight: 500;
   }
-  .tile small {
+  .tile-filename {
+    overflow: hidden;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
+    opacity: 0.75;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .tile-actions {
     display: flex;

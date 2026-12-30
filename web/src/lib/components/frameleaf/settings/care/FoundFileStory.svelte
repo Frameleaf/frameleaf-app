@@ -18,6 +18,7 @@
   import { backupWhen } from '$lib/frameleaf/backup-overview';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
+  import { getAssetMediaUrl } from '$lib/utils';
   import { getByteUnitString } from '$lib/utils/byte-units';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
@@ -267,9 +268,18 @@
           >
         {/snippet}
         <Notice tone="warn" title={$t('frameleaf_found_shared_title')} action={usedBy && seePhoto}>
-          {usedBy
-            ? $t('frameleaf_found_shared_own', { values: { name: usedBy.name } })
-            : $t('frameleaf_found_shared_other')}
+          {#if usedBy}
+            <span class="shared-preview">
+              <img
+                src={getAssetMediaUrl({ id: usedBy.id, size: AssetMediaSize.Thumbnail })}
+                alt=""
+                onerror={hideBroken}
+              />
+              <span>{$t('frameleaf_found_shared_own', { values: { name: usedBy.name } })}</span>
+            </span>
+          {:else}
+            {$t('frameleaf_found_shared_other')}
+          {/if}
         </Notice>
       {/if}
       {#if !file.viewable}
@@ -397,5 +407,18 @@
     align-self: center;
     color: var(--fl-accent);
     font-size: var(--fl-font-callout);
+  }
+  .shared-preview {
+    display: flex;
+    gap: var(--fl-space-3);
+    align-items: center;
+  }
+  .shared-preview img {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    object-fit: cover;
+    background: var(--fl-border);
+    border-radius: var(--fl-radius-control);
   }
 </style>
