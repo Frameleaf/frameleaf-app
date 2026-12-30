@@ -230,7 +230,7 @@ body:has(.fl-story) {
 .fl-story-panel-body:is([data-tool='add'], [data-tool='captions'], [data-tool='transcript'], [data-tool='transition']) {
   padding: 0;
 }
-.fl-story-panel-body > .fl-story-join {
+.fl-story-panel-body > .fl-story-transition {
   padding: 6px 20px 20px;
 }
 .fl-story-panel-body > * {
