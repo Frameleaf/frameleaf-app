@@ -423,7 +423,7 @@ export class AssistantService {
       const code = cloudErrorCode(error);
       if (
         code === 'insufficient-credits' ||
-        (error instanceof FrameleafCloudError && error.refusal === MlAdmissionRefusal.InsufficientCredits)
+        (error instanceof FrameleafCloudError && error.refusal === MlAdmissionRefusal.WalletInsufficient)
       ) {
         warnings.push('Your AI Wallet balance is too low for Frameleaf Cloud, so simple search answered instead.');
       } else if (code === CloudErrorCode.DailyCap) {

@@ -547,11 +547,14 @@ describe(AssistantService.name, () => {
     it('falls back to rules with a warning when AI Wallet credits are insufficient', async () => {
       const { sut, cloudMlRepository } = setup({}, { cloudEnabled: true, cloudConsent: false });
       cloudMlRepository.planAssistantSearch.mockRejectedValue(
-        new FrameleafCloudError(MlAdmissionRefusal.InsufficientCredits, 402, 'low balance', {
+        new FrameleafCloudError(MlAdmissionRefusal.WalletInsufficient, 402, 'low balance', {
           code: 'insufficient-credits',
           message: 'low balance',
-          refusal: 'insufficient-credits',
+          refusal: 'wallet-insufficient',
           retryable: false,
+          detail: null,
+          data: null,
+          requestId: null,
         }),
       );
 
