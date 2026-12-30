@@ -2319,6 +2319,23 @@ export class MediaOperationRepository {
       .execute() as unknown as Promise<MediaOperation[]>;
   }
   /**
+   * FL-2041: completed Create jobs whose post-publish steps (checksums, physical file, metadata extraction,
+   * Locked seal queue, notification) did not finish after publication committed (e.g. a server crash).
+   * Uses `media_operation_create_idx` via literal kind + `snapshot ? 'create'`.
+   */
+  listCreateJobsAwaitingPostPublish(limit: number): Promise<MediaOperation[]> {
+    return this.db
+      .selectFrom('media_operation')
+      .selectAll()
+      .where(sql<boolean>`"kind" = ${sql.lit(MediaOperationKind.CloudMlJob)}`)
+      .where('status', '=', MediaOperationStatus.Completed)
+      .where(sql<boolean>`"snapshot" ? 'create'`)
+      .where(sql<boolean>`"result" -> 'create' ->> 'postPublishDone' = 'false'`)
+      .orderBy('finishedAt', 'asc')
+      .limit(limit)
+      .execute() as unknown as Promise<MediaOperation[]>;
+  }
+  /**
    * FL-162: finished cloud ML jobs whose cloud job was never acknowledged. A job is acknowledged only
    * after its result is published, so a crash or a failed `DELETE` between the two leaves it here for
    * the cleanup pass, which acknowledges it; nothing is cancelled.

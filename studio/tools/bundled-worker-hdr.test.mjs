@@ -27,7 +27,7 @@ import {
   writeLight,
 } from './bundled-worker-hdr.mjs';
 import { BundledRefusal, bundledRecipe, hdrMasterOf } from './bundled-worker-recipe.mjs';
-import { createEngineRenderer } from './bundled-worker-renderer.mjs';
+import { createEngineRenderer, signalRenderPlan } from './bundled-worker-renderer.mjs';
 import { decodeMaster, measureContentLight, probeMaster, toRgb48 } from './hdr-master.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -691,4 +691,303 @@ describe('renderer: float-route signal frames', () => {
       );
     });
   }
+});
+
+describe('FL-2521: CPU HDR export speed (single renderer + bounded parallel slices)', () => {
+  const GIB = 1024 ** 3;
+  const project = { metadata: { width: 4, height: 4 }, timeline: { tracks: [], items: [] } };
+  const drain = async (iterable) => {
+    const frames = [];
+    for await (const frame of iterable) frames.push(frame);
+    return frames;
+  };
+
+  /**
+   * A stand-in engine whose `page.evaluate` executes the real page function with a per-browser
+   * `window.freecut.openSignalSession` so session reuse, disposal, parallel browsers and abort
+   * cleanup are all exercised directly.
+   */
+  const sessionFakeEngine = async ({ delayMs = 0, failAtFrame = null, stallAtFrame = null, onFrame = null } = {}) => {
+    const dir = await mkdtemp(path.join(folder, 'fl2521-engine-'));
+    const statsFile = path.join(dir, 'stats.json');
+    const write = async (file, text) => {
+      await mkdir(path.dirname(path.join(dir, file)), { recursive: true });
+      await writeFile(path.join(dir, file), text);
+    };
+    await write('package.json', '{"name":"engine","type":"module"}');
+    await write('dist/headless.html', '<html></html>');
+    await write(
+      'node_modules/playwright/index.js',
+      `const fs = require('node:fs');
+      const vm = require('node:vm');
+      const stats = { launches: 0, closes: 0, opens: 0, disposes: 0, frames: 0, active: 0, peakActive: 0, rendered: [] };
+      const save = () => fs.writeFileSync(${JSON.stringify(statsFile)}, JSON.stringify(stats));
+      const delayMs = ${JSON.stringify(delayMs)};
+      const failAtFrame = ${JSON.stringify(failAtFrame)};
+      const stallAtFrame = ${JSON.stringify(stallAtFrame)};
+      const onFrame = ${onFrame ? onFrame.toString() : 'null'};
+      save();
+      module.exports.chromium = {
+        launch: async () => {
+          stats.launches++;
+          save();
+          let closed = false;
+          const pendingRejects = new Set();
+          const win = {
+            freecut: {
+              ready: true,
+              openSignalSession: async ({ range, target }) => {
+                stats.opens++;
+                save();
+                return {
+                  warnings: [],
+                  renderFrame: async (frame) => {
+                    if (closed) throw new Error('Target page, context or browser has been closed');
+                    stats.active++;
+                    stats.peakActive = Math.max(stats.peakActive, stats.active);
+                    stats.frames++;
+                    stats.rendered.push(frame);
+                    save();
+                    try {
+                      if (onFrame) await onFrame(frame, stats);
+                      if (stallAtFrame === frame) {
+                        await new Promise((_resolve, reject) => pendingRejects.add(reject));
+                      }
+                      if (delayMs > 0) {
+                        await new Promise((resolve, reject) => {
+                          const timer = setTimeout(() => { pendingRejects.delete(reject); resolve(); }, delayMs);
+                          const abort = (err) => { clearTimeout(timer); reject(err); };
+                          pendingRejects.add(abort);
+                        });
+                      }
+                      if (failAtFrame === frame) {
+                        throw new Error('HdrRenderUnavailableError: Blend mode is not migrated to linear HDR working colour');
+                      }
+                      const rgba = new Float32Array(4 * 4 * 4);
+                      for (let i = 0; i < 16; i++) {
+                        const base = ((frame + 1) / 32) * (target === 'pq' ? 0.8 : 0.6);
+                        rgba.set([base, ((i + 1) / 20) * 0.9, (frame % 5) / 10, 1], i * 4);
+                      }
+                      return { width: 4, height: 4, rgba, warnings: [] };
+                    } finally {
+                      stats.active--;
+                      save();
+                    }
+                  },
+                  dispose: () => {
+                    stats.disposes++;
+                    save();
+                  },
+                };
+              },
+            },
+          };
+          const ctx = vm.createContext({ window: win, btoa, navigator: {} });
+          const page = {
+            route: async () => {},
+            goto: async () => {},
+            waitForFunction: async () => {},
+            exposeBinding: async () => {},
+            evaluate: async (fn, arg) => {
+              if (closed) throw new Error('Target page, context or browser has been closed');
+              const compiled = vm.runInContext('(' + fn.toString() + ')', ctx);
+              return await compiled(arg);
+            },
+          };
+          return {
+            newPage: async () => page,
+            close: async () => {
+              if (closed) return;
+              closed = true;
+              stats.closes++;
+              save();
+              for (const reject of pendingRejects) reject(new Error('Target page, context or browser has been closed'));
+              pendingRejects.clear();
+            },
+          };
+        },
+      };`,
+    );
+    await write(
+      'headless/server.mjs',
+      "export const createHarnessServer = async () => ({ harnessUrl: 'http://127.0.0.1:1/', mediaUrl: (id) => 'http://127.0.0.1:1/media/' + id, close: async () => {} });",
+    );
+    await write('headless/lib/cli.mjs', 'export const chromeLaunchArgs = () => [];');
+    await write('headless/lib/render-core.mjs', 'export const renderJob = async () => ({});');
+    const readStats = async () => JSON.parse(await readFile(statsFile, 'utf8'));
+    return { dir, readStats };
+  };
+
+  it('plans parallel CPU workers within the worker memory limit and keeps GPUs single-worker', () => {
+    const gpu = signalRenderPlan({ softwareRenderer: false, cpuCount: 8, memoryBytes: 8n * BigInt(GIB), width: 1920, height: 1080, frameCount: 420 });
+    assert.equal(gpu.workers, 1);
+
+    const short = signalRenderPlan({ softwareRenderer: true, cpuCount: 4, memoryBytes: 4n * BigInt(GIB), width: 1920, height: 1080, frameCount: 3 });
+    assert.equal(short.workers, 1);
+
+    const oneCore = signalRenderPlan({ softwareRenderer: true, cpuCount: 1, memoryBytes: 4n * BigInt(GIB), width: 1920, height: 1080, frameCount: 420 });
+    assert.equal(oneCore.workers, 1);
+
+    const hd4g = signalRenderPlan({ softwareRenderer: true, cpuCount: 4, memoryBytes: 4n * BigInt(GIB), width: 1920, height: 1080, frameCount: 420 });
+    assert.equal(hd4g.workers, 3);
+    assert.ok(hd4g.estimatedMemoryBytes <= 4 * GIB);
+    assert.ok(hd4g.maxBufferedFrames > 0);
+
+    const hd2g = signalRenderPlan({ softwareRenderer: true, cpuCount: 4, memoryBytes: 2n * BigInt(GIB), width: 1920, height: 1080, frameCount: 420 });
+    assert.equal(hd2g.workers, 2);
+    assert.ok(hd2g.estimatedMemoryBytes <= 2 * GIB);
+
+    const uhd2g = signalRenderPlan({ softwareRenderer: true, cpuCount: 4, memoryBytes: 2n * BigInt(GIB), width: 3840, height: 2160, frameCount: 420 });
+    assert.equal(uhd2g.workers, 1);
+
+    const uhd8g = signalRenderPlan({ softwareRenderer: true, cpuCount: 4, memoryBytes: 8n * BigInt(GIB), width: 3840, height: 2160, frameCount: 420 });
+    assert.equal(uhd8g.workers, 3);
+    assert.ok(uhd8g.estimatedMemoryBytes <= 8 * GIB);
+  });
+
+  it('reuses one signal renderer per browser and produces identical frames faster in parallel', async () => {
+    const seqEngine = await sessionFakeEngine({ delayMs: 25 });
+    const seqRenderer = await createEngineRenderer({ engineDir: seqEngine.dir, signalConcurrency: 1 });
+    const seqStart = Date.now();
+    const seqFrames = await drain(
+      seqRenderer.renderSignalFrames({ project, files: new Map(), bounds: { inPoint: 0, outPoint: 12 }, target: 'pq' }),
+    );
+    const seqMs = Date.now() - seqStart;
+    const seqStats = await seqEngine.readStats();
+    assert.equal(seqStats.launches, 1);
+    assert.equal(seqStats.closes, 1);
+    assert.equal(seqStats.opens, 1, 'single worker opens one renderer for all 12 frames');
+    assert.equal(seqStats.disposes, 1);
+    assert.equal(seqStats.frames, 12);
+
+    const parEngine = await sessionFakeEngine({ delayMs: 25 });
+    const parRenderer = await createEngineRenderer({
+      engineDir: parEngine.dir,
+      memoryBytes: 8n * BigInt(GIB),
+      signalConcurrency: 3,
+    });
+    const parStart = Date.now();
+    const parFrames = await drain(
+      parRenderer.renderSignalFrames({ project, files: new Map(), bounds: { inPoint: 0, outPoint: 12 }, target: 'pq' }),
+    );
+    const parMs = Date.now() - parStart;
+    const parStats = await parEngine.readStats();
+    assert.equal(parStats.launches, 3);
+    assert.equal(parStats.closes, 3);
+    assert.equal(parStats.opens, 3, 'each parallel browser opens one renderer for all its chunks');
+    assert.equal(parStats.disposes, 3);
+    assert.equal(parStats.frames, 12);
+    assert.ok(parStats.peakActive >= 2, `expected parallel frame rendering, saw peakActive=${parStats.peakActive}`);
+    assert.ok(parMs < seqMs, `expected parallel (${parMs}ms) to be faster than sequential (${seqMs}ms)`);
+
+    assert.equal(parFrames.length, seqFrames.length);
+    for (let i = 0; i < seqFrames.length; i++) {
+      assert.ok(parFrames[i].rgb48.equals(seqFrames[i].rgb48), `frame ${i} must be byte-for-byte identical`);
+    }
+  });
+
+  it('bounds buffered frames with backpressure when the consumer is slow', async () => {
+    const engine = await sessionFakeEngine({ delayMs: 5 });
+    const renderer = await createEngineRenderer({
+      engineDir: engine.dir,
+      memoryBytes: 8n * BigInt(GIB),
+      signalConcurrency: 2,
+    });
+    const plan = signalRenderPlan({
+      softwareRenderer: true,
+      memoryBytes: 8n * BigInt(GIB),
+      width: 4,
+      height: 4,
+      frameCount: 40,
+      maxConcurrency: 2,
+    });
+    const iter = renderer.renderSignalFrames({ project, files: new Map(), bounds: { inPoint: 0, outPoint: 40 }, target: 'hlg' });
+    const first = await iter.next();
+    assert.equal(first.done, false);
+    // Give both workers time to hit the backpressure ceiling while the consumer holds at frame 0.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const midStats = await engine.readStats();
+    assert.ok(
+      midStats.frames <= plan.workers * plan.chunkFrames,
+      `expected bounded lookahead <= ${plan.workers * plan.chunkFrames} frames, saw ${midStats.frames}`,
+    );
+    await iter.return();
+    const endStats = await engine.readStats();
+    assert.equal(endStats.closes, endStats.launches, 'early consumer close shuts down every browser');
+  });
+
+  it('cancels, pauses, and resumes cleanly with parallel workers and closes every browser', async () => {
+    const engine = await sessionFakeEngine({ delayMs: 40 });
+    const renderer = await createEngineRenderer({
+      engineDir: engine.dir,
+      memoryBytes: 8n * BigInt(GIB),
+      signalConcurrency: 3,
+    });
+
+    // Pause (abort with PAUSED) mid-render.
+    const pauseController = new AbortController();
+    const pauseReason = new Error('PAUSED');
+    const pausedFrames = [];
+    await assert.rejects(
+      async () => {
+        for await (const frame of renderer.renderSignalFrames({
+          project,
+          files: new Map(),
+          bounds: { inPoint: 0, outPoint: 12 },
+          target: 'pq',
+          signal: pauseController.signal,
+        })) {
+          pausedFrames.push(frame);
+          if (pausedFrames.length === 2) pauseController.abort(pauseReason);
+        }
+      },
+      (error) => error === pauseReason,
+    );
+    const afterPause = await engine.readStats();
+    assert.equal(afterPause.closes, afterPause.launches, 'pausing closes every parallel browser');
+
+    // Resume on a fresh call and confirm all 12 frames complete cleanly.
+    const resumed = await drain(
+      renderer.renderSignalFrames({
+        project,
+        files: new Map(),
+        bounds: { inPoint: 0, outPoint: 12 },
+        target: 'pq',
+      }),
+    );
+    assert.equal(resumed.length, 12);
+    assert.ok(resumed[0].rgb48.equals(pausedFrames[0].rgb48));
+    assert.ok(resumed[1].rgb48.equals(pausedFrames[1].rgb48));
+    const afterResume = await engine.readStats();
+    assert.equal(afterResume.closes, afterResume.launches);
+  });
+
+  it('propagates a refusal or stall from any parallel worker and closes all sibling browsers', async () => {
+    const refusingEngine = await sessionFakeEngine({ delayMs: 10, failAtFrame: 7 });
+    const refusingRenderer = await createEngineRenderer({
+      engineDir: refusingEngine.dir,
+      memoryBytes: 8n * BigInt(GIB),
+      signalConcurrency: 3,
+    });
+    await assert.rejects(
+      drain(refusingRenderer.renderSignalFrames({ project, files: new Map(), bounds: { inPoint: 0, outPoint: 12 }, target: 'pq' })),
+      (error) => error instanceof BundledRefusal && error.code === 'hdr_unsupported',
+    );
+    const refuseStats = await refusingEngine.readStats();
+    assert.equal(refuseStats.closes, refuseStats.launches);
+
+    const stallingEngine = await sessionFakeEngine({ delayMs: 5, stallAtFrame: 5 });
+    const stallingRenderer = await createEngineRenderer({
+      engineDir: stallingEngine.dir,
+      memoryBytes: 8n * BigInt(GIB),
+      signalConcurrency: 3,
+      stallMs: 250,
+    });
+    await assert.rejects(
+      drain(stallingRenderer.renderSignalFrames({ project, files: new Map(), bounds: { inPoint: 0, outPoint: 12 }, target: 'pq' })),
+      /stopped making progress/,
+    );
+    const stallStats = await stallingEngine.readStats();
+    assert.equal(stallStats.closes, stallStats.launches);
+  });
 });

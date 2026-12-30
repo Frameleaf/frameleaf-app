@@ -18,6 +18,7 @@ import { SvelteSet } from 'svelte/reactivity';
 import { get } from 'svelte/store';
 import { LIVE_ADDITIONS_MAX_WAIT_MS, LIVE_ADDITIONS_QUIET_MS } from '$lib/constants';
 import { revealsLocks, sessionAccess, trackSessionLockRefresh } from '$lib/frameleaf/session-access.svelte';
+import { browserTimeZone } from '$lib/frameleaf/time-zones';
 import { VirtualScrollManager } from '$lib/managers/VirtualScrollManager/VirtualScrollManager.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -408,13 +409,25 @@ export class TimelineManager extends VirtualScrollManager {
     return readDatesToCheckIds(this.#datesToCheckQuery);
   }
 
+  readonly #browserTimeZone = browserTimeZone();
+
+  get #isAddedDateView(): boolean {
+    return this.#options.dateType === TimeBucketDateType.Added || this.#options.orderBy === AssetOrderBy.CreatedAt;
+  }
+
+  getAddedTimeZone(): string | undefined {
+    return this.#isAddedDateView ? (this.#options.timeZone ?? this.#browserTimeZone) : undefined;
+  }
+
   get #sortsByCaptureDate(): boolean {
-    const { orderedBy, dateType, orderBy } = this.#options;
-    return !orderedBy && dateType !== TimeBucketDateType.Added && orderBy !== AssetOrderBy.CreatedAt;
+    const { orderedBy } = this.#options;
+    return !orderedBy && !this.#isAddedDateView;
   }
 
   get #bucketOptions(): TimelineManagerOptions {
-    return this.#datesToCheckApart ? { ...this.#options, datesToCheck: TimelineDatesToCheck.Exclude } : this.#options;
+    const timeZone = this.getAddedTimeZone();
+    const base = timeZone ? { ...this.#options, timeZone } : this.#options;
+    return this.#datesToCheckApart ? { ...base, datesToCheck: TimelineDatesToCheck.Exclude } : base;
   }
 
   get #datesToCheckQuery() {
@@ -983,7 +996,7 @@ export class TimelineManager extends VirtualScrollManager {
           existing.needsSync = true;
           return existing;
         }
-        return new TimelineMonth(this, yearMonth, count, false, this.#options.order, this.#options.dateType, '');
+        return new TimelineMonth(this, yearMonth, count, false, this.#options.order, this.getDateType(), '');
       });
       this.datesToCheck = undefined;
       this.#commitRefreshedMonths(months, previousMonths, previousStartsGroup, refreshing, restoreViewportAnchor);
@@ -1021,7 +1034,7 @@ export class TimelineManager extends VirtualScrollManager {
         count,
         false,
         this.#options.order,
-        this.#options.dateType,
+        this.getDateType(),
         title,
         calendarPage,
       );
@@ -1545,9 +1558,10 @@ export class TimelineManager extends VirtualScrollManager {
       return undefined;
     }
 
-    const targetMonth = await this.#loadMonthForDate(getOrderingDate(timelineAsset, this.getDateType()), {
-      cancelable: false,
-    });
+    const targetMonth = await this.#loadMonthForDate(
+      getOrderingDate(timelineAsset, this.getDateType(), this.getAddedTimeZone()),
+      { cancelable: false },
+    );
     return targetMonth?.findAssetById({ id }) ? targetMonth : undefined;
   }
 
@@ -1755,12 +1769,13 @@ export class TimelineManager extends VirtualScrollManager {
       }
     }
 
+    const addedTimeZone = this.getAddedTimeZone();
     for (const asset of assets) {
-      const orderingDate = getOrderingDate(asset, dateType);
+      const orderingDate = getOrderingDate(asset, dateType, addedTimeZone);
       const key = `${orderingDate.year}/${orderingDate.month}`;
       let month = monthIndex ? monthIndex.get(key) : getTimelineMonthByDate(this, orderingDate);
       if (!month) {
-        month = new TimelineMonth(this, orderingDate, 1, true, this.#options.order, this.#options.dateType);
+        month = new TimelineMonth(this, orderingDate, 1, true, this.#options.order, dateType);
         this.months.push(month);
         monthIndex?.set(key, month);
       }
@@ -2037,7 +2052,10 @@ export class TimelineManager extends VirtualScrollManager {
   }
 
   getDateType(): TimeBucketDateType {
-    return this.#options.dateType ?? TimeBucketDateType.Taken;
+    if (this.#options.dateType) {
+      return this.#options.dateType;
+    }
+    return this.#options.orderBy === AssetOrderBy.CreatedAt ? TimeBucketDateType.Added : TimeBucketDateType.Taken;
   }
 
   protected postCreateSegments(): void {

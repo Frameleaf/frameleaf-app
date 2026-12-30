@@ -13,6 +13,8 @@
    * Their colour (FL-538): shown behind their initial until they add a picture; they can change it.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
+  import { settingsPageOf } from '$lib/frameleaf/settings-areas';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Field from '$lib/components/frameleaf/settings/kit/Field.svelte';
@@ -122,6 +124,42 @@
   const endsInPast = $derived(accountKind === AccountKind.Guest && !!accessEndsDate && accessEndsDate < today);
 
   const providerOn = $derived(featureFlagsManager.value.oauth);
+  const unsaved = $derived(
+    !added &&
+      (name.trim() !== '' ||
+        email.trim() !== '' ||
+        username.trim() !== '' ||
+        accountKind !== AccountKind.Standard ||
+        guardianIds.length > 0 ||
+        accessEndsDate !== '' ||
+        isAdmin ||
+        (spaceTouched && space !== newSpace) ||
+        storageLabel.trim() !== '' ||
+        colour !== UserAvatarColor.Green ||
+        notify ||
+        chosenFirst !== undefined),
+  );
+  guardUnsavedChanges(() => unsaved, {
+    samePage: (from, to) =>
+      settingsPageOf(from) === settingsPageOf(to) &&
+      from.searchParams.get('create') === to.searchParams.get('create') &&
+      from.searchParams.get('add') === to.searchParams.get('add'),
+    onDiscard: () => {
+      name = '';
+      email = '';
+      username = '';
+      accountKind = AccountKind.Standard;
+      guardianIds = [];
+      accessEndsDate = '';
+      isAdmin = false;
+      space = newSpace;
+      spaceTouched = false;
+      storageLabel = '';
+      colour = UserAvatarColor.Green;
+      notify = false;
+      chosenFirst = undefined;
+    },
+  });
   const valid = $derived(
     name.trim().length > 0 &&
       (hasEmail || (trimmedUsername.length > 0 && !usernameInvalid)) &&

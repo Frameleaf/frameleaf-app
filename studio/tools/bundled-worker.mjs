@@ -210,7 +210,7 @@ export async function main(signal, report = () => {}) {
   }
   await clearStaleClaims(config.workRoot);
   const { createEngineRenderer } = await import('./bundled-worker-renderer.mjs');
-  const renderer = await createEngineRenderer({ log, signal });
+  const renderer = await createEngineRenderer({ log, signal, memoryBytes });
   const anonymous = createWorkerClient({ serverUrl: config.serverUrl });
   const qualifying = { protocolVersion: 1, state: 'qualifying' };
   await report(qualifying);

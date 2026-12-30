@@ -11,6 +11,7 @@
    * describes the badge, purchase discount and key-management actions, not who Cloud covers.
    */
   import './cloud-account.css';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
@@ -74,6 +75,12 @@
 
   let keyValue = $state('');
   let keyCheck = $state<ProductKeyCheck | null>(null);
+
+  guardUnsavedChanges(() => keyValue.trim().length > 0, {
+    onDiscard: () => {
+      keyValue = '';
+    },
+  });
   /** Which key the Remove dialog is about: this server's key or the administrator's own. */
   let removingKey = $state<'server' | 'personal' | null>(null);
   const removing = $derived(removingKey !== null);

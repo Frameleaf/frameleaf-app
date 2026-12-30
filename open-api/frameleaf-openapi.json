@@ -7158,6 +7158,64 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/admin/found-files/files/{id}/add": {
+      "post": {
+        "description": "Add one file that was left alone directly to its account’s library as a new photo, skipping matching with missing or damaged photos. Refused when the file changed, is Locked, is already a photo’s file, or has the same contents as a photo in that library.",
+        "operationId": "addFoundFileToLibrary",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundFileDetailResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Add a found file that was left alone to the library",
+        "tags": [
+          "Maintenance (admin)"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "maintenance",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/admin/found-files/files/{id}/file": {
       "get": {
         "description": "The file itself, to show its picture. Refused for a file that belongs to another account than the person asking.",
@@ -8462,6 +8520,53 @@
           }
         ],
         "summary": "Check one original file now",
+        "tags": [
+          "Maintenance (admin)"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "maintenance",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/admin/integrity/missing/remake": {
+      "post": {
+        "description": "Queue preview generation and video playback transcoding for missing derived files, skipping every photo whose original is missing or damaged and every folder that cannot be reached.",
+        "operationId": "remakeMissingDerivedFiles",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrityRemakeMissingResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Make missing previews and playback copies again",
         "tags": [
           "Maintenance (admin)"
         ],
@@ -13981,6 +14086,59 @@
         ],
         "x-frameleaf-permission": "adminSession.delete",
         "x-frameleaf-state": "Stable"
+      }
+    },
+    "/admin/users/{id}/setup-link": {
+      "post": {
+        "description": "Create a single-use link (valid 7 days) for the person to choose their own password and return it to the administrator to send. Works on a home address without email set up; only the hash is stored.",
+        "operationId": "createUserSetupLinkAdmin",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAdminPasswordLinkResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Create a setup link to choose a password",
+        "tags": [
+          "Users (admin)"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "adminUser.update"
       }
     },
     "/admin/users/{id}/statistics": {
@@ -87217,6 +87375,16 @@
             }
           },
           {
+            "name": "timeZone",
+            "required": false,
+            "in": "query",
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
             "name": "userId",
             "required": false,
             "in": "query",
@@ -87573,6 +87741,16 @@
             }
           },
           {
+            "name": "timeZone",
+            "required": false,
+            "in": "query",
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
             "name": "userId",
             "required": false,
             "in": "query",
@@ -87893,6 +88071,16 @@
             "schema": {
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "required": false,
+            "in": "query",
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "schema": {
+              "maxLength": 100,
               "type": "string"
             }
           },
@@ -88231,6 +88419,16 @@
             "schema": {
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "required": false,
+            "in": "query",
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "schema": {
+              "maxLength": 100,
               "type": "string"
             }
           },
@@ -88606,6 +88804,16 @@
               "maximum": 1000,
               "default": 500,
               "type": "integer"
+            }
+          },
+          {
+            "name": "timeZone",
+            "required": false,
+            "in": "query",
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
             }
           },
           {
@@ -90386,6 +90594,50 @@
         ],
         "x-frameleaf-permission": "user.read",
         "x-frameleaf-state": "Stable"
+      }
+    },
+    "/users/me/children": {
+      "get": {
+        "description": "Retrieve the child accounts for which the signed-in user is a guardian.",
+        "operationId": "getMyChildren",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UserChildResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List my children",
+        "tags": [
+          "Users"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "user.read"
       }
     },
     "/users/me/cloud-backup/backups": {
@@ -93512,6 +93764,118 @@
           }
         ],
         "x-frameleaf-permission": "user.update"
+      }
+    },
+    "/users/{id}/child-preferences": {
+      "get": {
+        "description": "Retrieve a child account's preferences for one of their guardians. Refused (403) for anyone who is not one of the child's guardians.",
+        "operationId": "getChildPreferences",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPreferencesResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get a child's preferences",
+        "tags": [
+          "Users"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "userPreference.read"
+      },
+      "put": {
+        "description": "Update a child account's preferences as one of their guardians. Refused (403) for anyone who is not one of the child's guardians.",
+        "operationId": "updateChildPreferences",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserPreferencesUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPreferencesResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Update a child's preferences",
+        "tags": [
+          "Users"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "userPreference.update"
       }
     },
     "/users/{id}/profile-image": {
@@ -111331,6 +111695,10 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
+          "partnerLocked": {
+            "description": "True for your own Locked copy of a partner's item: it cannot be printed or added to a book or calendar. Only told to a session that has entered the PIN",
+            "type": "boolean"
+          },
           "people": {
             "items": {
               "$ref": "#/components/schemas/PersonResponseDto"
@@ -115205,6 +115573,10 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "partnerLocked": {
+            "description": "True for your own Locked copy of a partner's item: it cannot be printed or added to a book or calendar. Only told to a session that has entered the PIN",
+            "type": "boolean"
           },
           "people": {
             "items": {
@@ -136254,6 +136626,15 @@
             "description": "OAuth ID",
             "type": "string"
           },
+          "passwordLink": {
+            "description": "FL-2382: Single-use link to choose a password, returned only when created with returnPasswordLink; only its hash is stored",
+            "type": "string"
+          },
+          "passwordLinkExpiresAt": {
+            "description": "FL-2382: When the returned single-use password link expires",
+            "format": "date-time",
+            "type": "string"
+          },
           "profileChangedAt": {
             "description": "Profile change date",
             "format": "date-time",
@@ -136455,6 +136836,14 @@
             "$ref": "#/components/schemas/FrameleafSetupDesktop",
             "description": "FL-2378: the Frameleaf Desktop step. Waiting for a sign-in, connected, first scan held for it, or skipped"
           },
+          "household": {
+            "description": "FL-2382: household members to invite when setup finishes",
+            "items": {
+              "$ref": "#/components/schemas/FrameleafSetupHouseholdPersonDto"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
           "keptModel": {
             "description": "The search model \"keep current model\" named, saved with that choice (no tier)",
             "maxLength": 200,
@@ -136572,6 +136961,26 @@
           "existing"
         ],
         "type": "string"
+      },
+      "FrameleafSetupHouseholdPersonDto": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "description": "Person email",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "name": {
+            "description": "Person name",
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "name"
+        ],
+        "type": "object"
       },
       "FrameleafSetupLibraryResponseDto": {
         "properties": {
@@ -144664,6 +145073,41 @@
           "stray",
           "unreachable",
           "unreadable"
+        ],
+        "type": "object"
+      },
+      "IntegrityRemakeMissingResponseDto": {
+        "properties": {
+          "previews": {
+            "description": "Photos and videos queued for preview generation",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "queued": {
+            "description": "Missing preview and playback files queued to be made again",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Missing files skipped because their original is missing or damaged, or their folder cannot be reached",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "videos": {
+            "description": "Videos queued for playback copy transcoding",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "previews",
+          "queued",
+          "skipped",
+          "videos"
         ],
         "type": "object"
       },
@@ -158356,6 +158800,11 @@
           "resolution": {
             "$ref": "#/components/schemas/StudioExportResolution",
             "description": "Output resolution, 2160p by default"
+          },
+          "timeZone": {
+            "description": "Your time zone, such as `America/Edmonton`: when saved to the library, the highlight gets the date it has there. Server time zone when absent or unknown",
+            "maxLength": 64,
+            "type": "string"
           }
         },
         "type": "object"
@@ -218495,6 +218944,11 @@
             "example": "2024-01-01T00:00:00.000Z",
             "type": "string"
           },
+          "timeZone": {
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "maxLength": 100,
+            "type": "string"
+          },
           "userId": {
             "description": "Filter assets by specific user ID",
             "format": "uuid",
@@ -218959,6 +219413,11 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
+          "timeZone": {
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "maxLength": 100,
+            "type": "string"
+          },
           "userId": {
             "description": "Filter assets by specific user ID",
             "format": "uuid",
@@ -219168,6 +219627,11 @@
             "description": "Filter assets with a specific tag",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "timeZone": {
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "maxLength": 100,
             "type": "string"
           },
           "userId": {
@@ -219405,6 +219869,11 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
+          "timeZone": {
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "maxLength": 100,
+            "type": "string"
+          },
           "userId": {
             "description": "Filter assets by specific user ID",
             "format": "uuid",
@@ -219563,6 +220032,11 @@
             "maximum": 1000,
             "minimum": 1,
             "type": "integer"
+          },
+          "timeZone": {
+            "description": "IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted.",
+            "maxLength": 100,
+            "type": "string"
           },
           "userId": {
             "description": "Filter assets by specific user ID",
@@ -221145,6 +221619,10 @@
             "nullable": true,
             "type": "integer"
           },
+          "returnPasswordLink": {
+            "description": "FL-2382: Create a single-use link (valid 7 days) for the person to choose their own password and return it in the response instead of emailing it. Works on a home address without email set up.",
+            "type": "boolean"
+          },
           "shouldChangePassword": {
             "description": "Require password change on next login",
             "type": "boolean"
@@ -221284,6 +221762,24 @@
         ],
         "type": "object"
       },
+      "UserAdminPasswordLinkResponseDto": {
+        "properties": {
+          "expiresAt": {
+            "description": "When this setup link expires",
+            "format": "date-time",
+            "type": "string"
+          },
+          "link": {
+            "description": "Single-use link (valid 7 days) to choose a password: full URL when a public address is configured, otherwise a relative path for the home address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "link"
+        ],
+        "type": "object"
+      },
       "UserAdminPinCodeStateResponseDto": {
         "properties": {
           "passkeys": {
@@ -221401,6 +221897,15 @@
           },
           "oauthId": {
             "description": "OAuth ID",
+            "type": "string"
+          },
+          "passwordLink": {
+            "description": "FL-2382: Single-use link to choose a password, returned only when created with returnPasswordLink; only its hash is stored",
+            "type": "string"
+          },
+          "passwordLinkExpiresAt": {
+            "description": "FL-2382: When the returned single-use password link expires",
+            "format": "date-time",
             "type": "string"
           },
           "profileChangedAt": {
@@ -221612,6 +222117,52 @@
         },
         "required": [
           "password"
+        ],
+        "type": "object"
+      },
+      "UserChildResponseDto": {
+        "properties": {
+          "avatarColor": {
+            "$ref": "#/components/schemas/UserAvatarColor"
+          },
+          "email": {
+            "description": "User email",
+            "format": "email",
+            "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
+            "type": "string"
+          },
+          "id": {
+            "description": "User ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "description": "User name",
+            "type": "string"
+          },
+          "profileChangedAt": {
+            "description": "Profile change date",
+            "format": "date-time",
+            "type": "string"
+          },
+          "profileImagePath": {
+            "description": "Profile image path",
+            "type": "string"
+          },
+          "username": {
+            "description": "The child's sign-in name, when the account has one; email is an empty string when there is no email",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "avatarColor",
+          "email",
+          "id",
+          "name",
+          "profileChangedAt",
+          "profileImagePath"
         ],
         "type": "object"
       },
@@ -222449,6 +223000,15 @@
                 "state": "Added"
               }
             ]
+          },
+          "passwordLink": {
+            "description": "FL-2382: Single-use link to choose a password, returned only when created with returnPasswordLink; only its hash is stored",
+            "type": "string"
+          },
+          "passwordLinkExpiresAt": {
+            "description": "FL-2382: When the returned single-use password link expires",
+            "format": "date-time",
+            "type": "string"
           },
           "profileChangedAt": {
             "description": "Profile change date",

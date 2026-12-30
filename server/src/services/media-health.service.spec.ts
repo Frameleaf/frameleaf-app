@@ -65,7 +65,14 @@ describe(MediaHealthService.name, () => {
   };
   let recoveryRoots: Array<{ label: string; path: string }>;
   let foundFileRepository: Record<
-    'getByPaths' | 'remember' | 'getByDigests' | 'isPutBackUndone' | 'upsert' | 'transaction',
+    | 'getByPaths'
+    | 'remember'
+    | 'getByDigests'
+    | 'isPutBackUndone'
+    | 'getBackForAsset'
+    | 'clearPutBackUndone'
+    | 'upsert'
+    | 'transaction',
     ReturnType<typeof vi.fn>
   >;
   let fileTrashRepository: Record<'findByChecksum' | 'untrash', ReturnType<typeof vi.fn>>;
@@ -159,6 +166,8 @@ describe(MediaHealthService.name, () => {
       remember: vi.fn().mockResolvedValue(undefined),
       getByDigests: vi.fn().mockResolvedValue([]),
       isPutBackUndone: vi.fn().mockResolvedValue(false),
+      getBackForAsset: vi.fn().mockResolvedValue(undefined),
+      clearPutBackUndone: vi.fn().mockResolvedValue(undefined),
       upsert: vi.fn().mockResolvedValue(undefined),
       transaction: vi.fn((run: (trx: unknown) => Promise<unknown>) => run('trx')),
     };
@@ -6203,7 +6212,19 @@ describe(MediaHealthService.name, () => {
             reason: 'restored_from_untracked_file',
             finding: {
               evidence: { fixState: 'found-again' },
-              steps: [{ step: 'put-back', outcome: 'ok', facts: { foundOnDrive: true } }],
+              steps: [
+                {
+                  step: 'put-back',
+                  outcome: 'ok',
+                  facts: { foundOnDrive: true },
+                  undo: {
+                    kind: 'relink',
+                    previousPath: asset.originalPath,
+                    originalPath: copy,
+                    checksum: sha1.toString('hex'),
+                  },
+                },
+              ],
             },
           },
           'trx',
@@ -6418,7 +6439,19 @@ describe(MediaHealthService.name, () => {
               sizeInBytes,
               finding: {
                 evidence: { fixState: 'found-again' },
-                steps: [{ step: 'put-back', outcome: 'ok', facts: { fromUnusedFiles: true } }],
+                steps: [
+                  {
+                    step: 'put-back',
+                    outcome: 'ok',
+                    facts: { fromUnusedFiles: true },
+                    undo: {
+                      kind: 'relink',
+                      previousPath: asset.originalPath,
+                      originalPath: target,
+                      checksum: sha1.toString('hex'),
+                    },
+                  },
+                ],
               },
             }),
             'trx',
@@ -8283,10 +8316,114 @@ describe(MediaHealthService.name, () => {
         vi.mocked(mediaHealthRepository.undoFix).mockResolvedValue('shared');
 
         await expect(sut.undoFileProblemFix(owner, 'health-1')).rejects.toMatchObject({
-          message: "Another photo shares this file now, so this restore can't be undone.",
           status: 409,
+          response: expect.objectContaining({
+            message: 'Another photo uses the same file',
+            code: 'original_shared',
+          }),
         });
         expect(mocks.job.queueOutsideRun).not.toHaveBeenCalled();
+      });
+
+      it('undoes a found-file put-back for the owner and moves the found_file row to left (FL-2466)', async () => {
+        const foundPath = join(root, 'upload', 'found.jpg');
+        const oldPath = join(root, 'library', 'missing.jpg');
+        await mkdir(join(root, 'upload'), { recursive: true });
+        await writeFile(foundPath, 'found bytes');
+        const digest = sha256('found bytes');
+        photo({ originalPath: foundPath, checksum: digest });
+        shows(
+          problem({
+            category: MediaHealthCategory.Missing,
+            originalPath: foundPath,
+            evidence: { fixState: 'found-again', reason: 'restored_from_untracked_file', previousPath: oldPath },
+          }),
+        );
+        history(
+          step('step-1', 'put-back', 'ok', {
+            undo: {
+              kind: 'relink',
+              previousPath: oldPath,
+              originalPath: foundPath,
+              checksum: digest.toString('hex'),
+            },
+          }),
+        );
+        const foundRow = {
+          id: 'ff-1',
+          path: foundPath,
+          sizeInBytes: 11,
+          modifiedAt: new Date(),
+          sha1: Buffer.alloc(20),
+          sha256: digest,
+          outcome: 'back' as const,
+          reason: null,
+          ownerId: owner.user.id,
+          assetId: 'asset-1',
+          previousPath: oldPath,
+          steps: [],
+          sortedAt: new Date(),
+        };
+        vi.mocked(foundFileRepository.getBackForAsset).mockResolvedValue(foundRow as never);
+        vi.mocked(mediaHealthRepository.undoFix).mockImplementation(async (input) => {
+          expect(input.checkShared).toBe(true);
+          expect(input.relinkTo).toEqual({ path: oldPath, takeChecksum: false });
+          await input.onUndone?.({} as never);
+          return 'undone';
+        });
+
+        await sut.undoFileProblemFix(owner, 'health-1');
+
+        expect(foundFileRepository.upsert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            path: foundPath,
+            outcome: 'left',
+            reason: null,
+            previousPath: oldPath,
+            steps: [expect.objectContaining({ step: 'undone', facts: { was: 'back' } })],
+          }),
+          expect.anything(),
+        );
+      });
+
+      it('includes own sharing photo in original_shared refusal when undoing a put-back (FL-2466)', async () => {
+        const foundPath = join(root, 'upload', 'found.jpg');
+        const oldPath = join(root, 'library', 'missing.jpg');
+        await mkdir(join(root, 'upload'), { recursive: true });
+        await writeFile(foundPath, 'found bytes');
+        const digest = sha256('found bytes');
+        photo({ originalPath: foundPath, checksum: digest });
+        shows(
+          problem({
+            category: MediaHealthCategory.Missing,
+            originalPath: foundPath,
+            evidence: { fixState: 'found-again', reason: 'restored_from_untracked_file', previousPath: oldPath },
+          }),
+        );
+        history(
+          step('step-1', 'put-back', 'ok', {
+            undo: {
+              kind: 'relink',
+              previousPath: oldPath,
+              originalPath: foundPath,
+              checksum: digest.toString('hex'),
+            },
+          }),
+        );
+        vi.mocked(mediaHealthRepository.undoFix).mockResolvedValue('shared');
+        vi.mocked(mocks.physicalFile.getOwnOriginalSharer).mockResolvedValue({
+          id: 'asset-2',
+          name: 'IMG_2207 (edited).HEIC',
+        });
+
+        await expect(sut.undoFileProblemFix(owner, 'health-1')).rejects.toMatchObject({
+          status: 409,
+          response: {
+            message: 'Another photo uses the same file',
+            code: 'original_shared',
+            usedBy: { id: 'asset-2', name: 'IMG_2207 (edited).HEIC' },
+          },
+        });
       });
     });
 

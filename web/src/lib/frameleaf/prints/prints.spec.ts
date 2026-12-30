@@ -8,6 +8,7 @@ import {
 } from '$lib/frameleaf/prints/api';
 import { PrintBasket, BASKET_KEY } from '$lib/frameleaf/prints/basket.svelte';
 import { CheckoutAttempt, readSavedAddress, writeSavedAddress } from '$lib/frameleaf/prints/checkout';
+import { printPhoto } from '$lib/frameleaf/prints/photos';
 import {
   addressComplete,
   deliverable,
@@ -307,5 +308,19 @@ describe('checkout URL safety, speed labels, and pickup receipts', () => {
     expect(html).toContain('Estimated due at pickup');
     expect(html).not.toContain('<td>Paid</td>');
     expect(html).not.toContain('Deliver to');
+  });
+
+  it('marks partnerLocked from the server field even without origin (FL-2517)', () => {
+    const base = {
+      id: 'p1',
+      originalFileName: 'lake.jpg',
+      type: 'IMAGE',
+      width: 4000,
+      height: 3000,
+      visibility: 'locked',
+      localDateTime: '2026-07-04T12:00:00.000Z',
+    } as never;
+    expect(printPhoto({ ...(base as object), partnerLocked: true } as never).partnerLocked).toBe(true);
+    expect(printPhoto(base).partnerLocked).toBeUndefined();
   });
 });

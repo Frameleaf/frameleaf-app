@@ -9,7 +9,7 @@ import { AuthDto } from 'src/dtos/auth.dto.js';
 import { BookmarkCreateDto, BookmarkUpdateDto } from 'src/dtos/bookmark.dto.js';
 import { LibraryItemSearchDto } from 'src/dtos/library-search.dto.js';
 import { SearchFilterBranch, isAlbumConfined } from 'src/dtos/search.dto.js';
-import { AlbumUserRole, AssetType, AssetVisibility, LibraryScope, UserMetadataKey } from 'src/enum.js';
+import { AlbumKind, AlbumUserRole, AssetType, AssetVisibility, LibraryScope, UserMetadataKey } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { BookmarkTable } from 'src/schema/tables/bookmark.table.js';
 import { linkAlbumIds, linkIncludesSubAlbums } from 'src/utils/album-subtree.js';
@@ -82,7 +82,9 @@ const albumReadable = (auth: AuthDto, albumId: string | Expression<unknown>) => 
   select 1 from album where album.id = ${albumId}::uuid and album."deletedAt" is null and ${
     auth.sharedLink
       ? sql`exists (select 1 from shared_link where shared_link.id = ${auth.sharedLink.id}::uuid and album.id in ${linkAlbumIds(sql.ref('shared_link.albumId'), sql.ref('shared_link.userId'), linkIncludesSubAlbums())})`
-      : sql`exists (select 1 from album_user where album_user."albumId" = album.id and album_user."userId" = ${auth.user.id}::uuid)`
+      : auth.desktopOfflineGrant
+        ? sql`album."isLocked" = false and album.kind = ${AlbumKind.Album} and exists (select 1 from album_user where album_user."albumId" = album.id and album_user."userId" = ${auth.user.id}::uuid and album_user.role = ${AlbumUserRole.Owner})`
+        : sql`exists (select 1 from album_user where album_user."albumId" = album.id and album_user."userId" = ${auth.user.id}::uuid)`
   }
 )`;
 
@@ -496,6 +498,7 @@ export class BookmarkRepository {
       .innerJoin('album_bookmark', 'album_bookmark.bookmarkId', 'bookmark.id')
       .where('album_bookmark.albumId', '=', albumId)
       .where(albumReadable(auth, albumId))
+      .$if(Boolean(auth.desktopOfflineGrant), (qb) => qb.where('bookmark.ownerId', '=', auth.user.id))
       .where('bookmark.deletedAt', 'is', null)
       .where(visible(auth));
   }
@@ -509,13 +512,15 @@ export class BookmarkRepository {
       },
       {
         userIds: [auth.user.id],
-        lockedOwnerId: getLockedOwnerId(auth) ?? '',
+        lockedOwnerId: auth.desktopOfflineGrant ? '' : (getLockedOwnerId(auth) ?? ''),
         viewingUserId: auth.sharedLink ? undefined : auth.user.id,
         sharedLink: !!auth.sharedLink,
-        lockedMotion: { lockedOwnerId: getLockedOwnerId(auth) },
+        ownerOnly: Boolean(auth.desktopOfflineGrant),
+        lockedMotion: { lockedOwnerId: auth.desktopOfflineGrant ? undefined : getLockedOwnerId(auth) },
       },
     )
       .where(albumReadable(auth, albumId))
+      .$if(Boolean(auth.desktopOfflineGrant), (qb) => qb.where('asset.ownerId', '=', auth.user.id))
       .where('asset.deletedAt', 'is', null)
       .where('asset.visibility', '!=', AssetVisibility.Hidden);
   }

@@ -1,0 +1,3148 @@
+diff --git a/src/app/debug/project-debug.ts b/src/app/debug/project-debug.ts
+index e0d62511ed..6e4faa5510 100644
+--- a/src/app/debug/project-debug.ts
++++ b/src/app/debug/project-debug.ts
+@@ -407,8 +407,8 @@ function createDebugAPI(): ProjectDebugAPI {
+           type: t.type,
+           presentation: t.presentation,
+           durationInFrames: t.durationInFrames,
+-          leftClipId: t.leftClipId.substring(0, 8),
+-          rightClipId: t.rightClipId.substring(0, 8),
++          leftClipId: t.leftClipId?.substring(0, 8),
++          rightClipId: t.rightClipId?.substring(0, 8),
+           trackId: t.trackId.substring(0, 8),
+         })),
+         byTrackId: state.transitionsByTrackId,
+@@ -441,8 +441,8 @@ function createDebugAPI(): ProjectDebugAPI {
+         endFrame: w.endFrame,
+         durationFrames: w.endFrame - w.startFrame,
+         presentation: w.transition.presentation,
+-        leftClipId: w.leftClip.id.substring(0, 8),
+-        rightClipId: w.rightClip.id.substring(0, 8),
++        leftClipId: w.leftClip?.id.substring(0, 8),
++        rightClipId: w.rightClip?.id.substring(0, 8),
+       }))
+     },
+ 
+@@ -900,8 +900,8 @@ function createDebugAPI(): ProjectDebugAPI {
+         startFrame: win.startFrame,
+         cutPoint: win.cutPoint,
+         endFrame: win.endFrame,
+-        leftClipId: win.leftClip.id.slice(0, 8),
+-        rightClipId: win.rightClip.id.slice(0, 8),
++        leftClipId: win.leftClip?.id.slice(0, 8) ?? '',
++        rightClipId: win.rightClip?.id.slice(0, 8) ?? '',
+       })
+       return {
+         transition: {
+@@ -909,10 +909,10 @@ function createDebugAPI(): ProjectDebugAPI {
+           startFrame: win.startFrame,
+           cutPoint: win.cutPoint,
+           endFrame: win.endFrame,
+-          leftClipId: win.leftClip.id.slice(0, 8),
+-          leftReversed: win.leftClip.type === 'video' && win.leftClip.isReversed === true,
+-          rightClipId: win.rightClip.id.slice(0, 8),
+-          rightReversed: win.rightClip.type === 'video' && win.rightClip.isReversed === true,
++          leftClipId: win.leftClip?.id.slice(0, 8),
++          leftReversed: win.leftClip?.type === 'video' && win.leftClip.isReversed === true,
++          rightClipId: win.rightClip?.id.slice(0, 8),
++          rightReversed: win.rightClip?.type === 'video' && win.rightClip.isReversed === true,
+         },
+         ...analysis,
+       }
+diff --git a/src/features/export/utils/canvas-audio.ts b/src/features/export/utils/canvas-audio.ts
+index 7b4f46f49f..7413fe40ac 100644
+--- a/src/features/export/utils/canvas-audio.ts
++++ b/src/features/export/utils/canvas-audio.ts
+@@ -224,8 +224,8 @@ function getManagedLinkedAudioTransitionsForExport(
+   const managed: ManagedLinkedAudioTransition[] = []
+ 
+   for (const transition of transitions) {
+-    const leftClip = itemById.get(transition.leftClipId)
+-    const rightClip = itemById.get(transition.rightClipId)
++    const leftClip = transition.leftClipId ? itemById.get(transition.leftClipId) : undefined
++    const rightClip = transition.rightClipId ? itemById.get(transition.rightClipId) : undefined
+     if (!leftClip || !rightClip) continue
+ 
+     const leftAudio = getLinkedAudioCompanionForExport(items, leftClip)
+@@ -384,33 +384,39 @@ function buildManagedTransitionAudioSegments<TItem extends TransitionAudioItem>(
+ 
+   const resolvedWindows = resolveTransitionWindows(transitions, clipsById)
+   for (const window of resolvedWindows) {
+-    const left = window.leftClip as TransitionAudioItem
+-    const right = window.rightClip as TransitionAudioItem
+-    const mutedClip = [left, right].some((clip) => clip.type === 'video' && clip.embeddedAudioMuted)
+-    if (!mutedClip && isContinuousAudioTransition(left, right, fps)) continue
++    const left = window.leftClip as TransitionAudioItem | undefined
++    const right = window.rightClip as TransitionAudioItem | undefined
++    if (left && right) {
++      const mutedClip = [left, right].some((clip) => clip.type === 'video' && clip.embeddedAudioMuted)
++      if (!mutedClip && isContinuousAudioTransition(left, right, fps)) continue
++    }
+ 
+-    const rightPreRoll = Math.max(0, right.from - window.startFrame)
+-    const leftPostRoll = Math.max(0, window.endFrame - (left.from + left.durationInFrames))
++    const rightPreRoll = right ? Math.max(0, right.from - window.startFrame) : 0
++    const leftPostRoll = left ? Math.max(0, window.endFrame - (left.from + left.durationInFrames)) : 0
+ 
+-    if (rightPreRoll > 0) {
++    if (right && rightPreRoll > 0) {
+       const rightExt = ensureExtension(right.id)
+       rightExt.before = Math.max(rightExt.before, rightPreRoll)
+     }
+ 
+-    if (leftPostRoll > 0) {
++    if (left && leftPostRoll > 0) {
+       const leftExt = ensureExtension(left.id)
+       leftExt.after = Math.max(leftExt.after, leftPostRoll)
+     }
+ 
+     if (window.durationInFrames > 0) {
+-      const leftExt = ensureExtension(left.id)
+-      leftExt.overlapFadeOut = Math.max(leftExt.overlapFadeOut, window.durationInFrames)
+-      leftExt.overlapFadeOutCurve = window.transition.audioCurve
+-      leftExt.fadeOutLead = Math.max(leftExt.fadeOutLead, window.leftPortion)
+-      const rightExt = ensureExtension(right.id)
+-      rightExt.overlapFadeIn = Math.max(rightExt.overlapFadeIn, window.durationInFrames)
+-      rightExt.overlapFadeInCurve = window.transition.audioCurve
+-      rightExt.fadeInDelay = Math.max(rightExt.fadeInDelay, window.rightPortion)
++      if (left) {
++        const leftExt = ensureExtension(left.id)
++        leftExt.overlapFadeOut = Math.max(leftExt.overlapFadeOut, window.durationInFrames)
++        leftExt.overlapFadeOutCurve = window.transition.audioCurve
++        leftExt.fadeOutLead = Math.max(leftExt.fadeOutLead, window.leftPortion)
++      }
++      if (right) {
++        const rightExt = ensureExtension(right.id)
++        rightExt.overlapFadeIn = Math.max(rightExt.overlapFadeIn, window.durationInFrames)
++        rightExt.overlapFadeInCurve = window.transition.audioCurve
++        rightExt.fadeInDelay = Math.max(rightExt.fadeInDelay, window.rightPortion)
++      }
+     }
+   }
+ 
+diff --git a/src/features/export/utils/canvas-item-renderer/transition.ts b/src/features/export/utils/canvas-item-renderer/transition.ts
+index 007a5ad7fe..949d11df89 100644
+--- a/src/features/export/utils/canvas-item-renderer/transition.ts
++++ b/src/features/export/utils/canvas-item-renderer/transition.ts
+@@ -59,8 +59,8 @@ type RenderedTransitionTextureParticipants = {
+ type RenderedTransitionBaseParticipants = {
+   leftCanvas: OffscreenCanvas
+   rightCanvas: OffscreenCanvas
+-  leftParticipant: TransitionParticipantRenderState
+-  rightParticipant: TransitionParticipantRenderState
++  leftParticipant: TransitionParticipantRenderState | null
++  rightParticipant: TransitionParticipantRenderState | null
+   poolCanvases: OffscreenCanvas[]
+ }
+ 
+@@ -106,51 +106,53 @@ async function renderTransitionBaseParticipants(
+ ): Promise<RenderedTransitionBaseParticipants> {
+   const { canvasPool } = rctx
+   const { leftClip, rightClip } = activeTransition
+-  const leftParticipant = resolveTransitionParticipantRenderState(
+-    leftClip,
+-    activeTransition,
+-    frame,
+-    trackOrder,
+-    rctx,
+-  )
+-  const rightParticipant = resolveTransitionParticipantRenderState(
+-    rightClip,
+-    activeTransition,
+-    frame,
+-    trackOrder,
+-    rctx,
+-  )
++  const leftParticipant = leftClip
++    ? resolveTransitionParticipantRenderState(leftClip, activeTransition, frame, trackOrder, rctx)
++    : null
++  const rightParticipant = rightClip
++    ? resolveTransitionParticipantRenderState(rightClip, activeTransition, frame, trackOrder, rctx)
++    : null
+ 
+   const { canvas: leftCanvas, ctx: leftCtx } = canvasPool.acquire()
+   const { canvas: rightCanvas, ctx: rightCtx } = canvasPool.acquire()
++  leftCtx.clearRect(0, 0, leftCanvas.width, leftCanvas.height)
++  rightCtx.clearRect(0, 0, rightCanvas.width, rightCanvas.height)
+   const poolCanvases = [leftCanvas, rightCanvas]
+ 
+   try {
+     const prevTransitionFlag = rctx.isRenderingTransition
+     rctx.isRenderingTransition = true
+     try {
+-      const settled = await Promise.allSettled([
+-        renderItem(
+-          leftCtx,
+-          leftParticipant.item,
+-          leftParticipant.transform,
+-          frame,
+-          rctx,
+-          0,
+-          leftParticipant.renderSpan,
+-          trackMasks,
+-        ),
+-        renderItem(
+-          rightCtx,
+-          rightParticipant.item,
+-          rightParticipant.transform,
+-          frame,
+-          rctx,
+-          0,
+-          rightParticipant.renderSpan,
+-          trackMasks,
+-        ),
+-      ])
++      const renderTasks: Promise<void>[] = []
++      if (leftParticipant) {
++        renderTasks.push(
++          renderItem(
++            leftCtx,
++            leftParticipant.item,
++            leftParticipant.transform,
++            frame,
++            rctx,
++            0,
++            leftParticipant.renderSpan,
++            trackMasks,
++          ),
++        )
++      }
++      if (rightParticipant) {
++        renderTasks.push(
++          renderItem(
++            rightCtx,
++            rightParticipant.item,
++            rightParticipant.transform,
++            frame,
++            rctx,
++            0,
++            rightParticipant.renderSpan,
++            trackMasks,
++          ),
++        )
++      }
++      const settled = await Promise.allSettled(renderTasks)
+       const failed = selectRenderFailure(settled)
+       if (failed) throw failed.reason
+     } finally {
+@@ -187,7 +189,7 @@ async function renderTransitionParticipants(
+     let rightFinalCanvas: OffscreenCanvas = rightCanvas
+ 
+     const [leftEffects, rightEffects] = await Promise.all([
+-      leftParticipant.effects.length > 0
++      leftParticipant && leftParticipant.effects.length > 0
+         ? renderEffectsFromMaskedSource(
+             canvasPool,
+             leftCanvas,
+@@ -198,7 +200,7 @@ async function renderTransitionParticipants(
+             rctx.gpuPipeline,
+           )
+         : Promise.resolve(null),
+-      rightParticipant.effects.length > 0
++      rightParticipant && rightParticipant.effects.length > 0
+         ? renderEffectsFromMaskedSource(
+             canvasPool,
+             rightCanvas,
+@@ -257,27 +259,33 @@ async function renderTransitionHybridTextureParticipants(
+ ): Promise<RenderedTransitionTextureParticipants | null> {
+   if (!rctx.gpuPipeline) return null
+ 
+-  const leftParticipant = resolveTransitionParticipantRenderState(
+-    activeTransition.leftClip,
+-    activeTransition,
+-    frame,
+-    trackOrder,
+-    rctx,
+-  )
+-  const rightParticipant = resolveTransitionParticipantRenderState(
+-    activeTransition.rightClip,
+-    activeTransition,
+-    frame,
+-    trackOrder,
+-    rctx,
+-  )
++  const leftParticipant = activeTransition.leftClip
++    ? resolveTransitionParticipantRenderState(
++        activeTransition.leftClip,
++        activeTransition,
++        frame,
++        trackOrder,
++        rctx,
++      )
++    : null
++  const rightParticipant = activeTransition.rightClip
++    ? resolveTransitionParticipantRenderState(
++        activeTransition.rightClip,
++        activeTransition,
++        frame,
++        trackOrder,
++        rctx,
++      )
++    : null
+ 
+   // ponytail: post-transition masks cover effect-free, unwarped participants;
+   // effects need their pre-effect matte and corner pins need a warped matte.
+   if (
+     trackMasks.length > 0 &&
+     [leftParticipant, rightParticipant].some(
+-      (participant) => participant.effects.length > 0 || hasCornerPin(participant.item.cornerPin),
++      (participant) =>
++        participant !== null &&
++        (participant.effects.length > 0 || hasCornerPin(participant.item.cornerPin)),
+     )
+   ) {
+     return null
+@@ -287,6 +295,15 @@ async function renderTransitionHybridTextureParticipants(
+   const poolCanvases: OffscreenCanvas[] = []
+   const prevTransitionFlag = rctx.isRenderingTransition
+ 
++  const clearToTransparentTexture = (outputTexture: GPUTexture): boolean => {
++    const { canvas, ctx } = rctx.canvasPool.acquire()
++    poolCanvases.push(canvas)
++    canvas.width = rctx.canvasSettings.width
++    canvas.height = rctx.canvasSettings.height
++    ctx.clearRect(0, 0, canvas.width, canvas.height)
++    return rctx.gpuPipeline?.applyEffectsToTexture(canvas, [], outputTexture) ?? false
++  }
++
+   try {
+     const leftTexture = gpuTexturePool.acquire(
+       rctx.canvasSettings.width,
+@@ -301,24 +318,28 @@ async function renderTransitionHybridTextureParticipants(
+     poolTextures.push(leftTexture, rightTexture)
+ 
+     rctx.isRenderingTransition = true
+-    const leftOk = await renderTransitionParticipantToTexture(
+-      leftParticipant,
+-      frame,
+-      rctx,
+-      gpuTexturePool,
+-      leftTexture,
+-      poolCanvases,
+-      trackMasks,
+-    )
+-    const rightOk = await renderTransitionParticipantToTexture(
+-      rightParticipant,
+-      frame,
+-      rctx,
+-      gpuTexturePool,
+-      rightTexture,
+-      poolCanvases,
+-      trackMasks,
+-    )
++    const leftOk = leftParticipant
++      ? await renderTransitionParticipantToTexture(
++          leftParticipant,
++          frame,
++          rctx,
++          gpuTexturePool,
++          leftTexture,
++          poolCanvases,
++          trackMasks,
++        )
++      : clearToTransparentTexture(leftTexture)
++    const rightOk = rightParticipant
++      ? await renderTransitionParticipantToTexture(
++          rightParticipant,
++          frame,
++          rctx,
++          gpuTexturePool,
++          rightTexture,
++          poolCanvases,
++          trackMasks,
++        )
++      : clearToTransparentTexture(rightTexture)
+     if (!leftOk || !rightOk) {
+       for (const texture of poolTextures) gpuTexturePool.release(texture)
+       for (const canvas of poolCanvases) rctx.canvasPool.release(canvas)
+@@ -584,15 +605,20 @@ export function resolveTransitionParticipantRenderState<TItem extends TimelineIt
+   rctx: ItemRenderContext,
+ ): TransitionParticipantRenderState<TItem> {
+   const currentClip = rctx.getCurrentItemSnapshot?.(clip) ?? clip
+-  const leftSnapshot =
+-    rctx.getCurrentItemSnapshot?.(activeTransition.leftClip) ?? activeTransition.leftClip
+-  const rightSnapshot =
+-    rctx.getCurrentItemSnapshot?.(activeTransition.rightClip) ?? activeTransition.rightClip
+-  const ramps = resolveAATransitionRamps(leftSnapshot, rightSnapshot, activeTransition, rctx.fps)
++  const leftSnapshot = activeTransition.leftClip
++    ? (rctx.getCurrentItemSnapshot?.(activeTransition.leftClip) ?? activeTransition.leftClip)
++    : undefined
++  const rightSnapshot = activeTransition.rightClip
++    ? (rctx.getCurrentItemSnapshot?.(activeTransition.rightClip) ?? activeTransition.rightClip)
++    : undefined
++  const ramps =
++    leftSnapshot && rightSnapshot
++      ? resolveAATransitionRamps(leftSnapshot, rightSnapshot, activeTransition, rctx.fps)
++      : undefined
+   const ramp =
+-    ramps && currentClip.id === activeTransition.leftClip.id
++    ramps && currentClip.id === activeTransition.leftClip?.id
+       ? ramps.left
+-      : ramps && currentClip.id === activeTransition.rightClip.id
++      : ramps && currentClip.id === activeTransition.rightClip?.id
+         ? ramps.right
+         : undefined
+   const renderSpan = resolveTransitionRenderTimelineSpan(
+diff --git a/src/features/export/utils/canvas-item-renderer.transition-state.test.ts b/src/features/export/utils/canvas-item-renderer.transition-state.test.ts
+index 8db6b6c031..bad6a66fb3 100644
+--- a/src/features/export/utils/canvas-item-renderer.transition-state.test.ts
++++ b/src/features/export/utils/canvas-item-renderer.transition-state.test.ts
+@@ -782,7 +782,7 @@ describe('renderTransitionToGpuTexture', () => {
+       { cornerPin: { topLeft: [1, 1], topRight: [0, 0], bottomRight: [0, 0], bottomLeft: [0, 0] } },
+     ]) {
+       const transition = createActiveTransition()
+-      Object.assign(transition.leftClip, changes)
++      Object.assign(transition.leftClip!, changes)
+       expect(
+         await renderTransitionToGpuTexture(outputTexture, transition, 55, rctx, 1, gpuTexturePool, [
+           mask,
+diff --git a/src/features/export/utils/canvas-transitions.ts b/src/features/export/utils/canvas-transitions.ts
+index 928c8b2474..f13be2272f 100644
+--- a/src/features/export/utils/canvas-transitions.ts
++++ b/src/features/export/utils/canvas-transitions.ts
+@@ -31,8 +31,8 @@ export interface TransitionCanvasSettings {
+  */
+ export interface ActiveTransition {
+   transition: Transition
+-  leftClip: TimelineItem
+-  rightClip: TimelineItem
++  leftClip?: TimelineItem
++  rightClip?: TimelineItem
+   progress: number // 0 to 1
+   transitionStart: number
+   transitionEnd: number
+diff --git a/src/features/export/utils/frame-compositing.ts b/src/features/export/utils/frame-compositing.ts
+index ac251e4376..92ba31105b 100644
+--- a/src/features/export/utils/frame-compositing.ts
++++ b/src/features/export/utils/frame-compositing.ts
+@@ -142,8 +142,12 @@ export async function compositeFrameResults(deps: FrameCompositingDeps): Promise
+         const taskHasCornerPin =
+           task.type === 'item'
+             ? hasCornerPin(getCurrentItem(task.item).cornerPin)
+-            : hasCornerPin(getCurrentItem(task.transition.leftClip).cornerPin) ||
+-              hasCornerPin(getCurrentItem(task.transition.rightClip).cornerPin)
++            : Boolean(
++                (task.transition.leftClip &&
++                  hasCornerPin(getCurrentItem(task.transition.leftClip).cornerPin)) ||
++                (task.transition.rightClip &&
++                  hasCornerPin(getCurrentItem(task.transition.rightClip).cornerPin)),
++              )
+         const applicableMasks = activeMasks.filter((mask) =>
+           doesMaskAffectTrack(mask.trackOrder, task.trackOrder),
+         )
+@@ -350,8 +354,12 @@ export async function compositeFrameResults(deps: FrameCompositingDeps): Promise
+         task.trackOrder,
+         task.type === 'item'
+           ? hasCornerPin(getCurrentItem(task.item).cornerPin)
+-          : hasCornerPin(getCurrentItem(task.transition.leftClip).cornerPin) ||
+-              hasCornerPin(getCurrentItem(task.transition.rightClip).cornerPin),
++          : Boolean(
++              (task.transition.leftClip &&
++                hasCornerPin(getCurrentItem(task.transition.leftClip).cornerPin)) ||
++              (task.transition.rightClip &&
++                hasCornerPin(getCurrentItem(task.transition.rightClip).cornerPin)),
++            ),
+       )
+       if (!result) continue
+       if (!result.source) {
+diff --git a/src/features/export/utils/timeline-to-composition.ts b/src/features/export/utils/timeline-to-composition.ts
+index c0e3af3cc0..e1efe880fb 100644
+--- a/src/features/export/utils/timeline-to-composition.ts
++++ b/src/features/export/utils/timeline-to-composition.ts
+@@ -222,7 +222,10 @@ export function convertTimelineToComposition(
+   // Filter transitions to only include those involving clips that are in the export
+   const processedItemIds = new Set(processedItems.map((item) => item.id))
+   const processedTransitions = transitions.filter(
+-    (t) => processedItemIds.has(t.leftClipId) && processedItemIds.has(t.rightClipId),
++    (t) =>
++      (!t.leftClipId || processedItemIds.has(t.leftClipId)) &&
++      (!t.rightClipId || processedItemIds.has(t.rightClipId)) &&
++      (Boolean(t.leftClipId) || Boolean(t.rightClipId)),
+   )
+ 
+   // Process keyframes for export
+diff --git a/src/features/keyframes/components/keyframe-toggle.tsx b/src/features/keyframes/components/keyframe-toggle.tsx
+index ab3190ac87..f311f4378e 100644
+--- a/src/features/keyframes/components/keyframe-toggle.tsx
++++ b/src/features/keyframes/components/keyframe-toggle.tsx
+@@ -56,7 +56,8 @@ function getRelevantTransitions(transitions: Transition[], itemIds: string[]): T
+   if (itemIds.length === 0) return []
+   return transitions.filter(
+     (transition) =>
+-      itemIds.includes(transition.leftClipId) || itemIds.includes(transition.rightClipId),
++      (transition.leftClipId !== undefined && itemIds.includes(transition.leftClipId)) ||
++      (transition.rightClipId !== undefined && itemIds.includes(transition.rightClipId)),
+   )
+ }
+ 
+diff --git a/src/features/keyframes/utils/transition-region.ts b/src/features/keyframes/utils/transition-region.ts
+index 8e3337afe7..a314ad9671 100644
+--- a/src/features/keyframes/utils/transition-region.ts
++++ b/src/features/keyframes/utils/transition-region.ts
+@@ -53,21 +53,29 @@ export function getTransitionBlockedRanges(
+ 
+   for (const transition of transitions) {
+     if (transition.leftClipId === clipId) {
+-      const portions = calculateTransitionPortions(
+-        transition.durationInFrames,
+-        transition.alignment,
+-      )
+       outgoingTransition = transition
+-      outgoingPortion = portions.leftPortion
++      if (!transition.rightClipId) {
++        outgoingPortion = Math.max(0, Math.round(transition.durationInFrames))
++      } else {
++        const portions = calculateTransitionPortions(
++          transition.durationInFrames,
++          transition.alignment,
++        )
++        outgoingPortion = portions.leftPortion
++      }
+     }
+ 
+     if (transition.rightClipId === clipId) {
+-      const portions = calculateTransitionPortions(
+-        transition.durationInFrames,
+-        transition.alignment,
+-      )
+       incomingTransition = transition
+-      incomingPortion = portions.rightPortion
++      if (!transition.leftClipId) {
++        incomingPortion = Math.max(0, Math.round(transition.durationInFrames))
++      } else {
++        const portions = calculateTransitionPortions(
++          transition.durationInFrames,
++          transition.alignment,
++        )
++        incomingPortion = portions.rightPortion
++      }
+     }
+   }
+ 
+diff --git a/src/features/preview/hooks/use-gpu-effects-overlay.ts b/src/features/preview/hooks/use-gpu-effects-overlay.ts
+index 417518cd7b..5e1ff6dc98 100644
+--- a/src/features/preview/hooks/use-gpu-effects-overlay.ts
++++ b/src/features/preview/hooks/use-gpu-effects-overlay.ts
+@@ -224,8 +224,12 @@ export function shouldForceContinuousPreviewOverlayFromIndex(
+       }
+       if (options.forceTransitionFrames) return true
+       if (
++        !transitionWindow.leftClip ||
++        !transitionWindow.rightClip ||
+         transitionWindow.leftClip.type === 'composition' ||
+         transitionWindow.rightClip.type === 'composition' ||
++        transitionWindow.leftClip.type === 'text' ||
++        transitionWindow.rightClip.type === 'text' ||
+         hasCornerPin(transitionWindow.leftClip.cornerPin) ||
+         hasCornerPin(transitionWindow.rightClip.cornerPin)
+       ) {
+@@ -347,8 +351,12 @@ export function shouldForceContinuousPreviewOverlayInWindow(
+           return true
+         }
+         if (
++          !transitionWindow.leftClip ||
++          !transitionWindow.rightClip ||
+           transitionWindow.leftClip.type === 'composition' ||
+-          transitionWindow.rightClip.type === 'composition'
++          transitionWindow.rightClip.type === 'composition' ||
++          transitionWindow.leftClip.type === 'text' ||
++          transitionWindow.rightClip.type === 'text'
+         ) {
+           return true
+         }
+diff --git a/src/features/preview/hooks/use-preview-render-pump-controller.ts b/src/features/preview/hooks/use-preview-render-pump-controller.ts
+index 0c211a2dd0..c4c217faf4 100644
+--- a/src/features/preview/hooks/use-preview-render-pump-controller.ts
++++ b/src/features/preview/hooks/use-preview-render-pump-controller.ts
+@@ -617,17 +617,18 @@ export function usePreviewRenderPump({
+       }
+       const playbackState = usePlaybackStore.getState()
+       const transitionWindow = getTransitionWindowByStartFrame(frame)
+-      const aaRamps = transitionWindow
+-        ? resolveAATransitionRamps(
+-            transitionWindow.leftClip,
+-            transitionWindow.rightClip,
+-            {
+-              transitionStart: transitionWindow.startFrame,
+-              transitionEnd: transitionWindow.endFrame,
+-            },
+-            fps,
+-          )
+-        : null
++      const aaRamps =
++        transitionWindow?.leftClip && transitionWindow?.rightClip
++          ? resolveAATransitionRamps(
++              transitionWindow.leftClip,
++              transitionWindow.rightClip,
++              {
++                transitionStart: transitionWindow.startFrame,
++                transitionEnd: transitionWindow.endFrame,
++              },
++              fps,
++            )
++          : null
+       if (aaRamps && playbackState.previewFrame === null && playbackState.currentFrame < frame) {
+         // Continuous-split A-A transitions use synchronized DOM video lanes. Rendering an
+         // eight-frame MediaBunny runway before entry blocks the main thread
+@@ -977,15 +978,18 @@ export function usePreviewRenderPump({
+                 const prevSession = transitionSessionWindowRef.current
+                 const isNewSession =
+                   !prevSession || prevSession.transition.id !== windowForFrame.transition.id
+-                const aaRamps = resolveAATransitionRamps(
+-                  windowForFrame.leftClip,
+-                  windowForFrame.rightClip,
+-                  {
+-                    transitionStart: windowForFrame.startFrame,
+-                    transitionEnd: windowForFrame.endFrame,
+-                  },
+-                  fps,
+-                )
++                const aaRamps =
++                  windowForFrame.leftClip && windowForFrame.rightClip
++                    ? resolveAATransitionRamps(
++                        windowForFrame.leftClip,
++                        windowForFrame.rightClip,
++                        {
++                          transitionStart: windowForFrame.startFrame,
++                          transitionEnd: windowForFrame.endFrame,
++                        },
++                        fps,
++                      )
++                    : null
+                 pinTransitionPlaybackSession(windowForFrame)
+                 // Await the prearm prewarm so mediabunny decoders are positioned
+                 // at the correct source time before rendering. The prearm fires
+@@ -999,10 +1003,11 @@ export function usePreviewRenderPump({
+                 // When entering a transition mid-playback (no prearm happened),
+                 // await the prewarm synchronously to position decoders.
+                 if (isNewSession && !aaRamps && 'prewarmItems' in renderer) {
+-                  await renderer.prewarmItems?.(
+-                    [windowForFrame.leftClip.id, windowForFrame.rightClip.id],
+-                    frameToRender,
+-                  )
++                  const participantIds = [
++                    windowForFrame.leftClip?.id,
++                    windowForFrame.rightClip?.id,
++                  ].filter((id): id is string => Boolean(id))
++                  await renderer.prewarmItems?.(participantIds, frameToRender)
+                 }
+               }
+               renderer.setDomVideoElementProvider?.((itemId) =>
+@@ -2078,16 +2083,20 @@ export function usePreviewRenderPump({
+       if (activeTransitionWindow && !transitionSessionWindowRef.current) {
+         pinTransitionPlaybackSession(activeTransitionWindow)
+         lastPlayingPrearmTargetRef.current = activeTransitionWindow.startFrame
++        const activeParticipantClips = [
++          activeTransitionWindow.leftClip,
++          activeTransitionWindow.rightClip,
++        ].filter((c): c is TimelineItem => Boolean(c))
+         const renderer = scrubRendererRef.current
+         if (renderer && 'prewarmItems' in renderer) {
+           void renderer.prewarmItems?.(
+-            [activeTransitionWindow.leftClip.id, activeTransitionWindow.rightClip.id],
++            activeParticipantClips.map((c) => c.id),
+             state.currentFrame,
+           )
+         }
+         runBatchPreseek(
+           collectClipVideoSourceTimesBySrcForFrame(
+-            [activeTransitionWindow.leftClip, activeTransitionWindow.rightClip],
++            activeParticipantClips,
+             state.currentFrame,
+             fps,
+             { requireExplicitSourceFps: true },
+@@ -2098,7 +2107,7 @@ export function usePreviewRenderPump({
+       const sessionWindow = transitionSessionWindowRef.current
+       if (sessionWindow && transitionSessionPinnedElementsRef.current.size > 0) {
+         for (const clip of [sessionWindow.leftClip, sessionWindow.rightClip]) {
+-          if (clip.type !== 'video') continue
++          if (!clip || clip.type !== 'video') continue
+           const el =
+             transitionSessionPinnedElementsRef.current.get(clip.id) ??
+             getPinnedTransitionElementForItem(clip.id)
+@@ -2200,20 +2209,27 @@ export function usePreviewRenderPump({
+         if (lastPlayingPrearmTargetRef.current !== prearmStartFrame) {
+           lastPlayingPrearmTargetRef.current = prearmStartFrame
+           if (transitionWindow) {
+-            const aaRamps = resolveAATransitionRamps(
++            const transitionParticipantClips = [
+               transitionWindow.leftClip,
+               transitionWindow.rightClip,
+-              {
+-                transitionStart: transitionWindow.startFrame,
+-                transitionEnd: transitionWindow.endFrame,
+-              },
+-              fps,
+-            )
++            ].filter((c): c is TimelineItem => Boolean(c))
++            const aaRamps =
++              transitionWindow.leftClip && transitionWindow.rightClip
++                ? resolveAATransitionRamps(
++                    transitionWindow.leftClip,
++                    transitionWindow.rightClip,
++                    {
++                      transitionStart: transitionWindow.startFrame,
++                      transitionEnd: transitionWindow.endFrame,
++                    },
++                    fps,
++                  )
++                : null
+             transitionPrewarmPromiseRef.current = (async () => {
+               const renderer = await ensureFastScrubRenderer()
+               if (!aaRamps && renderer && 'prewarmItems' in renderer) {
+                 await renderer.prewarmItems?.(
+-                  [transitionWindow.leftClip.id, transitionWindow.rightClip.id],
++                  transitionParticipantClips.map((c) => c.id),
+                   transitionWindow.startFrame,
+                 )
+               }
+@@ -2221,7 +2237,7 @@ export function usePreviewRenderPump({
+             if (!aaRamps) {
+               runBatchPreseek(
+                 collectClipVideoSourceTimesBySrcForFrameRange(
+-                  [transitionWindow.leftClip, transitionWindow.rightClip],
++                  transitionParticipantClips,
+                   transitionWindow.startFrame,
+                   Math.min(8, transitionWindow.endFrame - transitionWindow.startFrame),
+                   fps,
+@@ -2300,16 +2316,19 @@ export function usePreviewRenderPump({
+                 if (bgTransitionRenderInFlightRef.current) return
+                 bgTransitionRenderInFlightRef.current = true
+                 try {
++                  const twParticipantClips = [tw.leftClip, tw.rightClip].filter(
++                    (c): c is TimelineItem => Boolean(c),
++                  )
+                   const bgRenderer = await ensureBgTransitionRenderer()
+                   if (bgRenderer && 'prewarmItems' in bgRenderer) {
+                     await bgRenderer.prewarmItems?.(
+-                      [tw.leftClip.id, tw.rightClip.id],
++                      twParticipantClips.map((c) => c.id),
+                       tw.startFrame,
+                     )
+                   }
+                   runBatchPreseek(
+                     collectClipVideoSourceTimesBySrcForFrame(
+-                      [tw.leftClip, tw.rightClip],
++                      twParticipantClips,
+                       tw.startFrame,
+                       fps,
+                       { requireExplicitSourceFps: true },
+@@ -2948,7 +2967,10 @@ export function usePreviewRenderPump({
+               // Warm main renderer's decoders
+               const mainRenderer = await ensureFastScrubRenderer()
+               if (mainRenderer && 'prewarmItems' in mainRenderer) {
+-                await mainRenderer.prewarmItems?.([tw.leftClip.id, tw.rightClip.id], tw.startFrame)
++                const participantIds = [tw.leftClip?.id, tw.rightClip?.id].filter(
++                  (id): id is string => Boolean(id),
++                )
++                await mainRenderer.prewarmItems?.(participantIds, tw.startFrame)
+               }
+               // Pre-render via background renderer (separate instance)
+               if (bgTransitionRenderInFlightRef.current) return
+@@ -3022,7 +3044,10 @@ export function usePreviewRenderPump({
+             pinTransitionPlaybackSession(tw)
+             const renderer = scrubRendererRef.current
+             if (renderer && 'prewarmItems' in renderer) {
+-              void renderer.prewarmItems?.([tw.leftClip.id, tw.rightClip.id], tw.startFrame)
++              const participantIds = [tw.leftClip?.id, tw.rightClip?.id].filter(
++                (id): id is string => Boolean(id),
++              )
++              void renderer.prewarmItems?.(participantIds, tw.startFrame)
+             }
+           }
+         } else {
+diff --git a/src/features/preview/hooks/use-preview-transition-model.ts b/src/features/preview/hooks/use-preview-transition-model.ts
+index 7d85b800d7..7f74bc941c 100644
+--- a/src/features/preview/hooks/use-preview-transition-model.ts
++++ b/src/features/preview/hooks/use-preview-transition-model.ts
+@@ -26,8 +26,8 @@ function formatTransitionFingerprint(
+   return [
+     transition.id,
+     transition.type,
+-    transition.leftClipId,
+-    transition.rightClipId,
++    transition.leftClipId ?? '',
++    transition.rightClipId ?? '',
+     transition.trackId ?? '',
+     transition.durationInFrames,
+     transition.alignment ?? 0.5,
+@@ -79,8 +79,8 @@ export function usePreviewTransitionModel({
+ 
+   const getTransitionCooldownForWindow = useCallback(
+     (window: ResolvedTransitionWindow<TimelineItem>) => {
+-      const leftOriginId = window.leftClip.originId
+-      const rightOriginId = window.rightClip.originId
++      const leftOriginId = window.leftClip?.originId
++      const rightOriginId = window.rightClip?.originId
+ 
+       if (leftOriginId && rightOriginId && leftOriginId === rightOriginId) {
+         return Math.max(12, Math.round(fps * 0.5))
+@@ -195,12 +195,17 @@ export function buildPreviewTransitionData({
+ 
+   const playbackTransitionComplexStartFrames = new Set<number>()
+   const playbackTransitionOverlayWindows = playbackTransitionWindows.map((window) => {
+-    if (needsRenderedTransition(window.leftClip) || needsRenderedTransition(window.rightClip)) {
++    if (
++      !window.leftClip ||
++      !window.rightClip ||
++      needsRenderedTransition(window.leftClip) ||
++      needsRenderedTransition(window.rightClip)
++    ) {
+       playbackTransitionComplexStartFrames.add(window.startFrame)
+     }
+ 
+-    const leftOriginId = window.leftClip.originId
+-    const rightOriginId = window.rightClip.originId
++    const leftOriginId = window.leftClip?.originId
++    const rightOriginId = window.rightClip?.originId
+     const isSameOrigin = leftOriginId && rightOriginId && leftOriginId === rightOriginId
+     const cooldownFrames = isSameOrigin
+       ? Math.max(12, Math.round(fps * 0.5))
+diff --git a/src/features/preview/hooks/use-preview-transition-session-controller.ts b/src/features/preview/hooks/use-preview-transition-session-controller.ts
+index 0e6e8a9d82..79ec561525 100644
+--- a/src/features/preview/hooks/use-preview-transition-session-controller.ts
++++ b/src/features/preview/hooks/use-preview-transition-session-controller.ts
+@@ -245,7 +245,7 @@ function restoreTransitionSessionPlaybackPosition(
+   if (!window) return
+   const playback = usePlaybackStore.getState()
+   for (const clip of [window.leftClip, window.rightClip]) {
+-    if (clip.type !== 'video') continue
++    if (!clip || clip.type !== 'video') continue
+     restoreTransitionClipPlaybackPosition({
+       clip,
+       element: elements.get(clip.id) ?? null,
+@@ -317,7 +317,7 @@ function synchronizePausedTransitionSessionElements({
+   if (!transitionWindowUsesDomProvider(window)) return
+ 
+   for (const clip of [window.leftClip, window.rightClip]) {
+-    if (clip.type !== 'video') continue
++    if (!clip || clip.type !== 'video') continue
+     const element = pinnedElements.get(clip.id) ?? getBestDomVideoElementForItem(clip.id)
+     pinnedElements.set(clip.id, element)
+     if (!element) continue
+@@ -353,10 +353,10 @@ function startTransitionSessionTrace({
+ }): TransitionPreviewSessionTrace {
+   const opId = createOperationId()
+   const event = logger.startEvent('preview_transition_session', opId) as TransitionPreviewEvent
+-  const leftSpeed = window.leftClip.speed ?? 1
+-  const rightSpeed = window.rightClip.speed ?? 1
+-  const leftHasEffects = Boolean(window.leftClip.effects?.some((effect) => effect.enabled))
+-  const rightHasEffects = Boolean(window.rightClip.effects?.some((effect) => effect.enabled))
++  const leftSpeed = window.leftClip?.speed ?? 1
++  const rightSpeed = window.rightClip?.speed ?? 1
++  const leftHasEffects = Boolean(window.leftClip?.effects?.some((effect) => effect.enabled))
++  const rightHasEffects = Boolean(window.rightClip?.effects?.some((effect) => effect.enabled))
+   const mode = transitionWindowUsesDomProvider(window) ? 'dom' : 'render'
+   const complex = mode === 'render'
+   telemetry.sessionCount += 1
+@@ -368,8 +368,8 @@ function startTransitionSessionTrace({
+     endFrame: window.endFrame,
+     mode,
+     complex,
+-    leftClipId: window.leftClip.id,
+-    rightClipId: window.rightClip.id,
++    leftClipId: window.leftClip?.id ?? '',
++    rightClipId: window.rightClip?.id ?? '',
+     leftSpeed,
+     rightSpeed,
+     leftHasEffects,
+@@ -390,8 +390,8 @@ function startTransitionSessionTrace({
+     complex,
+     startFrame: window.startFrame,
+     endFrame: window.endFrame,
+-    leftClipId: window.leftClip.id,
+-    rightClipId: window.rightClip.id,
++    leftClipId: window.leftClip?.id ?? '',
++    rightClipId: window.rightClip?.id ?? '',
+     leftSpeed,
+     rightSpeed,
+     leftHasEffects,
+@@ -452,7 +452,7 @@ function resolvePinnedTransitionInitialization({
+   const shouldSynchronizePausedTarget =
+     !playback.isPlaying && pausedTargetFrame !== undefined && useDomProvider
+   const shouldPrepositionIncoming =
+-    playback.currentFrame < window.startFrame && clip.id === window.rightClip.id
++    playback.currentFrame < window.startFrame && clip.id === window.rightClip?.id
+   const shouldInitialize =
+     playback.isPlaying || shouldPrepositionIncoming || shouldSynchronizePausedTarget
+   if (!shouldInitialize) return null
+@@ -620,6 +620,7 @@ function createPinnedTransitionElements({
+   const pinnedElements = new Map<string, HTMLVideoElement | null>()
+   const useDomProvider = transitionWindowUsesDomProvider(window)
+   for (const clip of [window.leftClip, window.rightClip]) {
++    if (!clip) continue
+     const element = getBestDomVideoElementForItem(clip.id)
+     pinnedElements.set(clip.id, element)
+     initializePinnedTransitionElement({
+@@ -641,8 +642,8 @@ function getTransitionSessionClip(
+   window: TransitionWindow | null,
+   itemId: string,
+ ): TimelineItem | null {
+-  if (window?.leftClip.id === itemId) return window.leftClip
+-  if (window?.rightClip.id === itemId) return window.rightClip
++  if (window?.leftClip?.id === itemId) return window.leftClip
++  if (window?.rightClip?.id === itemId) return window.rightClip
+   return null
+ }
+ 
+@@ -695,7 +696,7 @@ function resolvePlayingTransitionElementState({
+   const shouldPrepositionIncoming =
+     window !== null &&
+     playback.currentFrame < window.startFrame &&
+-    clip?.id === window.rightClip.id
++    clip?.id === window.rightClip?.id
+   const transitionState =
+     window && clip?.type === 'video'
+       ? resolveTransitionDomPlaybackState({
+diff --git a/src/features/preview/utils/transition-dom-playback.ts b/src/features/preview/utils/transition-dom-playback.ts
+index fbb7c47388..fc438c3045 100644
+--- a/src/features/preview/utils/transition-dom-playback.ts
++++ b/src/features/preview/utils/transition-dom-playback.ts
+@@ -71,16 +71,14 @@ export function resolveTransitionDomPlaybackState({
+     transitionStart: window.startFrame,
+     transitionEnd: window.endFrame,
+   }
+-  const ramps = resolveAATransitionRamps(
+-    window.leftClip,
+-    window.rightClip,
+-    transitionRange,
+-    timelineFps,
+-  )
++  const ramps =
++    window.leftClip && window.rightClip
++      ? resolveAATransitionRamps(window.leftClip, window.rightClip, transitionRange, timelineFps)
++      : null
+   const ramp =
+-    ramps && clip.id === window.leftClip.id
++    ramps && window.leftClip && clip.id === window.leftClip.id
+       ? ramps.left
+-      : ramps && clip.id === window.rightClip.id
++      : ramps && window.rightClip && clip.id === window.rightClip.id
+         ? ramps.right
+         : undefined
+   const renderSpan = resolveTransitionRenderTimelineSpan(clip, transitionRange, timelineFps, ramp)
+diff --git a/src/features/project-bundle/schemas/project-schema.ts b/src/features/project-bundle/schemas/project-schema.ts
+index 4786c67c71..3ca6bc5dd9 100644
+--- a/src/features/project-bundle/schemas/project-schema.ts
++++ b/src/features/project-bundle/schemas/project-schema.ts
+@@ -672,31 +672,35 @@ const markerSchema = z.object({
+   note: z.string().optional(),
+ })
+ 
+-const transitionSchema = z.object({
+-  id: z.string().min(1),
+-  type: z.literal('crossfade'),
+-  leftClipId: z.string().min(1),
+-  rightClipId: z.string().min(1),
+-  trackId: z.string().min(1),
+-  durationInFrames: z.number().int().min(1),
+-  presentation: z.string().optional(),
+-  timing: z.string().optional(),
+-  direction: z.string().optional(),
+-  alignment: z.number().min(0).max(1).optional(),
+-  bezierPoints: z
+-    .object({
+-      x1: z.number().min(0).max(1),
+-      y1: z.number(),
+-      x2: z.number().min(0).max(1),
+-      y2: z.number(),
+-    })
+-    .optional(),
+-  presetId: z.string().min(1).optional(),
+-  audioCurve: z.enum(['constant-power', 'constant-gain', 'exponential']).optional(),
+-  properties: z.record(z.string(), z.unknown()).optional(),
+-  createdAt: z.number().int().min(0).optional(),
+-  lastModifiedAt: z.number().int().min(0).optional(),
+-})
++const transitionSchema = z
++  .object({
++    id: z.string().min(1),
++    type: z.literal('crossfade'),
++    leftClipId: z.string().min(1).optional(),
++    rightClipId: z.string().min(1).optional(),
++    trackId: z.string().min(1),
++    durationInFrames: z.number().int().min(1),
++    presentation: z.string().optional(),
++    timing: z.string().optional(),
++    direction: z.string().optional(),
++    alignment: z.number().min(0).max(1).optional(),
++    bezierPoints: z
++      .object({
++        x1: z.number().min(0).max(1),
++        y1: z.number(),
++        x2: z.number().min(0).max(1),
++        y2: z.number(),
++      })
++      .optional(),
++    presetId: z.string().min(1).optional(),
++    audioCurve: z.enum(['constant-power', 'constant-gain', 'exponential']).optional(),
++    properties: z.record(z.string(), z.unknown()).optional(),
++    createdAt: z.number().int().min(0).optional(),
++    lastModifiedAt: z.number().int().min(0).optional(),
++  })
++  .refine((t) => Boolean(t.leftClipId || t.rightClipId), {
++    message: 'Transition must specify leftClipId or rightClipId',
++  })
+ 
+ // ============================================================================
+ // Timeline Schema
+diff --git a/src/features/project-bundle/services/json-import-service.ts b/src/features/project-bundle/services/json-import-service.ts
+index 9d78b869eb..e24c90fc0e 100644
+--- a/src/features/project-bundle/services/json-import-service.ts
++++ b/src/features/project-bundle/services/json-import-service.ts
+@@ -209,8 +209,12 @@ async function importProjectFromSnapshot(
+         ...transition,
+         id: crypto.randomUUID(),
+         trackId: trackIdMap.get(transition.trackId) || transition.trackId,
+-        leftClipId: itemIdMap.get(transition.leftClipId) || transition.leftClipId,
+-        rightClipId: itemIdMap.get(transition.rightClipId) || transition.rightClipId,
++        ...(transition.leftClipId !== undefined
++          ? { leftClipId: itemIdMap.get(transition.leftClipId) || transition.leftClipId }
++          : {}),
++        ...(transition.rightClipId !== undefined
++          ? { rightClipId: itemIdMap.get(transition.rightClipId) || transition.rightClipId }
++          : {}),
+       }))
+ 
+       // Remap keyframe item references
+diff --git a/src/features/timeline/components/timeline-item/index.tsx b/src/features/timeline/components/timeline-item/index.tsx
+index b689451e08..41e2d4b444 100644
+--- a/src/features/timeline/components/timeline-item/index.tsx
++++ b/src/features/timeline/components/timeline-item/index.tsx
+@@ -439,7 +439,7 @@ export const TimelineItem = memo(function TimelineItem({
+   const transitionDragPreviewRightClip = useItemsStore(
+     useCallback(
+       (s) => {
+-        if (!transitionDragPreview) return null
++        if (!transitionDragPreview?.rightClipId) return null
+         return s.itemById[transitionDragPreview.rightClipId] ?? null
+       },
+       [transitionDragPreview],
+diff --git a/src/features/timeline/components/timeline-item/tool-operation-overlay-utils.ts b/src/features/timeline/components/timeline-item/tool-operation-overlay-utils.ts
+index 8b4e235d06..998d21cc47 100644
+--- a/src/features/timeline/components/timeline-item/tool-operation-overlay-utils.ts
++++ b/src/features/timeline/components/timeline-item/tool-operation-overlay-utils.ts
+@@ -127,8 +127,12 @@ function buildTrimLinkedIds(
+   const linkedIds = new Set<string>()
+ 
+   for (const transition of transitions) {
+-    if (transition.leftClipId === itemId) linkedIds.add(transition.rightClipId)
+-    if (transition.rightClipId === itemId) linkedIds.add(transition.leftClipId)
++    if (transition.leftClipId === itemId && transition.rightClipId) {
++      linkedIds.add(transition.rightClipId)
++    }
++    if (transition.rightClipId === itemId && transition.leftClipId) {
++      linkedIds.add(transition.leftClipId)
++    }
+   }
+ 
+   if (rollingNeighborId) {
+diff --git a/src/features/timeline/components/transition-item.tsx b/src/features/timeline/components/transition-item.tsx
+index 92bd44e1f5..6456c38fd5 100644
+--- a/src/features/timeline/components/transition-item.tsx
++++ b/src/features/timeline/components/transition-item.tsx
+@@ -52,8 +52,8 @@ const BRIDGE_SELECT_SIDE_INSET = 6
+ const CUT_PASS_THROUGH_ZONE = 24
+ 
+ interface TransitionPositionInputs {
+-  leftClip: PreviewGeometry
+-  rightClip: PreviewGeometry
++  leftClip: PreviewGeometry | null
++  rightClip: PreviewGeometry | null
+   previewDuration: number
+   alignment: number | undefined
+   fps: number
+@@ -74,6 +74,49 @@ function getTransitionPixelPosition(
+   pixelsPerSecond: number,
+ ): TransitionPixelPosition {
+   const { leftClip, rightClip, previewDuration, alignment, fps } = inputs
++  const minWidth = 10
++
++  // One-sided transition-out at the end of leftClip
++  if (leftClip && !rightClip) {
++    const leftEnd = leftClip.from + leftClip.durationInFrames
++    const bridgeLeftFrame = Math.max(leftClip.from, leftEnd - previewDuration)
++    const bridgeLeft = frameToPixelsAtScale(bridgeLeftFrame, fps, pixelsPerSecond)
++    const bridgeRight = frameToPixelsAtScale(leftEnd, fps, pixelsPerSecond)
++    const naturalWidth = bridgeRight - bridgeLeft
++    const leftClipStart = Math.round(frameToPixelsAtScale(leftClip.from, fps, pixelsPerSecond))
++    const leftClipEnd = Math.round(bridgeRight)
++    const maxVisualWidth = Math.max(naturalWidth, leftClipEnd - leftClipStart)
++    const effectiveWidth = Math.min(Math.max(naturalWidth, minWidth), maxVisualWidth)
++    const left = Math.max(leftClipStart, leftClipEnd - effectiveWidth)
++    return {
++      left,
++      width: effectiveWidth,
++      cutOffset: leftClipEnd - left,
++    }
++  }
++
++  // One-sided transition-in at the start of rightClip
++  if (!leftClip && rightClip) {
++    const rightEnd = rightClip.from + rightClip.durationInFrames
++    const bridgeRightFrame = Math.min(rightEnd, rightClip.from + previewDuration)
++    const bridgeLeft = frameToPixelsAtScale(rightClip.from, fps, pixelsPerSecond)
++    const bridgeRight = frameToPixelsAtScale(bridgeRightFrame, fps, pixelsPerSecond)
++    const naturalWidth = bridgeRight - bridgeLeft
++    const rightClipStart = Math.round(bridgeLeft)
++    const rightClipEnd = Math.round(frameToPixelsAtScale(rightEnd, fps, pixelsPerSecond))
++    const maxVisualWidth = Math.max(naturalWidth, rightClipEnd - rightClipStart)
++    const effectiveWidth = Math.min(Math.max(naturalWidth, minWidth), maxVisualWidth)
++    return {
++      left: rightClipStart,
++      width: effectiveWidth,
++      cutOffset: 0,
++    }
++  }
++
++  if (!leftClip || !rightClip) {
++    return { left: 0, width: minWidth, cutOffset: 0 }
++  }
++
+   const bridge = getTransitionBridgeBounds(
+     leftClip.from,
+     leftClip.durationInFrames,
+@@ -92,7 +135,6 @@ function getTransitionPixelPosition(
+   const cutFrame = Math.abs(leftEnd - rightClip.from) <= 1 ? rightClip.from : leftEnd
+   const cutPx = Math.round(frameToPixelsAtScale(cutFrame, fps, pixelsPerSecond))
+ 
+-  const minWidth = 10
+   const maxVisualWidth = Math.max(naturalWidth, rightClipEnd - leftClipStart)
+   const effectiveWidth = Math.min(Math.max(naturalWidth, minWidth), maxVisualWidth)
+   const centeredLeft =
+@@ -178,10 +220,16 @@ export const TransitionItem = memo(function TransitionItem({
+ 
+   // Get the clips involved in this transition
+   const leftClip = useItemsStore(
+-    useCallback((s) => s.itemById[transition.leftClipId], [transition.leftClipId]),
++    useCallback(
++      (s) => (transition.leftClipId ? s.itemById[transition.leftClipId] : undefined),
++      [transition.leftClipId],
++    ),
+   )
+   const rightClip = useItemsStore(
+-    useCallback((s) => s.itemById[transition.rightClipId], [transition.rightClipId]),
++    useCallback(
++      (s) => (transition.rightClipId ? s.itemById[transition.rightClipId] : undefined),
++      [transition.rightClipId],
++    ),
+   )
+ 
+   // Check if transition is selected
+@@ -264,8 +312,10 @@ export const TransitionItem = memo(function TransitionItem({
+     useShallow(
+       useCallback(
+         (s) => {
+-          const leftDownstream = s.downstreamItemIds.has(transition.leftClipId)
+-          const rightDownstream = s.downstreamItemIds.has(transition.rightClipId)
++          const leftDownstream =
++            transition.leftClipId !== undefined && s.downstreamItemIds.has(transition.leftClipId)
++          const rightDownstream =
++            transition.rightClipId !== undefined && s.downstreamItemIds.has(transition.rightClipId)
+           const touches =
+             s.trimmedItemId === transition.leftClipId ||
+             s.trimmedItemId === transition.rightClipId ||
+@@ -309,7 +359,7 @@ export const TransitionItem = memo(function TransitionItem({
+     useShallow(
+       useCallback(
+         (s) => {
+-          const update = s.updatesById[transition.leftClipId]
++          const update = transition.leftClipId ? s.updatesById[transition.leftClipId] : undefined
+           if (!update) return null
+           return {
+             from: update.from,
+@@ -325,7 +375,7 @@ export const TransitionItem = memo(function TransitionItem({
+     useShallow(
+       useCallback(
+         (s) => {
+-          const update = s.updatesById[transition.rightClipId]
++          const update = transition.rightClipId ? s.updatesById[transition.rightClipId] : undefined
+           if (!update) return null
+           return {
+             from: update.from,
+@@ -344,7 +394,7 @@ export const TransitionItem = memo(function TransitionItem({
+     useShallow(
+       useCallback(
+         (s) =>
+-          s.shiftedItemIds.has(transition.leftClipId)
++          transition.leftClipId !== undefined && s.shiftedItemIds.has(transition.leftClipId)
+             ? { delta: s.delta, isShifted: true as const }
+             : undefined,
+         [transition.leftClipId],
+@@ -355,7 +405,7 @@ export const TransitionItem = memo(function TransitionItem({
+     useShallow(
+       useCallback(
+         (s) =>
+-          s.shiftedItemIds.has(transition.rightClipId)
++          transition.rightClipId !== undefined && s.shiftedItemIds.has(transition.rightClipId)
+             ? { delta: s.delta, isShifted: true as const }
+             : undefined,
+         [transition.rightClipId],
+@@ -381,8 +431,8 @@ export const TransitionItem = memo(function TransitionItem({
+ 
+         const draggedItemIdSet =
+           state.dragState.draggedItemIdSet ?? new Set(state.dragState.draggedItemIds)
+-        if (draggedItemIdSet.has(transition.leftClipId)) return 'left'
+-        if (draggedItemIdSet.has(transition.rightClipId)) return 'right'
++        if (transition.leftClipId && draggedItemIdSet.has(transition.leftClipId)) return 'left'
++        if (transition.rightClipId && draggedItemIdSet.has(transition.rightClipId)) return 'right'
+         return null
+       },
+       [transition.leftClipId, transition.rightClipId],
+@@ -488,7 +538,9 @@ export const TransitionItem = memo(function TransitionItem({
+   ])
+ 
+   const positionInputs = useMemo<TransitionPositionInputs | null>(() => {
+-    if (!effectiveLeftClip || !effectiveRightClip) return null
++    if (transition.leftClipId && !effectiveLeftClip) return null
++    if (transition.rightClipId && !effectiveRightClip) return null
++    if (!effectiveLeftClip && !effectiveRightClip) return null
+     return {
+       leftClip: effectiveLeftClip,
+       rightClip: effectiveRightClip,
+@@ -496,7 +548,15 @@ export const TransitionItem = memo(function TransitionItem({
+       alignment: transition.alignment,
+       fps,
+     }
+-  }, [effectiveLeftClip, effectiveRightClip, previewDuration, transition.alignment, fps])
++  }, [
++    transition.leftClipId,
++    transition.rightClipId,
++    effectiveLeftClip,
++    effectiveRightClip,
++    previewDuration,
++    transition.alignment,
++    fps,
++  ])
+   const position = useMemo(
+     () => (positionInputs ? getTransitionPixelPosition(positionInputs, pixelsPerSecond) : null),
+     [pixelsPerSecond, positionInputs],
+diff --git a/src/features/timeline/hooks/use-rate-stretch.ts b/src/features/timeline/hooks/use-rate-stretch.ts
+index 9da2ddf6f3..6ead04b0fe 100644
+--- a/src/features/timeline/hooks/use-rate-stretch.ts
++++ b/src/features/timeline/hooks/use-rate-stretch.ts
+@@ -109,7 +109,12 @@ function computeRipplePreviewUpdates(
+     }
+     // Transition-connected neighbors at stretched clip's end
+     for (const t of transitions) {
+-      if (synchronizedIds.has(t.leftClipId) && !synchronizedIds.has(t.rightClipId)) {
++      if (
++        t.leftClipId &&
++        t.rightClipId &&
++        synchronizedIds.has(t.leftClipId) &&
++        !synchronizedIds.has(t.rightClipId)
++      ) {
+         addMove(t.rightClipId, endDelta)
+       }
+     }
+@@ -126,7 +131,12 @@ function computeRipplePreviewUpdates(
+     }
+     // Transition-connected neighbors at stretched clip's start
+     for (const t of transitions) {
+-      if (synchronizedIds.has(t.rightClipId) && !synchronizedIds.has(t.leftClipId)) {
++      if (
++        t.rightClipId &&
++        t.leftClipId &&
++        synchronizedIds.has(t.rightClipId) &&
++        !synchronizedIds.has(t.leftClipId)
++      ) {
+         addMove(t.leftClipId, fromDelta)
+       }
+     }
+diff --git a/src/features/timeline/hooks/use-timeline-slip-slide.ts b/src/features/timeline/hooks/use-timeline-slip-slide.ts
+index cbb0b324b9..9ab4ee2794 100644
+--- a/src/features/timeline/hooks/use-timeline-slip-slide.ts
++++ b/src/features/timeline/hooks/use-timeline-slip-slide.ts
+@@ -393,7 +393,8 @@ export function useTimelineSlipSlide(
+       }
+       const relatedTransitions = transitions.filter(
+         (transition) =>
+-          affectedIds.has(transition.leftClipId) || affectedIds.has(transition.rightClipId),
++          (transition.leftClipId !== undefined && affectedIds.has(transition.leftClipId)) ||
++          (transition.rightClipId !== undefined && affectedIds.has(transition.rightClipId)),
+       )
+ 
+       return {
+@@ -951,18 +952,22 @@ export function useTimelineSlipSlide(
+         previewById.set(context.currentItem.id, slidItemPreview)
+ 
+         return context.relatedTransitions.every((transition) => {
+-          const leftClip =
+-            previewById.get(transition.leftClipId) ??
+-            context.itemsById.get(transition.leftClipId) ??
+-            null
+-          const rightClip =
+-            previewById.get(transition.rightClipId) ??
+-            context.itemsById.get(transition.rightClipId) ??
+-            null
+-          if (!leftClip || !rightClip) return true
++          const leftClip = transition.leftClipId
++            ? (previewById.get(transition.leftClipId) ??
++              context.itemsById.get(transition.leftClipId) ??
++              null)
++            : null
++          const rightClip = transition.rightClipId
++            ? (previewById.get(transition.rightClipId) ??
++              context.itemsById.get(transition.rightClipId) ??
++              null)
++            : null
++          if (!leftClip && !rightClip) return true
++          if (transition.leftClipId && !leftClip) return true
++          if (transition.rightClipId && !rightClip) return true
+           return canAddTransition(
+-            leftClip,
+-            rightClip,
++            leftClip ?? undefined,
++            rightClip ?? undefined,
+             transition.durationInFrames,
+             transition.alignment,
+             fps,
+diff --git a/src/features/timeline/hooks/use-timeline-trim.ts b/src/features/timeline/hooks/use-timeline-trim.ts
+index b328cff7bb..0ea79b1e49 100644
+--- a/src/features/timeline/hooks/use-timeline-trim.ts
++++ b/src/features/timeline/hooks/use-timeline-trim.ts
+@@ -288,8 +288,8 @@ export function useTimelineTrim(
+         // the overlap model, their `from` can be before currentEnd, but their
+         // edges/midpoints still sit on the active edit region.
+         for (const t of transitions) {
+-          if (t.leftClipId === currentItem.id) snapExcludeIds.add(t.rightClipId)
+-          if (t.rightClipId === currentItem.id) snapExcludeIds.add(t.leftClipId)
++          if (t.leftClipId === currentItem.id && t.rightClipId) snapExcludeIds.add(t.rightClipId)
++          if (t.rightClipId === currentItem.id && t.leftClipId) snapExcludeIds.add(t.leftClipId)
+         }
+       }
+ 
+@@ -344,8 +344,12 @@ export function useTimelineTrim(
+           trimConstraintItem.id !== currentItem.id
+         ) {
+           for (const t of transitions) {
+-            if (t.leftClipId === trimConstraintItem.id) transitionLinkedIds.add(t.rightClipId)
+-            if (t.rightClipId === trimConstraintItem.id) transitionLinkedIds.add(t.leftClipId)
++            if (t.leftClipId === trimConstraintItem.id && t.rightClipId) {
++              transitionLinkedIds.add(t.rightClipId)
++            }
++            if (t.rightClipId === trimConstraintItem.id && t.leftClipId) {
++              transitionLinkedIds.add(t.leftClipId)
++            }
+           }
+         }
+         // During rolling edit, exclude the neighbor from adjacency constraints —
+@@ -505,7 +509,7 @@ export function useTimelineTrim(
+           }
+           // Transition-connected neighbors in the overlap model
+           for (const t of transitions) {
+-            if (t.leftClipId === currentItem.id) dsIds.add(t.rightClipId)
++            if (t.leftClipId === currentItem.id && t.rightClipId) dsIds.add(t.rightClipId)
+           }
+           rippleStore.setPreview({
+             trimmedItemId: item.id,
+@@ -596,7 +600,7 @@ export function useTimelineTrim(
+             const synchronizedOldEnd = synchronizedOld.from + synchronizedOld.durationInFrames
+             const transitionNeighborIds = new Set<string>()
+             for (const transition of transitions) {
+-              if (transition.leftClipId === synchronizedItem.id) {
++              if (transition.leftClipId === synchronizedItem.id && transition.rightClipId) {
+                 transitionNeighborIds.add(transition.rightClipId)
+               }
+             }
+diff --git a/src/features/timeline/hooks/use-transition-resize.ts b/src/features/timeline/hooks/use-transition-resize.ts
+index 3e57eb8cac..8f5441192f 100644
+--- a/src/features/timeline/hooks/use-transition-resize.ts
++++ b/src/features/timeline/hooks/use-transition-resize.ts
+@@ -31,14 +31,24 @@ export function useTransitionResize(transition: Transition) {
+   const fps = useTimelineStore((s: TimelineState) => s.fps)
+   const updateTransition = useTimelineStore((s: TimelineActions) => s.updateTransition)
+   const leftClip = useItemsStore(
+-    useCallback((s) => s.itemById[transition.leftClipId] ?? null, [transition.leftClipId]),
++    useCallback(
++      (s) => (transition.leftClipId ? (s.itemById[transition.leftClipId] ?? null) : null),
++      [transition.leftClipId],
++    ),
+   )
+   const rightClip = useItemsStore(
+-    useCallback((s) => s.itemById[transition.rightClipId] ?? null, [transition.rightClipId]),
++    useCallback(
++      (s) => (transition.rightClipId ? (s.itemById[transition.rightClipId] ?? null) : null),
++      [transition.rightClipId],
++    ),
+   )
+ 
+   const maxDuration = useMemo(() => {
+-    if (!leftClip || !rightClip) return Math.max(1, transition.durationInFrames)
++    if (!leftClip && !rightClip) return Math.max(1, transition.durationInFrames)
++    if (!leftClip || !rightClip) {
++      const singleClip = leftClip ?? rightClip!
++      return Math.max(1, Math.max(transition.durationInFrames, singleClip.durationInFrames - 1))
++    }
+ 
+     const leftEnd = leftClip.from + leftClip.durationInFrames
+     const isAdjacent = Math.abs(leftEnd - rightClip.from) <= 1
+diff --git a/src/features/timeline/hooks/use-visible-items.ts b/src/features/timeline/hooks/use-visible-items.ts
+index 4dd2a12e54..88b04cf6d3 100644
+--- a/src/features/timeline/hooks/use-visible-items.ts
++++ b/src/features/timeline/hooks/use-visible-items.ts
+@@ -829,18 +829,25 @@ function getVisibleTransitionsForRange(
+   const visibleItemIds = new Set(visibleItems.map((item) => item.id))
+ 
+   const filtered = transitions.filter((transition) => {
+-    if (visibleItemIds.has(transition.leftClipId) || visibleItemIds.has(transition.rightClipId)) {
++    if (
++      (transition.leftClipId !== undefined && visibleItemIds.has(transition.leftClipId)) ||
++      (transition.rightClipId !== undefined && visibleItemIds.has(transition.rightClipId))
++    ) {
+       return true
+     }
+ 
+-    const leftClip = itemById[transition.leftClipId]
+-    const rightClip = itemById[transition.rightClipId]
+-    if (!leftClip || !rightClip) {
++    const leftClip = transition.leftClipId ? itemById[transition.leftClipId] : undefined
++    const rightClip = transition.rightClipId ? itemById[transition.rightClipId] : undefined
++    if (!leftClip && !rightClip) {
+       return false
+     }
+ 
+-    const transitionStart = leftClip.from + leftClip.durationInFrames - transition.durationInFrames
+-    const transitionEnd = rightClip.from + transition.durationInFrames
++    const transitionStart = leftClip
++      ? leftClip.from + leftClip.durationInFrames - transition.durationInFrames
++      : rightClip!.from
++    const transitionEnd = rightClip
++      ? rightClip.from + transition.durationInFrames
++      : leftClip!.from + leftClip!.durationInFrames
+     return transitionEnd > start && transitionStart < end
+   })
+ 
+diff --git a/src/features/timeline/stores/actions/composition-actions.test.ts b/src/features/timeline/stores/actions/composition-actions.test.ts
+index e7ce21d923..0f18b8dd26 100644
+--- a/src/features/timeline/stores/actions/composition-actions.test.ts
++++ b/src/features/timeline/stores/actions/composition-actions.test.ts
+@@ -243,8 +243,8 @@ describe('composition-actions split wrappers', () => {
+       timing: 'linear',
+       alignment: 0.5,
+     })
+-    expect(restoredIds.has(restoredTransitions[0]!.leftClipId)).toBe(true)
+-    expect(restoredIds.has(restoredTransitions[0]!.rightClipId)).toBe(true)
++    expect(restoredIds.has(restoredTransitions[0]!.leftClipId!)).toBe(true)
++    expect(restoredIds.has(restoredTransitions[0]!.rightClipId!)).toBe(true)
+   })
+ 
+   it('keeps a shared compound definition when dissolving one instance and another still exists', () => {
+diff --git a/src/features/timeline/stores/actions/composition-actions.ts b/src/features/timeline/stores/actions/composition-actions.ts
+index 4906d51389..bdf05044b5 100644
+--- a/src/features/timeline/stores/actions/composition-actions.ts
++++ b/src/features/timeline/stores/actions/composition-actions.ts
+@@ -174,7 +174,8 @@ function sanitizeTimelineSnapshot<TSnapshot extends TimelineSnapshotLike>(
+     items: snapshot.items.filter((item) => !removedIdSet.has(item.id)),
+     transitions: snapshot.transitions.filter(
+       (transition) =>
+-        !removedIdSet.has(transition.leftClipId) && !removedIdSet.has(transition.rightClipId),
++        (!transition.leftClipId || !removedIdSet.has(transition.leftClipId)) &&
++        (!transition.rightClipId || !removedIdSet.has(transition.rightClipId)),
+     ),
+     keyframes: snapshot.keyframes.filter((keyframe) => !removedIdSet.has(keyframe.itemId)),
+     removedItemIds,
+@@ -613,15 +614,24 @@ function buildSubCompTransitions(
+   trackIdMapping: Map<string, string>,
+ ) {
+   return transitions
+-    .filter(
+-      (transition) =>
+-        selectedItemIds.has(transition.leftClipId) && selectedItemIds.has(transition.rightClipId),
+-    )
++    .filter((transition) => {
++      const hasLeft = transition.leftClipId !== undefined
++      const hasRight = transition.rightClipId !== undefined
++      return (
++        (hasLeft || hasRight) &&
++        (!hasLeft || selectedItemIds.has(transition.leftClipId!)) &&
++        (!hasRight || selectedItemIds.has(transition.rightClipId!))
++      )
++    })
+     .map((transition) => ({
+       ...transition,
+       id: crypto.randomUUID(),
+-      leftClipId: itemIdMapping.get(transition.leftClipId) ?? transition.leftClipId,
+-      rightClipId: itemIdMapping.get(transition.rightClipId) ?? transition.rightClipId,
++      ...(transition.leftClipId !== undefined
++        ? { leftClipId: itemIdMapping.get(transition.leftClipId) ?? transition.leftClipId }
++        : {}),
++      ...(transition.rightClipId !== undefined
++        ? { rightClipId: itemIdMapping.get(transition.rightClipId) ?? transition.rightClipId }
++        : {}),
+       trackId: trackIdMapping.get(transition.trackId) ?? transition.trackId,
+     }))
+ }
+@@ -807,8 +817,8 @@ function removePreCompSourceItems(context: CreatePreCompContext, built: BuiltPre
+     .setTransitions(
+       context.transitions.filter(
+         (transition) =>
+-          !built.selectedItemIds.has(transition.leftClipId) &&
+-          !built.selectedItemIds.has(transition.rightClipId),
++          (!transition.leftClipId || !built.selectedItemIds.has(transition.leftClipId)) &&
++          (!transition.rightClipId || !built.selectedItemIds.has(transition.rightClipId)),
+       ),
+     )
+   useKeyframesStore.getState()._removeKeyframesForItems(context.selectedIds)
+@@ -1119,16 +1129,19 @@ export function dissolvePreComp(compositionItemId: string): boolean {
+       if (subTransitions.length > 0) {
+         const currentTransitions = useTransitionsStore.getState().transitions
+         const restoredTransitions = subTransitions.flatMap((t) => {
+-          const leftClipId = itemIdMapping.get(t.leftClipId)
+-          const rightClipId = itemIdMapping.get(t.rightClipId)
+-          if (!leftClipId || !rightClipId) return []
++          const leftClipId = t.leftClipId !== undefined ? itemIdMapping.get(t.leftClipId) : undefined
++          const rightClipId =
++            t.rightClipId !== undefined ? itemIdMapping.get(t.rightClipId) : undefined
++          if (t.leftClipId !== undefined && !leftClipId) return []
++          if (t.rightClipId !== undefined && !rightClipId) return []
++          if (!leftClipId && !rightClipId) return []
+ 
+           return [
+             {
+               ...t,
+               id: crypto.randomUUID(),
+-              leftClipId,
+-              rightClipId,
++              ...(leftClipId !== undefined ? { leftClipId } : {}),
++              ...(rightClipId !== undefined ? { rightClipId } : {}),
+               trackId: trackIdMapping.get(t.trackId) ?? t.trackId,
+             },
+           ]
+@@ -1519,7 +1532,8 @@ export function repairCompositeCompositionEditorialLeak(params: {
+   const tracks = composition.tracks.filter((track) => retainedTrackIds.has(track.id))
+   const transitions = composition.transitions.filter(
+     (transition) =>
+-      !leakedItemIds.has(transition.leftClipId) && !leakedItemIds.has(transition.rightClipId),
++      (!transition.leftClipId || !leakedItemIds.has(transition.leftClipId)) &&
++      (!transition.rightClipId || !leakedItemIds.has(transition.rightClipId)),
+   )
+   const keyframes = composition.keyframes.filter((entry) => !leakedItemIds.has(entry.itemId))
+   const contentEnd = items.reduce(
+diff --git a/src/features/timeline/stores/actions/edit/join-actions.ts b/src/features/timeline/stores/actions/edit/join-actions.ts
+index d6b001e139..a48d847994 100644
+--- a/src/features/timeline/stores/actions/edit/join-actions.ts
++++ b/src/features/timeline/stores/actions/edit/join-actions.ts
+@@ -193,18 +193,26 @@ export function joinItems(itemIds: string[]): void {
+       if (replacementByRemovedId.size > 0) {
+         const transitions = useTransitionsStore.getState().transitions
+         const updatedTransitions = transitions.flatMap((transition) => {
+-          const nextTransition = {
+-            ...transition,
+-            leftClipId: replacementByRemovedId.get(transition.leftClipId) ?? transition.leftClipId,
+-            rightClipId:
+-              replacementByRemovedId.get(transition.rightClipId) ?? transition.rightClipId,
+-          }
++          const leftClipId =
++            transition.leftClipId !== undefined
++              ? (replacementByRemovedId.get(transition.leftClipId) ?? transition.leftClipId)
++              : undefined
++          const rightClipId =
++            transition.rightClipId !== undefined
++              ? (replacementByRemovedId.get(transition.rightClipId) ?? transition.rightClipId)
++              : undefined
+ 
+-          if (nextTransition.leftClipId === nextTransition.rightClipId) {
++          if (leftClipId !== undefined && leftClipId === rightClipId) {
+             return []
+           }
+ 
+-          return [nextTransition]
++          return [
++            {
++              ...transition,
++              ...(leftClipId !== undefined ? { leftClipId } : {}),
++              ...(rightClipId !== undefined ? { rightClipId } : {}),
++            },
++          ]
+         })
+ 
+         useTransitionsStore.getState().setTransitions(updatedTransitions)
+diff --git a/src/features/timeline/stores/actions/edit/rate-stretch-participants.ts b/src/features/timeline/stores/actions/edit/rate-stretch-participants.ts
+index e5c260408a..deaec5e593 100644
+--- a/src/features/timeline/stores/actions/edit/rate-stretch-participants.ts
++++ b/src/features/timeline/stores/actions/edit/rate-stretch-participants.ts
+@@ -61,6 +61,7 @@ export function getRateStretchRippleUpdates(
+       for (const t of transitions) {
+         if (
+           t.leftClipId === si.id &&
++          t.rightClipId &&
+           !allSynchronizedIds.has(t.rightClipId) &&
+           !movedIds.has(t.rightClipId)
+         ) {
+@@ -122,6 +123,7 @@ export function getRateStretchRippleUpdates(
+       for (const t of transitions) {
+         if (
+           t.rightClipId === si.id &&
++          t.leftClipId &&
+           !allSynchronizedIds.has(t.leftClipId) &&
+           !movedIds.has(t.leftClipId)
+         ) {
+diff --git a/src/features/timeline/stores/actions/edit/speed-ramp-actions.ts b/src/features/timeline/stores/actions/edit/speed-ramp-actions.ts
+index b2a1410f84..38c566af20 100644
+--- a/src/features/timeline/stores/actions/edit/speed-ramp-actions.ts
++++ b/src/features/timeline/stores/actions/edit/speed-ramp-actions.ts
+@@ -89,7 +89,9 @@ export function previewSpeedRamp(itemId: string, request: SpeedRampRequest): Spe
+ 
+   const participantIds = new Set(participants.map((item) => item.id))
+   if (useTransitionsStore.getState().transitions.some(
+-    (transition) => participantIds.has(transition.leftClipId) || participantIds.has(transition.rightClipId),
++    (transition) =>
++      (transition.leftClipId !== undefined && participantIds.has(transition.leftClipId)) ||
++      (transition.rightClipId !== undefined && participantIds.has(transition.rightClipId)),
+   )) {
+     return { ok: false, reason: 'transition' }
+   }
+diff --git a/src/features/timeline/stores/actions/edit/trim-actions.ts b/src/features/timeline/stores/actions/edit/trim-actions.ts
+index e2e8df7c64..aa99842976 100644
+--- a/src/features/timeline/stores/actions/edit/trim-actions.ts
++++ b/src/features/timeline/stores/actions/edit/trim-actions.ts
+@@ -331,8 +331,11 @@ export function trimSelectedToPlayhead(
+           shift,
+           neighborIds: new Set(
+             transitions
+-              .filter((transition) => transition.leftClipId === item.id)
+-              .map((transition) => transition.rightClipId),
++              .filter(
++                (transition) =>
++                  transition.leftClipId === item.id && transition.rightClipId !== undefined,
++              )
++              .map((transition) => transition.rightClipId!),
+           ),
+         })
+         intervals.push(
+@@ -385,15 +388,16 @@ export function trimSelectedToPlayhead(
+   for (const transition of transitions) {
+     if (
+       ![transition.leftClipId, transition.rightClipId].some(
+-        (id) => planned.has(id) || moved.has(id),
++        (id) => id !== undefined && (planned.has(id) || moved.has(id)),
+       )
+     )
+       continue
+-    const left = preview.get(transition.leftClipId)
+-    const right = preview.get(transition.rightClipId)
++    const left = transition.leftClipId ? preview.get(transition.leftClipId) : undefined
++    const right = transition.rightClipId ? preview.get(transition.rightClipId) : undefined
+     if (
+-      left &&
+-      right &&
++      (left || right) &&
++      !(transition.leftClipId && !left) &&
++      !(transition.rightClipId && !right) &&
+       !canAddTransition(left, right, transition.durationInFrames, transition.alignment, fps).canAdd
+     )
+       return false
+@@ -596,7 +600,9 @@ export function rippleTrimItem(id: string, handle: 'start' | 'end', trimDelta: n
+           const oldSyncedEnd = before.from + before.durationInFrames
+           const neighbors = new Set<string>()
+           for (const transition of transitions) {
+-            if (transition.leftClipId === syncedItem.id) neighbors.add(transition.rightClipId)
++            if (transition.leftClipId === syncedItem.id && transition.rightClipId) {
++              neighbors.add(transition.rightClipId)
++            }
+           }
+           for (const candidate of fresh) {
+             if (syncedIds.has(candidate.id) || candidate.trackId !== before.trackId) continue
+diff --git a/src/features/timeline/stores/actions/item-actions.ts b/src/features/timeline/stores/actions/item-actions.ts
+index ad0b95ba4c..7379b77e19 100644
+--- a/src/features/timeline/stores/actions/item-actions.ts
++++ b/src/features/timeline/stores/actions/item-actions.ts
+@@ -462,18 +462,25 @@ function copyInternalTransitionsForDuplicatedItems(
+ 
+   const copiedTransitions: Transition[] = []
+   for (const transition of useTransitionsStore.getState().transitions) {
+-    const leftClip = duplicatedItemByOriginalId.get(transition.leftClipId)
+-    const rightClip = duplicatedItemByOriginalId.get(transition.rightClipId)
+-    if (!leftClip || !rightClip || leftClip.trackId !== rightClip.trackId) {
++    const leftClip = transition.leftClipId
++      ? duplicatedItemByOriginalId.get(transition.leftClipId)
++      : undefined
++    const rightClip = transition.rightClipId
++      ? duplicatedItemByOriginalId.get(transition.rightClipId)
++      : undefined
++    if (transition.leftClipId && !leftClip) continue
++    if (transition.rightClipId && !rightClip) continue
++    if (!leftClip && !rightClip) continue
++    if (leftClip && rightClip && leftClip.trackId !== rightClip.trackId) {
+       continue
+     }
+ 
+     copiedTransitions.push({
+       ...transition,
+       id: crypto.randomUUID(),
+-      leftClipId: leftClip.id,
+-      rightClipId: rightClip.id,
+-      trackId: leftClip.trackId,
++      ...(leftClip ? { leftClipId: leftClip.id } : {}),
++      ...(rightClip ? { rightClipId: rightClip.id } : {}),
++      trackId: (leftClip ?? rightClip)!.trackId,
+     })
+   }
+ 
+@@ -1258,18 +1265,26 @@ export function moveItems(updates: Array<{ id: string; from: number; trackId?: s
+       const items = useItemsStore.getState().items
+       const transitions = useTransitionsStore.getState().transitions
+ 
+-      // Update transition trackIds when both clips of a pair move together
++      // Update transition trackIds when clips move to a new track
+       const updatedTransitions = transitions.map((t) => {
+-        const leftMoved = movedItemIds.has(t.leftClipId)
+-        const rightMoved = movedItemIds.has(t.rightClipId)
+-
+-        if (leftMoved && rightMoved) {
+-          const leftClip = items.find((i) => i.id === t.leftClipId)
+-          const rightClip = items.find((i) => i.id === t.rightClipId)
+-
+-          // If they're now on the same track, update transition trackId
+-          if (leftClip && rightClip && leftClip.trackId === rightClip.trackId) {
+-            return { ...t, trackId: leftClip.trackId }
++        const leftMoved = t.leftClipId !== undefined && movedItemIds.has(t.leftClipId)
++        const rightMoved = t.rightClipId !== undefined && movedItemIds.has(t.rightClipId)
++
++        if (t.leftClipId && t.rightClipId) {
++          if (leftMoved && rightMoved) {
++            const leftClip = items.find((i) => i.id === t.leftClipId)
++            const rightClip = items.find((i) => i.id === t.rightClipId)
++
++            // If they're now on the same track, update transition trackId
++            if (leftClip && rightClip && leftClip.trackId === rightClip.trackId) {
++              return { ...t, trackId: leftClip.trackId }
++            }
++          }
++        } else if (leftMoved || rightMoved) {
++          const singleClipId = t.leftClipId ?? t.rightClipId
++          const singleClip = singleClipId ? items.find((i) => i.id === singleClipId) : undefined
++          if (singleClip) {
++            return { ...t, trackId: singleClip.trackId }
+           }
+         }
+         return t
+@@ -1301,15 +1316,23 @@ export function moveItemsWithTrackChanges(
+       const transitions = useTransitionsStore.getState().transitions
+ 
+       const updatedTransitions = transitions.map((t) => {
+-        const leftMoved = movedItemIds.has(t.leftClipId)
+-        const rightMoved = movedItemIds.has(t.rightClipId)
++        const leftMoved = t.leftClipId !== undefined && movedItemIds.has(t.leftClipId)
++        const rightMoved = t.rightClipId !== undefined && movedItemIds.has(t.rightClipId)
+ 
+-        if (leftMoved && rightMoved) {
+-          const leftClip = items.find((i) => i.id === t.leftClipId)
+-          const rightClip = items.find((i) => i.id === t.rightClipId)
++        if (t.leftClipId && t.rightClipId) {
++          if (leftMoved && rightMoved) {
++            const leftClip = items.find((i) => i.id === t.leftClipId)
++            const rightClip = items.find((i) => i.id === t.rightClipId)
+ 
+-          if (leftClip && rightClip && leftClip.trackId === rightClip.trackId) {
+-            return { ...t, trackId: leftClip.trackId }
++            if (leftClip && rightClip && leftClip.trackId === rightClip.trackId) {
++              return { ...t, trackId: leftClip.trackId }
++            }
++          }
++        } else if (leftMoved || rightMoved) {
++          const singleClipId = t.leftClipId ?? t.rightClipId
++          const singleClip = singleClipId ? items.find((i) => i.id === singleClipId) : undefined
++          if (singleClip) {
++            return { ...t, trackId: singleClip.trackId }
+           }
+         }
+         return t
+diff --git a/src/features/timeline/stores/actions/project-item-actions.ts b/src/features/timeline/stores/actions/project-item-actions.ts
+index 4ec2b4e2b6..fb406cc922 100644
+--- a/src/features/timeline/stores/actions/project-item-actions.ts
++++ b/src/features/timeline/stores/actions/project-item-actions.ts
+@@ -81,7 +81,8 @@ function sanitizeSnapshotByItemIds<TSnapshot extends TimelineSnapshotLike>(
+     items: snapshot.items.filter((item) => !removedIdSet.has(item.id)),
+     transitions: snapshot.transitions.filter(
+       (transition) =>
+-        !removedIdSet.has(transition.leftClipId) && !removedIdSet.has(transition.rightClipId),
++        (!transition.leftClipId || !removedIdSet.has(transition.leftClipId)) &&
++        (!transition.rightClipId || !removedIdSet.has(transition.rightClipId)),
+     ),
+     keyframes: snapshot.keyframes.filter((keyframe) => !removedIdSet.has(keyframe.itemId)),
+     removedItemIds,
+diff --git a/src/features/timeline/stores/actions/source-edit-actions.test.ts b/src/features/timeline/stores/actions/source-edit-actions.test.ts
+index 1581cdf5a4..61c4b270cc 100644
+--- a/src/features/timeline/stores/actions/source-edit-actions.test.ts
++++ b/src/features/timeline/stores/actions/source-edit-actions.test.ts
+@@ -619,7 +619,9 @@ describe('source edit actions', () => {
+       useTransitionsStore
+         .getState()
+         .transitions.every(
+-          (transition) => ids.has(transition.leftClipId) && ids.has(transition.rightClipId),
++          (transition) =>
++            (!transition.leftClipId || ids.has(transition.leftClipId)) &&
++            (!transition.rightClipId || ids.has(transition.rightClipId)),
+         ),
+     ).toBe(true)
+   })
+diff --git a/src/features/timeline/stores/actions/split-bookkeeping.ts b/src/features/timeline/stores/actions/split-bookkeeping.ts
+index 4401e3dca9..2d8d12b602 100644
+--- a/src/features/timeline/stores/actions/split-bookkeeping.ts
++++ b/src/features/timeline/stores/actions/split-bookkeeping.ts
+@@ -21,11 +21,13 @@ function remapTransitionsAfterSplit(splitResults: SplitResultEntry[]): void {
+   )
+ 
+   const updatedTransitions = useTransitionsStore.getState().transitions.map((transition) => {
+-    const leftReplacementId = splitRightByOriginalId.get(transition.leftClipId)
++    const leftReplacementId = transition.leftClipId
++      ? splitRightByOriginalId.get(transition.leftClipId)
++      : undefined
+     if (leftReplacementId) {
+       return { ...transition, leftClipId: leftReplacementId }
+     }
+-    if (splitRightByOriginalId.has(transition.rightClipId)) {
++    if (transition.rightClipId && splitRightByOriginalId.has(transition.rightClipId)) {
+       return transition
+     }
+     return transition
+diff --git a/src/features/timeline/stores/actions/transition-actions.ts b/src/features/timeline/stores/actions/transition-actions.ts
+index 4378f8d5c2..f8cae17052 100644
+--- a/src/features/timeline/stores/actions/transition-actions.ts
++++ b/src/features/timeline/stores/actions/transition-actions.ts
+@@ -28,8 +28,8 @@ import {
+ import { execute, getLogger } from './shared'
+ 
+ export function addTransition(
+-  leftClipId: string,
+-  rightClipId: string,
++  leftClipId: string | undefined,
++  rightClipId: string | undefined,
+   type: TransitionType = 'crossfade',
+   durationInFrames?: number,
+   presentation?: TransitionPresentation,
+@@ -42,21 +42,34 @@ export function addTransition(
+       const items = useItemsStore.getState().items
+       const transitions = useTransitionsStore.getState().transitions
+       // Find the clips
+-      const leftClip = items.find((i) => i.id === leftClipId)
+-      const rightClip = items.find((i) => i.id === rightClipId)
++      const leftClip = leftClipId ? items.find((i) => i.id === leftClipId) : undefined
++      const rightClip = rightClipId ? items.find((i) => i.id === rightClipId) : undefined
+ 
+-      if (!leftClip || !rightClip) {
++      if (leftClipId && !leftClip) {
++        getLogger().warn('[addTransition] Left clip not found')
++        return false
++      }
++      if (rightClipId && !rightClip) {
++        getLogger().warn('[addTransition] Right clip not found')
++        return false
++      }
++      if (!leftClip && !rightClip) {
+         getLogger().warn('[addTransition] Clips not found')
+         return false
+       }
+ 
+-      if (isLinkedSoundClip(leftClip, items) || isLinkedSoundClip(rightClip, items)) {
++      if (
++        (leftClip && isLinkedSoundClip(leftClip, items)) ||
++        (rightClip && isLinkedSoundClip(rightClip, items))
++      ) {
+         getLogger().warn('[addTransition] Linked sound follows its video clip transition')
+         return false
+       }
+ 
+       const maxByClipDuration = Math.floor(
+-        Math.min(leftClip.durationInFrames, rightClip.durationInFrames) - 1,
++        (leftClip && rightClip
++          ? Math.min(leftClip.durationInFrames, rightClip.durationInFrames)
++          : (leftClip ?? rightClip)!.durationInFrames) - 1,
+       )
+       if (maxByClipDuration < 1) {
+         getLogger().warn('[addTransition] Cannot add transition: clips are too short')
+@@ -72,23 +85,25 @@ export function addTransition(
+           : config.defaultDuration)
+       let duration = Math.max(1, Math.min(Math.round(requestedDuration), maxByClipDuration))
+ 
+-      const leftEnd = leftClip.from + leftClip.durationInFrames
+-      const isAdjacent = areFramesAligned(leftEnd, rightClip.from)
+       const timelineFps = useTimelineSettingsStore.getState().fps
+-      if (isAdjacent) {
+-        const maxHandleDuration = getMaxTransitionDurationForHandles(
+-          leftClip,
+-          rightClip,
+-          alignment,
+-          timelineFps,
+-        )
+-        if (maxHandleDuration < 1) {
+-          getLogger().warn(
+-            '[addTransition] Cannot add transition: insufficient source handle at cut',
++      if (leftClip && rightClip) {
++        const leftEnd = leftClip.from + leftClip.durationInFrames
++        const isAdjacent = areFramesAligned(leftEnd, rightClip.from)
++        if (isAdjacent) {
++          const maxHandleDuration = getMaxTransitionDurationForHandles(
++            leftClip,
++            rightClip,
++            alignment,
++            timelineFps,
+           )
+-          return false
++          if (maxHandleDuration < 1) {
++            getLogger().warn(
++              '[addTransition] Cannot add transition: insufficient source handle at cut',
++            )
++            return false
++          }
++          duration = Math.min(duration, maxHandleDuration)
+         }
+-        duration = Math.min(duration, maxHandleDuration)
+       }
+ 
+       // Validate that transition can be added (includes handle check)
+@@ -98,12 +113,14 @@ export function addTransition(
+         return false
+       }
+ 
+-      // Check if transition already exists
++      // Check if transition already exists on this edge/pair
+       const existingTransition = transitions.find(
+-        (t) => t.leftClipId === leftClipId && t.rightClipId === rightClipId,
++        (t) =>
++          (leftClipId !== undefined && t.leftClipId === leftClipId) ||
++          (rightClipId !== undefined && t.rightClipId === rightClipId),
+       )
+       if (existingTransition) {
+-        getLogger().warn('[addTransition] Transition already exists between these clips')
++        getLogger().warn('[addTransition] Transition already exists on this clip edge')
+         return false
+       }
+ 
+@@ -113,7 +130,7 @@ export function addTransition(
+         ._addTransition(
+           leftClipId,
+           rightClipId,
+-          leftClip.trackId,
++          (leftClip ?? rightClip)!.trackId,
+           type,
+           duration,
+           presentation,
+@@ -149,11 +166,19 @@ function _validateAndUpdateTransition(id: string, updates: TransitionUpdates): b
+   const transition = transitions.find((t) => t.id === id)
+   if (!transition) return false
+   const items = useItemsStore.getState().items
+-  const leftClip = items.find((i) => i.id === transition.leftClipId)
+-  const rightClip = items.find((i) => i.id === transition.rightClipId)
++  const leftClip = transition.leftClipId
++    ? items.find((i) => i.id === transition.leftClipId)
++    : undefined
++  const rightClip = transition.rightClipId
++    ? items.find((i) => i.id === transition.rightClipId)
++    : undefined
+   const nextTransition = { ...transition, ...updates }
+ 
+-  if (leftClip && rightClip) {
++  if (
++    (leftClip || !transition.leftClipId) &&
++    (rightClip || !transition.rightClipId) &&
++    (leftClip || rightClip)
++  ) {
+     const validation = canAddTransition(
+       leftClip,
+       rightClip,
+diff --git a/src/features/timeline/stores/items-store-indexes.ts b/src/features/timeline/stores/items-store-indexes.ts
+index c64cc570c8..06335d6e5c 100644
+--- a/src/features/timeline/stores/items-store-indexes.ts
++++ b/src/features/timeline/stores/items-store-indexes.ts
+@@ -537,8 +537,8 @@ export function getTransitionLinkedIds(itemId: string): Set<string> {
+   const transitions = useTransitionsStore.getState().transitions
+   const linkedIds = new Set<string>()
+   for (const t of transitions) {
+-    if (t.leftClipId === itemId) linkedIds.add(t.rightClipId)
+-    if (t.rightClipId === itemId) linkedIds.add(t.leftClipId)
++    if (t.leftClipId === itemId && t.rightClipId) linkedIds.add(t.rightClipId)
++    if (t.rightClipId === itemId && t.leftClipId) linkedIds.add(t.leftClipId)
+   }
+   return linkedIds
+ }
+diff --git a/src/features/timeline/stores/transitions-store.ts b/src/features/timeline/stores/transitions-store.ts
+index 2f33c261a8..5583581bd5 100644
+--- a/src/features/timeline/stores/transitions-store.ts
++++ b/src/features/timeline/stores/transitions-store.ts
+@@ -31,8 +31,8 @@ interface TransitionsActions {
+ 
+   // Internal mutations (prefixed with _ to indicate called by command system)
+   _addTransition: (
+-    leftClipId: string,
+-    rightClipId: string,
++    leftClipId: string | undefined,
++    rightClipId: string | undefined,
+     trackId: string,
+     type?: TransitionType,
+     durationInFrames?: number,
+@@ -122,17 +122,33 @@ function buildTransitionOverlapByItemId(
+   const draft: Record<string, TransitionOverlap> = {}
+ 
+   for (const transition of transitions) {
++    if (transition.leftClipId && !transition.rightClipId) {
++      const leftOverlap = draft[transition.leftClipId] ?? { left: 0, right: 0 }
++      leftOverlap.right = Math.max(leftOverlap.right, transition.durationInFrames)
++      draft[transition.leftClipId] = leftOverlap
++      continue
++    }
++    if (!transition.leftClipId && transition.rightClipId) {
++      const rightOverlap = draft[transition.rightClipId] ?? { left: 0, right: 0 }
++      rightOverlap.left = Math.max(rightOverlap.left, transition.durationInFrames)
++      draft[transition.rightClipId] = rightOverlap
++      continue
++    }
+     const alignment = Math.min(1, Math.max(0, transition.alignment ?? 0.5))
+     const overlapOnLeft = Math.floor(transition.durationInFrames * alignment)
+     const overlapOnRight = transition.durationInFrames - overlapOnLeft
+ 
+-    const leftOverlap = draft[transition.leftClipId] ?? { left: 0, right: 0 }
+-    leftOverlap.right = Math.max(leftOverlap.right, overlapOnLeft)
+-    draft[transition.leftClipId] = leftOverlap
++    if (transition.leftClipId) {
++      const leftOverlap = draft[transition.leftClipId] ?? { left: 0, right: 0 }
++      leftOverlap.right = Math.max(leftOverlap.right, overlapOnLeft)
++      draft[transition.leftClipId] = leftOverlap
++    }
+ 
+-    const rightOverlap = draft[transition.rightClipId] ?? { left: 0, right: 0 }
+-    rightOverlap.left = Math.max(rightOverlap.left, overlapOnRight)
+-    draft[transition.rightClipId] = rightOverlap
++    if (transition.rightClipId) {
++      const rightOverlap = draft[transition.rightClipId] ?? { left: 0, right: 0 }
++      rightOverlap.left = Math.max(rightOverlap.left, overlapOnRight)
++      draft[transition.rightClipId] = rightOverlap
++    }
+   }
+ 
+   const next: Record<string, TransitionOverlap> = {}
+@@ -194,8 +210,8 @@ export const useTransitionsStore = create<TransitionsState & TransitionsActions>
+ 
+     const newTransition: Transition = {
+       id,
+-      leftClipId,
+-      rightClipId,
++      ...(leftClipId !== undefined ? { leftClipId } : {}),
++      ...(rightClipId !== undefined ? { rightClipId } : {}),
+       trackId,
+       type,
+       durationInFrames: duration,
+@@ -250,7 +266,9 @@ export const useTransitionsStore = create<TransitionsState & TransitionsActions>
+     set((state) => {
+       const idsSet = new Set(itemIds)
+       const nextTransitions = state.transitions.filter(
+-        (t) => !idsSet.has(t.leftClipId) && !idsSet.has(t.rightClipId),
++        (t) =>
++          (!t.leftClipId || !idsSet.has(t.leftClipId)) &&
++          (!t.rightClipId || !idsSet.has(t.rightClipId)),
+       )
+       return withTransitionIndexes(nextTransitions, state)
+     }),
+diff --git a/src/features/timeline/utils/bento-layout.ts b/src/features/timeline/utils/bento-layout.ts
+index d2fcacaa5b..da2d159031 100644
+--- a/src/features/timeline/utils/bento-layout.ts
++++ b/src/features/timeline/utils/bento-layout.ts
+@@ -31,14 +31,15 @@ export function buildTransitionChains(
+     const backwardVisited = new Set<string>()
+     while (true) {
+       const index = transitionsByClipId.get(start)
++      const prevLeftId = index?.incoming?.leftClipId
+       if (
+-        index?.incoming &&
+-        itemIdSet.has(index.incoming.leftClipId) &&
+-        !visited.has(index.incoming.leftClipId) &&
+-        !backwardVisited.has(index.incoming.leftClipId)
++        prevLeftId &&
++        itemIdSet.has(prevLeftId) &&
++        !visited.has(prevLeftId) &&
++        !backwardVisited.has(prevLeftId)
+       ) {
+         backwardVisited.add(start)
+-        start = index.incoming.leftClipId
++        start = prevLeftId
+       } else {
+         break
+       }
+diff --git a/src/features/timeline/utils/timeline-snap-utils.ts b/src/features/timeline/utils/timeline-snap-utils.ts
+index 86ccd5bff6..6d83f1a3d0 100644
+--- a/src/features/timeline/utils/timeline-snap-utils.ts
++++ b/src/features/timeline/utils/timeline-snap-utils.ts
+@@ -47,6 +47,7 @@ export function getFilteredItemSnapEdges(
+   const suppressStart = new Set<string>()
+ 
+   for (const t of transitions) {
++    if (!t.leftClipId || !t.rightClipId) continue
+     suppressEnd.add(t.leftClipId)
+     suppressStart.add(t.rightClipId)
+ 
+diff --git a/src/features/timeline/utils/transition-auto-repair.test.ts b/src/features/timeline/utils/transition-auto-repair.test.ts
+index 1b1f94097d..d44ca24340 100644
+--- a/src/features/timeline/utils/transition-auto-repair.test.ts
++++ b/src/features/timeline/utils/transition-auto-repair.test.ts
+@@ -100,4 +100,93 @@ describe('repairTransitions', () => {
+     expect(result.broken).toHaveLength(1)
+     expect(result.broken[0]?.reason).toBe('cross_track')
+   })
++
++  it('keeps a two-sided transition between text clips when they move together (FL-1617)', () => {
++    const makeText = (id: string, trackId: string, from: number): TimelineItem =>
++      ({
++        id,
++        type: 'text',
++        trackId,
++        from,
++        durationInFrames: 60,
++        label: id,
++        text: id,
++        color: '#ffffff',
++      }) as unknown as TimelineItem
++
++    const result = repairTransitions(
++      ['c1', 'c2'],
++      [makeText('c1', 'v2', 0), makeText('c2', 'v2', 60)],
++      [makeTransition({ trackId: 'v2' })],
++    )
++
++    expect(result.broken).toHaveLength(0)
++    expect(result.valid).toHaveLength(1)
++  })
++
++  it('repairs one-sided transitions on track move, trim, and delete (FL-1617)', () => {
++    const makeText = (
++      id: string,
++      trackId: string,
++      from: number,
++      durationInFrames: number,
++    ): TimelineItem =>
++      ({
++        id,
++        type: 'text',
++        trackId,
++        from,
++        durationInFrames,
++        label: id,
++        text: id,
++        color: '#ffffff',
++      }) as unknown as TimelineItem
++
++    const fadeOut: Transition = {
++      id: 't-out',
++      type: 'crossfade',
++      presentation: 'fade',
++      timing: 'linear',
++      leftClipId: 'c1',
++      trackId: 'v1',
++      durationInFrames: 30,
++      alignment: 0.5,
++    }
++    const fadeIn: Transition = {
++      id: 't-in',
++      type: 'crossfade',
++      presentation: 'fade',
++      timing: 'linear',
++      rightClipId: 'c1',
++      trackId: 'v1',
++      durationInFrames: 30,
++      alignment: 0.5,
++    }
++
++    // Track move updates trackId on one-sided transitions without breaking them
++    const movedResult = repairTransitions(
++      ['c1'],
++      [makeText('c1', 'v3', 10, 60)],
++      [fadeOut, fadeIn],
++    )
++    expect(movedResult.broken).toHaveLength(0)
++    expect(movedResult.repaired).toHaveLength(2)
++    expect(movedResult.repaired.every((r) => r.repaired.trackId === 'v3')).toBe(true)
++
++    // Trimming clip shorter than duration clamps the one-sided transition duration
++    const trimmedResult = repairTransitions(
++      ['c1'],
++      [makeText('c1', 'v1', 10, 15)],
++      [fadeOut, fadeIn],
++    )
++    expect(trimmedResult.broken).toHaveLength(0)
++    expect(trimmedResult.repaired).toHaveLength(2)
++    expect(trimmedResult.repaired.every((r) => r.repaired.durationInFrames === 14)).toBe(true)
++
++    // Deleting the clip removes both one-sided transitions
++    const deletedResult = repairTransitions(['c1'], [], [fadeOut, fadeIn], new Set(['c1']))
++    expect(deletedResult.valid).toHaveLength(0)
++    expect(deletedResult.broken).toHaveLength(2)
++    expect(deletedResult.broken.every((b) => b.reason === 'clip_deleted')).toBe(true)
++  })
+ })
+diff --git a/src/features/timeline/utils/transition-auto-repair.ts b/src/features/timeline/utils/transition-auto-repair.ts
+index e8164e0ece..a2279c52eb 100644
+--- a/src/features/timeline/utils/transition-auto-repair.ts
++++ b/src/features/timeline/utils/transition-auto-repair.ts
+@@ -22,6 +22,7 @@ import {
+   areFramesAligned,
+   areFramesOverlapping,
+   getMaxTransitionDurationForHandles,
++  isSingleEdgeTransitionClip,
+   isTransitionPair,
+ } from './transition-utils'
+ 
+@@ -65,8 +66,8 @@ export function repairTransitions(
+   const changedIds = new Set(changedClipIds)
+ 
+   for (const transition of currentTransitions) {
+-    const leftChanged = changedIds.has(transition.leftClipId)
+-    const rightChanged = changedIds.has(transition.rightClipId)
++    const leftChanged = !!transition.leftClipId && changedIds.has(transition.leftClipId)
++    const rightChanged = !!transition.rightClipId && changedIds.has(transition.rightClipId)
+ 
+     if (!leftChanged && !rightChanged) {
+       valid.push(transition)
+@@ -111,6 +112,58 @@ function tryRepairTransition(
+   trackItems: Map<string, TimelineItem[]>,
+   timelineFps: number,
+ ): RepairAttemptResult {
++  // FL-1617: One-sided edge transition (only leftClipId or only rightClipId is set)
++  if (!transition.leftClipId || !transition.rightClipId) {
++    const clipId = transition.leftClipId ?? transition.rightClipId
++    const clip = clipId ? itemsById.get(clipId) : undefined
++    if (!clip) {
++      return {
++        status: 'broken',
++        breakage: createBreakage(
++          transition,
++          'clip_deleted',
++          'Transition removed: clip deleted',
++          clipId ? [clipId] : [],
++        ),
++      }
++    }
++    if (!isSingleEdgeTransitionClip(clip)) {
++      return {
++        status: 'broken',
++        breakage: createBreakage(
++          transition,
++          'invalid_type',
++          'Transition removed: clip type does not support transitions',
++          [clip.id],
++        ),
++      }
++    }
++    const maxDuration = Math.floor(clip.durationInFrames - 1)
++    if (maxDuration <= 0) {
++      return {
++        status: 'broken',
++        breakage: createBreakage(
++          transition,
++          'invalid_duration',
++          'Transition removed: clip too short for any transition duration',
++          [clip.id],
++        ),
++      }
++    }
++    if (transition.durationInFrames > maxDuration || clip.trackId !== transition.trackId) {
++      const nextDuration = Math.min(transition.durationInFrames, maxDuration)
++      return {
++        status: 'repaired',
++        repaired: { ...transition, trackId: clip.trackId, durationInFrames: nextDuration },
++        action:
++          transition.durationInFrames > maxDuration
++            ? `Duration adjusted from ${transition.durationInFrames} to ${nextDuration} frames (clip too short)`
++            : 'Track updated to match clip',
++      }
++    }
++    return { status: 'valid' }
++  }
++
+   const leftClip = itemsById.get(transition.leftClipId)
+   const rightClip = itemsById.get(transition.rightClipId)
+ 
+diff --git a/src/features/timeline/utils/transition-edit-guards.ts b/src/features/timeline/utils/transition-edit-guards.ts
+index 509cac730c..83661abc4b 100644
+--- a/src/features/timeline/utils/transition-edit-guards.ts
++++ b/src/features/timeline/utils/transition-edit-guards.ts
+@@ -37,5 +37,9 @@ export function hasAnyTransitionBridge(
+ ): boolean {
+   const ids = new Set(itemIds)
+   if (ids.size === 0) return false
+-  return transitions.some((t) => ids.has(t.leftClipId) || ids.has(t.rightClipId))
++  return transitions.some(
++    (t) =>
++      (t.leftClipId !== undefined && ids.has(t.leftClipId)) ||
++      (t.rightClipId !== undefined && ids.has(t.rightClipId)),
++  )
+ }
+diff --git a/src/features/timeline/utils/transition-indexes.ts b/src/features/timeline/utils/transition-indexes.ts
+index f762c0af4b..3d62ac4a46 100644
+--- a/src/features/timeline/utils/transition-indexes.ts
++++ b/src/features/timeline/utils/transition-indexes.ts
+@@ -41,16 +41,20 @@ export function buildTransitionIndexes(transitions: Transition[]): TransitionInd
+     transitionsByTrackId.get(t.trackId)!.push(t)
+ 
+     // By left clip (outgoing transition)
+-    if (!transitionsByClipId.has(t.leftClipId)) {
+-      transitionsByClipId.set(t.leftClipId, {})
++    if (t.leftClipId) {
++      if (!transitionsByClipId.has(t.leftClipId)) {
++        transitionsByClipId.set(t.leftClipId, {})
++      }
++      transitionsByClipId.get(t.leftClipId)!.outgoing = t
+     }
+-    transitionsByClipId.get(t.leftClipId)!.outgoing = t
+ 
+     // By right clip (incoming transition)
+-    if (!transitionsByClipId.has(t.rightClipId)) {
+-      transitionsByClipId.set(t.rightClipId, {})
++    if (t.rightClipId) {
++      if (!transitionsByClipId.has(t.rightClipId)) {
++        transitionsByClipId.set(t.rightClipId, {})
++      }
++      transitionsByClipId.get(t.rightClipId)!.incoming = t
+     }
+-    transitionsByClipId.get(t.rightClipId)!.incoming = t
+   }
+ 
+   return { transitionsByClipId, transitionsByTrackId, transitionsById }
+diff --git a/src/features/timeline/utils/transition-linked-neighbors.ts b/src/features/timeline/utils/transition-linked-neighbors.ts
+index 2b32526697..12c3548bd7 100644
+--- a/src/features/timeline/utils/transition-linked-neighbors.ts
++++ b/src/features/timeline/utils/transition-linked-neighbors.ts
+@@ -42,13 +42,13 @@ function findTransitionLinkedNeighbors(
+   let rightNeighbor: TimelineItem | null = null
+ 
+   for (const transition of transitions) {
+-    if (transition.rightClipId === item.id) {
++    if (transition.rightClipId === item.id && transition.leftClipId) {
+       const candidate = itemsById.get(transition.leftClipId)
+       if (candidate && candidate.trackId === item.trackId) {
+         leftNeighbor = candidate
+       }
+     }
+-    if (transition.leftClipId === item.id) {
++    if (transition.leftClipId === item.id && transition.rightClipId) {
+       const candidate = itemsById.get(transition.rightClipId)
+       if (candidate && candidate.trackId === item.trackId) {
+         rightNeighbor = candidate
+diff --git a/src/features/timeline/utils/transition-utils.test.ts b/src/features/timeline/utils/transition-utils.test.ts
+index b5127ee44f..62b46a8651 100644
+--- a/src/features/timeline/utils/transition-utils.test.ts
++++ b/src/features/timeline/utils/transition-utils.test.ts
+@@ -1,7 +1,7 @@
+ // @vitest-environment node
+ 
+ import { describe, expect, it } from 'vite-plus/test'
+-import type { AudioItem, VideoItem, ImageItem } from '@/types/timeline'
++import type { AudioItem, VideoItem, ImageItem, TextItem, ShapeItem } from '@/types/timeline'
+ import type { Transition } from '@/types/transition'
+ import {
+   areFramesAligned,
+@@ -49,6 +49,19 @@ function createImageClip(id: string, from: number, durationInFrames: number): Im
+   }
+ }
+ 
++function createTextClip(id: string, from: number, durationInFrames: number): TextItem {
++  return {
++    id,
++    type: 'text',
++    trackId: 'track-1',
++    from,
++    durationInFrames,
++    label: id,
++    text: id,
++    color: '#ffffff',
++  }
++}
++
+ function createTransition(
+   leftClipId: string,
+   rightClipId: string,
+@@ -344,4 +357,46 @@ describe('transition-utils', () => {
+       ),
+     ).toBe(5)
+   })
++
++  it('allows two-sided transitions between text clips and between video and text clips (FL-1617)', () => {
++    const textA = createTextClip('T1', 0, 90)
++    const textB = createTextClip('T2', 90, 90)
++    const videoA = createVideoClip('V1', 0, 90, 0, 90, 200)
++
++    expect(canAddTransition(textA, textB, 30).canAdd).toBe(true)
++    expect(canAddTransition(videoA, textB, 30).canAdd).toBe(true)
++    expect(canAddTransition(textA, createVideoClip('V2', 90, 90, 40, 130, 200), 30).canAdd).toBe(
++      true,
++    )
++  })
++
++  it('validates one-sided transition-out (leftClip only) and transition-in (rightClip only) without requiring handles (FL-1617)', () => {
++    // Video with zero spare handle on either side can still carry one-sided transitions
++    const zeroHandleVideo = createVideoClip('V1', 0, 60, 0, 60, 60)
++    const title = createTextClip('T1', 100, 50)
++    const shape: ShapeItem = {
++      id: 'S1',
++      type: 'shape',
++      trackId: 'track-1',
++      from: 0,
++      durationInFrames: 60,
++      label: 'S1',
++      shapeType: 'rectangle',
++      fillColor: '#ff0000',
++    }
++
++    expect(canAddTransition(zeroHandleVideo, undefined, 20).canAdd).toBe(true)
++    expect(canAddTransition(undefined, zeroHandleVideo, 20).canAdd).toBe(true)
++    expect(canAddTransition(title, undefined, 49).canAdd).toBe(true)
++    expect(canAddTransition(undefined, title, 49).canAdd).toBe(true)
++
++    // Exceeding clip.durationInFrames - 1 is rejected
++    expect(canAddTransition(title, undefined, 50).canAdd).toBe(false)
++    expect(canAddTransition(undefined, title, 50).canAdd).toBe(false)
++
++    // Unsupported clip types and missing both clips are rejected
++    expect(canAddTransition(shape, undefined, 15).canAdd).toBe(false)
++    expect(canAddTransition(undefined, shape, 15).canAdd).toBe(false)
++    expect(canAddTransition(undefined, undefined, 15).canAdd).toBe(false)
++  })
+ })
+diff --git a/src/features/timeline/utils/transition-utils.ts b/src/features/timeline/utils/transition-utils.ts
+index 279bd0ae7a..1bee782962 100644
+--- a/src/features/timeline/utils/transition-utils.ts
++++ b/src/features/timeline/utils/transition-utils.ts
+@@ -78,13 +78,18 @@ export function getMaxTransitionDurationForHandles(
+  * transition portions around the cut. Existing legacy overlap transitions remain
+  * valid as long as their clips still overlap.
+  */
+-const VISUAL_TRANSITION_TYPES = new Set(['video', 'image', 'composition'])
++const VISUAL_TRANSITION_TYPES = new Set(['video', 'image', 'composition', 'text'])
+ 
+ /** A sound clip that is not a compound wrapper. */
+ function isPlainSoundClip(item: TimelineItem): boolean {
+   return item.type === 'audio' && !item.compositionId
+ }
+ 
++/** Whether a single clip can carry a one-sided transition at its start or end (FL-1617). */
++export function isSingleEdgeTransitionClip(item: TimelineItem): boolean {
++  return VISUAL_TRANSITION_TYPES.has(item.type) || isPlainSoundClip(item)
++}
++
+ /**
+  * Sound that is still linked to another clip (its video). It follows that clip's transition
+  * instead of taking its own, so new transitions refuse it. Unlinking gives each clip a group
+@@ -110,12 +115,35 @@ export function isTransitionPair(leftClip: TimelineItem, rightClip: TimelineItem
+ }
+ 
+ export function canAddTransition(
+-  leftClip: TimelineItem,
+-  rightClip: TimelineItem,
++  leftClip: TimelineItem | null | undefined,
++  rightClip: TimelineItem | null | undefined,
+   durationInFrames: number,
+   alignment?: number,
+   timelineFps: number = 30,
+ ): CanAddTransitionResult {
++  if (!leftClip && !rightClip) {
++    return { canAdd: false, reason: 'Transition requires at least one clip' }
++  }
++
++  // FL-1617: One-sided transition (in from transparency or out to transparency)
++  if (!leftClip || !rightClip) {
++    const clip = (leftClip ?? rightClip)!
++    if (!isSingleEdgeTransitionClip(clip)) {
++      return {
++        canAdd: false,
++        reason: 'Transitions only work with video, image, text, composition or sound clips',
++      }
++    }
++    const maxByClipDuration = clip.durationInFrames - 1
++    if (durationInFrames < 1 || durationInFrames > maxByClipDuration) {
++      return {
++        canAdd: false,
++        reason: `Transition too long. Max: ${maxByClipDuration} frames (clip duration - 1)`,
++      }
++    }
++    return { canAdd: true, leftHandle: Infinity, rightHandle: Infinity }
++  }
++
+   // Check same track
+   if (leftClip.trackId !== rightClip.trackId) {
+     return { canAdd: false, reason: 'Clips must be on the same track' }
+@@ -304,7 +332,8 @@ export function clampSlideDeltaToPreserveTransitions(
+ 
+   const relatedTransitions = transitions.filter(
+     (transition) =>
+-      affectedIds.has(transition.leftClipId) || affectedIds.has(transition.rightClipId),
++      (transition.leftClipId !== undefined && affectedIds.has(transition.leftClipId)) ||
++      (transition.rightClipId !== undefined && affectedIds.has(transition.rightClipId)),
+   )
+   if (relatedTransitions.length === 0) return requestedDelta
+ 
+@@ -351,12 +380,14 @@ export function clampSlideDeltaToPreserveTransitions(
+     previewById.set(item.id, slidItemPreview)
+ 
+     return relatedTransitions.every((transition) => {
+-      const leftClip =
+-        previewById.get(transition.leftClipId) ?? itemsById.get(transition.leftClipId) ?? null
+-      const rightClip =
+-        previewById.get(transition.rightClipId) ?? itemsById.get(transition.rightClipId) ?? null
+-
+-      if (!leftClip || !rightClip) return true
++      const leftClip = transition.leftClipId
++        ? (previewById.get(transition.leftClipId) ?? itemsById.get(transition.leftClipId) ?? null)
++        : null
++      const rightClip = transition.rightClipId
++        ? (previewById.get(transition.rightClipId) ?? itemsById.get(transition.rightClipId) ?? null)
++        : null
++
++      if ((transition.leftClipId && !leftClip) || (transition.rightClipId && !rightClip)) return true
+       return canAddTransition(
+         leftClip,
+         rightClip,
+diff --git a/src/features/timeline/utils/trim-edit-constraints.ts b/src/features/timeline/utils/trim-edit-constraints.ts
+index e12f0f477f..147a336a01 100644
+--- a/src/features/timeline/utils/trim-edit-constraints.ts
++++ b/src/features/timeline/utils/trim-edit-constraints.ts
+@@ -79,7 +79,8 @@ function createPreviewValidator({
+   const itemsById = new Map(items.map((item) => [item.id, item]))
+   const relatedTransitions = transitions.filter(
+     (transition) =>
+-      affectedIds.has(transition.leftClipId) || affectedIds.has(transition.rightClipId),
++      (transition.leftClipId !== undefined && affectedIds.has(transition.leftClipId)) ||
++      (transition.rightClipId !== undefined && affectedIds.has(transition.rightClipId)),
+   )
+   const preservedKeyframes = preserveKeyframes
+     ? collectPreservedKeyframes(affectedIds, itemsById, transitions, keyframesByItemId)
+@@ -89,11 +90,16 @@ function createPreviewValidator({
+     const previewById = buildPreview(delta)
+ 
+     for (const transition of relatedTransitions) {
+-      const left = previewById.get(transition.leftClipId) ?? itemsById.get(transition.leftClipId)
+-      const right = previewById.get(transition.rightClipId) ?? itemsById.get(transition.rightClipId)
++      const left = transition.leftClipId
++        ? (previewById.get(transition.leftClipId) ?? itemsById.get(transition.leftClipId))
++        : undefined
++      const right = transition.rightClipId
++        ? (previewById.get(transition.rightClipId) ?? itemsById.get(transition.rightClipId))
++        : undefined
+       if (
+-        left &&
+-        right &&
++        (left || right) &&
++        !(transition.leftClipId && !left) &&
++        !(transition.rightClipId && !right) &&
+         !canAddTransition(
+           left,
+           right,
+@@ -179,7 +185,11 @@ export function clampRippleTrimDeltaToPreserveEditState(
+       .map((candidate) => candidate.id),
+   )
+   for (const transition of transitions) {
+-    if (transition.leftClipId === item.id && !excludedDownstreamIds.has(transition.rightClipId)) {
++    if (
++      transition.leftClipId === item.id &&
++      transition.rightClipId &&
++      !excludedDownstreamIds.has(transition.rightClipId)
++    ) {
+       downstreamIds.add(transition.rightClipId)
+     }
+   }
+diff --git a/src/headless/edit.ts b/src/headless/edit.ts
+index 9c7fa6552c..8493a883d2 100644
+--- a/src/headless/edit.ts
++++ b/src/headless/edit.ts
+@@ -361,9 +361,10 @@ function applyOp(op: EditOp): unknown {
+     case 'addTransition': {
+       const left = asString(op.leftClipId)
+       const right = asString(op.rightClipId)
+-      if (!left || !right) throw new Error('addTransition requires `leftClipId` and `rightClipId`')
+-      requireItem(left, 'leftClipId')
+-      requireItem(right, 'rightClipId')
++      if (!left && !right)
++        throw new Error('addTransition requires `leftClipId`, `rightClipId`, or both')
++      if (left) requireItem(left, 'leftClipId')
++      if (right) requireItem(right, 'rightClipId')
+       const added = addTransition(
+         left,
+         right,
+@@ -373,7 +374,8 @@ function applyOp(op: EditOp): unknown {
+         asString(op.direction) as Parameters<typeof addTransition>[5],
+         asNumber(op.alignment) ?? 0.5,
+       )
+-      if (!added) throw new Error(`addTransition failed for clips "${left}" and "${right}"`)
++      if (!added)
++        throw new Error(`addTransition failed for clips "${left ?? ''}" and "${right ?? ''}"`)
+       const created = useTransitionsStore
+         .getState()
+         .transitions.filter((t) => t.leftClipId === left && t.rightClipId === right)
+diff --git a/src/headless/readable-videos.ts b/src/headless/readable-videos.ts
+index 894621384a..5205cc11f2 100644
+--- a/src/headless/readable-videos.ts
++++ b/src/headless/readable-videos.ts
+@@ -23,7 +23,10 @@ export function shownItems(
+   const blended = new Set(
+     resolveTransitionWindows([...transitions], new Map(items.map((item) => [item.id, item])))
+       .filter((window) => reaches(window.startFrame, window.endFrame))
+-      .flatMap((window) => [window.leftClip.id, window.rightClip.id]),
++      .flatMap((window) => [
++        ...(window.leftClip ? [window.leftClip.id] : []),
++        ...(window.rightClip ? [window.rightClip.id] : []),
++      ]),
+   )
+   const shown = tracks.map((track) => ({
+     ...track,
+diff --git a/src/headless/validation.ts b/src/headless/validation.ts
+index 18cfae2261..4a634fb33e 100644
+--- a/src/headless/validation.ts
++++ b/src/headless/validation.ts
+@@ -102,12 +102,19 @@ function structuralTransitionFinding(
+   transition: Transition,
+   itemById: ReadonlyMap<string, TimelineItem>,
+ ): TransitionFinding | null {
+-  const left = itemById.get(transition.leftClipId)
+-  const right = itemById.get(transition.rightClipId)
+-  if (!left || !right) {
++  const left = transition.leftClipId ? itemById.get(transition.leftClipId) : undefined
++  const right = transition.rightClipId ? itemById.get(transition.rightClipId) : undefined
++  if (!transition.leftClipId && !transition.rightClipId) {
++    return {
++      transitionId: transition.id,
++      kind: 'clip_not_found',
++      message: `Transition "${transition.id}" has neither leftClipId nor rightClipId — it will never render`,
++    }
++  }
++  if ((transition.leftClipId && !left) || (transition.rightClipId && !right)) {
+     const missing = [
+-      ...(left ? [] : [`leftClipId "${transition.leftClipId}"`]),
+-      ...(right ? [] : [`rightClipId "${transition.rightClipId}"`]),
++      ...(transition.leftClipId && !left ? [`leftClipId "${transition.leftClipId}"`] : []),
++      ...(transition.rightClipId && !right ? [`rightClipId "${transition.rightClipId}"`] : []),
+     ].join(' and ')
+     return {
+       transitionId: transition.id,
+@@ -115,6 +122,10 @@ function structuralTransitionFinding(
+       message: `Transition "${transition.id}" references ${missing} which does not exist — it will never render`,
+     }
+   }
++  // FL-1617: one-sided transitions have a single clip, so cross-track / adjacency do not apply.
++  if (!left || !right) {
++    return null
++  }
+   if (left.trackId !== right.trackId) {
+     return {
+       transitionId: transition.id,
+diff --git a/src/runtime/composition-runtime/utils/audio-scene.ts b/src/runtime/composition-runtime/utils/audio-scene.ts
+index 24d8880d54..0ebdf2489a 100644
+--- a/src/runtime/composition-runtime/utils/audio-scene.ts
++++ b/src/runtime/composition-runtime/utils/audio-scene.ts
+@@ -467,31 +467,37 @@ export function buildTransitionVideoAudioSegments(
+   for (const window of resolvedWindows) {
+     const left = window.leftClip
+     const right = window.rightClip
+-    const mutedClip = [left, right].some((clip) => clip.type === 'video' && clip.embeddedAudioMuted)
+-    if (!mutedClip && isContinuousAudioBoundary(left, right, fps)) continue
++    if (left && right) {
++      const mutedClip = [left, right].some((clip) => clip.type === 'video' && clip.embeddedAudioMuted)
++      if (!mutedClip && isContinuousAudioBoundary(left, right, fps)) continue
++    }
+ 
+-    const rightPreRoll = Math.max(0, right.from - window.startFrame)
+-    const leftPostRoll = Math.max(0, window.endFrame - (left.from + left.durationInFrames))
++    const rightPreRoll = right ? Math.max(0, right.from - window.startFrame) : 0
++    const leftPostRoll = left ? Math.max(0, window.endFrame - (left.from + left.durationInFrames)) : 0
+ 
+-    if (rightPreRoll > 0) {
++    if (right && rightPreRoll > 0) {
+       const rightExt = ensureExtension(right.id)
+       rightExt.before = Math.max(rightExt.before, rightPreRoll)
+     }
+ 
+-    if (leftPostRoll > 0) {
++    if (left && leftPostRoll > 0) {
+       const leftExt = ensureExtension(left.id)
+       leftExt.after = Math.max(leftExt.after, leftPostRoll)
+     }
+ 
+     if (window.durationInFrames > 0) {
+-      const leftExt = ensureExtension(left.id)
+-      leftExt.overlapFadeOut = Math.max(leftExt.overlapFadeOut, window.durationInFrames)
+-      leftExt.overlapFadeOutCurve = window.transition.audioCurve
+-      leftExt.fadeOutLead = Math.max(leftExt.fadeOutLead, window.leftPortion)
+-      const rightExt = ensureExtension(right.id)
+-      rightExt.overlapFadeIn = Math.max(rightExt.overlapFadeIn, window.durationInFrames)
+-      rightExt.overlapFadeInCurve = window.transition.audioCurve
+-      rightExt.fadeInDelay = Math.max(rightExt.fadeInDelay, window.rightPortion)
++      if (left) {
++        const leftExt = ensureExtension(left.id)
++        leftExt.overlapFadeOut = Math.max(leftExt.overlapFadeOut, window.durationInFrames)
++        leftExt.overlapFadeOutCurve = window.transition.audioCurve
++        leftExt.fadeOutLead = Math.max(leftExt.fadeOutLead, window.leftPortion)
++      }
++      if (right) {
++        const rightExt = ensureExtension(right.id)
++        rightExt.overlapFadeIn = Math.max(rightExt.overlapFadeIn, window.durationInFrames)
++        rightExt.overlapFadeInCurve = window.transition.audioCurve
++        rightExt.fadeInDelay = Math.max(rightExt.fadeInDelay, window.rightPortion)
++      }
+     }
+   }
+ 
+@@ -766,28 +772,32 @@ export function buildCompoundAudioTransitionSegments(
+   for (const window of resolvedWindows) {
+     const left = window.leftClip
+     const right = window.rightClip
+-    if (isContinuousAudioBoundary(left, right, fps)) continue
++    if (left && right && isContinuousAudioBoundary(left, right, fps)) continue
+ 
+-    const rightPreRoll = Math.max(0, right.from - window.startFrame)
+-    const leftPostRoll = Math.max(0, window.endFrame - (left.from + left.durationInFrames))
++    const rightPreRoll = right ? Math.max(0, right.from - window.startFrame) : 0
++    const leftPostRoll = left ? Math.max(0, window.endFrame - (left.from + left.durationInFrames)) : 0
+ 
+-    if (rightPreRoll > 0) {
++    if (right && rightPreRoll > 0) {
+       const rightExt = ensureExtension(right.id)
+       rightExt.before = Math.max(rightExt.before, rightPreRoll)
+     }
+ 
+-    if (leftPostRoll > 0) {
++    if (left && leftPostRoll > 0) {
+       const leftExt = ensureExtension(left.id)
+       leftExt.after = Math.max(leftExt.after, leftPostRoll)
+     }
+ 
+     if (window.durationInFrames > 0) {
+-      const leftExt = ensureExtension(left.id)
+-      leftExt.overlapFadeOut = Math.max(leftExt.overlapFadeOut, window.durationInFrames)
+-      leftExt.overlapFadeOutCurve = window.transition.audioCurve
+-      const rightExt = ensureExtension(right.id)
+-      rightExt.overlapFadeIn = Math.max(rightExt.overlapFadeIn, window.durationInFrames)
+-      rightExt.overlapFadeInCurve = window.transition.audioCurve
++      if (left) {
++        const leftExt = ensureExtension(left.id)
++        leftExt.overlapFadeOut = Math.max(leftExt.overlapFadeOut, window.durationInFrames)
++        leftExt.overlapFadeOutCurve = window.transition.audioCurve
++      }
++      if (right) {
++        const rightExt = ensureExtension(right.id)
++        rightExt.overlapFadeIn = Math.max(rightExt.overlapFadeIn, window.durationInFrames)
++        rightExt.overlapFadeInCurve = window.transition.audioCurve
++      }
+     }
+   }
+ 
+diff --git a/src/runtime/composition-runtime/utils/transition-scene.ts b/src/runtime/composition-runtime/utils/transition-scene.ts
+index 9c005f4e5d..312236d033 100644
+--- a/src/runtime/composition-runtime/utils/transition-scene.ts
++++ b/src/runtime/composition-runtime/utils/transition-scene.ts
+@@ -12,8 +12,8 @@ interface TransitionSceneItem {
+ 
+ export interface ActiveTransition<TItem extends TimelineItem = TimelineItem> {
+   transition: ResolvedTransitionWindow<TItem>['transition']
+-  leftClip: TItem
+-  rightClip: TItem
++  leftClip?: TItem
++  rightClip?: TItem
+   progress: number
+   transitionStart: number
+   transitionEnd: number
+@@ -44,8 +44,8 @@ export function collectTransitionParticipantClipIds<TItem extends TimelineItem>(
+   for (const window of transitionWindows) {
+     if (frame >= window.endFrame + Math.max(0, lookbehindFrames)) continue
+     if (frame + lookaheadFrames < window.startFrame) continue
+-    transitionClipIds.add(window.transition.leftClipId)
+-    transitionClipIds.add(window.transition.rightClipId)
++    if (window.transition.leftClipId) transitionClipIds.add(window.transition.leftClipId)
++    if (window.transition.rightClipId) transitionClipIds.add(window.transition.rightClipId)
+   }
+ 
+   return transitionClipIds
+@@ -106,8 +106,8 @@ export function resolveTransitionFrameState<TItem extends TimelineItem>({
+       cutPoint: window.cutPoint,
+     })
+ 
+-    transitionClipIds.add(window.transition.leftClipId)
+-    transitionClipIds.add(window.transition.rightClipId)
++    if (window.transition.leftClipId) transitionClipIds.add(window.transition.leftClipId)
++    if (window.transition.rightClipId) transitionClipIds.add(window.transition.rightClipId)
+   }
+ 
+   return { activeTransitions, transitionClipIds }
+@@ -129,8 +129,9 @@ export function resolveSameOriginTransitionActiveIndex<TItem extends { id: strin
+   for (const window of transitionWindows) {
+     if (frame < window.startFrame || frame >= window.endFrame) continue
+ 
+-    const leftIdx = items.findIndex((item) => item.id === window.leftClip.id)
+-    const rightIdx = items.findIndex((item) => item.id === window.rightClip.id)
++    if (!window.leftClip || !window.rightClip) continue
++    const leftIdx = items.findIndex((item) => item.id === window.leftClip!.id)
++    const rightIdx = items.findIndex((item) => item.id === window.rightClip!.id)
+     if (leftIdx >= 0 && rightIdx >= 0 && rawActiveItemIndex === rightIdx) {
+       return leftIdx
+     }
+diff --git a/src/shared/projects/migrations/migrations.ts b/src/shared/projects/migrations/migrations.ts
+index 8f2bd35d04..67691054fe 100644
+--- a/src/shared/projects/migrations/migrations.ts
++++ b/src/shared/projects/migrations/migrations.ts
+@@ -187,8 +187,8 @@ function migrateTimelineTransitionsToCutCentered(
+   const itemById = new Map(items.map((item) => [item.id, item]))
+   const sortedTransitions = [...originalTransitions].sort((a, b) => {
+     if (a.trackId !== b.trackId) return a.trackId.localeCompare(b.trackId)
+-    const aRight = itemById.get(a.rightClipId)?.from ?? 0
+-    const bRight = itemById.get(b.rightClipId)?.from ?? 0
++    const aRight = (a.rightClipId ? itemById.get(a.rightClipId)?.from : undefined) ?? 0
++    const bRight = (b.rightClipId ? itemById.get(b.rightClipId)?.from : undefined) ?? 0
+     if (aRight !== bRight) return aRight - bRight
+     return a.id.localeCompare(b.id)
+   })
+@@ -196,8 +196,8 @@ function migrateTimelineTransitionsToCutCentered(
+   const migratedTransitions: ProjectTransition[] = []
+ 
+   for (const transition of sortedTransitions) {
+-    const leftClip = itemById.get(transition.leftClipId)
+-    const rightClip = itemById.get(transition.rightClipId)
++    const leftClip = transition.leftClipId ? itemById.get(transition.leftClipId) : undefined
++    const rightClip = transition.rightClipId ? itemById.get(transition.rightClipId) : undefined
+     if (!leftClip || !rightClip) {
+       migratedTransitions.push(transition)
+       continue
+@@ -420,8 +420,8 @@ const migrations: Record<number, Migration> = {
+       const updatedTransitions = []
+ 
+       for (const transition of transitions) {
+-        const leftClip = itemsById.get(transition.leftClipId)
+-        const rightClip = itemsById.get(transition.rightClipId)
++        const leftClip = transition.leftClipId ? itemsById.get(transition.leftClipId) : undefined
++        const rightClip = transition.rightClipId ? itemsById.get(transition.rightClipId) : undefined
+         if (!leftClip || !rightClip) {
+           updatedTransitions.push(transition)
+           continue
+diff --git a/src/shared/state/transition-drag.ts b/src/shared/state/transition-drag.ts
+index 48eb97a004..79b170e59f 100644
+--- a/src/shared/state/transition-drag.ts
++++ b/src/shared/state/transition-drag.ts
+@@ -14,8 +14,8 @@ export interface DraggedTransitionDescriptor {
+ }
+ 
+ interface TransitionDragPreview {
+-  leftClipId: string
+-  rightClipId: string
++  leftClipId?: string
++  rightClipId?: string
+   durationInFrames: number
+   alignment: number
+   existingTransitionId?: string
+diff --git a/src/shared/timeline/transitions/transition-planner.test.ts b/src/shared/timeline/transitions/transition-planner.test.ts
+index 09a44d4f7f..15b081ad46 100644
+--- a/src/shared/timeline/transitions/transition-planner.test.ts
++++ b/src/shared/timeline/transitions/transition-planner.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vite-plus/test'
+-import type { VideoItem, ImageItem } from '@/types/timeline'
++import type { TimelineItem, VideoItem, ImageItem, TextItem } from '@/types/timeline'
+ import type { Transition } from '@/types/transition'
+ import { resolveTransitionWindows } from './transition-planner'
+ 
+@@ -27,6 +27,19 @@ function createImageClip(id: string, from: number, durationInFrames: number): Im
+   }
+ }
+ 
++function createTextClip(id: string, from: number, durationInFrames: number): TextItem {
++  return {
++    id,
++    type: 'text',
++    trackId: 'track-1',
++    from,
++    durationInFrames,
++    label: id,
++    text: id,
++    color: '#ffffff',
++  }
++}
++
+ function createTransition(
+   id: string,
+   leftClipId: string,
+@@ -176,4 +189,110 @@ describe('resolveTransitionWindows', () => {
+     expect(windows[0]?.startFrame).toBe(60)
+     expect(windows[0]?.endFrame).toBe(100)
+   })
++
++  it('resolves a two-sided transition between text clips and video + text clips (FL-1617)', () => {
++    const titleA = createTextClip('TA', 0, 90)
++    const titleB = createTextClip('TB', 90, 90)
++    const video = createVideoClip('V', 180, 90)
++    const t1 = createTransition('T1', titleA.id, titleB.id, 30, 0.5)
++    const t2 = createTransition('T2', titleB.id, video.id, 20, 0.5)
++
++    const windows = resolveTransitionWindows(
++      [t1, t2],
++      new Map<string, TimelineItem>([
++        [titleA.id, titleA],
++        [titleB.id, titleB],
++        [video.id, video],
++      ]),
++    )
++
++    expect(windows).toHaveLength(2)
++    expect(windows[0]).toMatchObject({ startFrame: 75, endFrame: 105, durationInFrames: 30 })
++    expect(windows[1]).toMatchObject({ startFrame: 170, endFrame: 190, durationInFrames: 20 })
++  })
++
++  it('resolves one-sided transition-out and transition-in windows (FL-1617)', () => {
++    const title = createTextClip('T1', 50, 100)
++    const fadeIn: Transition = {
++      id: 'in-1',
++      type: 'crossfade',
++      presentation: 'fade',
++      timing: 'linear',
++      rightClipId: title.id,
++      trackId: 'track-1',
++      durationInFrames: 24,
++      alignment: 0.5,
++    }
++    const fadeOut: Transition = {
++      id: 'out-1',
++      type: 'crossfade',
++      presentation: 'fade',
++      timing: 'linear',
++      leftClipId: title.id,
++      trackId: 'track-1',
++      durationInFrames: 30,
++      alignment: 0.5,
++    }
++
++    const windows = resolveTransitionWindows([fadeIn, fadeOut], new Map([[title.id, title]]))
++
++    expect(windows).toHaveLength(2)
++    const inWin = windows.find((w) => w.transition.id === 'in-1')
++    const outWin = windows.find((w) => w.transition.id === 'out-1')
++
++    expect(inWin).toMatchObject({
++      startFrame: 50,
++      endFrame: 74,
++      cutPoint: 50,
++      durationInFrames: 24,
++      leftPortion: 0,
++      rightPortion: 24,
++      leftClip: undefined,
++    })
++    expect(inWin?.rightClip?.id).toBe(title.id)
++
++    expect(outWin).toMatchObject({
++      startFrame: 120,
++      endFrame: 150,
++      cutPoint: 150,
++      durationInFrames: 30,
++      leftPortion: 30,
++      rightPortion: 0,
++      rightClip: undefined,
++    })
++    expect(outWin?.leftClip?.id).toBe(title.id)
++  })
++
++  it('solves transition pressure when a clip has both one-sided in and out transitions exceeding its duration (FL-1617)', () => {
++    const title = createTextClip('T1', 100, 40)
++    const fadeIn: Transition = {
++      id: 'in-1',
++      type: 'crossfade',
++      presentation: 'fade',
++      timing: 'linear',
++      rightClipId: title.id,
++      trackId: 'track-1',
++      durationInFrames: 30,
++      alignment: 0.5,
++    }
++    const fadeOut: Transition = {
++      id: 'out-1',
++      type: 'crossfade',
++      presentation: 'fade',
++      timing: 'linear',
++      leftClipId: title.id,
++      trackId: 'track-1',
++      durationInFrames: 30,
++      alignment: 0.5,
++    }
++
++    const windows = resolveTransitionWindows([fadeIn, fadeOut], new Map([[title.id, title]]))
++
++    expect(windows).toHaveLength(2)
++    const inWin = windows.find((w) => w.transition.id === 'in-1')!
++    const outWin = windows.find((w) => w.transition.id === 'out-1')!
++
++    expect(inWin.rightPortion + outWin.leftPortion).toBeLessThanOrEqual(title.durationInFrames)
++    expect(inWin.endFrame).toBeLessThanOrEqual(outWin.startFrame)
++  })
+ })
+diff --git a/src/shared/timeline/transitions/transition-planner.ts b/src/shared/timeline/transitions/transition-planner.ts
+index a172161c08..c967b22e5a 100644
+--- a/src/shared/timeline/transitions/transition-planner.ts
++++ b/src/shared/timeline/transitions/transition-planner.ts
+@@ -18,8 +18,8 @@ interface TransitionPortions {
+ 
+ export interface ResolvedTransitionWindow<T extends TimelineItem = TimelineItem> {
+   transition: Transition
+-  leftClip: T
+-  rightClip: T
++  leftClip?: T
++  rightClip?: T
+   cutPoint: number
+   startFrame: number
+   endFrame: number
+@@ -30,8 +30,8 @@ export interface ResolvedTransitionWindow<T extends TimelineItem = TimelineItem>
+ 
+ interface MutableResolvedTransition<T extends TimelineItem> {
+   transition: Transition
+-  leftClip: T
+-  rightClip: T
++  leftClip?: T
++  rightClip?: T
+   cutPoint: number
+   leftPortion: number
+   rightPortion: number
+@@ -131,13 +131,53 @@ export function resolveTransitionWindows<T extends TimelineItem>(
+ 
+   for (const requested of transitions) {
+     const transition = resolveDrawnTransition(requested)
+-    const leftClip = clipsById.get(transition.leftClipId)
+-    const rightClip = clipsById.get(transition.rightClipId)
+-    if (!leftClip || !rightClip) continue
++    const leftClip = transition.leftClipId ? clipsById.get(transition.leftClipId) : undefined
++    const rightClip = transition.rightClipId ? clipsById.get(transition.rightClipId) : undefined
++    if (transition.leftClipId && !leftClip) continue
++    if (transition.rightClipId && !rightClip) continue
++    if (!leftClip && !rightClip) continue
++
++    // FL-1617: one-sided outgoing transition (fades/transitions out to transparency inside leftClip)
++    if (leftClip && !rightClip) {
++      const cutPoint = leftClip.from + leftClip.durationInFrames
++      const safeDuration = Math.min(
++        resolveTransitionDuration(transition.durationInFrames),
++        leftClip.durationInFrames,
++      )
++      resolvedByTransitionId.set(transition.id, {
++        transition,
++        leftClip,
++        cutPoint,
++        leftPortion: safeDuration,
++        rightPortion: 0,
++        mode: 'cut-centered',
++      })
++      outgoingTransitionByClipId.set(leftClip.id, transition.id)
++      continue
++    }
+ 
+-    const leftEnd = leftClip.from + leftClip.durationInFrames
+-    if (areFramesAligned(leftEnd, rightClip.from)) {
++    // FL-1617: one-sided incoming transition (fades/transitions in from transparency inside rightClip)
++    if (!leftClip && rightClip) {
+       const cutPoint = rightClip.from
++      const safeDuration = Math.min(
++        resolveTransitionDuration(transition.durationInFrames),
++        rightClip.durationInFrames,
++      )
++      resolvedByTransitionId.set(transition.id, {
++        transition,
++        rightClip,
++        cutPoint,
++        leftPortion: 0,
++        rightPortion: safeDuration,
++        mode: 'cut-centered',
++      })
++      incomingTransitionByClipId.set(rightClip.id, transition.id)
++      continue
++    }
++
++    const leftEnd = leftClip!.from + leftClip!.durationInFrames
++    if (areFramesAligned(leftEnd, rightClip!.from)) {
++      const cutPoint = rightClip!.from
+       const portions = calculateTransitionPortions(
+         transition.durationInFrames,
+         transition.alignment,
+@@ -145,34 +185,34 @@ export function resolveTransitionWindows<T extends TimelineItem>(
+ 
+       resolvedByTransitionId.set(transition.id, {
+         transition,
+-        leftClip,
+-        rightClip,
++        leftClip: leftClip!,
++        rightClip: rightClip!,
+         cutPoint,
+         leftPortion: portions.leftPortion,
+         rightPortion: portions.rightPortion,
+         mode: 'cut-centered',
+       })
+ 
+-      outgoingTransitionByClipId.set(leftClip.id, transition.id)
+-      incomingTransitionByClipId.set(rightClip.id, transition.id)
++      outgoingTransitionByClipId.set(leftClip!.id, transition.id)
++      incomingTransitionByClipId.set(rightClip!.id, transition.id)
+       continue
+     }
+ 
+-    if (!areFramesOverlapping(leftEnd, rightClip.from)) continue
++    if (!areFramesOverlapping(leftEnd, rightClip!.from)) continue
+ 
+-    const overlapDuration = leftEnd - rightClip.from
++    const overlapDuration = leftEnd - rightClip!.from
+     resolvedByTransitionId.set(transition.id, {
+       transition,
+-      leftClip,
+-      rightClip,
++      leftClip: leftClip!,
++      rightClip: rightClip!,
+       cutPoint: leftEnd,
+       leftPortion: overlapDuration,
+       rightPortion: overlapDuration,
+       mode: 'legacy-overlap',
+     })
+ 
+-    outgoingTransitionByClipId.set(leftClip.id, transition.id)
+-    incomingTransitionByClipId.set(rightClip.id, transition.id)
++    outgoingTransitionByClipId.set(leftClip!.id, transition.id)
++    incomingTransitionByClipId.set(rightClip!.id, transition.id)
+   }
+ 
+   // Solve transition pressure for clips that participate in two transitions
+@@ -199,12 +239,12 @@ export function resolveTransitionWindows<T extends TimelineItem>(
+   for (const resolved of resolvedByTransitionId.values()) {
+     const leftClip = resolved.leftClip
+     const rightClip = resolved.rightClip
+-    const leftEnd = leftClip.from + leftClip.durationInFrames
++    const leftEnd = leftClip ? leftClip.from + leftClip.durationInFrames : resolved.cutPoint
+ 
+     const startFrame =
+       resolved.mode === 'cut-centered'
+         ? resolved.cutPoint - Math.max(0, resolved.leftPortion)
+-        : rightClip.from
++        : rightClip!.from
+     const endFrame =
+       resolved.mode === 'cut-centered'
+         ? resolved.cutPoint + Math.max(0, resolved.rightPortion)
+diff --git a/src/shared/utils/linked-media.ts b/src/shared/utils/linked-media.ts
+index 7d20c1b273..9538b33825 100644
+--- a/src/shared/utils/linked-media.ts
++++ b/src/shared/utils/linked-media.ts
+@@ -196,8 +196,8 @@ export function getManagedLinkedAudioTransitions(
+   const managed: ManagedLinkedAudioTransition[] = []
+ 
+   for (const transition of transitions) {
+-    const leftClip = itemById.get(transition.leftClipId)
+-    const rightClip = itemById.get(transition.rightClipId)
++    const leftClip = transition.leftClipId ? itemById.get(transition.leftClipId) : undefined
++    const rightClip = transition.rightClipId ? itemById.get(transition.rightClipId) : undefined
+     if (!leftClip || !rightClip) continue
+ 
+     const pair =
+diff --git a/src/types/transition.ts b/src/types/transition.ts
+index 5dcae3f9eb..9fb650811a 100644
+--- a/src/types/transition.ts
++++ b/src/types/transition.ts
+@@ -138,10 +138,10 @@ export interface Transition {
+   presentation: TransitionPresentation
+   /** Timing function */
+   timing: TransitionTiming
+-  /** ID of the clip ending */
+-  leftClipId: string
+-  /** ID of the clip starting */
+-  rightClipId: string
++  /** ID of the clip ending (absent for a one-sided transition in from transparency, FL-1617) */
++  leftClipId?: string
++  /** ID of the clip starting (absent for a one-sided transition out to transparency, FL-1617) */
++  rightClipId?: string
+   /** Track where both clips reside */
+   trackId: string
+   /** Duration of the transition in frames */

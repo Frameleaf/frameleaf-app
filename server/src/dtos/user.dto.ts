@@ -75,6 +75,14 @@ export const UserResponseSchema = z
   })
   .meta({ id: 'UserResponseDto' });
 
+export const UserChildResponseSchema = UserResponseSchema.extend({
+  username: z
+    .string()
+    .nullable()
+    .optional()
+    .describe("The child's sign-in name, when the account has one; email is an empty string when there is no email"),
+}).meta({ id: 'UserChildResponseDto' });
+
 /** Personal supporter key metadata exposed on user records (the full key is never returned). */
 export const UserSupporterSchema = z
   .object({
@@ -150,6 +158,12 @@ export const UserAdminCreateSchema = z
       .optional()
       .describe(
         'Email the person a single-use link to choose their own password instead of setting one (needs email to be set up and a public address)',
+      ),
+    returnPasswordLink: z
+      .boolean()
+      .optional()
+      .describe(
+        'FL-2382: Create a single-use link (valid 7 days) for the person to choose their own password and return it in the response instead of emailing it. Works on a home address without email set up.',
       ),
     isAdmin: z.boolean().optional().describe('Grant admin privileges'),
     accountKind: AccountKindRequestSchema.optional(),
@@ -289,7 +303,29 @@ export const UserAdminResponseSchema = UserResponseSchema.extend({
     .boolean()
     .describe('Whether this person has Locked encryption on; their PIN can’t be cleared or changed then')
     .meta(new HistoryBuilder().added('v3.2.0').getExtensions()),
+  passwordLink: z
+    .string()
+    .optional()
+    .describe(
+      'FL-2382: Single-use link to choose a password, returned only when created with returnPasswordLink; only its hash is stored',
+    ),
+  passwordLinkExpiresAt: z
+    .string()
+    .meta({ format: 'date-time' })
+    .optional()
+    .describe('FL-2382: When the returned single-use password link expires'),
 }).meta({ id: 'UserAdminResponseDto' });
+
+const UserAdminPasswordLinkResponseSchema = z
+  .object({
+    link: z
+      .string()
+      .describe(
+        'Single-use link (valid 7 days) to choose a password: full URL when a public address is configured, otherwise a relative path for the home address',
+      ),
+    expiresAt: z.string().meta({ format: 'date-time' }).describe('When this setup link expires'),
+  })
+  .meta({ id: 'UserAdminPasswordLinkResponseDto' });
 
 const UserMeResponseSchema = UserAdminResponseSchema.extend({
   serverRole: ServerRoleSchema.meta(new HistoryBuilder().added('v3').getExtensions()),
@@ -314,6 +350,7 @@ const UserMeResponseSchema = UserAdminResponseSchema.extend({
 
 export class UserUpdateMeDto extends createZodDto(UserUpdateMeSchema) {}
 export class UserResponseDto extends createZodDto(UserResponseSchema) {}
+export class UserChildResponseDto extends createZodDto(UserChildResponseSchema) {}
 export class UserSearchDto extends createZodDto(UserSearchSchema) {}
 export class UserAdminSearchDto extends createZodDto(UserAdminSearchSchema) {}
 export class UserAdminCreateDto extends createZodDto(UserAdminCreateSchema) {}
@@ -326,6 +363,7 @@ export class UserAdminPinCodeStateResponseDto extends createZodDto(UserAdminPinC
 export class UserAdminHistoryEventResponseDto extends createZodDto(UserAdminHistoryEventResponseSchema) {}
 export class UserAdminHistoryResponseDto extends createZodDto(UserAdminHistoryResponseSchema) {}
 export class UserAdminResponseDto extends createZodDto(UserAdminResponseSchema) {}
+export class UserAdminPasswordLinkResponseDto extends createZodDto(UserAdminPasswordLinkResponseSchema) {}
 export class UserMeResponseDto extends createZodDto(UserMeResponseSchema) {}
 export class UnseenCountResponseDto extends createZodDto(UnseenCountResponseSchema) {}
 
@@ -350,6 +388,11 @@ export const mapUser = (entity: MaybeDehydrated<User | UserAdmin>): UserResponse
   profileImagePath: entity.profileImagePath,
   avatarColor: entity.avatarColor ?? deriveAvatarColor(entity.email),
   profileChangedAt: asDateTimeString(entity.profileChangedAt),
+});
+
+export const mapChildUser = (entity: MaybeDehydrated<User & { username?: string | null }>): UserChildResponseDto => ({
+  ...mapUser(entity),
+  username: entity.username ?? null,
 });
 
 /** Shared album/space members keep the email field as empty string while preserving email-derived avatar color. */

@@ -461,4 +461,33 @@ describe('FoundFiles (FL-1533)', () => {
     render(FoundFiles);
     expect(await screen.findByText('Couldn’t load the list just now. Try again in a moment.')).toBeInTheDocument();
   });
+
+  it('shows Left alone tab with Sort it again and Add to library actions (FL-2466)', async () => {
+    const leftFile = file({ id: 'img-5518', outcome: FoundFileOutcome.Left, assetId: null });
+    serve(summary({ left: 1 }));
+    sdkMock.getFoundFiles.mockImplementation(({ outcome }) =>
+      Promise.resolve({
+        items: outcome === FoundFileOutcome.Left ? [leftFile] : [],
+        nextCursor: null,
+      }),
+    );
+    sdkMock.addFoundFileToLibrary.mockResolvedValue({
+      ...leftFile,
+      outcome: FoundFileOutcome.Added,
+      assetId: 'new-asset',
+      previousPath: null,
+      steps: [],
+    });
+
+    await show();
+    await tab(/Left alone · 1/);
+
+    expect(await screen.findByText('img-5518.jpg')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sort img-5518.jpg again' })).toBeInTheDocument();
+    const addBtn = screen.getByRole('button', { name: 'Add img-5518.jpg to library' });
+    await fireEvent.click(addBtn);
+
+    await waitFor(() => expect(sdkMock.addFoundFileToLibrary).toHaveBeenCalledWith({ id: 'img-5518' }));
+    expect(await screen.findByText('img-5518.jpg is in your library as a photo of its own.')).toBeInTheDocument();
+  });
 });

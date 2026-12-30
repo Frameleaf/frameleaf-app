@@ -512,6 +512,7 @@ export class CloudMlJobService {
   async cleanup(now = new Date()): Promise<void> {
     await this.releaseUnwatched();
     await this.reconcileCancelled(now);
+    await this.finishPublishedCreates();
     await this.acknowledgeFinished();
     await this.settleFinished(now);
     await this.pruneEstimates(now);
@@ -3494,6 +3495,7 @@ export class CloudMlJobService {
     }
     const placed: string[] = [];
     let locked = false;
+    let overQuota = false;
     let added: typeof files = [];
     let recorded = run.result;
     let outcome: Awaited<ReturnType<MediaOperationRepository['publishValidated']>>;
@@ -3506,15 +3508,29 @@ export class CloudMlJobService {
           { nsfwHiding: isNsfwHidingEnabled(machineLearning) },
         );
         locked = published.locked;
+        overQuota = Boolean(published.overQuota);
         added = files.filter((file) => published.added.includes(file));
-        // recorded on the job in the same transaction: the link from each original to what it made
+        // recorded on the job in the same transaction: the link from each original to what it made,
+        // plus postPublishDone=false so a crash right after commit is picked up by the cleanup sweep (FL-2041)
         recorded = {
           ...run.result,
           create: {
             items: (run.result.create?.items ?? []).map((item) => {
               const file = added.find((entry) => entry.tmp === delivered.get(item.inputId));
-              return file ? { ...item, resultAssetId: file.asset.id } : item;
+              return file
+                ? {
+                    ...item,
+                    resultAssetId: file.asset.id,
+                    sha1: file.sha1.toString('hex'),
+                    sha256: file.sha256.toString('hex'),
+                    sizeInBytes: file.sizeInBytes,
+                    path: file.path,
+                  }
+                : item;
             }),
+            ...(overQuota && { overQuota: true }),
+            locked,
+            postPublishDone: false,
           },
         };
         await trx
@@ -3569,11 +3585,12 @@ export class CloudMlJobService {
     this.logger.log(
       `Frameleaf Cloud job ${operation.id} added ${added.length} of ${files.length} ${create.kind} result(s)`,
     );
-    await this.createService().afterPublish({
+    const postPublished = await this.createService().afterPublish({
       ownerId,
       operationId: operation.id,
       kind: create.kind,
       locked,
+      overQuota,
       results: added.map((file) => ({
         assetId: file.asset.id,
         path: file.path,
@@ -3583,6 +3600,14 @@ export class CloudMlJobService {
       })),
       sourceAssetIds: [...new Set(added.map((file) => file.sourceAssetId))],
     });
+    if (postPublished && run.result.create) {
+      run.result = { ...run.result, create: { ...run.result.create, postPublishDone: true } };
+      await this.mediaOperationRepository
+        .setFinishedResult(operation.id, run.result as unknown as Record<string, unknown>)
+        .catch((error: unknown) =>
+          this.logger.warn(`Could not mark Create post-publish done for job ${operation.id}: ${errorMessage(error)}`),
+        );
+    }
     await this.queueJobCompleted(operation, snapshot);
     return outcome;
   }
@@ -4556,6 +4581,78 @@ export class CloudMlJobService {
         ...result,
         reconciled: true,
       } as unknown as Record<string, unknown>);
+    }
+  }
+
+  /**
+   * FL-2041: completed Create jobs whose post-publish steps (checksums, physical file, metadata extraction,
+   * Locked seal queue, notification) did not finish after publication committed (for example, a server crash
+   * right after commit). Each is re-run idempotently here until every step succeeds.
+   */
+  async finishPublishedCreates(): Promise<void> {
+    if (!this.cloudCreateService) {
+      return;
+    }
+    const operations = await this.mediaOperationRepository.listCreateJobsAwaitingPostPublish(20);
+    if (operations.length === 0) {
+      return;
+    }
+    this.cleanupSawWork = true;
+    for (const operation of operations) {
+      const snapshot = safeCloudMlJobSnapshot(operation.snapshot);
+      const result = parseCloudMlJobResult(operation.result);
+      if (!snapshot?.create || !result.create) {
+        if (result.create) {
+          await this.mediaOperationRepository.setFinishedResult(operation.id, {
+            ...result,
+            create: { ...result.create, postPublishDone: true },
+          } as unknown as Record<string, unknown>);
+        }
+        continue;
+      }
+      await this.removeJobFiles(snapshot).catch(() => {});
+      const sourceByInput = new Map(snapshot.create.items.map((item) => [item.inputId, item.assetId]));
+      const results: Array<{ assetId: string; path: string; sha1: Buffer; sha256: Buffer; sizeInBytes: number }> = [];
+      const sourceAssetIds = new Set<string>();
+      for (const item of result.create.items) {
+        if (!item.resultAssetId || !item.sha1 || !item.sha256 || item.sizeInBytes === undefined || !item.path) {
+          continue;
+        }
+        results.push({
+          assetId: item.resultAssetId,
+          path: item.path,
+          sha1: Buffer.from(item.sha1, 'hex'),
+          sha256: Buffer.from(item.sha256, 'hex'),
+          sizeInBytes: item.sizeInBytes,
+        });
+        const sourceId = sourceByInput.get(item.inputId);
+        if (sourceId) {
+          sourceAssetIds.add(sourceId);
+        }
+      }
+      const done = await this.cloudCreateService.afterPublish({
+        ownerId: snapshot.ownerId,
+        operationId: operation.id,
+        kind: snapshot.create.kind,
+        locked: Boolean(result.create.locked),
+        overQuota: Boolean(result.create.overQuota),
+        results,
+        sourceAssetIds: [...sourceAssetIds],
+      });
+      if (!done) {
+        continue;
+      }
+      await this.queueJobCompleted(operation, snapshot).catch((error: unknown) =>
+        this.logger.warn(`Could not emit completion for Create job ${operation.id}: ${errorMessage(error)}`),
+      );
+      const stored = await this.mediaOperationRepository.getForWorker(operation.id);
+      const latest = stored ? parseCloudMlJobResult(stored.result) : result;
+      if (latest.create) {
+        await this.mediaOperationRepository.setFinishedResult(operation.id, {
+          ...latest,
+          create: { ...latest.create, postPublishDone: true },
+        } as unknown as Record<string, unknown>);
+      }
     }
   }
 

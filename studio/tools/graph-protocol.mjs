@@ -279,8 +279,10 @@ export function retime(item, speed, metadata) {
 export function overlapsOf(graph) {
   const joined = new Set();
   for (const transition of graph.timeline.transitions ?? []) {
-    joined.add(`${transition.leftClipId}|${transition.rightClipId}`);
-    joined.add(`${transition.rightClipId}|${transition.leftClipId}`);
+    if (transition.leftClipId && transition.rightClipId) {
+      joined.add(`${transition.leftClipId}|${transition.rightClipId}`);
+      joined.add(`${transition.rightClipId}|${transition.leftClipId}`);
+    }
   }
   const found = [];
   for (const [trackId, items] of Map.groupBy(graph.timeline.items ?? [], (item) => item.trackId)) {
@@ -343,15 +345,22 @@ export function clampInOut(inPoint, outPoint, last, fps) {
 /** 12.2.6, rules 1 to 4: whether repair keeps a transition, before any change of its length. */
 export function transitionKept(transition, graph) {
   const items = new Map((graph.timeline.items ?? []).map((item) => [item.id, item]));
+  const visual = (item) => ['video', 'image', 'composition', 'text'].includes(item.type);
+  const sound = (item) => item.type === 'audio' && !item.compositionId;
+  // FL-1617: one-sided transition at a clip edge (in from transparency or out to transparency).
+  if (!transition.leftClipId || !transition.rightClipId) {
+    const clip = items.get(transition.leftClipId ?? transition.rightClipId);
+    if (!clip) return false;
+    return visual(clip) || sound(clip);
+  }
   const left = items.get(transition.leftClipId);
   const right = items.get(transition.rightClipId);
   if (!left || !right) return false;
   if (left.trackId !== right.trackId) return false;
   if (right.from > endOf(left) + 1) return false;
   // FL-1555: two sound clips that are not compound items may share a transition.
-  const sound = (item) => item.type === 'audio' && !item.compositionId;
   if (sound(left) && sound(right)) return true;
-  return [left, right].every((item) => ['video', 'image', 'composition'].includes(item.type));
+  return visual(left) && visual(right);
 }
 
 /* Part 2 reference replays: commands whose whole effect a few lines of the prose give */

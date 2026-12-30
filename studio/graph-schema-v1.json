@@ -601,12 +601,16 @@
     },
     "transition": {
       "type": "object",
-      "required": ["id", "type", "leftClipId", "rightClipId", "trackId", "durationInFrames"],
+      "required": ["id", "type", "trackId", "durationInFrames"],
+      "anyOf": [
+        { "required": ["leftClipId"] },
+        { "required": ["rightClipId"] }
+      ],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
         "type": { "const": "crossfade" },
-        "leftClipId": { "$ref": "#/$defs/id" },
-        "rightClipId": { "$ref": "#/$defs/id" },
+        "leftClipId": { "description": "Outgoing clip; absent for a one-sided transition in from transparency (FL-1617).", "$ref": "#/$defs/id" },
+        "rightClipId": { "description": "Incoming clip; absent for a one-sided transition out to transparency (FL-1617).", "$ref": "#/$defs/id" },
         "trackId": { "$ref": "#/$defs/id" },
         "durationInFrames": { "$ref": "#/$defs/length" },
         "presentation": { "type": "string", "minLength": 1 },

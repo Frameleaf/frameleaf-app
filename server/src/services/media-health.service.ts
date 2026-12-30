@@ -284,8 +284,13 @@ type FixWrite = {
 /** What a history step says about the backup it asked: Cloud Backup, kept since its oldest backup began. */
 const backupFacts = ({ since }: LostOriginalRestore) => ({ backup: 'cloud', ...(since && { since }) });
 
-/** A missing photo's original went back; its Undo is the found file's (`FoundFilesService.undo`). */
-const putBackStep = (facts: Record<string, unknown>): FindingStep => ({ step: 'put-back', outcome: 'ok', facts });
+/** A missing photo's original went back; its owner can undo it from Damaged and Missing Files or Found Files. */
+const putBackStep = (facts: Record<string, unknown>, undo?: Record<string, unknown>): FindingStep => ({
+  step: 'put-back',
+  outcome: 'ok',
+  facts,
+  ...(undo && { undo }),
+});
 
 const isOpenFinding = (finding: Pick<MediaHealthFinding, 'resolvedAt' | 'dismissedAt'>) =>
   !finding.resolvedAt && !finding.dismissedAt;
@@ -328,7 +333,6 @@ const UNDO_CHANGED = "This photo changed since Frameleaf fixed it, so it can't b
 const UNDO_LOCKED = "This photo is locked, so this fix can't be undone.";
 /** FL-2160: another photo now shares the restored file via Universal Storage. */
 const UNDO_DUPLICATE = "Another photo in this library is the same file, so this can't be undone.";
-const UNDO_SHARED = "Another photo shares this file now, so this restore can't be undone.";
 /** Task 11b: the damaged file a repair kept, for its owner to download. */
 const NO_KEPT_FILE = "Frameleaf didn't keep a damaged file for this photo.";
 const KEPT_FILE_LOCKED = "This photo is locked, so the damaged file Frameleaf kept can't be downloaded.";
@@ -349,7 +353,7 @@ const shownFacts = (facts: Record<string, unknown> | null | undefined) =>
 /** One fix as Undo reads it from the step that recorded it (FL-1337, design §5). */
 type FixToUndo = {
   kind: 'repair' | 'relink' | 'restore';
-  stepId: string;
+  stepId?: string;
   /** The file the photo used before the fix. */
   previousPath: string;
   /** The photo's file right after the fix, and its checksum (hex) when recorded. */
@@ -2382,6 +2386,13 @@ export class MediaHealthService {
     steps: FindingStep[],
     transaction: Transaction<DB>,
   ): Promise<boolean> {
+    const undo = {
+      kind: 'relink',
+      previousPath: asset.originalPath,
+      originalPath,
+      checksum: asset.checksum.toString('hex'),
+    };
+    const recordedSteps = steps.map((step) => (step.step === 'put-back' && !step.undo ? { ...step, undo } : step));
     return this.physicalFileRepository.restoreLostOriginal(
       {
         assetId: asset.id,
@@ -2389,7 +2400,7 @@ export class MediaHealthService {
         originalPath,
         ...digests,
         reason: 'restored_from_untracked_file',
-        finding: { evidence: { fixState: 'found-again' satisfies FixState }, steps },
+        finding: { evidence: { fixState: 'found-again' satisfies FixState }, steps: recordedSteps },
       },
       transaction,
     );
@@ -2685,8 +2696,9 @@ export class MediaHealthService {
     if (evidence.autoRepairDeclined === true || evidence.fixState === ('left-as-is' satisfies FixState)) {
       return true;
     }
+    const retriedAt = typeof evidence.retriedAt === 'string' ? new Date(evidence.retriedAt).getTime() : undefined;
     const steps = await this.mediaHealthRepository.listSteps(finding.id);
-    return steps.some((step) => isUndoneByPerson(step));
+    return steps.some((step) => isUndoneByPerson(step) && (retriedAt === undefined || step.at.getTime() > retriedAt));
   }
 
   /** An upload's bytes; undefined when it is gone. Any other read error throws: it may be the only good copy. */
@@ -3355,7 +3367,7 @@ export class MediaHealthService {
     if (record.dismissedAt || !record.resolvedAt || !fixState || !FIXED_FILE_STATES.has(fixState)) {
       throw new BadRequestException(NOTHING_TO_UNDO);
     }
-    await this.undoFix(record, auth.user.id, { by: auth.user.name });
+    await this.undoFix(record, auth.user.id, { by: auth.user.name, auth });
     return this.getFileProblem(auth, id);
   }
 
@@ -3366,7 +3378,7 @@ export class MediaHealthService {
   private async undoFix(
     record: MediaHealthFinding,
     ownerId: string,
-    { by, redo = false }: { by?: string; redo?: boolean },
+    { by, redo = false, auth }: { by?: string; redo?: boolean; auth?: AuthDto },
   ): Promise<void> {
     const fix = this.fixToUndo(record, await this.mediaHealthRepository.listSteps(record.id));
     if (!fix || (redo && fix.kind !== 'repair')) {
@@ -3424,7 +3436,7 @@ export class MediaHealthService {
     const result =
       fix.kind === 'restore'
         ? await this.undoRestore(record, asset, fix, base)
-        : await this.undoRelink(record, fix, base, redo);
+        : await this.undoRelink(record, asset, fix, base, redo);
     if (result === 'open') {
       throw new ConflictException(OTHER_PROBLEM_OPEN);
     }
@@ -3438,7 +3450,12 @@ export class MediaHealthService {
       throw new ConflictException(UNDO_KEPT_SEALED);
     }
     if (result === 'shared') {
-      throw new ConflictException(UNDO_SHARED);
+      const usedBy = auth ? await this.physicalFileRepository.getOwnOriginalSharer(auth, asset.id) : undefined;
+      throw new ConflictException({
+        message: 'Another photo uses the same file',
+        code: 'original_shared',
+        ...(usedBy && { usedBy }),
+      });
     }
     if (result === 'duplicate') {
       if (redo) {
@@ -3461,12 +3478,15 @@ export class MediaHealthService {
   /** A repair or a relink is undone by pointing the photo back at the file it used; no file moves. */
   private async undoRelink(
     record: MediaHealthFinding,
+    asset: MediaHealthAsset,
     fix: FixToUndo,
     base: Omit<UndoFileFix, 'evidence'>,
     redo = false,
   ): Promise<UndoFileFixResult> {
     let relinkTo: NonNullable<UndoFileFix['relinkTo']> = { path: fix.previousPath, takeChecksum: false };
     let evidence: Record<string, unknown>;
+    let checkShared = false;
+    let onUndone: UndoFileFix['onUndone'];
     if (fix.kind === 'repair') {
       // the photo is the damaged file again: its checksum is that file's own, as when it was stored
       const digests = await this.cryptoRepository.hashFileDigests(fix.previousPath).catch((): undefined => {});
@@ -3483,6 +3503,47 @@ export class MediaHealthService {
     } else if (record.category === MediaHealthCategory.Missing) {
       // missing again where it was; the photo keeps its own checksum, which its copy matched
       evidence = { fixState: 'missing' satisfies FixState, partSaved: false };
+      const foundFile = await this.foundFileRepository.getBackForAsset(asset.id);
+      const isFoundPutBack =
+        !!foundFile || (record.evidence as Record<string, unknown> | null)?.reason === 'restored_from_untracked_file';
+      if (isFoundPutBack) {
+        checkShared = true;
+      }
+      if (foundFile) {
+        const movedTo = asset.originalPath !== foundFile.path ? asset.originalPath : undefined;
+        // when the file was moved to the very place the photo pointed to before, point to where it was found
+        const targetPath = movedTo === fix.previousPath ? foundFile.path : fix.previousPath;
+        relinkTo = { path: targetPath, takeChecksum: false };
+        const movedStat = movedTo ? await this.storageRepository.stat(movedTo).catch((): undefined => {}) : undefined;
+        onUndone = async (trx) => {
+          const { id: foundId, sortedAt: _sortedAt, ...known } = foundFile;
+          const at = new Date().toISOString();
+          await this.foundFileRepository.upsert(
+            {
+              ...known,
+              ...(movedTo && {
+                path: movedTo,
+                ...(movedStat && { sizeInBytes: movedStat.size, modifiedAt: movedStat.mtime }),
+              }),
+              outcome: 'left',
+              reason: null,
+              previousPath: targetPath,
+              steps: [
+                ...foundFile.steps,
+                {
+                  step: 'undone',
+                  at,
+                  facts: { was: 'back', ...(movedTo && { foundAt: foundFile.path, movedTo }) },
+                },
+              ],
+            },
+            trx,
+          );
+          if (movedTo) {
+            await this.foundFileRepository.delete(foundId, trx);
+          }
+        };
+      }
     } else {
       // the changed file kept aside is the photo's file again, and still not the one Frameleaf stored
       if (!(await this.storageRepository.checkFileExists(fix.previousPath))) {
@@ -3491,7 +3552,13 @@ export class MediaHealthService {
       evidence = { fixState: 'cant-repair' satisfies FixState, partSaved: false };
     }
     try {
-      return await this.mediaHealthRepository.undoFix({ ...base, relinkTo, evidence });
+      return await this.mediaHealthRepository.undoFix({
+        ...base,
+        relinkTo,
+        evidence,
+        ...(checkShared && { checkShared }),
+        ...(onUndone && { onUndone }),
+      });
     } catch (error) {
       if (isAssetChecksumConstraint(error)) {
         throw new ConflictException(UNDO_DUPLICATE);
@@ -3647,6 +3714,8 @@ export class MediaHealthService {
         throw new ConflictException('This photo changed meanwhile. Look at it again.');
       }
     }
+    // FL-2466: re-enable automatic recovery for this photo if a previous put-back was undone
+    await this.foundFileRepository.clearPutBackUndone(record.assetId);
     await this.jobRepository.queue({
       name: JobName.MediaHealthFixAsset,
       data: { id: record.assetId, from: 'person', attempt: 0, retry },
@@ -3824,13 +3893,28 @@ export class MediaHealthService {
    * that stopped before it recorded its kept damaged file falls back on the file the problem still names.
    */
   private fixToUndo(record: MediaHealthFinding, steps: FileStep[]): FixToUndo | undefined {
-    const last = steps.findLast(({ step, undo }) => !!undo || step === 'undone' || step === 'repaired');
-    if (!last || last.step === 'undone') {
+    const last = steps.findLast(
+      ({ step, undo }) => !!undo || step === 'undone' || step === 'repaired' || step === 'put-back',
+    );
+    const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined);
+    const evidence = (record.evidence as Record<string, unknown> | null) ?? null;
+    if (!last) {
+      // FL-2466: an existing put-back from Found Files before it recorded a put-back step
+      const previousPath =
+        evidence?.reason === 'restored_from_untracked_file' ? text(evidence.previousPath) : undefined;
+      return previousPath ? { kind: 'relink', previousPath, originalPath: record.originalPath } : undefined;
+    }
+    if (last.step === 'undone') {
       return;
     }
-    const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined);
     if (!last.undo) {
-      const retainedPath = text((record.evidence as Record<string, unknown> | null)?.retainedPath);
+      if (last.step === 'put-back') {
+        const previousPath = text(evidence?.previousPath);
+        return previousPath
+          ? { kind: 'relink', stepId: last.id, previousPath, originalPath: record.originalPath }
+          : undefined;
+      }
+      const retainedPath = text(evidence?.retainedPath);
       return retainedPath
         ? { kind: 'repair', stepId: last.id, previousPath: retainedPath, originalPath: record.originalPath }
         : undefined;
@@ -5868,6 +5952,72 @@ export class MediaHealthService {
       }
     }
 
+    return this.createRecoveredAsset(owner, candidatePath, mtime, digests, everDeleted);
+  }
+
+  /**
+   * FL-2466: add one file that was Left Alone directly to its owner's library as a new photo, skipping
+   * matching with missing or damaged photos. Refused when the file changed, is Locked, is already a photo's
+   * file, has the same contents as a photo in that library, won't open, or exceeds storage quota.
+   */
+  async addUntrackedFile(
+    owner: { id: string; quotaSizeInBytes: number | null; quotaUsageInBytes: number },
+    candidatePath: string,
+    mtime: Date,
+    digests: Awaited<ReturnType<CryptoRepository['hashFileDigests']>>,
+  ): Promise<
+    | { outcome: 'added'; assetId: string }
+    | { outcome: 'changed' | 'locked' | 'already-tracked' | 'duplicate' | 'wont-open' | 'over-limit' }
+  > {
+    const checksums = [digests.sha1, digests.sha256];
+    const [matches, repaired, tracked] = await Promise.all([
+      this.assetRepository.getByChecksumsForAnyOwner(checksums),
+      this.assetRepository.getRepairedByOriginalForAnyOwner(checksums),
+      this.mediaHealthRepository.getTrackedPaths([candidatePath]),
+    ]);
+    if (matches.some(({ isLocked }) => isLocked) || repaired.some(({ isLocked }) => isLocked)) {
+      return { outcome: 'locked' };
+    }
+    if (tracked.has(candidatePath) || matches.some(({ originalPath }) => originalPath === candidatePath)) {
+      return { outcome: 'already-tracked' };
+    }
+    if (
+      matches.some(({ ownerId }) => ownerId === owner.id) ||
+      (await this.forkSchemaRepository.hasAssetChecksum(owner.id, digests.sha1, digests.sha256))
+    ) {
+      return { outcome: 'duplicate' };
+    }
+    if (
+      !(await verifyStoredCopy(this.storageRepository, this.cryptoRepository, candidatePath, {
+        checksum: digests.sha256,
+        sizeInBytes: digests.sizeInBytes,
+      }))
+    ) {
+      return { outcome: 'changed' };
+    }
+    if (owner.quotaSizeInBytes !== null && owner.quotaUsageInBytes + digests.sizeInBytes > owner.quotaSizeInBytes) {
+      return { outcome: 'over-limit' };
+    }
+    const opens = await this.integrityService.validate({
+      path: candidatePath,
+      originalFileName: path.basename(candidatePath),
+      type: mimeTypes.assetType(candidatePath),
+      deep: true,
+    });
+    if (opens.status === 'corrupt') {
+      return { outcome: 'wont-open' };
+    }
+    const created = await this.createRecoveredAsset(owner, candidatePath, mtime, digests, new Date(0));
+    return created.outcome === 'added' ? created : { outcome: 'duplicate' };
+  }
+
+  private async createRecoveredAsset(
+    owner: { id: string },
+    candidatePath: string,
+    mtime: Date,
+    digests: Awaited<ReturnType<CryptoRepository['hashFileDigests']>>,
+    everDeleted: Date,
+  ): Promise<{ outcome: 'added'; assetId: string } | { outcome: 'spare' }> {
     let asset: Awaited<ReturnType<AssetRepository['create']>> | undefined;
     try {
       asset = await this.assetRepository.create(
@@ -6013,6 +6163,20 @@ export class MediaHealthService {
               originalPath: candidatePath,
               ...digests,
               reason: 'restored_from_untracked_file',
+              finding: {
+                evidence: { fixState: 'found-again' satisfies FixState },
+                steps: [
+                  putBackStep(
+                    { foundOnDrive: true },
+                    {
+                      kind: 'relink',
+                      previousPath: asset.originalPath,
+                      originalPath: candidatePath,
+                      checksum: asset.checksum.toString('hex'),
+                    },
+                  ),
+                ],
+              },
             },
             trx,
           );

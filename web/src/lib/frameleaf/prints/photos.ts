@@ -37,8 +37,9 @@ export function printPhoto(asset: AssetResponseDto): PrintPhoto {
     width,
     height,
     isVideo: asset.type === AssetTypeEnum.Video,
-    // only a photo read by itself says where it came from, as every photo of an order is
-    ...(asset.origin && asset.visibility === AssetVisibility.Locked && { partnerLocked: true }),
+    ...((asset.partnerLocked || (asset.origin && asset.visibility === AssetVisibility.Locked)) && {
+      partnerLocked: true,
+    }),
     ...(!mayLeave(asset) && { secret: true }),
     date: (asset.localDateTime ?? asset.fileCreatedAt ?? '').slice(0, 10),
     place: [asset.exifInfo?.city, asset.exifInfo?.state, asset.exifInfo?.country].filter(Boolean).join(', '),

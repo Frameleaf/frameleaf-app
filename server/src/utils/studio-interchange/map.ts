@@ -398,23 +398,75 @@ const mediaItem = (
   };
 };
 
-/** A transition at a clip's edge with nothing beside it (a fade from black): reported, a cut in Studio for now. */
-const dropEdgeTransition = (
+/** FL-1617: A one-sided transition at a clip's edge with nothing beside it (blends against transparency). */
+const edgeTransition = (
   context: Context,
-  pending: { name: string } | null,
-  beside: StudioGraphItem | null,
+  track: Track,
+  pending: { name: string; inSeconds: number; outSeconds: number } | null,
+  side: 'in' | 'out',
+  clip: StudioGraphItem | null,
   at: number,
-) => {
-  if (!pending) {
-    return;
+): unknown[] => {
+  if (!pending || !clip) {
+    return [];
   }
-  lose(context, {
-    code: 'transition-dropped',
-    clip: beside ? String(beside.label) : pending.name,
-    what: `${pending.name} at the edge of a clip with nothing beside it`,
-    became: 'A cut',
-    at,
-  });
+  const total = pending.inSeconds + pending.outSeconds;
+  const requested = secondsToFrames(total, context.fps);
+  if (requested < 1) {
+    return [];
+  }
+  if (track.kind === 'audio') {
+    if (side === 'in') {
+      clip.audioFadeIn = round3(total);
+    } else {
+      clip.audioFadeOut = round3(total);
+    }
+    return [];
+  }
+  const maxFrames = clip.durationInFrames - 1;
+  if (maxFrames < 1) {
+    lose(context, {
+      code: 'transition-dropped',
+      clip: String(clip.label),
+      what: `${pending.name} at the edge of a clip too short to blend`,
+      became: 'A cut',
+      at,
+    });
+    return [];
+  }
+  let presentation = studioTransitionFor(context.options.source, pending.name);
+  if (!presentation) {
+    lose(context, {
+      code: 'transition-unmatched',
+      clip: String(clip.label),
+      what: pending.name,
+      became: 'A cross dissolve of the same length',
+      at,
+    });
+    presentation = 'dissolve';
+  }
+  const frames = Math.min(requested, maxFrames);
+  if (frames < requested) {
+    lose(context, {
+      code: 'transition-shortened',
+      clip: String(clip.label),
+      what: `${pending.name}, ${requested} frames`,
+      became: `${frames} frames, as long as the clip allows`,
+      at,
+    });
+  }
+  return [
+    {
+      id: context.nextId(),
+      type: 'crossfade',
+      ...(side === 'out' ? { leftClipId: clip.id } : { rightClipId: clip.id }),
+      trackId: clip.trackId,
+      durationInFrames: frames,
+      presentation,
+      timing: 'linear',
+      alignment: side === 'out' ? 1 : 0,
+    },
+  ];
 };
 
 /** The tracks of a timeline or a nest, Studio's way up: video top first, then sound. */
@@ -450,7 +502,9 @@ const buildTracks = (context: Context, tracks: readonly Track[], offsetSeconds: 
       }
       const length = child.type === 'stack' && !child.sourceRange ? null : seconds(child.sourceRange!.duration);
       if (child.type === 'gap') {
-        dropEdgeTransition(context, pending, previous, secondsToFrames(position, context.fps));
+        transitions.push(
+          ...edgeTransition(context, track, pending, 'out', previous, secondsToFrames(position, context.fps)),
+        );
         position += length ?? 0;
         previous = null;
         pending = null;
@@ -505,8 +559,12 @@ const buildTracks = (context: Context, tracks: readonly Track[], offsetSeconds: 
 
       if (placed && previous && pending && previous.from + previous.durationInFrames === placed.from) {
         transitions.push(...transitionBetween(context, track, previous, placed, pending));
-      } else {
-        dropEdgeTransition(context, pending, placed, from);
+      } else if (pending) {
+        if (placed) {
+          transitions.push(...edgeTransition(context, track, pending, 'in', placed, from));
+        } else if (previous) {
+          transitions.push(...edgeTransition(context, track, pending, 'out', previous, from));
+        }
       }
       pending = null;
       previous = placed;
@@ -515,7 +573,9 @@ const buildTracks = (context: Context, tracks: readonly Track[], offsetSeconds: 
         lengthFrames = Math.max(lengthFrames, placed.from + placed.durationInFrames);
       }
     }
-    dropEdgeTransition(context, pending, previous, secondsToFrames(position, context.fps));
+    transitions.push(
+      ...edgeTransition(context, track, pending, 'out', previous, secondsToFrames(position, context.fps)),
+    );
   }
 
   const allTracks = [...studioTracks, ...soundTracks];

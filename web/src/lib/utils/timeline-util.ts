@@ -184,13 +184,24 @@ export function setDifference<T>(setA: Set<T>, setB: Set<T>): Set<T> {
 export const getOrderingDate = (
   asset: TimelineAsset,
   dateType: TimeBucketDateType = TimeBucketDateType.Taken,
-): TimelineDateTime => (dateType === TimeBucketDateType.Added ? asset.createdAt : asset.localDateTime);
+  timeZone?: string,
+): TimelineDateTime => {
+  if (dateType !== TimeBucketDateType.Added) {
+    return asset.localDateTime;
+  }
+  if (!timeZone || timeZone === 'UTC') {
+    return asset.createdAt;
+  }
+  const shifted = DateTime.fromObject(asset.createdAt, { zone: 'UTC' }).setZone(timeZone);
+  return shifted.isValid ? shifted.toObject() : asset.createdAt;
+};
 
 /** FL-936: places approximate-dated photos in their period group unless viewing by upload date. */
 export const getTimelineGroupDay = (
   asset: TimelineAsset,
   dateType: TimeBucketDateType = TimeBucketDateType.Taken,
+  timeZone?: string,
 ): number =>
   asset.dateAccuracy && dateType !== TimeBucketDateType.Added
     ? approximateGroupDay(asset.dateAccuracy)
-    : getOrderingDate(asset, dateType).day;
+    : getOrderingDate(asset, dateType, timeZone).day;

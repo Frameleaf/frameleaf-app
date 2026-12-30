@@ -89,8 +89,19 @@ export const CloudMlJobCreateOutcomeSchema = z.object({
       status: z.enum(CLOUD_CREATE_ITEM_STATUSES),
       resultAssetId: z.string().nullable(),
       refusal: z.object({ reason: z.string(), message: z.string() }).nullable(),
+      /** FL-2041: digests and path saved at commit so post-publish recovery can record checksums after a crash. */
+      sha1: z.string().optional(),
+      sha256: z.string().optional(),
+      sizeInBytes: z.int().nonnegative().optional(),
+      path: z.string().optional(),
     }),
   ),
+  /** FL-2041: true when saving paid results exceeded the owner's storage quota; results were still kept. */
+  overQuota: z.boolean().optional(),
+  /** FL-2041: whether any published result is Locked, so crash recovery can queue Locked sealing. */
+  locked: z.boolean().optional(),
+  /** FL-2041: false after publish commits until post-publish (checksums, metadata, seal, notification) succeeds. */
+  postPublishDone: z.boolean().optional(),
 });
 export type CloudMlJobCreateOutcome = z.infer<typeof CloudMlJobCreateOutcomeSchema>;
 

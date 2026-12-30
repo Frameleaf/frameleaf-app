@@ -420,6 +420,7 @@ describe(CloudMlJobService.name, () => {
     });
     mocks.mediaOperation.getLatestBySubject.mockResolvedValue([]);
     mocks.mediaOperation.listUnacknowledgedCloudMlJobs.mockResolvedValue([]);
+    mocks.mediaOperation.listCreateJobsAwaitingPostPublish.mockResolvedValue([]);
     mocks.mediaOperation.listUnfinishedCloudMlJobSnapshots.mockResolvedValue([]);
     mocks.mediaOperation.listCloudMlJobSpend.mockResolvedValue([]);
     mocks.mediaOperation.listUnreconciledCancelledCloudMlJobs.mockResolvedValue([]);

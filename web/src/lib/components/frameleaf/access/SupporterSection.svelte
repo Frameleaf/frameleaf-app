@@ -11,6 +11,7 @@
    * - A server key is an administrator's: it is refused here and activated under Frameleaf Cloud →
    *   Licence, so a personal key is never registered for the server and the reverse.
    */
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
   import { formatDate } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Field from '$lib/components/frameleaf/settings/kit/Field.svelte';
@@ -38,6 +39,13 @@
   let keyError = $state('');
   let busy = $state(false);
   let notice = $state('');
+
+  guardUnsavedChanges(() => key.trim().length > 0, {
+    onDiscard: () => {
+      key = '';
+      keyError = '';
+    },
+  });
 
   const personal = $derived(authManager.user.license ?? null);
   // FL-544: Support Frameleaf folded into Your Frameleaf Cloud; a member buys their own licence in the store

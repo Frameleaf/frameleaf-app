@@ -73378,10 +73378,186 @@
         }
       ],
       "expect": {
-        "status": "rejected",
-        "index": 1,
-        "reason": "failed",
-        "detail": "clip.setTransition: the clips cannot share a transition"
+        "status": "applied",
+        "digest": "b7af9ce36034773ce26cf42d84e31cb626c43b41336f552dd6a059ffb39998e5",
+        "envelopeDigest": "2e5ed9b1019ce79ee4d67e073109ae03df9772ca771b6da9386a1d102efd35a8",
+        "fixedPoint": true,
+        "clockIndependent": true,
+        "draws": [
+          [
+            {
+              "draw": 0,
+              "id": "3e30547e-631a-4f03-bef1-374834358dc7",
+              "at": [
+                "timeline.items[2].originId"
+              ]
+            },
+            {
+              "draw": 1,
+              "id": "94781e09-cdcb-4da0-9465-312ba70175ac",
+              "at": [
+                "timeline.items[2].id",
+                "timeline.transitions[0].rightClipId"
+              ]
+            }
+          ],
+          [
+            {
+              "draw": 0,
+              "id": "7e1d5b8a-04b1-46af-a632-dbd275446099",
+              "at": [
+                "timeline.transitions[0].id"
+              ]
+            }
+          ]
+        ],
+        "graph": {
+          "id": "fl-graph-protocol",
+          "name": "Graph protocol",
+          "description": "",
+          "createdAt": 0,
+          "updatedAt": 0,
+          "duration": 0,
+          "schemaVersion": 15,
+          "metadata": {
+            "width": 1920,
+            "height": 1080,
+            "fps": 30,
+            "frameRate": {
+              "num": 30,
+              "den": 1
+            }
+          },
+          "timeline": {
+            "tracks": [
+              {
+                "id": "v1",
+                "name": "V2",
+                "kind": "video",
+                "height": 100,
+                "locked": false,
+                "visible": true,
+                "muted": false,
+                "solo": false,
+                "order": 0,
+                "syncLock": true,
+                "volume": 0,
+                "items": []
+              },
+              {
+                "id": "track-edd2e08b-74c4-4a7d-b6e5-0b86dbe16b92",
+                "name": "V1",
+                "kind": "video",
+                "height": 100,
+                "locked": false,
+                "syncLock": true,
+                "visible": true,
+                "muted": false,
+                "solo": false,
+                "volume": 0,
+                "order": 0.5,
+                "items": []
+              },
+              {
+                "id": "a1",
+                "name": "A1",
+                "kind": "audio",
+                "height": 100,
+                "locked": false,
+                "visible": true,
+                "muted": false,
+                "solo": false,
+                "order": 1,
+                "syncLock": true,
+                "volume": 0,
+                "items": []
+              }
+            ],
+            "items": [
+              {
+                "id": "4274fcda-28f4-4b97-b4ef-0eadbdaded43",
+                "type": "text",
+                "trackId": "v1",
+                "from": 0,
+                "durationInFrames": 90,
+                "label": "Summit",
+                "text": "Summit",
+                "color": "#ffffff",
+                "fontSize": 80
+              },
+              {
+                "id": "3df28bc3-b926-465b-afc2-206346f5522f",
+                "trackId": "track-edd2e08b-74c4-4a7d-b6e5-0b86dbe16b92",
+                "from": 0,
+                "durationInFrames": 90,
+                "label": "summit.jpg",
+                "mediaId": "0198a1c2-0000-7000-8000-000000000004",
+                "originId": "6e763761-7ce1-410f-b5c8-6072815478d6",
+                "sourceStart": 0,
+                "sourceEnd": 90,
+                "sourceDuration": 90,
+                "sourceFps": 30,
+                "trimStart": 0,
+                "trimEnd": 0,
+                "type": "image",
+                "src": "",
+                "sourceWidth": 4000,
+                "sourceHeight": 3000,
+                "transform": {
+                  "x": 0,
+                  "y": 0,
+                  "width": 1440,
+                  "height": 1080,
+                  "rotation": 0
+                }
+              },
+              {
+                "id": "94781e09-cdcb-4da0-9465-312ba70175ac",
+                "trackId": "v1",
+                "from": 90,
+                "durationInFrames": 90,
+                "label": "summit.jpg",
+                "mediaId": "0198a1c2-0000-7000-8000-000000000004",
+                "originId": "3e30547e-631a-4f03-bef1-374834358dc7",
+                "sourceStart": 0,
+                "sourceEnd": 90,
+                "sourceDuration": 90,
+                "sourceFps": 30,
+                "trimStart": 0,
+                "trimEnd": 0,
+                "type": "image",
+                "src": "",
+                "sourceWidth": 4000,
+                "sourceHeight": 3000,
+                "transform": {
+                  "x": 0,
+                  "y": 0,
+                  "width": 1440,
+                  "height": 1080,
+                  "rotation": 0
+                }
+              }
+            ],
+            "masterBusDb": 0,
+            "masterBusMuted": false,
+            "currentFrame": 0,
+            "zoomLevel": 1,
+            "scrollPosition": 0,
+            "transitions": [
+              {
+                "id": "7e1d5b8a-04b1-46af-a632-dbd275446099",
+                "leftClipId": "4274fcda-28f4-4b97-b4ef-0eadbdaded43",
+                "rightClipId": "94781e09-cdcb-4da0-9465-312ba70175ac",
+                "trackId": "v1",
+                "type": "crossfade",
+                "durationInFrames": 10,
+                "presentation": "fade",
+                "timing": "linear",
+                "alignment": 0.5
+              }
+            ]
+          }
+        }
       }
     },
     {

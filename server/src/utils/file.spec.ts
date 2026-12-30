@@ -16,6 +16,7 @@ import {
   getFileNameWithoutExtension,
   getFilenameExtension,
   getLivePhotoMotionFilename,
+  lockedViewerOf,
   sendFile,
 } from 'src/utils/file.js';
 import { lockedKeys } from 'src/utils/locked-key-holder.js';
@@ -488,6 +489,50 @@ describe('sending an encrypted Locked file (FL-721)', () => {
   it('refuses an encrypted file when no viewer is known', async () => {
     const result = await request(app(undefined)).get('/file').expect(423);
     expect(result.body.code).toBe('locked_key_unavailable');
+  });
+
+  it('never decrypts a Locked file or serves a temporary plain copy for a desktop offline grant (FL-2038)', async () => {
+    expect(lockedViewerOf({ user: { id: OWNER }, desktopOfflineGrant: true })).toBeUndefined();
+    expect(lockedViewerOf({ user: { id: OWNER } })).toBe(OWNER);
+
+    const server = express();
+    server.get('/file', (req, res, next) => {
+      (req as unknown as { user: unknown }).user = {
+        user: { id: OWNER },
+        desktopOfflineGrant: true,
+        session: { hasElevatedPermission: false },
+      };
+      return sendFile(
+        res,
+        next,
+        () =>
+          new FileDownloadResponse({
+            path,
+            contentType: 'image/jpeg',
+            cacheControl: CacheControl.PrivateWithoutCache,
+            // Even if a caller passed viewerId or raced with locking, sendFile must refuse.
+            viewerId: OWNER,
+          }),
+        { debug: vi.fn(), error: vi.fn() } as unknown as LoggingRepository,
+      );
+    });
+    server.use((error: any, _req: any, res: any, _next: any) =>
+      res.status(error.getStatus?.() ?? 500).json(error.getResponse?.() ?? {}),
+    );
+
+    // Encrypted Locked file is refused even though owner key is loaded in lockedKeys.
+    const sealed = await request(server).get('/file').expect(423);
+    expect(sealed.body.code).toBe('locked_key_unavailable');
+
+    // Temporary plain copy under FRAMELEAF_LOCKED_TMP is also refused for offline grants.
+    path = join(directory, 'plain.jpg');
+    vi.stubEnv('FRAMELEAF_LOCKED_TMP', directory);
+    try {
+      const tempCopy = await request(server).get('/file').expect(423);
+      expect(tempCopy.body.code).toBe('locked_key_unavailable');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('a plain file still goes through res.sendFile', async () => {

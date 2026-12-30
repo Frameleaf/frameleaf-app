@@ -272,6 +272,91 @@ function suiteBlock_1() {
           data: expect.objectContaining({ subject: 'Choose a new Frameleaf password' }),
         });
       });
+
+      it('returns a single-use setup link on a home address without email configured (FL-2382)', async () => {
+        mocks.user.getAdmin.mockResolvedValue(userStub.admin);
+        mocks.user.create.mockResolvedValue(userStub.user1);
+        mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: false } } });
+        mocks.user.setPasswordLink.mockResolvedValue({ id: userStub.user1.id });
+        mocks.crypto.randomBytes.mockReturnValue(Buffer.from('c'.repeat(32)));
+        mocks.crypto.hashSha256.mockReturnValue(Buffer.from('digest-c'));
+
+        const created = await sut.create(authStub.admin, {
+          email: userStub.user1.email,
+          name: userStub.user1.name,
+          password: '',
+          returnPasswordLink: true,
+        });
+
+        const token = Buffer.from('c'.repeat(32)).toString('base64url');
+        expect(created.passwordLink).toBe(`/auth/choose-password#${token}`);
+        expect(created.passwordLinkExpiresAt).toBeDefined();
+        expect(mocks.user.create).toHaveBeenCalledWith(
+          expect.objectContaining({ password: '', shouldChangePassword: false }),
+        );
+        expect(mocks.user.setPasswordLink).toHaveBeenCalledWith(
+          userStub.user1.id,
+          userStub.user1.email,
+          Buffer.from('digest-c'),
+          expect.any(Date),
+        );
+        expect(mocks.email.renderEmail).not.toHaveBeenCalled();
+        expect(mocks.job.queue).not.toHaveBeenCalled();
+        expect(mocks.event.emit).not.toHaveBeenCalledWith('UserSignup', expect.anything());
+        expect(mocks.adminAudit.create).toHaveBeenCalledWith([
+          expect.objectContaining({ action: AdminAuditAction.AccountCreated }),
+          expect.objectContaining({ action: AdminAuditAction.PasswordReset, detail: 'link' }),
+        ]);
+      });
+
+      it('prefixes the returned setup link with the public address when one is configured (FL-2382)', async () => {
+        mocks.user.getAdmin.mockResolvedValue(userStub.admin);
+        mocks.user.create.mockResolvedValue(userStub.user1);
+        mocks.systemMetadata.get.mockResolvedValue({
+          notifications: { smtp: { enabled: false } },
+          server: { externalDomain: 'https://photos.example.test/' },
+        });
+        mocks.user.setPasswordLink.mockResolvedValue({ id: userStub.user1.id });
+        mocks.crypto.randomBytes.mockReturnValue(Buffer.from('d'.repeat(32)));
+        mocks.crypto.hashSha256.mockReturnValue(Buffer.from('digest-d'));
+
+        const created = await sut.create(authStub.admin, {
+          email: userStub.user1.email,
+          name: userStub.user1.name,
+          password: '',
+          returnPasswordLink: true,
+        });
+
+        const token = Buffer.from('d'.repeat(32)).toString('base64url');
+        expect(created.passwordLink).toBe(`https://photos.example.test/auth/choose-password#${token}`);
+      });
+
+      it('creates a setup link for an existing person without email or public address (FL-2382)', async () => {
+        mocks.user.get.mockResolvedValue(userStub.user1);
+        mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: false } } });
+        mocks.user.setPasswordLink.mockResolvedValue({ id: userStub.user1.id });
+        mocks.crypto.randomBytes.mockReturnValue(Buffer.from('e'.repeat(32)));
+        mocks.crypto.hashSha256.mockReturnValue(Buffer.from('digest-e'));
+
+        const result = await sut.createSetupLink(authStub.admin, userStub.user1.id);
+
+        const token = Buffer.from('e'.repeat(32)).toString('base64url');
+        expect(result.link).toBe(`/auth/choose-password#${token}`);
+        expect(result.expiresAt).toBeDefined();
+        expect(mocks.email.renderEmail).not.toHaveBeenCalled();
+        expect(mocks.job.queue).not.toHaveBeenCalled();
+        expect(mocks.adminAudit.create).toHaveBeenCalledWith([
+          expect.objectContaining({ action: AdminAuditAction.PasswordReset, detail: 'link' }),
+        ]);
+      });
+
+      it('refuses createSetupLink when the account has no email (FL-2382)', async () => {
+        mocks.user.get.mockResolvedValue({ ...userStub.user1, email: '', username: 'grandma' });
+        await expect(sut.createSetupLink(authStub.admin, userStub.user1.id)).rejects.toThrow(
+          'This person has no email address',
+        );
+        expect(mocks.user.setPasswordLink).not.toHaveBeenCalled();
+      });
     });
 
     // FL-76: the create path accepted `pinCode` and stored it verbatim while `update`

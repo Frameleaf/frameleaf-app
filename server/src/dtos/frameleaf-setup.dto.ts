@@ -8,6 +8,14 @@ import z from 'zod';
  */
 const FrameleafSetupFlowSchema = z.enum(['new', 'existing']).describe('Setup flow').meta({ id: 'FrameleafSetupFlow' });
 
+const FrameleafSetupHouseholdPersonSchema = z
+  .object({
+    name: z.string().max(120).describe('Person name'),
+    email: z.string().max(120).describe('Person email'),
+  })
+  .strict()
+  .meta({ id: 'FrameleafSetupHouseholdPersonDto' });
+
 const FrameleafSetupChoicesSchema = z
   .object({
     language: z.string().max(12).optional().describe('Language chosen on the welcome step'),
@@ -31,6 +39,11 @@ const FrameleafSetupChoicesSchema = z
       .meta({ id: 'FrameleafSetupAdminSecurity' })
       .optional()
       .describe('FL-2381: second sign-in step chosen for the administrator account'),
+    household: z
+      .array(FrameleafSetupHouseholdPersonSchema)
+      .max(8)
+      .optional()
+      .describe('FL-2382: household members to invite when setup finishes'),
     layout: z.string().max(40).optional().describe('Folder layout preset, or "keep"'),
     model: z
       .enum(['light', 'balanced', 'best'])

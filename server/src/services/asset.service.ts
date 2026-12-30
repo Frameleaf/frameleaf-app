@@ -367,6 +367,9 @@ export class AssetService extends BaseService {
       const origin = originLabels.get(record.id);
       if (origin) {
         response.origin = origin;
+        if (response.visibility === AssetVisibility.Locked && auth.session?.hasElevatedPermission) {
+          response.partnerLocked = true;
+        }
         if (record.isLocked) {
           const encryptionView = await this.lockedEncryption.getPartnerItemView(
             auth.user.id,
@@ -1854,6 +1857,7 @@ export class AssetService extends BaseService {
           : [];
       if (movedToBoardsIds.length > 0) {
         await this.afterLibraryScopeChange(movedToBoardsIds, auth.user.id);
+        await this.emitAssetsChanged(movedToBoardsIds);
       }
 
       const retainedSet = new Set([...sharedScopeIds, ...boardsOnlyIds, ...movedToBoardsIds]);
@@ -1880,6 +1884,7 @@ export class AssetService extends BaseService {
           : [];
       if (movedLateIds.length > 0) {
         await this.afterLibraryScopeChange(movedLateIds, auth.user.id);
+        await this.emitAssetsChanged(movedLateIds);
       }
 
       const allCoveredIds = [...new Set([...sharedScopeIds, ...movedToBoardsIds, ...newlySharedIds, ...movedLateIds])];

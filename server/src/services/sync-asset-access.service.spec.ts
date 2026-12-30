@@ -21,7 +21,7 @@ const setup = () => {
   mocks.session.isPendingSyncReset.mockResolvedValue(false);
   mocks.syncCheckpoint.getAll.mockResolvedValue([]);
   mocks.syncCheckpoint.upsertAll.mockResolvedValue([]);
-  mocks.syncCheckpoint.getNow.mockResolvedValue({ nowId: 'now-id' });
+  mocks.syncCheckpoint.getSettledNow.mockResolvedValue({ nowId: 'now-id' });
   const chunks: string[] = [];
   const response = new Writable({
     write(chunk, _encoding, done) {

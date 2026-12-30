@@ -7,6 +7,7 @@
    * old sign-in to fill in, so the address and username are typed again.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import DriveField from '$lib/components/frameleaf/settings/imports/drives/DriveField.svelte';
   import DriveFoot from '$lib/components/frameleaf/settings/imports/drives/DriveFoot.svelte';
@@ -34,12 +35,26 @@
     onConnected: (connection: ImportConnectionResponseDto) => void;
   } = $props();
 
-  let kind = $state(untrack(() => (!connection || driveIdentity(connection).nextcloud ? 'nextcloud' : 'other')));
+  const initialKind = untrack(() => (!connection || driveIdentity(connection).nextcloud ? 'nextcloud' : 'other'));
+  let kind = $state(initialKind);
   let address = $state('');
   let username = $state('');
   let password = $state('');
   let homeNetwork = $state(false);
   let passwordLeft = $state(false);
+
+  const unsaved = $derived(
+    kind !== initialKind || address.trim() !== '' || username.trim() !== '' || password.length > 0 || homeNetwork,
+  );
+  guardUnsavedChanges(() => unsaved, {
+    onDiscard: () => {
+      kind = initialKind;
+      address = '';
+      username = '';
+      password = '';
+      homeNetwork = false;
+    },
+  });
   let busy = $state(false);
   /** What the server said about the last try, and which box it is about. */
   let refused = $state<{ field: 'address' | 'password'; text: string }>();

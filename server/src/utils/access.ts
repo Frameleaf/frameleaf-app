@@ -152,6 +152,9 @@ const queryItemShareAssets = (access: AccessRepository, auth: AuthDto, ids: Set<
 
 const queryReadableAssets = async (access: AccessRepository, auth: AuthDto, ids: Set<string>): Promise<Set<string>> => {
   const owned = await queryOwnedAssets(access, auth, ids, auth.session?.hasElevatedPermission);
+  if (auth.desktopOfflineGrant) {
+    return owned;
+  }
   const viaAlbum = await queryAlbumAssets(access, auth, ids.difference(owned));
   const viaDirectShare = await queryItemShareAssets(access, auth, ids.difference(owned).difference(viaAlbum));
   return owned.union(viaAlbum).union(viaDirectShare);
@@ -311,7 +314,9 @@ const evaluateUserAccess = async (access: AccessRepository, query: UserAccessQue
 
     case Permission.AlbumRead:
     case Permission.AlbumDownload: {
-      return querySharedAlbumAccess(access, userId, ids, AlbumUserRole.Viewer);
+      return auth.desktopOfflineGrant
+        ? access.album.checkUnlockedOwnerAccess(userId, ids)
+        : querySharedAlbumAccess(access, userId, ids, AlbumUserRole.Viewer);
     }
 
     case Permission.AlbumAssetCreate:
