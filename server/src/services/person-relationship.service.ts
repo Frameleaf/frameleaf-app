@@ -216,17 +216,95 @@ export class PersonRelationshipService extends BaseService {
     if (dto.rootId) {
       await this.requirePerson(auth, Permission.PersonRead, dto.rootId);
     }
-    const [edges, selfPersonId] = await Promise.all([
-      this.personRepository.getRelationships(ownerId),
+    const [familyEdges, selfPersonId] = await Promise.all([
+      this.personRepository.getAllFamilyRelationships(ownerId),
       this.personRepository.getSelfPersonId(ownerId),
     ]);
+    const rawEdges =
+      familyEdges ??
+      ((await this.personRepository.getRelationships(ownerId)) ?? []).map((edge) => ({
+        personGroupId: edge.personGroupId,
+        treePersonId: null,
+        relatedPersonGroupId: edge.relatedPersonGroupId,
+        relatedTreePersonId: null,
+        kind: edge.kind,
+        parentRole: edge.parentRole,
+      }));
+    const treeNodeIds = new Set<string>();
+    const edges: PersonRelationshipEdge[] = [];
+    for (const row of rawEdges) {
+      const fromId = row.personGroupId ?? row.treePersonId;
+      const toId = row.relatedPersonGroupId ?? row.relatedTreePersonId;
+      if (!fromId || !toId) {
+        continue;
+      }
+      if (row.treePersonId) {
+        treeNodeIds.add(row.treePersonId);
+      }
+      if (row.relatedTreePersonId) {
+        treeNodeIds.add(row.relatedTreePersonId);
+      }
+      edges.push({
+        personGroupId: fromId,
+        relatedPersonGroupId: toId,
+        kind: row.kind,
+        parentRole: row.parentRole,
+      });
+    }
     const empty = { rootId: null, selfId: null, nodes: [], edges: [], truncated: false };
     const shown = async (ids: string[]) => {
-      const [allowed, rows] = await Promise.all([
-        this.checkAccess({ auth, permission: Permission.PersonRead, ids }),
-        this.personRepository.getFamilyTreePeople(ownerId, ids),
+      const libraryIds = ids.filter((id) => !treeNodeIds.has(id));
+      const treeIds = ids.filter((id) => treeNodeIds.has(id));
+      const [allowed, libraryRows, treeRows] = await Promise.all([
+        libraryIds.length > 0
+          ? this.checkAccess({ auth, permission: Permission.PersonRead, ids: libraryIds })
+          : Promise.resolve(new Set<string>()),
+        libraryIds.length > 0 ? this.personRepository.getFamilyTreePeople(ownerId, libraryIds) : Promise.resolve([]),
+        treeIds.length > 0 ? this.personRepository.getTreePeople(ownerId, treeIds) : Promise.resolve([]),
       ]);
-      return rows.filter((row) => allowed.has(row.personGroupId));
+      const result: Array<{
+        id: string;
+        personId: string | null;
+        name: string;
+        birthDate: Date | string | null;
+        birthDatePrecision: string | null;
+        deathDate: Date | string | null;
+        deathDatePrecision: string | null;
+        hasThumbnail: boolean;
+        isHidden: boolean;
+        updatedAt?: Date | string;
+      }> = [];
+      for (const row of libraryRows) {
+        if (allowed.has(row.personGroupId)) {
+          result.push({
+            id: row.personGroupId,
+            personId: row.personGroupId,
+            name: row.name,
+            birthDate: row.birthDate,
+            birthDatePrecision: row.birthDatePrecision,
+            deathDate: row.deathDate,
+            deathDatePrecision: row.deathDatePrecision,
+            hasThumbnail: !!row.thumbnailPath,
+            isHidden: row.isHidden,
+            updatedAt: row.updatedAt,
+          });
+        }
+      }
+      for (const row of treeRows) {
+        result.push({
+          id: row.id,
+          personId: null,
+          name: row.name,
+          birthDate: row.birthDate,
+          birthDatePrecision: row.birthDatePrecision,
+          deathDate: row.deathDate,
+          deathDatePrecision: row.deathDatePrecision,
+          hasThumbnail: false,
+          isHidden: false,
+          updatedAt: row.updatedAt,
+        });
+      }
+      return result;
     };
 
     let rootId = dto.rootId;
@@ -237,7 +315,7 @@ export class PersonRelationshipService extends BaseService {
       // the best-connected people, most first; the first one that would be shown starts the tree
       const candidates = mostRelatedPeople(edges, 25);
       const visible = new Set(
-        (await shown(candidates)).filter((row) => dto.withHidden || !row.isHidden).map((row) => row.personGroupId),
+        (await shown(candidates)).filter((row) => dto.withHidden || !row.isHidden).map((row) => row.id),
       );
       rootId = candidates.find((id) => visible.has(id));
     }
@@ -248,9 +326,7 @@ export class PersonRelationshipService extends BaseService {
     const start = rootId;
     const options = { generations: dto.generations };
     const reachable = walkFamilyTree(edges, start, options);
-    const people = new Map(
-      (await shown(reachable.generations.keys().toArray())).map((row) => [row.personGroupId, row]),
-    );
+    const people = new Map((await shown(reachable.generations.keys().toArray())).map((row) => [row.id, row]));
     if (!people.has(start)) {
       return empty;
     }
@@ -270,14 +346,14 @@ export class PersonRelationshipService extends BaseService {
         id,
         name: person.name,
         generation,
-        personId: id,
+        personId: person.personId,
         birthDate: asDateString(person.birthDate),
         birthDatePrecision: person.birthDatePrecision,
         deathDate: asDateString(person.deathDate),
         deathDatePrecision: person.deathDatePrecision,
-        hasThumbnail: !!person.thumbnailPath,
+        hasThumbnail: person.hasThumbnail,
         isHidden: person.isHidden,
-        updatedAt: asDateTimeString(person.updatedAt),
+        updatedAt: person.updatedAt ? asDateTimeString(person.updatedAt) : undefined,
       });
     }
     return {

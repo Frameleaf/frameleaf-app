@@ -22,8 +22,10 @@
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import AddRelationshipDialog from '$lib/components/frameleaf/people/AddRelationshipDialog.svelte';
+  import GedcomImportDialog from '$lib/components/frameleaf/people/GedcomImportDialog.svelte';
   import PersonAvatar from '$lib/components/frameleaf/PersonAvatar.svelte';
   import PersonPicker from '$lib/components/frameleaf/people/PersonPicker.svelte';
+  import { downloadFamilyTreeGedcom } from '$lib/frameleaf/gedcom';
   import {
     FAMILY_TREE_DESKTOP,
     FAMILY_TREE_PHONE,
@@ -45,6 +47,8 @@
     mdiAccountSwitchOutline,
     mdiArrowLeft,
     mdiFamilyTree,
+    mdiFileExportOutline,
+    mdiFileImportOutline,
     mdiFitToScreenOutline,
     mdiMinus,
     mdiPlus,
@@ -76,7 +80,23 @@
   let tree = $state<FamilyTreeResponseDto>();
   let loadFailed = $state(false);
   let picking = $state(false);
+  let importing = $state(false);
+  let exporting = $state(false);
   let request = 0;
+
+  const exportGedcom = async () => {
+    if (exporting) {
+      return;
+    }
+    exporting = true;
+    try {
+      await downloadFamilyTreeGedcom();
+    } catch {
+      toastManager.danger($t('frameleaf_gedcom_export_failed'));
+    } finally {
+      exporting = false;
+    }
+  };
 
   let viewport = $state<HTMLElement>();
   let frameWidth = $state(0);
@@ -472,12 +492,19 @@
         <p class="ft-summary">{summary}</p>
       </div>
     </div>
-    <!-- FL-985 adds "Import a family tree" and "Export" here. -->
     <div class="ft-toolbar">
       {#if hasTree}
         <Button onclick={() => (picking = true)}>
           <Icon icon={mdiAccountSwitchOutline} size={ICON_SIZE.lg} aria-hidden="true" />
           {$t('frameleaf_family_tree_start_from')}
+        </Button>
+        <Button onclick={() => (importing = true)}>
+          <Icon icon={mdiFileImportOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+          {$t('frameleaf_gedcom_import_action')}
+        </Button>
+        <Button disabled={exporting} onclick={exportGedcom}>
+          <Icon icon={mdiFileExportOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+          {$t('frameleaf_gedcom_export_action')}
         </Button>
         <Button onclick={print}>
           <Icon icon={mdiPrinterOutline} size={ICON_SIZE.lg} aria-hidden="true" />
@@ -496,12 +523,16 @@
   {:else if !tree}
     <ListSkeleton rows={3} />
   {:else if !hasTree}
-    <!-- FL-985 adds `secondaryAction` ("Import a family tree") and the rest of the sentence. -->
     <EmptyState
       icon={mdiFamilyTree}
       title={$t('frameleaf_family_tree_empty_title')}
       message={$t('frameleaf_family_tree_empty_body')}
       action={{ label: $t('frameleaf_family_tree_go_to_people'), href: Route.people() }}
+      secondaryAction={{
+        label: $t('frameleaf_gedcom_import_action'),
+        icon: mdiFileImportOutline,
+        onClick: () => (importing = true),
+      }}
     />
   {:else}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -665,6 +696,26 @@
         }}
       />
     </Dialog>
+  {/if}
+
+  {#if importing}
+    <GedcomImportDialog
+      onImported={(result, fileName) => {
+        const added = result.createdTreePeopleCount;
+        toastManager.primary(
+          $t('frameleaf_gedcom_imported_toast', {
+            values: {
+              added,
+              relationships: result.relationshipsAddedCount,
+              file: fileName,
+              matched: result.matchedCount,
+            },
+          }),
+        );
+        void load(rootId);
+      }}
+      onClosed={() => (importing = false)}
+    />
   {/if}
 </section>
 

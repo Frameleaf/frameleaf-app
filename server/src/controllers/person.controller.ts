@@ -12,8 +12,11 @@ import {
   Put,
   Query,
   Res,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiConsumes, ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
 import type { NextFunction, Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
@@ -25,6 +28,12 @@ import {
   FaceFolderExclusionPreviewResponseDto,
   FaceFolderExclusionResponseDto,
 } from 'src/dtos/face-folder-exclusion.dto.js';
+import {
+  GedcomImportApplyDto,
+  GedcomImportApplyResponseDto,
+  GedcomImportParamDto,
+  GedcomImportPreviewResponseDto,
+} from 'src/dtos/gedcom.dto.js';
 import {
   PersonCategoriesResponseDto,
   PersonCategoriesSetDto,
@@ -77,6 +86,7 @@ import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js'
 import { RemoteMediaCeiling } from 'src/middleware/rate-limit.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.service.js';
+import { GedcomService } from 'src/services/gedcom.service.js';
 import { PersonCategoryService } from 'src/services/person-category.service.js';
 import { PersonLinkService } from 'src/services/person-link.service.js';
 import { PersonRelationshipService } from 'src/services/person-relationship.service.js';
@@ -94,6 +104,7 @@ export class PersonController {
     private readonly logger: LoggingRepository,
     private readonly categoryService: PersonCategoryService,
     private readonly relationshipService: PersonRelationshipService,
+    private readonly gedcomService: GedcomService,
     private readonly linkService: PersonLinkService,
     private readonly resetService: PersonResetService,
   ) {
@@ -315,6 +326,57 @@ export class PersonController {
   })
   getFamilyTree(@Auth() auth: AuthDto, @Query() query: FamilyTreeSearchDto): Promise<FamilyTreeResponseDto> {
     return this.relationshipService.getFamilyTree(auth, query);
+  }
+
+  @Get('gedcom')
+  @Authenticated({ permission: Permission.PersonRead })
+  @FileResponse()
+  @Endpoint({
+    summary: 'Export family tree as GEDCOM',
+    description:
+      "Export the caller's people, tree people and family relationships as a UTF-8 GEDCOM 5.5.1 file for genealogy software.",
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  async exportFamilyTreeGedcom(@Auth() auth: AuthDto, @Res() res: Response): Promise<void> {
+    const { content, fileName } = await this.gedcomService.exportGedcom(auth);
+    res.setHeader('Content-Type', 'text/x-gedcom; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.send(content);
+  }
+
+  @Post('gedcom')
+  @Authenticated({ permission: Permission.PersonUpdate })
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('file', { limits: { files: 1, fileSize: 10 * 1024 * 1024 } }))
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Upload a GEDCOM file for import review',
+    description:
+      'Parse an uploaded GEDCOM 5.5.1 file, propose matches against existing people by name and birth date, and return a review set before anything is added.',
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  importFamilyTreeGedcom(
+    @Auth() auth: AuthDto,
+    @UploadedFile() file: Express.Multer.File,
+  ): Promise<GedcomImportPreviewResponseDto> {
+    return this.gedcomService.previewImport(auth, file);
+  }
+
+  @Post('gedcom/:importId/apply')
+  @Authenticated({ permission: Permission.PersonUpdate })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Apply a reviewed GEDCOM import',
+    description:
+      'Create confirmed family relationships and face-less tree people from a previously uploaded GEDCOM review set.',
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  applyFamilyTreeGedcomImport(
+    @Auth() auth: AuthDto,
+    @Param() params: GedcomImportParamDto,
+    @Body() body: GedcomImportApplyDto,
+  ): Promise<GedcomImportApplyResponseDto> {
+    return this.gedcomService.applyImport(auth, params.importId, body);
   }
 
   @Get('categories')

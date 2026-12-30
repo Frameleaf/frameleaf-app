@@ -157,7 +157,7 @@ describe('FamilyTree (FL-981)', () => {
     expect(card(/Unnamed/).getAttribute('href')).toMatch(new RegExp(`previousRoute=.*root.*${margaret}`));
   });
 
-  it('says there is no family tree yet, with the way to People and no import', async () => {
+  it('says there is no family tree yet, with the way to People and GEDCOM import', async () => {
     sdkMock.getFamilyTree.mockResolvedValue(empty);
     render(FamilyTree);
 
@@ -166,8 +166,8 @@ describe('FamilyTree (FL-981)', () => {
     expect(screen.getByText('Parents above, children below, partners side by side')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Go to People' }).getAttribute('href')).toBe('/people');
     expect(screen.queryByTestId('family-tree')).toBeNull();
-    // FL-985 adds these; nothing here offers a file yet
-    expect(screen.queryByText('Import a family tree')).toBeNull();
+    // FL-985 offers GEDCOM import in the empty state; export only appears once a tree exists
+    expect(screen.getByRole('button', { name: 'Import a family tree' })).toBeTruthy();
     expect(screen.queryByText('Export')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Print' })).toBeNull();
   });
