@@ -23,7 +23,7 @@ function setup() {
   mocks.sync.album = album as never;
   mocks.session.isPendingSyncReset.mockResolvedValue(false);
   mocks.syncCheckpoint.getAll.mockResolvedValue([]);
-  mocks.syncCheckpoint.getNow.mockResolvedValue({ nowId: 'now-id' });
+  mocks.syncCheckpoint.getSettledNow.mockResolvedValue({ nowId: 'now-id' });
   const chunks: string[] = [];
   const response = new Writable({
     write(chunk, _encoding, done) {
