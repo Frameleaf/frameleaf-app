@@ -5,9 +5,11 @@ import { SvelteURL } from 'svelte/reactivity';
 import { getResizeObserverMock } from '$lib/__mocks__/resize-observer.mock';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { discoveryUrl, emptyDiscoveryQuery } from '$lib/components/discovery/query';
+import { showLibraryLayout } from '$lib/components/frameleaf/LibraryLayoutSwitch.svelte';
 import { writeLibraryView } from '$lib/frameleaf/library-session';
 import { LibrarySessionStore, librarySession } from '$lib/frameleaf/library-session.svelte';
 import { libraryView } from '$lib/frameleaf/library-view.svelte';
+import { everydayGrouping } from '$lib/frameleaf/look2-grouping.svelte';
 import { look } from '$lib/frameleaf/look.svelte';
 import { applyFilterQuery } from '$lib/frameleaf/search-shortcuts';
 import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
@@ -1610,6 +1612,40 @@ describe('the 2.0 Library (FL-2482)', () => {
     await (subscribe.mock.contexts.at(-1) as TimelineManager).updateViewport({ width: 1000, height: 400 });
     await waitFor(() => expect(document.querySelector('.fl2-cover img')).not.toBeNull());
     sessionAccess.isElevated = false;
+  });
+
+  it('shows Everyday as one wall without a heading', async () => {
+    const day = fromISODateTimeUTCToObject('2024-03-05T12:00:00.000Z');
+    sdkMock.getTimeBucket.mockResolvedValue(
+      toResponseDto(timelineAssetFactory.build({ localDateTime: day, fileCreatedAt: day })),
+    );
+    const subscribe = vi.spyOn(TimelineManager.prototype, 'onRemoved');
+    await show(LookView.Everyday, { options: { visibility: AssetVisibility.Timeline } });
+    const manager = subscribe.mock.contexts.at(-1) as TimelineManager;
+    await waitFor(() => expect(manager.plainAll).toBe(true));
+    expect(screen.queryByTestId('frameleaf-group')).toBeNull();
+    // Advanced and the classic look turn the session to days by themselves: Everyday keeps its own.
+    showLibraryLayout(librarySession, 'timeline');
+    await tick();
+    expect(librarySession.state.grouping).toBe('days');
+    expect(manager.plainAll).toBe(true);
+
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_library_view' }));
+    const group = await screen.findByRole('combobox', { name: 'frameleaf_library_view_group_by' });
+    expect(within(group).getByRole('option', { name: 'none' })).toBeInTheDocument();
+    await fireEvent.change(group, { target: { value: 'days' } });
+    await waitFor(() => expect(manager.grouping).toBe('days'));
+    expect(everydayGrouping.current).toBe('days');
+    everydayGrouping.current = 'all';
+  });
+
+  it('has Fix dates in the menu of Everyday, and no notice over the photos', async () => {
+    const count = vi.spyOn(TimelineManager.prototype, 'datesToCheckCount', 'get').mockReturnValue(2);
+    await show(LookView.Everyday, { options: { visibility: AssetVisibility.Timeline } });
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_library_more_actions' }));
+    expect(await screen.findByRole('menuitem', { name: 'frameleaf_library_dates_fix' })).toBeInTheDocument();
+    expect(screen.queryByTestId('frameleaf-dates-notice')).toBeNull();
+    count.mockRestore();
   });
 
   it('leaves a public page exactly as it was', async () => {

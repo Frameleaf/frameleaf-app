@@ -588,7 +588,7 @@
         <option value="days">{$t('day')}</option>
         <option value="months">{$t('month')}</option>
         <option value="years">{$t('year')}</option>
-        {#if !everyday}<option value="all">{$t('none')}</option>{/if}
+        <option value="all">{$t('none')}</option>
       </select>
     </label>
   {/if}
