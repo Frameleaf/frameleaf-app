@@ -138,7 +138,7 @@
   import type { Feature, Point } from 'geojson';
   import { LngLatBounds, type GeoJSONSource } from 'maplibre-gl';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { MediaQuery } from 'svelte/reactivity';
   import { AttributionControl, GeoJSON, MapLibre, Marker, MarkerLayer } from 'svelte-maplibre';
 

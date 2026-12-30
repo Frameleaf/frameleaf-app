@@ -17,7 +17,7 @@
    */
   import { newRequestKey } from '$lib/frameleaf/request-key';
   import { onMount, onDestroy, untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { AssetMediaSize, getAssetDevelop } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { isEqual } from 'lodash-es';

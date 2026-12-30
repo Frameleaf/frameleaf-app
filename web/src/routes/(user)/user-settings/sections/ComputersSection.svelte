@@ -79,7 +79,8 @@
     mdiServerOutline,
   } from '@mdi/js';
   import { onMount, tick, untrack } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import type { ComputersData } from './loaders';
   import RenderWorkersSection from './RenderWorkersSection.svelte';
   import { RenderWorkersState } from './render-workers-state.svelte';

@@ -25,7 +25,8 @@
   import { toastManager } from '@frameleaf/ui';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { DateTime } from 'luxon';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
   import Item from '$lib/components/frameleaf/settings/kit/Item.svelte';
   import ItemList from '$lib/components/frameleaf/settings/kit/ItemList.svelte';

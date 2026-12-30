@@ -58,7 +58,8 @@
     mdiStarOutline,
   } from '@mdi/js';
   import { onDestroy, tick } from 'svelte';
-  import { locale, t, type Translations } from 'svelte-i18n';
+  import { locale, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     group: CloudMlModelGroup;

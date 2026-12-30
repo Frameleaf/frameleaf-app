@@ -25,7 +25,7 @@
   import { MailConnectionStatus, MailSignInUnavailableReason, type MailDisconnectResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiEmailAlertOutline, mdiLinkVariant, mdiOpenInNew } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     signIn,

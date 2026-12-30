@@ -23,7 +23,7 @@
   import { newRequestKey } from '$lib/frameleaf/request-key';
   import { goto } from '$app/navigation';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
     applyDevelopStyle,

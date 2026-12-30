@@ -65,7 +65,8 @@
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronRight, mdiDownload } from '@mdi/js';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   // The account or library is chosen once, in the command center's "Viewing" picker above this
   // page; a second scope select here wrote the same address (design review finding 65).

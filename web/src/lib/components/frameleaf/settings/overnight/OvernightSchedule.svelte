@@ -80,7 +80,8 @@
   } from '@mdi/js';
   import { Icon } from '@frameleaf/ui';
   import { onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let status = $state<OvernightResponseDto | null>(null);
   let backup = $state<BackupScheduleResponseDto | null>(null);

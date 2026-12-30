@@ -148,7 +148,8 @@
   import { debounce } from 'lodash-es';
   import { onMount, onDestroy, tick, untrack, type Snippet } from 'svelte';
   import type { Translations } from 'svelte-i18n';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { SvelteSet } from 'svelte/reactivity';
 
   /**

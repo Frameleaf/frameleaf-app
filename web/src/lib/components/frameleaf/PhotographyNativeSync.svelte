@@ -2,7 +2,8 @@
   import { look } from '$lib/frameleaf/look.svelte';
   import { menuName } from '$lib/frameleaf/menu-name';
   import { onDestroy } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { getAssetDevelop } from '@frameleaf/sdk';
   import { isNativeRecipe, type NativeRecipe } from '$lib/frameleaf/native-develop';
   import {

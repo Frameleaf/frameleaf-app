@@ -8,7 +8,7 @@
    */
   import { newRequestKey } from '$lib/frameleaf/request-key';
   import { onMount, onDestroy, untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { AssetMediaSize } from '@frameleaf/sdk';
   import Button from './Button.svelte';
   import { photographyErrorKey } from './PhotographyStatus.svelte';

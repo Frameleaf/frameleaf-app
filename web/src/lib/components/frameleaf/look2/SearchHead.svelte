@@ -46,7 +46,7 @@
     mdiTuneVariant,
   } from '@mdi/js';
   import { onDestroy } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     query: DiscoveryQuery;

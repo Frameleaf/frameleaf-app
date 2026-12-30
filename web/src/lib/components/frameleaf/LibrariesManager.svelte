@@ -66,7 +66,7 @@
     mdiSync,
   } from '@mdi/js';
   import { DateTime } from 'luxon';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     rows: LibraryRow[];

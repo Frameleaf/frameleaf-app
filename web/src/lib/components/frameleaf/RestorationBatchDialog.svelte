@@ -19,7 +19,8 @@
     type AssetRestorationBatchDestinationDto,
     type AssetRestorationBatchResponseDto,
   } from '@frameleaf/sdk';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     assetIds,

@@ -21,7 +21,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiDeleteOutline, mdiPlus } from '@mdi/js';
   import { untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   interface Props {
     open?: boolean;

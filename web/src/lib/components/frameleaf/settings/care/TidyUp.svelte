@@ -53,7 +53,7 @@
     mdiStarOutline,
   } from '@mdi/js';
   import { goto } from '$app/navigation';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let status = $state<TidyUpStatusDto>();
   let failed = $state(false);

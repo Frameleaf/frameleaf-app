@@ -13,7 +13,8 @@
   import { formatFinishedTime } from '$lib/frameleaf/activity';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { locale, t, type Translations } from 'svelte-i18n';
+  import { locale, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { locale as numberLocale } from '$lib/stores/preferences.store';
   import { toastManager } from '@frameleaf/ui';
   import Button from '$lib/components/frameleaf/Button.svelte';

@@ -129,7 +129,7 @@
   } from '@mdi/js';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * The Spotlight-style search palette (FL-49), ported from `design/frameleaf/template/src/SearchPalette.jsx`,

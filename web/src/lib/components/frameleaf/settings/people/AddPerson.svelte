@@ -29,7 +29,7 @@
   import { copyToClipboard } from '$lib/utils';
   import { AccountKind, getConfig, searchUsersAdmin, UserAvatarColor, type UserAdminResponseDto } from '@frameleaf/sdk';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     users: providedUsers,

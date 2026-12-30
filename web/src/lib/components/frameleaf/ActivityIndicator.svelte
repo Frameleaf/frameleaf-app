@@ -16,7 +16,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronRight, mdiCreation } from '@mdi/js';
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * Top bar activity indicator (FL-30, completed by FL-104).

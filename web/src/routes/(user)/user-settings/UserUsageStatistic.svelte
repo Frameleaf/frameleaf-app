@@ -12,7 +12,7 @@
   } from '@frameleaf/sdk';
   import { mdiAlertOutline, mdiImageMultipleOutline } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { goto } from '$app/navigation';
   import { getHeatmapRange } from '$lib';
   import CalendarHeatmap from '$lib/components/CalendarHeatmap.svelte';

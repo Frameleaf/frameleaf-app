@@ -59,7 +59,8 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiArrowExpand, mdiClose, mdiDownload, mdiMapMarker, mdiPlay, mdiTrashCanOutline } from '@mdi/js';
   import { downloadAssetFile } from '$lib/utils/asset-utils';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     /** The selected item, when it is in the view. */

@@ -84,7 +84,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiPause, mdiPlay, mdiSync } from '@mdi/js';
   import { untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let { kind, pollMs = 2500 }: { kind: ExportPage; pollMs?: number } = $props();
 

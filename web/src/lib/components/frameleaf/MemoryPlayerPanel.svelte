@@ -148,7 +148,7 @@
   import { DateTime } from 'luxon';
   import { tick, untrack } from 'svelte';
   import { on } from 'svelte/events';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import type { Attachment } from 'svelte/attachments';
   import { Tween } from 'svelte/motion';
   import MakeMovieSheet from '$lib/components/frameleaf/MakeMovieSheet.svelte';

@@ -78,7 +78,8 @@
     mdiPlay,
   } from '@mdi/js';
   import { onMount, untrack } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * Places in Frameleaf 2.0 (FL-2489, prototype `src/look2/PlacesPage.jsx`). Everyday leads with the map and shows

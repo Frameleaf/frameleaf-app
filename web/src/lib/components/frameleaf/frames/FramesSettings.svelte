@@ -56,7 +56,8 @@
   } from '@mdi/js';
   import { DateTime } from 'luxon';
   import { onMount } from 'svelte';
-  import { locale, t, type Translations } from 'svelte-i18n';
+  import { locale, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** A frame that asked for photos this recently is showing them now; within the hour it is On. */
   const SHOWING_MINUTES = 10;
