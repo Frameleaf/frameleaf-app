@@ -9,6 +9,7 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { StudioExportScope, StudioExportVersionState } from 'src/enum.js';
 import { StudioExportRefusal } from 'src/repositories/studio-export.repository.js';
 import { StudioExportService } from 'src/services/studio-export.service.js';
+import { StudioSourcesNotReadyError } from 'src/services/studio-resource.service.js';
 import { captureOwnerRestoreFile } from 'src/utils/cloud-backup-owner-path.js';
 import { studioExportLibraryPath, studioExportProjectPath } from 'src/utils/studio-export.js';
 
@@ -25,6 +26,9 @@ describe('paired publication directory durability', () => {
     'recovered final',
     'forward failure',
     'rollback failure',
+    'source changed',
+    'source unreadable',
+    'source unreadable after a move',
   ] as const)('%s synchronizes both renamed directories before settling', async (scenario) => {
     const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
     const root = await mkdtemp(join(tmpdir(), 'studio-sync-'));
@@ -74,20 +78,25 @@ describe('paired publication directory durability', () => {
           };
         }),
       );
-      if (scenario === 'recovered final') {
+      if (scenario === 'recovered final' || scenario === 'source unreadable after a move') {
         for (const file of pair) {
           await rename(file.stagedPath, file.finalPath);
           file.currentPath = file.finalPath;
           file.identity = (await captureOwnerRestoreFile(file.finalPath, hash)).identity!;
         }
       }
-      const prepared = { pair, sources: [], finalPath: pair[0].finalPath };
+      const prepared: { files?: { rollback: () => Promise<void> } } & Record<string, unknown> = {
+        pair,
+        sources: [],
+        finalPath: pair[0].finalPath,
+      };
       const repository = {
         getById: vi.fn().mockResolvedValue(undefined),
         publish: async (input: { files: { move: () => Promise<void>; rollback: () => Promise<void> } }) => {
           try {
             await input.files.move();
             if (scenario === 'rollback failure') throw new Error('publication failed');
+            if (scenario === 'source changed') throw new StudioExportRefusal('source-changed', 'source changed');
             events.push('published');
             return {};
           } catch (error) {
@@ -98,6 +107,12 @@ describe('paired publication directory durability', () => {
       };
       const service = Object.assign(Object.create(StudioExportService.prototype), {
         repository,
+        resources: {
+          verifiedExternalPaths: () =>
+            scenario.startsWith('source unreadable')
+              ? Promise.reject(new StudioSourcesNotReadyError('source unreadable'))
+              : Promise.resolve(new Map()),
+        },
         // FL-2211: the pair was read before the locks; the move runs under them
         crypto: { hashFile: () => Promise.reject(new Error('read under the locks')) },
         storage: {
@@ -144,6 +159,18 @@ describe('paired publication directory durability', () => {
             );
           break;
         }
+        case 'source unreadable':
+        case 'source unreadable after a move': {
+          // FL-2511: nothing has moved yet; the retry starts from the staged files
+          await expect(attempt).rejects.toThrow('source unreadable');
+          expect(events).toEqual([]);
+          await prepared.files!.rollback();
+          for (const file of pair)
+            expect(await readFile(file.stagedPath, 'utf8')).toBe(
+              file.stagedPath.endsWith('media') ? 'media' : 'subtitle',
+            );
+          break;
+        }
         case 'recovered final': {
           await attempt;
           expect(events).toEqual([
@@ -174,7 +201,11 @@ describe('paired publication directory durability', () => {
         }
         default: {
           await expect(attempt).rejects.toThrow(
-            scenario === 'rollback failure' ? 'Paired file recovery is pending' : 'directory sync failed',
+            scenario === 'rollback failure'
+              ? 'Paired file recovery is pending'
+              : scenario === 'source changed'
+                ? 'source changed'
+                : 'directory sync failed',
           );
           expect(events).not.toContain('published');
           for (const file of pair)
@@ -200,6 +231,9 @@ describe('retained export library transfer with actual temporary files', () => {
     'changed source',
     'sync failure',
     'unavailable readback',
+    'source changed',
+    'source unreadable',
+    'source unreadable after a move',
   ] as const)('%s preserves the accepted or recoverable file', async (scenario) => {
     const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
     const root = await real.realpath(await mkdtemp(join(tmpdir(), 'studio-library-save-')));
@@ -234,6 +268,7 @@ describe('retained export library transfer with actual temporary files', () => {
       return handle;
     });
     let unavailable = scenario === 'unavailable readback';
+    let unreadable = scenario.startsWith('source unreadable');
     const jobs = { queueInTransaction: vi.fn().mockResolvedValue(undefined) };
     const repository = {
       getSources: vi.fn().mockResolvedValue([]),
@@ -253,6 +288,7 @@ describe('retained export library transfer with actual temporary files', () => {
             locked = true;
             await input.files!.move();
             if (scenario === 'refused') throw new StudioExportRefusal('quota-exceeded', 'full');
+            if (scenario === 'source changed') throw new StudioExportRefusal('source-changed', 'source changed');
             if (!unavailable) await schedule({ isTransaction: true }, 'accepted-asset');
           } catch (error) {
             await input.files!.rollback();
@@ -274,6 +310,10 @@ describe('retained export library transfer with actual temporary files', () => {
     };
     const service = Object.assign(Object.create(StudioExportService.prototype), {
       repository,
+      resources: {
+        verifiedExternalPaths: () =>
+          unreadable ? Promise.reject(new StudioSourcesNotReadyError()) : Promise.resolve(new Map()),
+      },
       jobs,
       findOwned: () => Promise.resolve(version),
       nsfwHiding: () => Promise.resolve(false),
@@ -309,9 +349,13 @@ describe('retained export library transfer with actual temporary files', () => {
         await writeFile(target, 'unrelated file');
       }
       const actor = { user: { id: ownerId } };
-      if (['refused', 'foreign target', 'changed source', 'sync failure'].includes(scenario)) {
+      if (['refused', 'foreign target', 'changed source', 'sync failure', 'source changed'].includes(scenario)) {
         await expect(service.saveToLibrary(actor, id)).rejects.toThrow(
-          scenario === 'refused' ? 'full' : scenario === 'sync failure' ? 'directory barrier failed' : 'Owner restore',
+          {
+            refused: 'full',
+            'sync failure': 'directory barrier failed',
+            'source changed': 'source changed',
+          }[scenario as string] ?? 'Owner restore',
         );
         expect(repository.saveToLibrary).toHaveBeenCalledOnce();
         expect(version.scope).toBe(StudioExportScope.Project);
@@ -320,6 +364,16 @@ describe('retained export library transfer with actual temporary files', () => {
         else await expect(real.stat(target)).rejects.toMatchObject({ code: 'ENOENT' });
         expect(jobs.queueInTransaction).not.toHaveBeenCalled();
       } else {
+        if (unreadable) {
+          // FL-2511: an earlier save may have stopped after its move; the film stays where it is
+          const held = scenario === 'source unreadable' ? kept : target;
+          await mkdir(dirname(held), { recursive: true });
+          if (held !== kept) await rename(kept, held);
+          await expect(service.saveToLibrary(actor, id)).rejects.toThrow('still being read');
+          expect(repository.saveToLibrary).not.toHaveBeenCalled();
+          expect(await readFile(held)).toEqual(bytes);
+          unreadable = false;
+        }
         if (unavailable) {
           await expect(service.saveToLibrary(actor, id)).rejects.toThrow('Library save file recovery is pending');
           expect(await readFile(target)).toEqual(bytes);

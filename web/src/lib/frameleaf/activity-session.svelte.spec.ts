@@ -206,6 +206,21 @@ describe('ActivitySession', () => {
     expect(session.operations.map((item) => item.id)).toEqual(['0195e2a0-0000-7000-8000-000000000001']);
   });
 
+  it('clears the render of a saved export with it, as the server does (FL-2511)', async () => {
+    const renderId = '0195e2a0-0000-7000-8000-000000000002';
+    const other = operation({ id: '0195e2a0-0000-7000-8000-000000000003' });
+    const saved = operation({ status: MediaOperationStatus.Completed, renderOperationId: renderId });
+    const items = [saved, operation({ id: renderId, status: MediaOperationStatus.Completed }), other];
+    sdkMock.searchMediaOperations.mockResolvedValue({ items, total: 3 });
+    sdkMock.dismissMediaOperation.mockResolvedValue(undefined as never);
+    const session = new ActivitySession();
+    await session.refresh();
+
+    await session.dismiss(saved.id);
+
+    expect(session.operations.map(({ id }) => id)).toEqual([other.id]);
+  });
+
   it('never tries to clear a paused job, which has not finished (FL-104)', async () => {
     sdkMock.searchMediaOperations.mockResolvedValue({
       items: [

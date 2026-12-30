@@ -35,6 +35,7 @@
     type ActivityItem,
     activityInProgressCount,
   } from '$lib/frameleaf/activity';
+  import { activityDetailText, activityErrorText } from '$lib/frameleaf/activity-text';
   import { activitySession } from '$lib/frameleaf/activity-session.svelte';
   import { buildArrivals } from '$lib/frameleaf/arrivals';
   import { cloudWorkSession } from '$lib/frameleaf/cloud-work-session.svelte';
@@ -501,7 +502,7 @@
       item.destinationKey && item.destinationKey !== 'frameleaf_activity_destination_local'
         ? $t(item.destinationKey)
         : null,
-      ...item.details,
+      ...item.details.map((detail) => activityDetailText(detail, $t)),
       count > 1 ? $t('frameleaf_activity_finished_times', { values: { count } }) : null,
       item.stage === 'done' && result === $t(item.statusKey) ? null : result,
       item.browserLocal ? $t('frameleaf_activity_this_tab_only') : null,
@@ -877,7 +878,7 @@
           {[
             $t(item.kindKey),
             item.destinationKey ? $t(item.destinationKey) : null,
-            ...item.details,
+            ...item.details.map((detail) => activityDetailText(detail, $t)),
             item.browserLocal ? $t('frameleaf_activity_this_tab_only') : null,
           ]
             .filter(Boolean)
@@ -921,7 +922,7 @@
             <!-- FL-1409: a restart is said in plain words; the server's own message is not shown for it. -->
             · {$t('frameleaf_activity_scan_resuming')}
           {:else if (item.failed || item.statusKey === 'frameleaf_activity_status_retrying') && item.error}
-            · <span class="fla-error">{item.error}</span>
+            · <span class="fla-error">{activityErrorText(item, $t)}</span>
           {/if}
         </p>
         <!-- Only while it works: a queued, done or failed export shows its outcome in the status line (FL-1120). -->

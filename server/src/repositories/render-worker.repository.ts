@@ -505,6 +505,7 @@ export class RenderWorkerRepository {
           sessionId: session.id,
           ...(desktop ? { desktop: true } : { bundled: true }),
           softwareRenderer: report.softwareRenderer,
+          engineSource: report.engineSource ?? null,
           gpuMemoryBytes: budget.qualifiedBytes,
           expiresAt: expiresAt.toISOString(),
         },
@@ -727,6 +728,21 @@ export class RenderWorkerRepository {
   /* ------------------------------------------------------------------ */
   async recordAudit(entry: RenderWorkerAuditCreate): Promise<void> {
     await this.write((db) => db.insertInto('render_worker_audit').values(entry).execute());
+  }
+  /** What a worker said about itself when it was last admitted (FL-2511), or undefined when it never was. */
+  async getLastAdmission(
+    workerId: string,
+  ): Promise<{ engineSource?: string | null; softwareRenderer?: boolean } | undefined> {
+    const row = await this.db
+      .selectFrom('render_worker_audit')
+      .select('detail')
+      .where('workerId', '=', workerId)
+      .where('event', '=', RenderWorkerAuditEvent.Admitted)
+      .orderBy('createdAt', 'desc')
+      .orderBy('id', 'desc')
+      .limit(1)
+      .executeTakeFirst();
+    return row && (row.detail ?? {});
   }
   listAudit(options: { workerId?: string; take: number }): Promise<RenderWorkerAudit[]> {
     return this.db
@@ -1109,7 +1125,8 @@ export class RenderWorkerRepository {
       .executeTakeFirst()) as unknown as MediaOperationRow | undefined;
   }
   /**
-   * The claimed operation a worker is reading inputs for. The grant in the URL carries the claim
+   * The operation a worker is reading inputs for, while its lease lasts: a lapsed claim is over before the
+   * sweep takes the job back. The grant in the URL carries the claim
    * binding, so the token itself is not presented here; the worker identity still has to match.
    */
   async getClaimedByWorker(id: string, workerId: string): Promise<MediaOperationRow | undefined> {
@@ -1119,6 +1136,7 @@ export class RenderWorkerRepository {
       .where('id', '=', id)
       .where('claimedBy', '=', workerId)
       .where('claimToken', 'is not', null)
+      .where('claimExpiresAt', '>', sql<Date>`clock_timestamp()`)
       .where('status', 'in', [...CLAIMED_MEDIA_OPERATION_STATUSES])
       .executeTakeFirst()) as unknown as MediaOperationRow | undefined;
   }

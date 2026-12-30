@@ -84,6 +84,7 @@ import {
   isPublicMediaOperationKind,
 } from 'src/utils/media-operation.js';
 import { PreservationPackageError, isPreservationKind, parsePreservationSnapshot } from 'src/utils/preservation.js';
+import { parseStudioExportPublishSnapshot } from 'src/utils/studio-export.js';
 import { studioExportFailure, studioRenderProgressOf } from 'src/utils/studio-render-progress.js';
 
 const DEFAULT_TAKE = 100;
@@ -292,6 +293,12 @@ export const encryptedWithOlderKeyOf = (operation: MediaOperation): number | nul
   return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null;
 };
 
+/** FL-2511: the render a publication saves the film of; the two jobs are one export to its owner. */
+const renderOperationIdOf = (operation: MediaOperation): string | null =>
+  operation.kind === MediaOperationKind.StudioExportPublish
+    ? (parseStudioExportPublishSnapshot(operation.snapshot)?.renderOperationId ?? null)
+    : null;
+
 export const studioWorkOf = (operation: MediaOperation): string | null => {
   if (operation.kind !== MediaOperationKind.StudioTranscription) {
     return null;
@@ -337,6 +344,7 @@ export const mapOperation = (
     bulk: privateDetails ? null : mapBulkSummary(operation),
     cloudJob: privateDetails ? null : cloudMlJobActivity(operation),
     studioWork: privateDetails ? null : studioWorkOf(operation),
+    renderOperationId: privateDetails ? null : renderOperationIdOf(operation),
     renderProgress: privateDetails ? null : studioRenderProgressOf(operation),
     encryptedWithOlderKey: privateDetails ? null : encryptedWithOlderKeyOf(operation),
     progress: privateDetails ? 0 : operation.progress,
@@ -849,6 +857,11 @@ export class MediaOperationService {
     }
 
     await this.repository.dismiss(id, auth.user.id);
+    // FL-2511: an export is listed once, so clearing it clears its render too instead of bringing that back.
+    const renderId = renderOperationIdOf(operation);
+    if (renderId) {
+      await this.repository.dismiss(renderId, auth.user.id);
+    }
   }
 
   /**

@@ -6,7 +6,15 @@ import type { StudioResourceRights } from 'src/utils/studio-rights.generated.js'
 import { AuthSession } from 'src/database.js';
 import { AssetRestorationStatus } from 'src/dtos/asset-restoration.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
-import { AssetFileType, AssetLockReason, AssetType, AssetVisibility, ColorTransfer, JobName } from 'src/enum.js';
+import {
+  AssetFileType,
+  AssetLockReason,
+  AssetType,
+  AssetVisibility,
+  ChecksumAlgorithm,
+  ColorTransfer,
+  JobName,
+} from 'src/enum.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import {
   STUDIO_GRANT_TTL_SECONDS,
@@ -14,6 +22,7 @@ import {
   StudioProjectResourceContext,
   StudioReadGrantPayload,
   StudioResourceService,
+  StudioSourcesNotReadyError,
 } from 'src/services/studio-resource.service.js';
 import {
   STUDIO_MAX_GRAPH_BYTES,
@@ -176,6 +185,180 @@ describe(StudioResourceService.name, () => {
 
   it('should work', () => {
     expect(sut).toBeDefined();
+  });
+
+  describe('an item of an external library (FL-2511)', () => {
+    const sha256 = (text: string) => createHash('sha256').update(text).digest();
+    let asset: ReturnType<typeof ownedVideo>;
+    let file: { bytes: string; ctimeMs: number };
+
+    const resolve = (contentChecksums?: { waitMs?: number }) =>
+      sut.resolveProjectResources(
+        auth,
+        context(sequenceWith({ assetId: asset.id }), { backgroundRunner: true, contentChecksums }),
+      );
+    const grantOf = async (contentChecksums?: { waitMs?: number }) => {
+      const { manifest } = await resolve(contentChecksums);
+      mocks.crypto.signJwt.mockImplementation((payload) => JSON.stringify(payload));
+      mocks.crypto.verifyJwt.mockImplementation((token) => JSON.parse(token));
+      const [grant] = sut.issueReadGrants(manifest, { workerId: 'worker-1' });
+      return () => sut.verifyReadGrant(grant.token, { workerId: 'worker-1', auth, backgroundRunner: true });
+    };
+
+    beforeEach(() => {
+      // the scan stores the SHA-1 of the path, which no worker can find in the file
+      asset = ownedVideo({
+        checksum: createHash('sha1').update('path:/films/beach.mp4').digest(),
+        checksumAlgorithm: ChecksumAlgorithm.sha1Path,
+        isExternal: true,
+        originalPath: '/films/beach.mp4',
+      });
+      mocks.asset.getByIds.mockResolvedValue([asset]);
+      allowOwned(asset.id);
+      file = { bytes: 'the film', ctimeMs: 1 };
+      mocks.storage.stat.mockImplementation(() =>
+        Promise.resolve({ size: file.bytes.length, mtimeMs: 1, ctimeMs: file.ctimeMs, ino: 7 } as never),
+      );
+      mocks.crypto.hashFile.mockImplementation(() => Promise.resolve(sha256(file.bytes)));
+    });
+
+    it('tells a worker the checksum of the file, not of its path', async () => {
+      const { manifest } = await resolve({});
+      expect(manifest.entries).toEqual([
+        expect.objectContaining({ id: asset.id, checksum: sha256('the film').toString('base64') }),
+      ]);
+      expect(mocks.crypto.hashFile).toHaveBeenCalledWith('/films/beach.mp4', 'sha256', expect.any(AbortSignal));
+    });
+
+    it('does the same where only its sound is used', async () => {
+      const { manifest } = await sut.resolveProjectResources(
+        auth,
+        context(
+          { audio: { $resource: { kind: 'audio', id: asset.id, source: 'asset' } } },
+          { backgroundRunner: true, contentChecksums: {} },
+        ),
+      );
+      expect(manifest.entries).toEqual([
+        expect.objectContaining({ kind: 'audio', checksum: sha256('the film').toString('base64') }),
+      ]);
+    });
+
+    it('reads the file once while it stays the same, and not at all for a page that only opens the project', async () => {
+      await resolve();
+      expect(mocks.crypto.hashFile).not.toHaveBeenCalled();
+      await resolve({});
+      await resolve({});
+      expect(mocks.crypto.hashFile).toHaveBeenCalledTimes(1);
+    });
+
+    it('serves the file while it is the one that was granted', async () => {
+      const verify = await grantOf({});
+      await expect(verify()).resolves.toMatchObject({ valid: true, path: '/films/beach.mp4' });
+    });
+
+    it('refuses a file that was replaced since the grant, also by one with the same size and date', async () => {
+      const verify = await grantOf({});
+      file = { bytes: 'the FILM', ctimeMs: 2 };
+      await expect(verify()).resolves.toMatchObject({ valid: false, reason: StudioRefusalReason.ChecksumMismatch });
+      const { manifest } = await resolve({});
+      expect(manifest.entries[0].checksum).toBe(sha256('the FILM').toString('base64'));
+    });
+
+    const gone = Object.assign(new Error('no such file'), { code: 'ENOENT' });
+
+    it('refuses the item when its file is gone', async () => {
+      mocks.storage.stat.mockRejectedValue(gone);
+      const { manifest, refused } = await resolve({});
+      expect(manifest.complete).toBe(false);
+      expect(refused).toEqual([expect.objectContaining({ id: asset.id, reason: StudioRefusalReason.Offline })]);
+    });
+
+    it('asks to try again when the file cannot be read now, and reads it then', async () => {
+      const verify = await grantOf({});
+      mocks.storage.stat.mockRejectedValueOnce(Object.assign(new Error('i/o error'), { code: 'EIO' }));
+      await expect(resolve({})).rejects.toBeInstanceOf(StudioSourcesNotReadyError);
+      mocks.storage.stat.mockRejectedValueOnce(Object.assign(new Error('i/o error'), { code: 'EIO' }));
+      await expect(verify()).rejects.toBeInstanceOf(StudioSourcesNotReadyError);
+      expect((await resolve({})).manifest.complete).toBe(true);
+    });
+
+    it('asks to try again when the file changes while it is read', async () => {
+      mocks.crypto.hashFile.mockImplementationOnce(() => {
+        file.ctimeMs++;
+        return Promise.resolve(sha256('half of each'));
+      });
+      await expect(resolve({})).rejects.toBeInstanceOf(StudioSourcesNotReadyError);
+      const { manifest } = await resolve({});
+      expect(manifest.entries[0].checksum).toBe(sha256('the film').toString('base64'));
+    });
+
+    it('names the path of a recorded source only while its file has the recorded content', async () => {
+      const recorded = (checksum: Buffer, kind = 'library-asset') =>
+        sut.verifiedExternalPaths([{ kind, assetId: asset.id, checksum: checksum.toString('base64') }]);
+      await expect(recorded(sha256('the film'))).resolves.toEqual(new Map([[asset.id, '/films/beach.mp4']]));
+      await expect(recorded(sha256('the FILM'))).resolves.toEqual(new Map());
+      await expect(recorded(sha256('its master'), 'edited-master')).resolves.toEqual(new Map());
+      mocks.storage.stat.mockRejectedValue(gone);
+      await expect(recorded(sha256('the film'))).resolves.toEqual(new Map());
+    });
+
+    it('reads one file at a time', async () => {
+      const second = ownedVideo({
+        checksum: createHash('sha1').update('path:/films/lake.mp4').digest(),
+        checksumAlgorithm: ChecksumAlgorithm.sha1Path,
+        originalPath: '/films/lake.mp4',
+      });
+      mocks.asset.getByIds.mockResolvedValue([asset, second]);
+      const read = Promise.withResolvers<Buffer>();
+      mocks.crypto.hashFile.mockReturnValueOnce(read.promise);
+      const path = (id: string) =>
+        sut.verifiedExternalPaths([
+          { kind: 'library-asset', assetId: id, checksum: sha256('the film').toString('base64') },
+        ]);
+      mocks.asset.getByIds.mockImplementation((ids) =>
+        Promise.resolve([asset, second].filter(({ id }) => ids.includes(id))),
+      );
+      const both = Promise.all([path(asset.id), path(second.id)]);
+      await vi.waitFor(() => expect(mocks.crypto.hashFile).toHaveBeenCalledOnce());
+      read.resolve(sha256('the film'));
+      await both;
+      expect(mocks.crypto.hashFile).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops reading a film that nobody has asked for in five minutes', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+      try {
+        let signal!: AbortSignal;
+        mocks.crypto.hashFile.mockImplementation((_path, _algorithm, given) => {
+          signal = given!;
+          return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error)));
+        });
+        const ask = async () => {
+          const asked = expect(resolve({ waitMs: 1000 })).rejects.toBeInstanceOf(StudioSourcesNotReadyError);
+          await vi.advanceTimersByTimeAsync(1000);
+          await asked;
+        };
+        await ask();
+        await vi.advanceTimersByTimeAsync(4 * 60_000);
+        await ask();
+        await vi.advanceTimersByTimeAsync(4 * 60_000);
+        expect(signal.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(2 * 60_000);
+        expect(signal.aborted).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('gives up waiting for a long film but keeps reading it, once', async () => {
+      const read = Promise.withResolvers<Buffer>();
+      mocks.crypto.hashFile.mockReturnValue(read.promise);
+      await expect(resolve({ waitMs: 1 })).rejects.toBeInstanceOf(StudioSourcesNotReadyError);
+      read.resolve(sha256('the film'));
+      const { manifest } = await resolve({ waitMs: 1000 });
+      expect(manifest.complete).toBe(true);
+      expect(mocks.crypto.hashFile).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('preconditions', () => {

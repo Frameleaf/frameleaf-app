@@ -69032,7 +69032,7 @@
     },
     "/render-workers/operations/{id}/inputs/{grant}": {
       "get": {
-        "description": "Streams one input under a grant issued with the claim. The grant is bound to this operation, this claim and this session, and owner access is re-checked on every read.",
+        "description": "Streams one input under a grant issued with the claim. The grant is bound to this operation, this claim and this session, lasts while the lease does, and owner access is re-checked on every read. Answers 503 while the file is not ready, or once the owner asked to pause or cancel: heartbeat, then ask again.",
         "operationId": "readRenderOperationInput",
         "parameters": [
           {
@@ -156752,6 +156752,11 @@
             "nullable": true,
             "type": "string"
           },
+          "renderOperationId": {
+            "description": "On a `studio_export_publish` job: the render whose film it saves. One export is these two jobs, so show it once",
+            "nullable": true,
+            "type": "string"
+          },
           "renderProgress": {
             "description": "Studio export measurements from the current worker attempt; ETA covers rendering only",
             "nullable": true,
@@ -157025,6 +157030,11 @@
             "type": "number"
           },
           "projectId": {
+            "nullable": true,
+            "type": "string"
+          },
+          "renderOperationId": {
+            "description": "On a `studio_export_publish` job: the render whose film it saves. One export is these two jobs, so show it once",
             "nullable": true,
             "type": "string"
           },
@@ -194350,6 +194360,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "engineSource": {
+            "description": "SHA-256 of the adapted engine source with its patches; a worker older than this field sends none",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
           "enrolmentSecret": {
             "minLength": 16,
             "type": "string"
@@ -195192,6 +195207,10 @@
             "nullable": true,
             "type": "string"
           },
+          "engineOutdated": {
+            "description": "This server enrolled the worker, and it last started with other Studio code than this release has",
+            "type": "boolean"
+          },
           "gpuMemoryBytes": {
             "description": "Administrator ceiling A in bytes; never a measurement",
             "nullable": true,
@@ -195531,6 +195550,7 @@
             "type": "string"
           },
           "expiresAt": {
+            "description": "The end of the worker session. The URL stops working earlier, with the claim or its lease",
             "format": "date-time",
             "type": "string"
           },
@@ -195547,7 +195567,7 @@
             "type": "string"
           },
           "url": {
-            "description": "Relative URL, valid for this claim only and only until expiresAt",
+            "description": "Relative URL, valid for this claim only, while its lease lasts",
             "type": "string"
           }
         },
@@ -207593,6 +207613,11 @@
             "pattern": "^[\\w.:-]{1,128}$",
             "type": "string"
           },
+          "timeZone": {
+            "description": "Your time zone, such as `America/Edmonton`: the finished film gets the date it has there. UTC when absent or unknown",
+            "maxLength": 64,
+            "type": "string"
+          },
           "variants": {
             "items": {
               "$ref": "#/components/schemas/StudioExportBatchVariantDto"
@@ -207786,6 +207811,11 @@
           "subtitleMode": {
             "$ref": "#/components/schemas/StudioExportSubtitleMode",
             "description": "Defaults to `burn`"
+          },
+          "timeZone": {
+            "description": "Your time zone, such as `America/Edmonton`: the finished film gets the date it has there. UTC when absent or unknown",
+            "maxLength": 64,
+            "type": "string"
           }
         },
         "required": [
@@ -211198,6 +211228,10 @@
           },
           "landscapeReframe": {
             "description": "This session renders true 16:9 landscape delivery crops",
+            "type": "boolean"
+          },
+          "limitedDrawing": {
+            "description": "This session draws without a graphics card, in a machine-learning container from before FL-2511, so it cannot draw effects and most transitions; updating that container fixes it",
             "type": "boolean"
           },
           "maxBitDepth": {

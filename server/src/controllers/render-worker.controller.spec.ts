@@ -71,6 +71,24 @@ describe(RenderWorkerController.name, () => {
     return { operationId, grant: grants.toSorted((a, b) => b.length - a.length)[0] };
   };
 
+  it('tells the claim that its worker has gone (FL-2511)', async () => {
+    const gone = Promise.withResolvers<void>();
+    const waiting = Promise.withResolvers<void>();
+    service.claim.mockImplementation((_session, _dto, signal) => {
+      signal!.addEventListener('abort', () => gone.resolve());
+      waiting.resolve();
+      return gone.promise as Promise<undefined>;
+    });
+    const claim = request(ctx.getHttpServer())
+      .post('/render-workers/claims')
+      .set('x-frameleaf-worker-session', 'session')
+      .send({});
+    claim.end(() => {});
+    await waiting.promise;
+    claim.abort();
+    await gone.promise;
+  });
+
   it('serves every input of a project with 200 sources', async () => {
     const path = join(tmpdir(), `frameleaf-render-input-${newUuid()}`);
     await writeFile(path, 'input bytes');

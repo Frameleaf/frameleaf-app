@@ -68,12 +68,12 @@ describe('Studio measured render progress', () => {
     expect(studioExportFailure('studio_export_source_changed')).toContain('sources');
     expect(studioRenderProgressOf({ ...operation(null), kind: MediaOperationKind.Bulk })).toBeNull();
   });
-  it('directs a bundled effects refusal to its GPU requirement without exposing worker details', () => {
+  it('directs a bundled effects refusal to a container update without exposing worker details', () => {
     expect(studioExportFailure('bundled_effects_need_gpu')).toBe(
-      'Give the machine-learning container a GPU, or remove the enabled effects, then export again from Studio.',
+      'This project uses effects, transitions or blend modes that the machine-learning container could not draw. Ask your administrator to update that container, or remove them, then export again from Studio.',
     );
     const unknown = studioExportFailure('bundled_effects_need_gpu:/private/source.mov?token=secret');
-    expect(unknown).not.toContain('GPU');
+    expect(unknown).not.toContain('container');
     expect(unknown).not.toContain('/private');
     expect(unknown).not.toContain('secret');
   });
@@ -105,7 +105,7 @@ describe('Studio measured render progress', () => {
     ['bundled_unsupported_format', 'Choose another format'],
     ['bundled_unsupported_item', 'Remove that clip'],
     ['bundled_unsupported_resource', 'cannot read'],
-    ['bundled_hdr_needs_gpu', 'needs a graphics card'],
+    ['bundled_hdr_needs_gpu', 'could not draw the HDR picture'],
     ['bundled_font_missing', 'font'],
     ['bundled_font_refused', 'font'],
     ['codec_unsupported', 'Choose another format'],

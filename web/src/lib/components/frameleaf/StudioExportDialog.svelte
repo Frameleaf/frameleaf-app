@@ -92,6 +92,7 @@
   import { locale } from '$lib/stores/preferences.store';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import type { StudioRenderEvidence } from '$lib/frameleaf/studio/host-contract';
+  import { isBeyondOutdatedWorker } from '$lib/frameleaf/studio/outdated-worker';
   import {
     STUDIO_AUDIO_FORMATS,
     STUDIO_STILL_FORMATS,
@@ -99,6 +100,7 @@
     studioRenderChoices,
     studioRenderRefusalKey,
     type StudioRenderRefusal,
+    type StudioRenderSettings,
     type StudioRenderVerdict,
   } from '$lib/frameleaf/studio/render-output';
 
@@ -114,6 +116,7 @@
     revision = null,
     captionLanguages = [],
     empty = false,
+    graph = null,
     projectSize = null,
     hdrPicture = false,
     mixedHdr = false,
@@ -130,6 +133,8 @@
     mixedHdr?: boolean;
     /** FL-677: nothing is placed on the timeline, so there is nothing to export yet. */
     empty?: boolean;
+    /** The film itself, to see whether a worker with older Studio code can draw it (FL-2511). */
+    graph?: unknown;
     /** FL-2117: the project's own canvas, which the starting size and the presets never go above. */
     projectSize?: { width: number; height: number } | null;
     /** FL-641: other caption languages that go with the export as subtitle files, already named. */
@@ -606,16 +611,17 @@
       range: selectedRange,
       framing: variantFraming(value),
     });
+  const deliverySettings = (value: StudioExportRequestShape): StudioRenderSettings => ({
+    format,
+    color,
+    resolution,
+    quality,
+    ...(!audioOnly && { subtitleMode }),
+    ...picture,
+    shape: value,
+  });
   const deliveryVerdict = (value: StudioExportRequestShape) =>
-    evaluateStudioRender(renderEvidence, destination, {
-      format,
-      color,
-      resolution,
-      quality,
-      ...(!audioOnly && { subtitleMode }),
-      ...picture,
-      shape: value,
-    });
+    evaluateStudioRender(renderEvidence, destination, deliverySettings(value));
   /** Original keeps the whole picture; every other shape needs its framing checked against these settings. */
   const framingChecked = (value: StudioExportRequestShape) =>
     !isReshaped(value) ||
@@ -681,17 +687,16 @@
       ...picture,
     }),
   );
-  const verdict = $derived(
-    evaluateStudioRender(renderEvidence, destination, {
-      format,
-      color,
-      resolution,
-      ...(!photo && { quality }),
-      ...(!photo && !audioOnly && { subtitleMode }),
-      ...picture,
-      ...(reshaped && { shape }),
-    }),
-  );
+  const outputSettings = $derived<StudioRenderSettings>({
+    format,
+    color,
+    resolution,
+    ...(!photo && { quality }),
+    ...(!photo && !audioOnly && { subtitleMode }),
+    ...picture,
+    ...(reshaped && { shape }),
+  });
+  const verdict = $derived(evaluateStudioRender(renderEvidence, destination, outputSettings));
   const sidecarAvailable = $derived(
     evaluateStudioRender(renderEvidence, destination, {
       format,
@@ -740,9 +745,15 @@
       ? { inPoint, outPoint }
       : null;
   });
+  const outdatedWorker = $derived(
+    (multiDelivery ? selectedShapes.map((value) => deliverySettings(value)) : [outputSettings]).some((settings) =>
+      isBeyondOutdatedWorker(graph, renderEvidence, destination, settings),
+    ),
+  );
   const canExport = $derived(
     !busy &&
       !empty &&
+      !outdatedWorker &&
       batchReady &&
       (multiDelivery || verdict.supported) &&
       (!reshaped || framingState === 'ready' || framingState === 'failed') &&
@@ -1055,7 +1066,7 @@
     </div>
 
     <div class="grid">
-      <label class="field" for="{fieldId}-format">
+      <label class="field wide" for="{fieldId}-format">
         <span>{$t('frameleaf_studio_export_format')}</span>
         <select id="{fieldId}-format" bind:value={format} onchange={() => (chosen = true)}>
           {#each formatGroups as group (group.label)}
@@ -1246,6 +1257,16 @@
         {$t('frameleaf_studio_export_empty')}
       </p>
     {/if}
+    {#if outdatedWorker}
+      <p class="note warning" role="status" data-testid="studio-export-outdated-worker">
+        <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+        {$t(
+          authManager.authenticated && authManager.user.isAdmin
+            ? 'frameleaf_studio_export_outdated_worker_admin'
+            : 'frameleaf_studio_export_outdated_worker',
+        )}
+      </p>
+    {/if}
     {#if !verdict.supported}
       <p class="note warning" role="status">
         <Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
@@ -1384,6 +1405,10 @@
     gap: 0.3rem;
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
+  }
+  /* The names of the formats are long: on a line of their own they are not cut off (FL-2511). */
+  .field.wide {
+    grid-column: 1 / -1;
   }
   .field select,
   .field input {

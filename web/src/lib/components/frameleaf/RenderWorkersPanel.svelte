@@ -175,6 +175,15 @@
                 label={$t(workerHealthKey[health])}
                 tone={workerHealthTone[health]}
               />
+              {#if worker.engineOutdated && !revoked}
+                <small class="outdated" data-testid="render-worker-outdated">
+                  {$t(
+                    worker.destination === MediaOperationDestination.Local
+                      ? 'frameleaf_render_workers_outdated'
+                      : 'frameleaf_render_workers_outdated_desktop',
+                  )}
+                </small>
+              {/if}
             </td>
             <td>
               {$t('frameleaf_render_workers_load', {
@@ -207,6 +216,12 @@
 </Pane>
 
 <style>
+  .outdated {
+    display: block;
+    max-width: 16rem;
+    margin-block-start: 0.25rem;
+    white-space: normal;
+  }
   .head {
     display: flex;
     flex-wrap: wrap;

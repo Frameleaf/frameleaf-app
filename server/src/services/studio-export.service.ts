@@ -6,6 +6,7 @@ import {
   HttpException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -74,7 +75,11 @@ import { UserRepository } from 'src/repositories/user.repository.js';
 import { AssetRestorationService } from 'src/services/asset-restoration.service.js';
 import { mapOperation } from 'src/services/media-operation.service.js';
 import { StudioProjectService } from 'src/services/studio-project.service.js';
-import { StudioAuthorizedEntry, StudioResourceService } from 'src/services/studio-resource.service.js';
+import {
+  StudioAuthorizedEntry,
+  StudioResourceService,
+  StudioSourcesNotReadyError,
+} from 'src/services/studio-resource.service.js';
 import { renderDestinationsOf } from 'src/utils/bundled-render-worker.js';
 import {
   assertOwnerRestoreFile,
@@ -87,6 +92,7 @@ import { FileDownloadResponse } from 'src/utils/file.js';
 import { pushJobData, shouldSendRenderProgress } from 'src/utils/frameleaf-push.js';
 import { evaluateApprovedRenderSession } from 'src/utils/gpu-working-budget-policy.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { isValidIanaTimeZone } from 'src/utils/icloud-schedule.js';
 import { getLockedOwnerId } from 'src/utils/locked.js';
 import { studioSourceIdsOf } from 'src/utils/media-operation.js';
 import { isNsfwHidingEnabled } from 'src/utils/misc.js';
@@ -167,6 +173,12 @@ export type StudioExportCreateOptions = {
 const isRetainedInProject = (snapshot: unknown): boolean =>
   !!snapshot && typeof snapshot === 'object' && (snapshot as { retain?: unknown }).retain === 'project';
 
+/** FL-2511: the time zone the person exported in; a job from before it, or from another app, has none. */
+const timeZoneOf = (snapshot: unknown): string | undefined => {
+  const zone = (snapshot as { timeZone?: unknown } | null)?.timeZone;
+  return typeof zone === 'string' ? zone : undefined;
+};
+
 /** A failure of one publication attempt. Retried once automatically, like every job (FL-104). */
 class PublishError extends Error {
   constructor(
@@ -201,6 +213,9 @@ const isLibraryEntry = (entry: StudioAuthorizedEntry): boolean =>
   (entry.sourceAccess === 'owner' || entry.sourceAccess === 'shared') &&
   !!entry.ownerId &&
   isStudioUuid(entry.assetId ?? entry.id);
+
+/** Saving is a request a person waits for; the reading goes on for their next try. */
+const SAVE_SOURCE_READ_MS = 60_000;
 
 /** FL-90's refusal reasons that mean the source is gone rather than no longer shared. */
 const GONE_REASONS: ReadonlySet<string> = new Set([
@@ -314,6 +329,7 @@ export class StudioExportService {
             destination: dto.destination as StudioExportCreateDto['destination'],
             expectedRevision: dto.expectedRevision,
             requestKey: createHash('sha256').update(`${dto.requestKey}:${variant.shape}`).digest('hex'),
+            timeZone: dto.timeZone,
           },
           { batch: { requestKey: dto.requestKey, digest, revision: dto.expectedRevision } },
         );
@@ -594,6 +610,7 @@ export class StudioExportService {
           // Paired captions bind the render to the engine that sealed them (claim admission checks it).
           ...(embeddedSubtitleSeal && { engineDigest: embeddedSubtitleSeal.source.engineDigest }),
           ...(options.retainInProject && { retain: 'project' }),
+          ...(dto.timeZone && isValidIanaTimeZone(dto.timeZone) && { timeZone: dto.timeZone }),
           // FL-162: Smooth motion is its own job on the published video, never part of this render.
           ...(smoothMotion && { smoothMotion }),
         },
@@ -979,6 +996,14 @@ export class StudioExportService {
       String(evidence.size) !== String(version.outputSizeInBytes)
     )
       throw new ConflictException('The retained export file changed');
+    const externalPaths = await this.resources
+      .verifiedExternalPaths(sources, SAVE_SOURCE_READ_MS)
+      .catch((error: unknown) => {
+        if (error instanceof StudioSourcesNotReadyError) {
+          throw new ServiceUnavailableException('The original files are still being read. Try again in a few minutes.');
+        }
+        throw error;
+      });
     const sync = async () => {
       for (const folder of [dirname(keptPath), dirname(finalPath)]) {
         await syncAncestors(folder, StorageCore.getMediaLocation(), async (path) => {
@@ -995,6 +1020,7 @@ export class StudioExportService {
       versionId: version.id,
       ownerId: version.ownerId,
       sources,
+      externalPaths,
       nsfwHiding: await this.nsfwHiding(),
       path: finalPath,
       checksum: Buffer.from(version.outputChecksum),
@@ -1224,6 +1250,7 @@ export class StudioExportService {
           ),
           sourceEpochs: operation.snapshot.sourceEpochs,
           ...(isRetainedInProject(operation.snapshot) && { retain: 'project' }),
+          ...(timeZoneOf(operation.snapshot) && { timeZone: timeZoneOf(operation.snapshot) }),
         } satisfies StudioExportPublishSnapshot as unknown as Record<string, unknown>,
         settings: version.settings,
         estimate: null,
@@ -1542,6 +1569,7 @@ export class StudioExportService {
       generated: await this.projects.listGeneratedResources(project.id),
       destination: StudioDestination.Local,
       backgroundRunner: true,
+      contentChecksums: {},
     });
     if (!resolution.manifest.complete) {
       const gone = resolution.refused.some((item) => GONE_REASONS.has(item.reason));
@@ -1926,6 +1954,8 @@ export class StudioExportService {
           if (errors.length > 0) throw new AggregateError(errors, 'Paired file recovery is pending');
         },
       };
+    // The files were compared when this was prepared; again here, as moving a long film can take a while.
+    const externalPaths = await this.resources.verifiedExternalPaths(prepared.sources);
     return settleStudioExportPublication(
       this.repository,
       version.id,
@@ -1938,6 +1968,7 @@ export class StudioExportService {
             claimToken,
             ownerId: version.ownerId,
             sources: prepared.sources,
+            externalPaths,
             expectedScope: prepared.expectedScope,
             retainInProject: prepared.retainInProject,
             nsfwHiding: prepared.nsfwHiding,
@@ -1947,6 +1978,7 @@ export class StudioExportService {
             contentType: prepared.contentType,
             assetType: prepared.assetType,
             originalFileName: prepared.originalFileName,
+            timeZone: timeZoneOf(operation.snapshot),
             ...(prepared.pair && {
               subtitle: {
                 outputPath: prepared.pair[1].finalPath,

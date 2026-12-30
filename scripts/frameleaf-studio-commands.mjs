@@ -22,6 +22,8 @@ export const ENGINE_REVISION = '4d62e8082c5eb387a96275bcbd323d28f6e41a62';
 export const GENERATOR = 'scripts/frameleaf-studio-commands.mjs';
 export const CATALOGUE_PATH = 'studio/frameleaf-studio-commands.json';
 export const SERVER_MIRROR_PATH = 'server/src/utils/studio-commands.generated.ts';
+/** Its `sourceSha256` is the adapted engine with every patch: run this script again when it changes (FL-2511). */
+export const ENGINE_BUILD_PATH = 'studio/engine-build.json';
 export const MANIFEST_PATH = 'studio/freecut-feature-manifest.json';
 export const WEB_VOCABULARY_PATH = 'web/src/lib/frameleaf/studio/commands.ts';
 
@@ -1764,11 +1766,13 @@ const unionType = (name, values) => {
   ];
 };
 
-export function buildServerMirror(document) {
+export function buildServerMirror(document, engineSource) {
   const lines = [TS_HEADER];
   lines.push(
     `export const STUDIO_COMMAND_SCHEMA_VERSION = ${document.schemaVersion};`,
     `export const STUDIO_ENGINE_REVISION = '${document.engineRevision}';`,
+    '/** The adapted engine source with every patch (`studio/engine-build.json`): what this release\'s own workers report. */',
+    `export const STUDIO_ENGINE_SOURCE = '${engineSource}';`,
     '',
     ...unionType('StudioCommandScope', document.scopes),
     '',
@@ -1945,9 +1949,10 @@ export function validate({ document, manifest, webSource }) {
 const read = (root, file) => readFile(path.join(root, file), 'utf8');
 
 export async function generate(root) {
-  const [manifestText, webSource] = await Promise.all([
+  const [manifestText, webSource, engineBuild] = await Promise.all([
     read(root, MANIFEST_PATH),
     read(root, WEB_VOCABULARY_PATH),
+    read(root, ENGINE_BUILD_PATH),
   ]);
   const manifest = JSON.parse(manifestText);
   const document = buildCatalogueDocument(manifest);
@@ -1956,7 +1961,7 @@ export async function generate(root) {
     document,
     files: {
       [CATALOGUE_PATH]: canonicalJson(document),
-      [SERVER_MIRROR_PATH]: buildServerMirror(document),
+      [SERVER_MIRROR_PATH]: buildServerMirror(document, JSON.parse(engineBuild).sourceSha256),
     },
   };
 }

@@ -147,7 +147,7 @@ const createHighlightHarness = (database: Kysely<DB> = testDb) => {
     operationRepo,
     projectRepo,
     {} as never,
-    {} as never,
+    { verifiedExternalPaths: () => Promise.resolve(new Map()) } as never,
     ctx.get(UserRepository),
     ctx.get(AccessRepository),
     ctx.get(StorageRepository),

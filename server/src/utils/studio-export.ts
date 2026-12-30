@@ -103,6 +103,8 @@ export type StudioExportPublishSnapshot = {
   /** FL-162: Smooth motion of the published video, its own job after publication. */
   smoothMotion?: StudioExportSmoothMotion | null;
   sourceEpochs?: unknown;
+  /** FL-2511: the time zone of the person who asked, for the film's own date. */
+  timeZone?: string;
 };
 
 /**

@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
-import { AssetLockReason, AssetVisibility } from 'src/enum.js';
+import { AssetLockReason, AssetVisibility, ChecksumAlgorithm } from 'src/enum.js';
 
 import { DB } from 'src/schema/index.js';
 import { DerivativeSourceEvidence, strongestLockReason } from 'src/utils/derivative-privacy.js';
@@ -13,6 +13,8 @@ export type LockedSourceRow = DerivativeSourceEvidence & {
   offline: boolean;
   /** `asset.checksum`, base64, as FL-90 records it in a manifest. */
   checksum: string;
+  /** Set when `checksum` is only of the item's path (an external library): the path it is now. */
+  externalPath: string | null;
   visibility: AssetVisibility;
 };
 /**
@@ -46,9 +48,12 @@ export class DerivativePrivacyRepository {
       deletedAt: Date | null;
       isOffline: boolean;
       checksum: Buffer;
+      externalPath: string | null;
       visibility: AssetVisibility;
     }>`
-      SELECT asset.id, asset."ownerId", asset."deletedAt", asset."isOffline", asset.checksum, asset.visibility
+      SELECT asset.id, asset."ownerId", asset."deletedAt", asset."isOffline", asset.checksum, asset.visibility,
+        CASE WHEN asset."checksumAlgorithm" = ${sql.lit(ChecksumAlgorithm.sha1Path)} THEN asset."originalPath" END
+          AS "externalPath"
       FROM asset
       WHERE asset.id = ANY(${[...assetIds]}::uuid[])
         OR asset."livePhotoVideoId" = ANY(${[...assetIds]}::uuid[])
@@ -89,6 +94,7 @@ export class DerivativePrivacyRepository {
             sensitive: sensitive.has(row.id),
             lockReason: reasons.get(row.id) ?? null,
             checksum: Buffer.from(row.checksum).toString('base64'),
+            externalPath: row.externalPath,
             visibility: row.visibility,
           },
         ]),
