@@ -689,6 +689,7 @@ import type {
   SmartAlbumBuiltInKind,
   Sort,
   Source,
+  Source2,
   SourceKind,
   SourceResourceScope,
   SourceType,
@@ -4167,11 +4168,15 @@ export type HardwareFindingDto = {
 
 export type HardwareContainerCheckDto = {
   backend: HardwareBackend;
+  /** Processor model name on this host, or null when unknown */
+  cpuModel?: string | null;
   /** Driver and runtime, or what the driver reported instead */
   driver: string | null;
   gpu: HardwareGpuFactsDto;
   /** The GPU is an integrated one sharing the computer's memory; null when not known */
   integrated: boolean | null;
+  /** Total system memory on this host in GiB, or null when unknown */
+  memoryGb?: number | null;
   model: string | null;
   /** The container answered the check */
   reachable: boolean;
@@ -6979,6 +6984,8 @@ export type WorkerDesktopHelperDto = {
   name: string;
   /** Name of the account signed in on it */
   ownerName?: string;
+  /** Measured first-scan items per hour on this computer, or null before any measurement */
+  perHour?: number | null;
   platform: DesktopPlatform;
   proGpuPack?: {
     available: boolean;
@@ -6988,6 +6995,8 @@ export type WorkerDesktopHelperDto = {
     version: string | null;
   } | null;
   protocolVersion?: number;
+  /** Qualified workloads and their measured per-hour rates on this computer */
+  qualifiedWorkloads?: WorkerDesktopWorkloadRateDto[];
   /** Online now (seen within the last few minutes) with a current qualification, so it can take AI work now */
   ready: boolean;
   sleepState?: DesktopSleepState;
@@ -7012,6 +7021,13 @@ export type WorkerDesktopHelperDto = {
     until: string | null;
     workload: string;
   })[];
+};
+
+export type WorkerDesktopWorkloadRateDto = {
+  modelName: string | null;
+  perHour: number | null;
+  source?: Source2;
+  workload: string;
 };
 
 export type WorkerDesktopTranscodingDto = {

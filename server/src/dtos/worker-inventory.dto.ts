@@ -160,6 +160,25 @@ const WorkerDesktopHelperSchema = z
     proGpuPack: DesktopProGpuPackStatusSchema.nullable().optional(),
     linkedRenderWorkerId: z.string().nullable().optional(),
     protocolVersion: z.number().int().optional(),
+    perHour: z
+      .number()
+      .meta({ format: 'double' })
+      .nullable()
+      .optional()
+      .describe('Measured first-scan items per hour on this computer, or null before any measurement'),
+    qualifiedWorkloads: z
+      .array(
+        z
+          .object({
+            workload: z.string(),
+            modelName: z.string().nullable(),
+            perHour: z.number().meta({ format: 'double' }).nullable(),
+            source: z.enum(['qualification', 'jobs']).optional(),
+          })
+          .meta({ id: 'WorkerDesktopWorkloadRateDto' }),
+      )
+      .optional()
+      .describe('Qualified workloads and their measured per-hour rates on this computer'),
   })
   .meta({ id: 'WorkerDesktopHelperDto' });
 

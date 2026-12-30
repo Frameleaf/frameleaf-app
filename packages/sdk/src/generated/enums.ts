@@ -1796,6 +1796,11 @@ export enum DesktopPlatform {
   Linux = "linux",
 }
 
+export enum Source2 {
+  Qualification = "qualification",
+  Jobs = "jobs",
+}
+
 export enum DesktopWithdrawnWorkload {
   Clip = "clip",
   Face = "face",

@@ -550,6 +550,44 @@ describe('FirstRunSetup (FL-176)', () => {
       expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
     });
 
+    it('FL-2380: shows server processor/memory, uses measured rates, and labels rough guides', async () => {
+      sdkMock.getHardwareCheck.mockResolvedValue({
+        server: {
+          reachable: true,
+          vendor: null,
+          model: null,
+          vramGb: null,
+          integrated: null,
+          driver: null,
+          backend: 'CPU',
+          test: null,
+          gpu: { present: false, visible: false, usable: false },
+          cpuModel: 'Intel Celeron J4125',
+          memoryGb: 8,
+        },
+        ml: {
+          reachable: true,
+          vendor: null,
+          model: null,
+          vramGb: null,
+          integrated: null,
+          driver: null,
+          backend: 'CPU',
+          test: { kind: 'embedding', ok: true, gpu: false, value: 900, error: null },
+          gpu: { present: false, visible: false, usable: false },
+        },
+        benchmark: null,
+      } as never);
+      sdkMock.getWorkerInventory.mockResolvedValue({
+        desktopHelpers: [{ ...studio, perHour: 18_000 }],
+      } as never);
+      render(FirstRunSetup, { initial: onStep('new', 'desktop', connected), authenticated: true });
+      expect(await screen.findByText('Intel Celeron J4125 · 8 GB · No GPU')).toBeInTheDocument();
+      expect(screen.getByText('Studio Mac · Apple M3 Max')).toBeInTheDocument();
+      // Both sides are measured: no rough-guide label
+      expect(screen.queryByText('Rough guide')).toBeNull();
+    });
+
     it('does not claim a GPU the Desktop has not reported', async () => {
       sdkMock.getWorkerInventory.mockResolvedValue({
         desktopHelpers: [{ ...studio, hardwareProfile: null }],

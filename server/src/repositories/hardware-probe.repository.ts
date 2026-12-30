@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { execFile } from 'node:child_process';
 import { access, constants, mkdtemp, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { cpus, tmpdir, totalmem } from 'node:os';
 import { basename, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
@@ -209,7 +209,18 @@ export class HardwareProbeRepository {
     ]);
     // Supplementary groups do not always include the primary one.
     const groups = new Set([...(process.getgroups?.() ?? []), ...(process.getegid ? [process.getegid()] : [])]);
-    return { kernel, gpus, dxg, groups: [...groups].toSorted((a, b) => a - b), root: process.geteuid?.() === 0 };
+    const cpuModel = cpus()[0]?.model?.replaceAll(/\s+/g, ' ').trim() || null;
+    const totalMemory = totalmem();
+    const memoryBytes = Number.isFinite(totalMemory) && totalMemory > 0 ? Math.round(totalMemory) : null;
+    return {
+      kernel,
+      gpus,
+      dxg,
+      groups: [...groups].toSorted((a, b) => a - b),
+      root: process.geteuid?.() === 0,
+      cpuModel,
+      memoryBytes,
+    };
   }
 
   private async hostGpus(): Promise<HostGpu[] | null> {

@@ -36,6 +36,8 @@ import {
   saveLocalSetup,
   scanComparison,
   scanDuration,
+  serverEmbeddingMs,
+  serverHardwareSummary,
   setDesktop,
   setLinked,
   setupRedirect,
@@ -713,8 +715,8 @@ describe('Frameleaf Desktop step (FL-2378)', () => {
     // a new library has no count yet: quoted per 10,000 photos
     expect(scanComparison('new', { items: 0, ...server })).toEqual({
       items: 10_000,
-      server: { tier: 'light', hours: 5 },
-      desktop: { tier: 'best', hours: 4 },
+      server: { tier: 'light', hours: 5, measured: false },
+      desktop: { tier: 'best', hours: 4, measured: false },
     });
     const existing = scanComparison('existing', { items: 480_000, ...server });
     expect(existing.items).toBe(480_000);
@@ -722,6 +724,32 @@ describe('Frameleaf Desktop step (FL-2378)', () => {
     expect(existing.desktop.hours).toBe(178);
     expect(scanDuration(47)).toEqual({ key: 'frameleaf_setup_desktop_about_hours', values: { count: 47 } });
     expect(scanDuration(250)).toEqual({ key: 'frameleaf_setup_desktop_about_days', values: { count: 10 } });
+
+    // FL-2380: uses measured Desktop rate and flags measured vs rough-guide sides
+    const measured = scanComparison('existing', {
+      items: 90_000,
+      serverPerHour: 900,
+      serverTier: 'light',
+      serverMeasured: true,
+      desktopPerHour: 18_000,
+    });
+    expect(measured.server).toEqual({ tier: 'light', hours: 63, measured: true });
+    expect(measured.desktop).toEqual({ tier: 'best', hours: 10, measured: true });
+  });
+
+  it('FL-2380: reads server embedding timing from benchmark or hardware-check test and formats server specs', () => {
+    expect(serverEmbeddingMs(null)).toBeNull();
+    expect(serverEmbeddingMs({ benchmark: null, ml: { test: { kind: 'embedding', ok: true, value: 250 } } })).toBe(250);
+    expect(
+      serverEmbeddingMs({ benchmark: { embeddingMs: 120 }, ml: { test: { kind: 'embedding', ok: true, value: 250 } } }),
+    ).toBe(120);
+    expect(
+      serverEmbeddingMs({ benchmark: null, ml: { test: { kind: 'embedding', ok: false, value: 250 } } }),
+    ).toBeNull();
+    expect(serverHardwareSummary({ cpuModel: 'Intel Celeron J4125', memoryGb: 8 })).toBe('Intel Celeron J4125 · 8 GB');
+    expect(serverHardwareSummary({ cpuModel: 'Apple M3', memoryGb: null })).toBe('Apple M3');
+    expect(serverHardwareSummary({ cpuModel: null, memoryGb: 16 })).toBe('16 GB');
+    expect(serverHardwareSummary(null)).toBe('');
   });
 
   it('applies the chosen models whether the scan runs here, on the computer or is held', () => {
