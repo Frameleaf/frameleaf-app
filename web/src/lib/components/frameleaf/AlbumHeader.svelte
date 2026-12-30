@@ -1453,17 +1453,31 @@
 {/snippet}
 
 {#if album2 && everyday}
-  {@const Cover = album2.PageCover}
   <!-- 2.0's Everyday (FL-2499): the album's own cover, its name, what it says, one line of facts and one quiet row. -->
+  {#snippet everydayCoverBody()}
+    {#if !detailsHidden}
+      {@render descriptionField()}
+      {@render notes()}
+    {/if}
+    {@render factsLine()}
+    {@render actions()}
+  {/snippet}
+  {#snippet everydayFallback()}
+    <div class="fl2-cover-title">
+      {@render titleField()}
+      {@render everydayCoverBody()}
+    </div>
+  {/snippet}
   <header class="fl2-album" aria-label={kindLabel}>
-    <Cover assetId={album.albumThumbnailAssetId} title={name} heading={titleField} fitted>
-      {#if !detailsHidden}
-        {@render descriptionField()}
-        {@render notes()}
-      {/if}
-      {@render factsLine()}
-      {@render actions()}
-    </Cover>
+    {#await import('$lib/components/frameleaf/look2/PageCover.svelte')}
+      {@render everydayFallback()}
+    {:then { default: PageCover }}
+      <PageCover assetId={album.albumThumbnailAssetId} title={name} heading={titleField} fitted>
+        {@render everydayCoverBody()}
+      </PageCover>
+    {:catch}
+      {@render everydayFallback()}
+    {/await}
     <div class="fl2-album-below">{@render below()}</div>
   </header>
 {:else if album2}

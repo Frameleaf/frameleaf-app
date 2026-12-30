@@ -16,7 +16,6 @@ export { default as Bell } from '$lib/components/frameleaf/look2/Bell.svelte';
 export { default as LayoutIcons } from '$lib/components/frameleaf/look2/LayoutIcons.svelte';
 export { default as LibraryCover } from '$lib/components/frameleaf/look2/LibraryCover.svelte';
 export { default as Look2Logo } from '$lib/components/frameleaf/look2/Look2Logo.svelte';
-export { default as PageCover } from '$lib/components/frameleaf/look2/PageCover.svelte';
 export { default as RailPageMenu } from '$lib/components/frameleaf/look2/RailPageMenu.svelte';
 export { default as RowArrows } from '$lib/components/frameleaf/look2/RowArrows.svelte';
 export { default as SectionMenuItems } from '$lib/components/frameleaf/look2/SectionMenuItems.svelte';
