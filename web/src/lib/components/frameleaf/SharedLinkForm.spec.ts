@@ -261,6 +261,9 @@ describe('SharedLinkForm', () => {
       sdkMock.searchAssets.mockResolvedValue({
         assets: { items: ['n1', 'n2', 'n3', 'n4', 'n5'].map((id) => ({ id })) },
       } as never);
+      sdkMock.getAssetsInfo.mockResolvedValue({
+        assets: [{ id: 'cover-1' }],
+      } as never);
       render(SharedLinkForm, { props: { open: true, target: albumTarget } });
 
       const preview = screen.getByRole('complementary', { name: en.frameleaf_sharing.link_preview });
