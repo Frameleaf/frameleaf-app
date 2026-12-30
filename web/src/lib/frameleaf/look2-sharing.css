@@ -36,8 +36,10 @@
   font-size: 34px;
   letter-spacing: -0.03em;
 }
-/* The three pages in Everyday's sidebar lead with the same title as Albums and People and Pets. */
-:root[data-look='2'][data-view='everyday'] :is(.fl2-shared .head, .sl-head, .fl2-feed .head) h1 {
+/* The pages in Everyday's sidebar, and a shared space, lead with the same title as Albums and People and Pets. */
+:root[data-look='2'][data-view='everyday']
+  :is(.fl2-shared .head, .fl2-shared-space .title-row, .sl-head, .fl2-feed .head, .fl2-head:not(.cc-page-heading))
+  h1 {
   font-size: clamp(40px, 4.2vw, 56px);
 }
 :root[data-look='2']
@@ -177,17 +179,363 @@
   }
 }
 
-/* ---- A shared space: its pages are tabs ---- */
+/* ---- A shared space: a quiet header, and its parts as tabs ---- */
 :root[data-look='2'] .fl2-shared-space {
   padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) var(--fl-space-16);
 
-  .panels .segments {
+  .title-row h1 {
+    animation: none;
+  }
+  .title-row input.title {
+    font-size: clamp(34px, 4.2vw, 56px);
+    font-weight: 700;
+    letter-spacing: -0.035em;
+  }
+  .summary {
+    font-size: var(--fl-font-size);
+  }
+  .summary .members {
+    margin-inline: calc(-1 * var(--fl-space-2));
+    font-size: inherit;
+  }
+  .panel h2,
+  .settings-heading,
+  .space-changes h3,
+  .space-people h3 {
+    color: var(--fl-text);
+    font-size: 23px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    text-transform: none;
+  }
+  .panel :is(.hint, header p) {
+    font-size: var(--fl-font-size);
+  }
+  .panels-row .menu-root > button,
+  .panel :is(button.primary, .new-since button, .fl2-sp-only button, .head-actions button, .older, .roster select),
+  .space-people :is(button, select, input) {
+    min-height: 36px;
+    padding-inline: var(--fl-space-3h);
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    font-size: var(--fl-font-callout);
+    font-weight: 550;
+  }
+  .panels-row .menu-root > button,
+  .panel :is(.new-since button, .fl2-sp-only button, .head-actions button, .older, .roster select),
+  .space-people :is(button:not(.primary), select, input) {
+    background: var(--fl-raised);
+  }
+  .panel :is(.new-since button, .fl2-sp-only button, .head-actions button, .older):hover:not(:disabled) {
+    background: var(--fl-hover);
+  }
+  .panel button[aria-pressed='true']:not(.like) {
+    background: var(--fl-tab-on);
+  }
+  .panel:is([data-panel='comments'], [data-panel='activity']) > * {
+    max-width: 720px;
+  }
+
+  /* Photos: what is new is a line of text above them, not a box. */
+  .new-since,
+  .fl2-sp-only {
+    justify-content: flex-start;
+    gap: var(--fl-space-3);
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .new-since .summary,
+  .fl2-sp-only {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-size);
+    font-weight: 400;
+  }
+
+  /* Albums and Places: large covers. */
+  .space-albums .grid,
+  .places {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(200px, 42%), 1fr));
+    gap: var(--fl-space-6) var(--fl-space-4);
+  }
+  .space-albums .cover,
+  .space-albums .add,
+  .places img {
+    aspect-ratio: 6 / 5;
+    border-radius: var(--fl-shape-card);
+    box-shadow: none;
+  }
+  .places button {
+    display: grid;
+    gap: var(--fl-space-1);
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: start;
+  }
+  .places button:focus-visible {
+    border-radius: var(--fl-shape-card);
+    outline: var(--fl-focus-ring);
+    outline-offset: var(--fl-focus-offset);
+  }
+  .places img {
+    width: 100%;
+    margin-block-end: var(--fl-space-1);
+    object-fit: cover;
+  }
+  .places strong {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+  }
+  .places small {
+    color: var(--fl-muted);
+  }
+  .space-albums .open strong,
+  .places strong {
+    font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .space-albums small,
+  .places small {
+    font-size: var(--fl-font-callout);
+  }
+  .canvas {
+    border: 0;
+    border-radius: var(--fl-shape-card);
+  }
+
+  /* People: a card each. */
+  .space-people .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(172px, 42%), 1fr));
+    gap: var(--fl-space-4);
+    margin-block: var(--fl-space-2) var(--fl-space-6);
+  }
+  .space-people .tiles li {
+    flex-direction: column;
+    gap: var(--fl-space-2h);
+    padding: var(--fl-space-5) var(--fl-space-4);
+    border: 0;
+    border-radius: var(--fl-shape-card);
+    background: var(--fl-panel);
+  }
+  .space-people .tiles li.naming {
+    grid-column: 1 / -1;
+  }
+  .space-people .face {
+    width: 96px;
+    height: 96px;
+    border-radius: var(--fl-shape-choice);
+  }
+  .space-people .about {
+    flex: 1;
+    align-items: center;
+    max-width: 100%;
+    gap: var(--fl-space-1);
+    text-align: center;
+  }
+  .space-people .name {
+    max-width: 100%;
+    font-size: 16px;
+  }
+  .space-people .meta {
+    font-size: var(--fl-font-callout);
+  }
+
+  /* The tab above already says these. */
+  .space-albums .head,
+  .space-map > :is(h2, .hint),
+  .space-people > h2 {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  /* Activity and Comments sit on the page itself. */
+  .feed {
+    inline-size: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .head-actions {
+    flex: none;
+    white-space: nowrap;
+  }
+  .feed .head-actions .icon {
+    display: none;
+  }
+  .feed .unread {
+    padding: 0;
+    border: 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-size);
+    font-weight: 400;
+  }
+  .feed ol:not(.thumbs) > li,
+  .space-changes li,
+  .panel .roster > li {
+    padding: var(--fl-space-3h) 0;
+    border: 0;
+    border-block-end: 1px solid var(--fl-border);
+    border-radius: 0;
+  }
+  .feed ol {
+    gap: 0;
+  }
+  .feed .badge {
+    border-radius: var(--fl-shape-chip);
+    text-transform: none;
+  }
+  .feed .thumbs button {
+    border-radius: var(--fl-shape-choice);
+  }
+  .space-changes button {
+    min-height: 36px;
+    padding-inline: var(--fl-space-3h);
+    border-radius: var(--fl-shape-button);
+    background: var(--fl-raised);
+    color: var(--fl-text);
+    font-size: var(--fl-font-callout);
+    font-weight: 550;
+  }
+  .comments :is(header, .likes, .threads, .muted, footer) {
+    padding-inline: 0;
+    border: 0;
+  }
+  .comments .like {
+    border: 0;
+    border-radius: var(--fl-shape-button);
+  }
+
+  /* Members: rows with a line between them, in a column that stays readable. */
+  .panel > .members {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    max-width: 760px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fl-text);
+    font-size: var(--fl-font-size);
+
+    > header {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      column-gap: var(--fl-space-4);
+    }
+    > header :is(h2, p) {
+      grid-column: 1;
+    }
+    > header button {
+      grid-area: 1 / 2 / span 2;
+      align-self: center;
+      background: var(--fl-raised);
+      color: var(--fl-text);
+    }
+    > header button:hover {
+      background: var(--fl-hover);
+    }
+  }
+  .roster {
+    gap: 0;
+  }
+  .panel .roster > li:last-child {
+    border: 0;
+  }
+  .roster .name strong {
+    font-size: var(--fl-font-size);
+    font-weight: 500;
+  }
+  .roster :is(.role, .tag) {
+    font-size: var(--fl-font-callout);
+  }
+  .roster .remove {
+    min-width: 36px;
+    min-height: 36px;
+    justify-content: center;
+    border-radius: var(--fl-shape-button);
+    background: var(--fl-raised);
+    color: var(--fl-text);
+  }
+  .editor-rights strong {
+    font-size: var(--fl-font-size);
+  }
+  .editor-rights > button {
+    flex: none;
+    min-width: max-content;
+  }
+  .editor-rights-text span {
+    max-width: 60ch;
+    font-size: var(--fl-font-callout);
+  }
+  .settings-heading + .editor-rights {
+    border: 0;
+  }
+  .cl-invite {
+    border: 0;
+    border-radius: var(--fl-shape-card);
+  }
+}
+.fl2-sp-head {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--fl-space-4);
+
+  .text {
+    flex: 1;
+    min-width: 0;
+  }
+  .text {
+    gap: var(--fl-space-1);
+  }
+  .fl2-back {
+    align-self: flex-start;
+    margin-block: calc(-1 * var(--fl-space-2h)) 0;
+  }
+  .actions {
+    flex: none;
+  }
+}
+.fl2-sp-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+  min-height: 40px;
+  padding-inline: var(--fl-space-4);
+  border-radius: var(--fl-shape-button);
+  background: var(--fl-accent);
+  color: var(--fl-accent-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fl2-sp-open:focus-visible,
+.fl2-back:focus-visible {
+  outline: var(--fl-focus-ring);
+  outline-offset: var(--fl-focus-offset);
+}
+.fl2-sp-only {
+  display: flex;
+  align-items: center;
+  margin: 0;
+}
+.fl2-sp-tabs {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: var(--fl-shape-button);
+  scrollbar-width: none;
+
+  .segments {
     padding: 3px; /* fl-tokens-allow: the thumb's inset in its track */
     border: 0;
     border-radius: var(--fl-shape-button);
     background: var(--fl-control-track);
   }
-  .panels .segments button {
+  .segments button {
     height: 34px;
     min-height: 34px;
     padding: 0 var(--fl-space-4);
@@ -199,13 +547,21 @@
     font-size: var(--fl-font-size);
     font-weight: 500;
   }
-  .panels .segments button[aria-pressed='true'] {
+  .segments button[aria-pressed='true'] {
     background: var(--fl-tab-on);
     color: var(--fl-text);
   }
-  .panel[data-panel='comments'] > *,
-  .panel[data-panel='activity'] > * {
-    max-width: 720px;
+  .segments button:focus-visible {
+    outline-offset: -2px;
+  }
+}
+@media (max-width: 700px) {
+  .fl2-sp-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .fl2-sp-head .actions {
+    justify-content: flex-end;
   }
 }
 

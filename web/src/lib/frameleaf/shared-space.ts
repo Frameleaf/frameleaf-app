@@ -191,6 +191,25 @@ export const newSinceFilter = (
   return new Set(info.assetIds);
 };
 
+/** One place of a space: the items taken there, newest first as the map lists them. */
+export interface SpacePlace {
+  name: string;
+  assetIds: string[];
+}
+
+/** The places in a space's map markers, the one with most items first; items without a named city are on the map only. */
+export const spacePlaces = (markers: { id: string; city: string | null }[]): SpacePlace[] => {
+  const places = new Map<string, string[]>();
+  for (const { id, city } of markers) {
+    if (city) {
+      places.set(city, [...(places.get(city) ?? []), id]);
+    }
+  }
+  return [...places]
+    .map(([name, assetIds]) => ({ name, assetIds }))
+    .sort((a, b) => b.assetIds.length - a.assetIds.length);
+};
+
 /** True when the banner is showing fewer ids than it counted. */
 export const newSinceIsPartial = (info: Pick<SharedSpaceNewResponseDto, 'assetCount' | 'assetIds'>): boolean =>
   info.assetIds.length < info.assetCount;
