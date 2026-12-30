@@ -37,6 +37,7 @@ import {
 } from 'src/queue/context.js';
 import { workerMetrics } from 'src/repositories/metrics.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { markHiddenByRules } from 'src/services/base/locked-assets.helper.js';
 import { hexOrBufferToBase64 } from 'src/utils/bytes.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
 import { deferForLockedKey } from 'src/utils/locked-read.js';
@@ -678,11 +679,17 @@ export class JobService extends BaseService {
 
     // FL-1767: uploads withheld by owner Locked rules target only unlocked sessions.
     const audience = await this.getOwnAssetAudience(asset.ownerId, [asset]);
-    const targetRoom = audience.withheld.has(asset.id) ? audience.elevatedSessionIds : asset.ownerId;
+    const withheld = audience.withheld.has(asset.id);
+    const targetRoom = withheld ? audience.elevatedSessionIds : asset.ownerId;
 
     // FL-169: trashed uploads omit legacy on_upload_success so clients do not re-add them to timelines.
     if (!asset.deletedAt) {
-      this.websocketRepository.clientSend('on_upload_success', targetRoom, mapAssetForOwner(asset));
+      const uploaded = mapAssetForOwner(asset);
+      this.websocketRepository.clientSend(
+        'on_upload_success',
+        targetRoom,
+        withheld ? markHiddenByRules(uploaded) : uploaded,
+      );
     }
 
     if (asset.exifInfo) {
