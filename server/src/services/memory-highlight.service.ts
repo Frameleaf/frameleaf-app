@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Readable } from 'node:stream';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { MemoryExport } from 'src/database.js';
 import { MemoryHighlightOptionsDto, MemoryHighlightSettings, mapMemoryHighlight } from 'src/dtos/memory.dto.js';
@@ -23,6 +24,12 @@ import { StudioCatalogService } from 'src/services/studio-catalog.service.js';
 import { StudioExportService } from 'src/services/studio-export.service.js';
 import { StudioProjectService } from 'src/services/studio-project.service.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import {
+  LockedKeyUnavailableError,
+  isLockedPath,
+  lockedKeyHttpException,
+  openLockedRead,
+} from 'src/utils/locked-read.js';
 import { getLockedOwnerId } from 'src/utils/locked.js';
 import {
   MEMORY_HIGHLIGHT_DEFAULT_LENGTH,
@@ -380,12 +387,19 @@ export class MemoryHighlightService {
       contentType = file.contentType;
     }
 
-    const stream = await this.storageRepository.createReadStream(path, contentType);
     const extension = contentType === 'video/webm' ? 'webm' : contentType === 'video/quicktime' ? 'mov' : 'mp4';
-    return {
-      ...stream,
-      disposition: `attachment; filename*=UTF-8''${encodeURIComponent(run.title || 'highlight')}.${extension}`,
-    };
+    const disposition = `attachment; filename*=UTF-8''${encodeURIComponent(run.title || 'highlight')}.${extension}`;
+    if (await isLockedPath(path)) {
+      try {
+        const { stream, plaintextLength } = await openLockedRead(path, auth.user.id);
+        return { stream: stream as Readable, type: contentType, length: plaintextLength, disposition };
+      } catch (error) {
+        throw error instanceof LockedKeyUnavailableError ? lockedKeyHttpException(error) : error;
+      }
+    }
+
+    const stream = await this.storageRepository.createReadStream(path, contentType);
+    return { ...stream, disposition };
   }
 
   /** Save the result to the owner's library, on their request only. */
@@ -419,7 +433,10 @@ export class MemoryHighlightService {
   private async requireResult(auth: AuthDto, run: MemoryExport): Promise<StudioExportVersion> {
     const current = await this.refresh(run);
     const version = current.studioExportVersionId
-      ? await this.exportRepository.getForOwner(current.studioExportVersionId, auth.user.id)
+      ? await this.exportRepository.getForOwner(current.studioExportVersionId, auth.user.id, {
+          ...getHiddenContentQueryOptions(auth),
+          revealed: !!getLockedOwnerId(auth),
+        })
       : undefined;
     if (current.status !== MemoryExportStatus.Ready || version?.state !== StudioExportVersionState.Published) {
       throw new BadRequestException('Highlight is not ready');

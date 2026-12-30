@@ -640,6 +640,8 @@ describe(PrintService.name, () => {
             fulfilment: 'failed',
             failure: expect.stringMatching(/locked, hidden, unshared or moved to the trash/),
           }),
+          undefined,
+          true,
         );
       }
       expect(prints.getPrintSource).not.toHaveBeenCalled();
@@ -653,7 +655,12 @@ describe(PrintService.name, () => {
       mocks.user.get.mockResolvedValue({ id: ME, metadata: [] } as never);
       mocks.notification.create.mockResolvedValue({ id: 'n' } as never);
       const failed = () =>
-        expect(prints.updateOrder).toHaveBeenLastCalledWith(ORDER, expect.objectContaining({ fulfilment: 'failed' }));
+        expect(prints.updateOrder).toHaveBeenLastCalledWith(
+          ORDER,
+          expect.objectContaining({ fulfilment: 'failed' }),
+          undefined,
+          true,
+        );
 
       prints.getOrder.mockResolvedValue(orderRow({ items }));
       vi.mocked(sut.checkAccess).mockResolvedValueOnce(new Set());
@@ -692,7 +699,12 @@ describe(PrintService.name, () => {
       mocks.user.get.mockResolvedValue({ id: ME, metadata: [] } as never);
       mocks.notification.create.mockResolvedValue({ id: 'n' } as never);
       await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
-      expect(prints.updateOrder).toHaveBeenLastCalledWith(ORDER, expect.objectContaining({ fulfilment: 'failed' }));
+      expect(prints.updateOrder).toHaveBeenLastCalledWith(
+        ORDER,
+        expect.objectContaining({ fulfilment: 'failed' }),
+        undefined,
+        true,
+      );
 
       // nor is it printed from the small picture a camera keeps inside a RAW file
       prints.getPrintSource.mockResolvedValue({ path: '/library/does-not-exist.dng', revisionId: null });
@@ -701,7 +713,42 @@ describe(PrintService.name, () => {
       expect(prints.updateOrder).toHaveBeenLastCalledWith(
         ORDER,
         expect.objectContaining({ fulfilment: 'failed', failure: expect.stringContaining('RAW') }),
+        undefined,
+        true,
       );
+    });
+
+    it('cleans up files without re-reporting or re-notifying when a failed order was already stopped', async () => {
+      prints.getOrder.mockResolvedValue(
+        orderRow({
+          cloudOrderId: 'cl-order-1',
+          items: [
+            { ...line, revisionId: null, projectId: null, crop: null, title: 'Print', detail: '', unitPrice: 129 },
+          ],
+        }),
+      );
+      prints.getPrintSource.mockResolvedValue(undefined);
+      prints.updateOrder.mockResolvedValue(undefined);
+      const removeFiles = vi.spyOn(
+        sut as unknown as { removeOrderFiles: (order: unknown) => Promise<void> },
+        'removeOrderFiles',
+      );
+      const reportSpy = vi.spyOn(
+        sut as unknown as { reportCannotSupply: (order: unknown) => Promise<boolean> },
+        'reportCannotSupply',
+      );
+
+      await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+
+      expect(prints.updateOrder).toHaveBeenLastCalledWith(
+        ORDER,
+        expect.objectContaining({ fulfilment: 'failed' }),
+        undefined,
+        true,
+      );
+      expect(removeFiles).toHaveBeenCalledTimes(1);
+      expect(reportSpy).not.toHaveBeenCalled();
+      expect(mocks.notification.create).not.toHaveBeenCalled();
     });
   });
 
@@ -745,7 +792,12 @@ describe(PrintService.name, () => {
 
     prints.getOrder.mockResolvedValue(orderRow({ createdAt: new Date(Date.now() - 4 * 86_400_000) }));
     await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
-    expect(prints.updateOrder).toHaveBeenCalledWith(ORDER, expect.objectContaining({ fulfilment: 'failed' }));
+    expect(prints.updateOrder).toHaveBeenCalledWith(
+      ORDER,
+      expect.objectContaining({ fulfilment: 'failed' }),
+      undefined,
+      true,
+    );
   });
 
   it('re-queues orders interrupted while being prepared', async () => {

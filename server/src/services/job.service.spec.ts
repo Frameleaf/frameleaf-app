@@ -6,6 +6,7 @@ import { JOBS_NOT_RETRIED } from 'src/constants.js';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
 import {
   AssetType,
+  AssetVisibility,
   FrameleafWorker,
   IntegrityReport,
   JobName,
@@ -231,6 +232,30 @@ function runJobServiceSpecs() {
       expect(mocks.asset.getByIdsWithAllRelationsButStacks).not.toHaveBeenCalled();
     });
 
+    it('sends VideoEditVersionFailedV1 only to elevated sessions when the asset is Locked', async () => {
+      const asset = getForAsset(AssetFactory.create({ type: AssetType.Video, visibility: AssetVisibility.Locked }));
+      const versionId = newUuid();
+      mocks.job.run.mockResolvedValue(JobStatus.Failed);
+      mocks.asset.getById.mockResolvedValue(asset);
+      mocks.session.getElevatedIds.mockResolvedValue(['elevated-session-1']);
+
+      await expect(
+        sut.onJobRun(QueueName.VideoConversion, {
+          name: JobName.AssetVideoEditGeneration,
+          data: { id: asset.id, versionId },
+        }),
+      ).rejects.toThrow(NO_FAILURE_REASON);
+
+      expect(mocks.websocket.clientSend).toHaveBeenCalledExactlyOnceWith(
+        'VideoEditVersionFailedV1',
+        ['elevated-session-1'],
+        {
+          assetId: asset.id,
+          versionId,
+        },
+      );
+    });
+
     it('should not run duplicate detection follow-up when a video fingerprint is skipped', async () => {
       mocks.job.run.mockResolvedValue(JobStatus.Skipped);
 
@@ -317,6 +342,29 @@ function runJobServiceSpecs() {
 
     expect(mocks.websocket.clientSend.mock.calls).toEqual(row.events);
     expect(mocks.job.queueAll).not.toHaveBeenCalled();
+  });
+
+  it('sends AssetHdrReadyV1 only to elevated sessions when the asset is Locked', async () => {
+    const asset = AssetFactory.create({
+      id: 'asset-locked',
+      ownerId: 'owner-1',
+      type: AssetType.Image,
+      visibility: AssetVisibility.Locked,
+    });
+    mocks.asset.getById.mockResolvedValue(asset as never);
+    mocks.session.getElevatedIds.mockResolvedValue(['elevated-session-1']);
+    mocks.job.run.mockResolvedValue(JobStatus.Success);
+
+    await sut.onJobRun(QueueName.ThumbnailGeneration, {
+      name: JobName.AssetGenerateThumbnails,
+      data: { id: asset.id, hdrCopies: true },
+    });
+
+    expect(mocks.websocket.clientSend).toHaveBeenCalledExactlyOnceWith(
+      'AssetHdrReadyV1',
+      ['elevated-session-1'],
+      asset.id,
+    );
   });
 
   it('tells open pages about a saved version once its render is committed, when it is current (FL-2104)', async () => {

@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, NotFoundException } from '@nestjs/common';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { MemoryExport } from 'src/database.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
@@ -15,7 +16,17 @@ import {
 import { StudioExportVersion } from 'src/repositories/studio-export.repository.js';
 import { MemoryHighlightService } from 'src/services/memory-highlight.service.js';
 import { StudioExportService } from 'src/services/studio-export.service.js';
+import { LockedKeyUnavailableError, isLockedPath, openLockedRead } from 'src/utils/locked-read.js';
 import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
+
+vi.mock('src/utils/locked-read.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('src/utils/locked-read.js')>();
+  return {
+    ...actual,
+    isLockedPath: vi.fn(actual.isLockedPath),
+    openLockedRead: vi.fn(actual.openLockedRead),
+  };
+});
 import { checkStudioEnvelope } from 'src/utils/studio-project.js';
 import { extractStudioResourceReferences } from 'src/utils/studio-resources.js';
 
@@ -655,6 +666,42 @@ describe(MemoryHighlightService.name, () => {
       const run = await sut.saveToLibrary(auth, runRow({ status: MemoryExportStatus.Ready }));
       expect(studioExports.saveToLibrary).toHaveBeenCalledWith(auth, VERSION);
       expect(run.settings).toEqual(expect.objectContaining({ savedAssetId: 'asset-saved' }));
+    });
+
+    it('passes session visibility options to getForOwner when resolving a highlight result', async () => {
+      await sut.download(auth, runRow({ status: MemoryExportStatus.Ready }));
+      expect(versions.getForOwner).toHaveBeenCalledWith(VERSION, OWNER, expect.objectContaining({ revealed: false }));
+
+      const elevatedAuth = {
+        user: { id: OWNER },
+        session: { id: 'session-1', hasElevatedPermission: true },
+      } as unknown as AuthDto;
+      await sut.download(elevatedAuth, runRow({ status: MemoryExportStatus.Ready }));
+      expect(versions.getForOwner).toHaveBeenCalledWith(VERSION, OWNER, expect.objectContaining({ revealed: true }));
+    });
+
+    it('decrypts a locked highlight file via openLockedRead and maps LockedKeyUnavailableError to HTTP 423', async () => {
+      const decrypted = Readable.from([Buffer.from('video-bytes')]);
+      vi.mocked(isLockedPath).mockResolvedValueOnce(true);
+      vi.mocked(openLockedRead).mockResolvedValueOnce({ stream: decrypted, plaintextLength: 11 } as never);
+
+      const file = await sut.download(auth, runRow({ status: MemoryExportStatus.Ready }));
+
+      expect(openLockedRead).toHaveBeenCalledWith('/data/exports/o/studio-exports/versions/v.mp4', OWNER);
+      expect(storage.createReadStream).not.toHaveBeenCalled();
+      expect(file).toEqual({
+        stream: decrypted,
+        type: 'video/mp4',
+        length: 11,
+        disposition: "attachment; filename*=UTF-8''Lake%20trip.mp4",
+      });
+
+      vi.mocked(isLockedPath).mockResolvedValueOnce(true);
+      vi.mocked(openLockedRead).mockRejectedValueOnce(new LockedKeyUnavailableError([OWNER]));
+
+      await expect(sut.download(auth, runRow({ status: MemoryExportStatus.Ready }))).rejects.toSatisfy(
+        (error: unknown) => error instanceof HttpException && error.getStatus() === 423,
+      );
     });
   });
 
