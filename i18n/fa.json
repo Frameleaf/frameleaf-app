@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "این کار قابل بازگشت نبود. برای یافتن موارد باقی‌مانده، سطل زباله خود را بررسی کنید.",
   "frameleaf_boards_trashed": "{count, plural, one {# مورد به سطل زباله منتقل شد} other {# مورد به سطل زباله منتقل شد}}",
   "frameleaf_boards_trashed_one": "«{name}» به سطل زباله منتقل شد",
+  "frameleaf_boards_undo_out_of_order": "موارد به {name} برگشتند، اما همه در جای قبلی خود نیستند.",
   "frameleaf_boards_upload": "آپلود فایل‌ها",
   "frameleaf_boards_video_length": "مدت‌زمان ویدیو (ثانیه)",
   "frameleaf_boards_videos": "ویدیوها",

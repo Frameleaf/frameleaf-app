@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Hindi iyon na-undo. Tingnan sa iyong Basurahan ang anumang naroon pa.",
   "frameleaf_boards_trashed": "{count, plural, one {# item ang inilipat sa Basurahan} other {# item ang inilipat sa Basurahan}}",
   "frameleaf_boards_trashed_one": "Inilipat sa Basurahan ang “{name}”",
+  "frameleaf_boards_undo_out_of_order": "Naibalik ang mga item sa {name}, pero hindi lahat ay nasa dati nilang puwesto.",
   "frameleaf_boards_upload": "Mag-upload ng mga file",
   "frameleaf_boards_video_length": "Haba ng video (segundo)",
   "frameleaf_boards_videos": "Mga Video",

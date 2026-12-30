@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Det kunne ikke angres. Se i papirkurven etter det som fortsatt ligger der.",
   "frameleaf_boards_trashed": "{count, plural, one {# element flyttet til Papirkurv} other {# elementer flyttet til Papirkurv}}",
   "frameleaf_boards_trashed_one": "«{name}» flyttet til Papirkurv",
+  "frameleaf_boards_undo_out_of_order": "Elementene er tilbake i {name}, men ikke alle på plassen de hadde før.",
   "frameleaf_boards_upload": "Last opp filer",
   "frameleaf_boards_video_length": "Videolengde (sekunder)",
   "frameleaf_boards_videos": "Videoer",

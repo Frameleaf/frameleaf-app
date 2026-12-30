@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "該操作無法復原。請查看垃圾桶中是否仍有保留的項目。",
   "frameleaf_boards_trashed": "{count, plural, other {已將 # 個項目移至垃圾桶}}",
   "frameleaf_boards_trashed_one": "已將「{name}」移至垃圾桶",
+  "frameleaf_boards_undo_out_of_order": "項目已放回 {name}，但並非全部位於原來的位置。",
   "frameleaf_boards_upload": "上傳檔案",
   "frameleaf_boards_video_length": "影片長度（秒）",
   "frameleaf_boards_videos": "影片",

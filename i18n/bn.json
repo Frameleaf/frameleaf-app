@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "এটি পূর্বাবস্থায় ফেরানো যায়নি। কোনো কিছু এখনও থেকে থাকলে আপনার ট্র্যাশে দেখুন।",
   "frameleaf_boards_trashed": "{count, plural, one {#টি আইটেম ট্র্যাশে সরানো হয়েছে} other {#টি আইটেম ট্র্যাশে সরানো হয়েছে}}",
   "frameleaf_boards_trashed_one": "“{name}” ট্র্যাশে সরানো হয়েছে",
+  "frameleaf_boards_undo_out_of_order": "আইটেমগুলি {name}-এ ফিরে এসেছে, তবে সবগুলি আগের জায়গায় নেই।",
   "frameleaf_boards_upload": "ফাইল আপলোড করুন",
   "frameleaf_boards_video_length": "ভিডিওর দৈর্ঘ্য (সেকেন্ড)",
   "frameleaf_boards_videos": "ভিডিও",

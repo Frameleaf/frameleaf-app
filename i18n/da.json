@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Det kunne ikke fortrydes. Se i din papirkurv efter det, der stadig er der.",
   "frameleaf_boards_trashed": "{count, plural, one {# element flyttet til papirkurven} other {# elementer flyttet til papirkurven}}",
   "frameleaf_boards_trashed_one": "“{name}” flyttet til papirkurven",
+  "frameleaf_boards_undo_out_of_order": "Elementerne er tilbage i {name}, men ikke alle på deres tidligere plads.",
   "frameleaf_boards_upload": "Upload filer",
   "frameleaf_boards_video_length": "Videolængde (sekunder)",
   "frameleaf_boards_videos": "Videoer",

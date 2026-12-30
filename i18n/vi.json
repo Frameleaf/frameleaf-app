@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Không thể hoàn tác thao tác đó. Hãy kiểm tra Thùng rác xem còn mục nào ở đó không.",
   "frameleaf_boards_trashed": "{count, plural, one {Đã chuyển # mục vào Thùng rác} other {Đã chuyển # mục vào Thùng rác}}",
   "frameleaf_boards_trashed_one": "Đã chuyển “{name}” vào Thùng rác",
+  "frameleaf_boards_undo_out_of_order": "Các mục đã trở lại {name}, nhưng không phải tất cả đều ở vị trí cũ.",
   "frameleaf_boards_upload": "Tải tệp lên",
   "frameleaf_boards_video_length": "Thời lượng video (giây)",
   "frameleaf_boards_videos": "Video",

@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Das konnte nicht rückgängig gemacht werden. Sieh im Papierkorb nach, was noch dort ist.",
   "frameleaf_boards_trashed": "{count, plural, one {# Element in den Papierkorb verschoben} other {# Elemente in den Papierkorb verschoben}}",
   "frameleaf_boards_trashed_one": "„{name}“ in den Papierkorb verschoben",
+  "frameleaf_boards_undo_out_of_order": "Die Objekte sind wieder in {name}, aber nicht alle an ihrem früheren Platz.",
   "frameleaf_boards_upload": "Dateien hochladen",
   "frameleaf_boards_video_length": "Videolänge (Sekunden)",
   "frameleaf_boards_videos": "Videos",

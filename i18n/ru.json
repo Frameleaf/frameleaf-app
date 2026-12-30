@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Это действие нельзя отменить. Проверьте корзину — возможно, часть элементов всё ещё там.",
   "frameleaf_boards_trashed": "{count, plural, one {# элемент перемещён в корзину} few {# элемента перемещено в корзину} many {# элементов перемещено в корзину} other {# элемента перемещено в корзину}}",
   "frameleaf_boards_trashed_one": "«{name}» перемещён в корзину",
+  "frameleaf_boards_undo_out_of_order": "Объекты снова в {name}, но не все на прежних местах.",
   "frameleaf_boards_upload": "Загрузить файлы",
   "frameleaf_boards_video_length": "Длительность видео (в секундах)",
   "frameleaf_boards_videos": "Видео",

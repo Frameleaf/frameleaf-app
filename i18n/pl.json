@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Nie udało się tego cofnąć. Sprawdź w koszu, co jeszcze tam jest.",
   "frameleaf_boards_trashed": "{count, plural, one {Przeniesiono # element do kosza} few {Przeniesiono # elementy do kosza} many {Przeniesiono # elementów do kosza} other {Przeniesiono # elementu do kosza}}",
   "frameleaf_boards_trashed_one": "Przeniesiono „{name}” do kosza",
+  "frameleaf_boards_undo_out_of_order": "Elementy wróciły do {name}, ale nie wszystkie na swoje poprzednie miejsce.",
   "frameleaf_boards_upload": "Prześlij pliki",
   "frameleaf_boards_video_length": "Długość wideo (sekundy)",
   "frameleaf_boards_videos": "Wideo",

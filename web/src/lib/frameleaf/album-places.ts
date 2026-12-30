@@ -20,7 +20,9 @@ const readOrder = async (id: string): Promise<Entry[]> => {
   let after: string | undefined;
   do {
     const page = await getTimelineOrdered({ albumId: id, sort: TimelineOrderedSort.Custom, take: PAGE, after });
-    photos.push(...page.id.map((assetId, index) => ({ asset: { id: assetId }, position: page.position?.[index] ?? null })));
+    photos.push(
+      ...page.id.map((assetId, index) => ({ asset: { id: assetId }, position: page.position?.[index] ?? null })),
+    );
     after = page.id.length === PAGE ? (page.endCursor ?? undefined) : undefined;
   } while (after);
   return mergeOrder(photos, await getAlbumTextCards({ id }));
@@ -48,7 +50,7 @@ export const placementRuns = (order: Entry[], removed: Set<string>) => {
 /**
  * What an album forgets when photos are taken out of it: that one was its cover, and where they stood in a custom
  * order. Read before they go, so Undo can put that back too (FL-2512). Best effort: whatever can not be read or put
- * back never keeps the photos from leaving or returning.
+ * back never keeps the photos from leaving or returning; `restore` answers whether they stand where they stood.
  */
 export const rememberPlaces = async (album: AlbumResponseDto, keys: string[]) => {
   const { id, albumThumbnailAssetId: cover } = album;
@@ -68,9 +70,13 @@ export const rememberPlaces = async (album: AlbumResponseDto, keys: string[]) =>
         !!then && !!now && !now.coverFollowsNewest && then.albumThumbnailAssetId === now.albumThumbnailAssetId;
       return async (returned: string[]) => {
         const back = new Set(returned);
+        // Only photos have a place, so an order that could not be read matters to them alone.
+        let placed = !album.isCustomOrder || !!order || returned.every((key) => key.startsWith('bookmark:'));
         for (const { placement, assetIds } of placementRuns(order ?? [], back)) {
           // What it stood after may be gone by now: then it stays at the end.
-          await setAlbumAssetOrder({ id, albumAssetOrderDto: { assetIds, ...placement } }).catch(() => undefined);
+          await setAlbumAssetOrder({ id, albumAssetOrderDto: { assetIds, ...placement } }).catch(
+            () => (placed = false),
+          );
         }
         if (mayRestore && back.has(cover!)) {
           const updated = await updateAlbumInfo({ id, updateAlbumDto: { albumThumbnailAssetId: cover! } }).catch(
@@ -80,6 +86,7 @@ export const rememberPlaces = async (album: AlbumResponseDto, keys: string[]) =>
             eventManager.emit('AlbumUpdate', updated);
           }
         }
+        return placed;
       };
     },
   };

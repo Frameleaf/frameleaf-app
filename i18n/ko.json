@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "이 작업은 실행 취소할 수 없습니다. 남아 있는 항목이 있는지 휴지통을 확인하세요.",
   "frameleaf_boards_trashed": "{count, plural, one {항목 #개를 휴지통으로 이동했습니다} other {항목 #개를 휴지통으로 이동했습니다}}",
   "frameleaf_boards_trashed_one": "“{name}”을(를) 휴지통으로 이동했습니다",
+  "frameleaf_boards_undo_out_of_order": "항목이 {name}(으)로 돌아왔지만 일부는 이전 위치에 있지 않습니다.",
   "frameleaf_boards_upload": "파일 업로드",
   "frameleaf_boards_video_length": "동영상 길이(초)",
   "frameleaf_boards_videos": "동영상",

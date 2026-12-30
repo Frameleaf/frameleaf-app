@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "ती कृती पूर्ववत करता आली नाही. अजूनही काही शिल्लक असल्यास तुमच्या ट्रॅशमध्ये पहा.",
   "frameleaf_boards_trashed": "{count, plural, one {# आयटम ट्रॅशमध्ये हलवला} other {# आयटम ट्रॅशमध्ये हलवले}}",
   "frameleaf_boards_trashed_one": "“{name}” ट्रॅशमध्ये हलवले",
+  "frameleaf_boards_undo_out_of_order": "आयटम {name} मध्ये परत आले आहेत, पण सर्व त्यांच्या आधीच्या जागी नाहीत.",
   "frameleaf_boards_upload": "फाइल्स अपलोड करा",
   "frameleaf_boards_video_length": "व्हिडिओ लांबी (सेकंद)",
   "frameleaf_boards_videos": "व्हिडिओ",

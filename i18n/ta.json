@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "அதைச் செயல்தவிர்க்க முடியவில்லை. இன்னும் ஏதேனும் உள்ளதா என உங்கள் குப்பைத்தொட்டியில் பார்க்கவும்.",
   "frameleaf_boards_trashed": "{count, plural, one {# உருப்படி குப்பைத்தொட்டிக்கு நகர்த்தப்பட்டது} other {# உருப்படிகள் குப்பைத்தொட்டிக்கு நகர்த்தப்பட்டன}}",
   "frameleaf_boards_trashed_one": "“{name}” குப்பைத்தொட்டிக்கு நகர்த்தப்பட்டது",
+  "frameleaf_boards_undo_out_of_order": "உருப்படிகள் {name} இல் மீண்டும் உள்ளன, ஆனால் அனைத்தும் முந்தைய இடத்தில் இல்லை.",
   "frameleaf_boards_upload": "கோப்புகளைப் பதிவேற்று",
   "frameleaf_boards_video_length": "வீடியோ நீளம் (வினாடிகள்)",
   "frameleaf_boards_videos": "வீடியோக்கள்",

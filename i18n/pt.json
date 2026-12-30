@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Não foi possível anular. Procure na reciclagem o que ainda lá estiver.",
   "frameleaf_boards_trashed": "{count, plural, one {# item movido para a reciclagem} other {# itens movidos para a reciclagem}}",
   "frameleaf_boards_trashed_one": "“{name}” movido para a reciclagem",
+  "frameleaf_boards_undo_out_of_order": "Os itens estão de volta em {name}, mas nem todos no lugar que tinham antes.",
   "frameleaf_boards_upload": "Carregar ficheiros",
   "frameleaf_boards_video_length": "Duração do vídeo (segundos)",
   "frameleaf_boards_videos": "Vídeos",

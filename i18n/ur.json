@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "اسے کالعدم نہیں کیا جا سکا۔ جو کچھ باقی ہے اس کے لیے اپنی ردی کی ٹوکری میں دیکھیں۔",
   "frameleaf_boards_trashed": "{count, plural, one {# آئٹم ردی کی ٹوکری میں منتقل کر دیا گیا} other {# آئٹمز ردی کی ٹوکری میں منتقل کر دیے گئے}}",
   "frameleaf_boards_trashed_one": "”{name}“ کو ردی کی ٹوکری میں منتقل کر دیا گیا",
+  "frameleaf_boards_undo_out_of_order": "آئٹمز {name} میں واپس آ گئے ہیں، لیکن سب اپنی پچھلی جگہ پر نہیں ہیں۔",
   "frameleaf_boards_upload": "فائلیں اپ لوڈ کریں",
   "frameleaf_boards_video_length": "ویڈیو کی طوالت (سیکنڈ)",
   "frameleaf_boards_videos": "ویڈیوز",

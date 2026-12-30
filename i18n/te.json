@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "దాన్ని రద్దు చేయడం సాధ్యం కాలేదు. ఇంకా ఏవైనా అక్కడ ఉన్నాయేమో మీ ట్రాష్‌లో చూడండి.",
   "frameleaf_boards_trashed": "{count, plural, one {# అంశం ట్రాష్‌కు తరలించబడింది} other {# అంశాలు ట్రాష్‌కు తరలించబడ్డాయి}}",
   "frameleaf_boards_trashed_one": "“{name}” ట్రాష్‌కు తరలించబడింది",
+  "frameleaf_boards_undo_out_of_order": "అంశాలు తిరిగి {name}లో ఉన్నాయి, కానీ అన్నీ మునుపటి స్థానంలో లేవు.",
   "frameleaf_boards_upload": "ఫైళ్లను అప్‌లోడ్ చేయండి",
   "frameleaf_boards_video_length": "వీడియో నిడివి (సెకన్లు)",
   "frameleaf_boards_videos": "వీడియోలు",

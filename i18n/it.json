@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Non è stato possibile annullare. Cerca nel cestino ciò che è ancora lì.",
   "frameleaf_boards_trashed": "{count, plural, one {# elemento spostato nel cestino} other {# elementi spostati nel cestino}}",
   "frameleaf_boards_trashed_one": "“{name}” spostato nel cestino",
+  "frameleaf_boards_undo_out_of_order": "Gli elementi sono di nuovo in {name}, ma non tutti nella posizione di prima.",
   "frameleaf_boards_upload": "Carica file",
   "frameleaf_boards_video_length": "Durata del video (secondi)",
   "frameleaf_boards_videos": "Video",

@@ -423,6 +423,32 @@ describe('Boards in Frameleaf 2.0', () => {
     show.mockRestore();
   });
 
+  it('says so when Undo can not give items their place in the order back (FL-2512)', async () => {
+    await look2(LookView.Everyday);
+    const show = vi.spyOn(toastManager, 'show').mockImplementation(() => undefined as never);
+    const said = vi.spyOn(toastManager, 'primary').mockReturnValue(undefined as never);
+    sdkMock.removeAssetFromAlbum.mockResolvedValue([{ id: 'photo', success: true }]);
+    sdkMock.addAssetsToAlbum.mockResolvedValue([{ id: 'photo', success: true }]);
+    sdkMock.getTimelineOrdered.mockResolvedValue({ id: ['first', 'photo'], position: [1, 2] } as never);
+    sdkMock.getAlbumTextCards.mockResolvedValue([]);
+    sdkMock.setAlbumAssetOrder.mockRejectedValue(new Error('gone'));
+    const album = albumFactory.build({
+      id: 'mood',
+      isCustomOrder: true,
+      libraryScope: LibraryScope.Design,
+      albumUsers: [{ user, role: AlbumUserRole.Owner }],
+    });
+    open({ album, bulkContext: { albumId: 'mood', isAlbumOwner: true, canEditAlbum: true } });
+    await fireEvent.contextMenu(await tile('photo'), { clientX: 10, clientY: 10 });
+    await choose('menuitem', /remove_from/);
+    await waitFor(() => expect(show).toHaveBeenCalled());
+    const toast = show.mock.lastCall![0] as unknown as { button: { onclick: () => Promise<void> } };
+    await toast.button.onclick();
+    expect(said).toHaveBeenCalledWith('frameleaf_boards_undo_out_of_order');
+    show.mockRestore();
+    said.mockRestore();
+  });
+
   it('says how many stayed when only some came out, and Undo puts back those that did (FL-2512)', async () => {
     await look2(LookView.Everyday);
     const show = vi.spyOn(toastManager, 'show').mockImplementation(() => undefined as never);

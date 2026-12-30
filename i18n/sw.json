@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Hatua hiyo haikuweza kutenduliwa. Angalia kwenye Taka yako kwa chochote ambacho bado kipo.",
   "frameleaf_boards_trashed": "{count, plural, one {Kipengee # kimehamishwa kwenye Taka} other {Vipengee # vimehamishwa kwenye Taka}}",
   "frameleaf_boards_trashed_one": "“{name}” kimehamishwa kwenye Taka",
+  "frameleaf_boards_undo_out_of_order": "Vipengee vimerudi katika {name}, lakini si vyote viko mahali vilipokuwa awali.",
   "frameleaf_boards_upload": "Pakia faili",
   "frameleaf_boards_video_length": "Urefu wa video (sekunde)",
   "frameleaf_boards_videos": "Video",
