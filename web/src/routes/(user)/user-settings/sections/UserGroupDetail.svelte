@@ -17,6 +17,7 @@
   import Item from '$lib/components/frameleaf/settings/kit/Item.svelte';
   import ItemList from '$lib/components/frameleaf/settings/kit/ItemList.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
+  import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import PageHeading from '$lib/components/frameleaf/settings/kit/PageHeading.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import UserGroupForm from '$lib/components/frameleaf/user-groups/UserGroupForm.svelte';
@@ -27,17 +28,21 @@
   import { groupNames, groupRoleLabel } from '$lib/components/frameleaf/user-groups/user-groups';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
+  import { getAssetMediaUrl } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import {
+    AssetMediaSize,
     addUserGroupMembers,
     deleteUserGroup,
     getAllUserGroupsAdmin,
+    getUserGroup,
     getUserGroupAdmin,
     removeUserGroupMembers,
     updateUserGroup,
     type UserAdminResponseDto,
     type UserGroupMemberResponseDto,
     type UserGroupResponseDto,
+    type UserResponseDto,
   } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
@@ -51,22 +56,44 @@
   import { untrack } from 'svelte';
   import { locale, t } from 'svelte-i18n';
 
-  let { id, users = [] }: { id: string; users?: UserAdminResponseDto[] } = $props();
+  let {
+    id,
+    users = [],
+    readOnly = false,
+    backHref,
+    backLabel,
+    overline,
+  }: {
+    id: string;
+    users?: (UserAdminResponseDto | UserResponseDto)[];
+    readOnly?: boolean;
+    backHref?: string;
+    backLabel?: string;
+    overline?: string;
+  } = $props();
+
+  const canEdit = $derived(!readOnly && authManager.authenticated && authManager.user.isAdmin);
 
   let group = $state<UserGroupResponseDto | null>();
   /** Every other group's name, so Rename can refuse one that is taken. */
   let otherNames = $state<string[]>([]);
   let failed = $state(false);
+  let brokenCovers = $state<Record<string, boolean>>({});
   let loadGeneration = 0;
 
-  const load = async (wanted = id) => {
+  const markCoverBroken = (albumId: string) => {
+    brokenCovers = { ...brokenCovers, [albumId]: true };
+  };
+
+  const load = async (wanted = id, editable = canEdit) => {
     const generation = ++loadGeneration;
     failed = false;
     if (group?.id !== wanted) {
       group = undefined;
+      brokenCovers = {};
     }
     try {
-      const result = await getUserGroupAdmin({ id: wanted });
+      const result = await (editable ? getUserGroupAdmin({ id: wanted }) : getUserGroup({ id: wanted }));
       if (generation === loadGeneration && wanted === id) {
         group = result;
       }
@@ -74,6 +101,9 @@
       if (generation === loadGeneration && wanted === id) {
         failed = true;
       }
+    }
+    if (!editable) {
+      return;
     }
     try {
       const all = await getAllUserGroupsAdmin();
@@ -86,21 +116,23 @@
   };
   $effect(() => {
     const wanted = id;
+    const editable = canEdit;
     // Untrack `load()` so reading `group?.id` before the first await does not subscribe this effect to `group`.
-    untrack(() => void load(wanted));
+    untrack(() => void load(wanted, editable));
     return () => {
       loadGeneration++;
     };
   });
 
+  const adminUsers = $derived(canEdit ? (users as UserAdminResponseDto[]) : []);
   const byId = $derived(new Map(users.map((user) => [user.id, user])));
   const selfId = $derived(authManager.authenticated ? authManager.user.id : undefined);
   const outside = $derived.by(() => {
-    if (!group) {
+    if (!group || !canEdit) {
       return [];
     }
     const inGroup = new Set(group.members.map(({ id }) => id));
-    return users.filter((user) => !user.deletedAt && !inGroup.has(user.id));
+    return adminUsers.filter((user) => !user.deletedAt && !inGroup.has(user.id));
   });
   const shared = $derived(group?.albums ?? []);
 
@@ -160,17 +192,22 @@
 
   /** The same account type the Users list shows: Child, Guest, Administrator or Member. */
   const memberDetail = (member: UserGroupMemberResponseDto) => {
-    const user = byId.get(member.id);
-    return user ? describeAccountRole($t, user, users, $locale ?? undefined) : $t('frameleaf_userpage_role_member');
+    if (!canEdit) {
+      return $t('frameleaf_userpage_role_member');
+    }
+    const user = adminUsers.find(({ id }) => id === member.id);
+    return user
+      ? describeAccountRole($t, user, adminUsers, $locale ?? undefined)
+      : $t('frameleaf_userpage_role_member');
   };
 </script>
 
 <PageHeading
-  overline={$t('frameleaf_settings_group_server')}
+  overline={overline ?? $t('frameleaf_settings_group_server')}
   title={group?.name ?? $t('user_group_section')}
   typed={!!group}
   description={$t('user_group_page_description')}
-  back={{ href: Route.users(), label: $t('frameleaf_settings_area_users') }}
+  back={{ href: backHref ?? Route.users(), label: backLabel ?? $t('frameleaf_settings_area_users') }}
 />
 
 {#if group}
@@ -186,19 +223,29 @@
             : $t('user_group_head_nothing')}
         </p>
       </div>
-      <div class="head-actions">
-        <Button onclick={() => (renaming = true)}>
-          <Icon icon={mdiPencilOutline} size="1.125rem" aria-hidden />
-          {$t('user_group_rename')}
-        </Button>
-        <Button variant="danger" onclick={() => (deleting = true)}>
-          <Icon icon={mdiDeleteOutline} size="1.125rem" aria-hidden />
-          {$t('user_group_delete')}
-        </Button>
-      </div>
+      {#if canEdit}
+        <div class="head-actions">
+          <Button onclick={() => (renaming = true)}>
+            <Icon icon={mdiPencilOutline} size="1.125rem" aria-hidden />
+            {$t('user_group_rename')}
+          </Button>
+          <Button variant="danger" onclick={() => (deleting = true)}>
+            <Icon icon={mdiDeleteOutline} size="1.125rem" aria-hidden />
+            {$t('user_group_delete')}
+          </Button>
+        </div>
+      {/if}
     </section>
 
-    <Section title={$t('user_group_members')} description={$t('user_group_members_lead')} action={addPeople}>
+    {#if !canEdit}
+      <Notice title={$t('user_group_admin_only')} />
+    {/if}
+
+    <Section
+      title={$t('user_group_members')}
+      description={$t('user_group_members_lead')}
+      action={canEdit ? addPeople : undefined}
+    >
       {#if current.members.length > 0}
         <ItemList noMeasure>
           {#each current.members as member (member.id)}
@@ -215,18 +262,20 @@
                 {/if}
               {/snippet}
               {#snippet action()}
-                <Button
-                  label={$t('user_group_remove_label', { values: { person: member.name, group: current.name } })}
-                  onclick={() => (removing = { open: true, member })}
-                >
-                  <Icon icon={mdiClose} size="1.125rem" aria-hidden />
-                </Button>
+                {#if canEdit}
+                  <Button
+                    label={$t('user_group_remove_label', { values: { person: member.name, group: current.name } })}
+                    onclick={() => (removing = { open: true, member })}
+                  >
+                    <Icon icon={mdiClose} size="1.125rem" aria-hidden />
+                  </Button>
+                {/if}
               {/snippet}
             </Item>
           {/each}
         </ItemList>
       {:else}
-        <p class="quiet">{$t('user_group_no_members')}</p>
+        <p class="quiet">{canEdit ? $t('user_group_no_members') : $t('user_group_no_members_member')}</p>
       {/if}
     </Section>
 
@@ -235,12 +284,34 @@
         <ItemList noMeasure>
           {#each shared as album (album.albumId)}
             <Item
-              icon={mdiImageMultipleOutline}
               name={album.albumName || $t('unnamed_album')}
-              detail={album.isSpace ? $t('user_group_kind_space') : $t('user_group_kind_album')}
+              detail={$t('user_group_shared_detail', {
+                values: {
+                  kind: album.isSpace ? $t('user_group_kind_space') : $t('user_group_kind_album'),
+                  count: album.assetCount,
+                },
+              })}
               tone="good"
               status={groupRoleLabel($t, album.role)}
+              note={album.sharedByName
+                ? $t('user_group_shared_by', { values: { name: album.sharedByName } })
+                : undefined}
             >
+              {#snippet media()}
+                {#if album.albumThumbnailAssetId && !brokenCovers[album.albumId]}
+                  <img
+                    class="cover"
+                    src={getAssetMediaUrl({ id: album.albumThumbnailAssetId, size: AssetMediaSize.Thumbnail })}
+                    alt=""
+                    loading="lazy"
+                    onerror={() => markCoverBroken(album.albumId)}
+                  />
+                {:else}
+                  <span class="cover-fallback" aria-hidden="true">
+                    <Icon icon={mdiImageMultipleOutline} size="22" />
+                  </span>
+                {/if}
+              {/snippet}
               {#snippet action()}
                 <Button
                   label={$t('user_group_open', { values: { name: album.albumName || $t('unnamed_album') } })}
@@ -258,16 +329,16 @@
       {:else}
         <div class="nothing">
           <Icon icon={mdiImageMultipleOutline} size="32" aria-hidden />
-          <p>{$t('user_group_shared_empty')}</p>
+          <p>{canEdit ? $t('user_group_shared_empty') : $t('user_group_shared_empty_member')}</p>
         </div>
       {/if}
     </Section>
   </KitPage>
 
-  {#if picking}
+  {#if canEdit && picking}
     <UserGroupMemberPicker bind:open={picking} groupName={current.name} people={outside} onAdd={add} />
   {/if}
-  {#if renaming}
+  {#if canEdit && renaming}
     <UserGroupForm
       bind:open={renaming}
       title={$t('user_group_rename_title')}
@@ -277,7 +348,7 @@
       onSave={rename}
     />
   {/if}
-  {#if deleting}
+  {#if canEdit && deleting}
     <ConfirmDialog
       bind:open={deleting}
       title={$t('user_group_delete_title', { values: { group: current.name } })}
@@ -288,7 +359,7 @@
       onConfirm={destroy}
     />
   {/if}
-  {#if removing.member}
+  {#if canEdit && removing.member}
     {@const member = removing.member}
     <ConfirmDialog
       bind:open={removing.open}
@@ -359,6 +430,22 @@
     height: 44px;
     overflow: hidden;
     border-radius: 18%;
+  }
+  .cover {
+    display: block;
+    width: 44px;
+    height: 44px;
+    object-fit: cover;
+    border-radius: var(--fl-radius-card);
+  }
+  .cover-fallback {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    color: var(--fl-accent);
+    background: color-mix(in srgb, var(--fl-accent) 13%, transparent);
+    border-radius: var(--fl-radius-card);
   }
   .quiet {
     margin: 0;

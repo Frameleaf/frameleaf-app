@@ -19,15 +19,18 @@
   import {
     createUserGroup,
     getAllUserGroupsAdmin,
+    getMyUserGroups,
     type UserAdminResponseDto,
     type UserGroupResponseDto,
+    type UserResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiAccountGroupOutline, mdiAccountMultiplePlusOutline, mdiChevronRight } from '@mdi/js';
   import { onMount } from 'svelte';
   import { locale, t } from 'svelte-i18n';
 
-  let { users = [] }: { users?: UserAdminResponseDto[] } = $props();
+  let { users = [], readOnly = false }: { users?: (UserAdminResponseDto | UserResponseDto)[]; readOnly?: boolean } =
+    $props();
 
   let groups = $state<UserGroupResponseDto[]>([]);
   let phase = $state<'loading' | 'ready' | 'error'>('loading');
@@ -38,7 +41,7 @@
     const current = ++load;
     phase = 'loading';
     try {
-      const result = await getAllUserGroupsAdmin();
+      const result = await (readOnly ? getMyUserGroups() : getAllUserGroupsAdmin());
       if (current === load) {
         groups = [...result].sort((a, b) => a.name.localeCompare(b.name, $locale ?? undefined));
         phase = 'ready';
@@ -74,7 +77,7 @@
 <Section
   title={$t('user_group_section')}
   description={$t('user_group_section_lead')}
-  action={phase === 'ready' && groups.length > 0 ? headingAction : undefined}
+  action={!readOnly && phase === 'ready' && groups.length > 0 ? headingAction : undefined}
 >
   {#if phase === 'loading'}
     <p class="loading" role="status" aria-busy="true">
@@ -90,12 +93,16 @@
       </Notice>
     </div>
   {:else if groups.length === 0}
-    <div class="empty">
-      <Icon icon={mdiAccountGroupOutline} size="36" aria-hidden />
-      <strong>{$t('user_group_empty')}</strong>
-      <p>{$t('user_group_empty_body')}</p>
-      {@render newGroup(true)}
-    </div>
+    {#if readOnly}
+      <p class="quiet">{$t('user_group_empty_member')}</p>
+    {:else}
+      <div class="empty">
+        <Icon icon={mdiAccountGroupOutline} size="36" aria-hidden />
+        <strong>{$t('user_group_empty')}</strong>
+        <p>{$t('user_group_empty_body')}</p>
+        {@render newGroup(true)}
+      </div>
+    {/if}
   {:else}
     <ItemList>
       {#each groups as group (group.id)}
@@ -137,7 +144,7 @@
           {#snippet action()}
             <Button
               label={$t('user_group_open', { values: { name: group.name } })}
-              onclick={() => void goto(Route.viewUserGroup(group))}
+              onclick={() => void goto(readOnly ? Route.viewMyUserGroup(group) : Route.viewUserGroup(group))}
               >{$t('frameleaf_security_who_open')}<Icon icon={mdiChevronRight} size="1em" aria-hidden /></Button
             >
           {/snippet}
@@ -147,7 +154,7 @@
   {/if}
 </Section>
 
-{#if creating}
+{#if !readOnly && creating}
   <UserGroupForm
     bind:open={creating}
     title={$t('user_group_create')}
@@ -188,6 +195,13 @@
   }
   .notice {
     padding-bottom: var(--fl-space-5);
+  }
+  .quiet {
+    margin: 0;
+    padding: var(--fl-space-4) 0 var(--fl-space-6);
+    border-top: 1px solid var(--fl-border);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
   }
   .empty {
     display: flex;

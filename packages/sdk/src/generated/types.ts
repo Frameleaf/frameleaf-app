@@ -5823,7 +5823,7 @@ export type UpgradeCheckFindingDto = {
 };
 
 export type UserGroupResponseDto = {
-  /** Albums and spaces shared with the group. Returned to administrators only. */
+  /** Albums and spaces shared with the group. */
   albums?: UserGroupAlbumResponseDto[];
   color: string | null;
   createdAt: string;
@@ -5836,9 +5836,15 @@ export type UserGroupResponseDto = {
 export type UserGroupAlbumResponseDto = {
   albumId: string;
   albumName: string;
+  /** Cover asset ID, excluding Locked and rule-hidden items */
+  albumThumbnailAssetId: string | null;
+  /** Visible item count, excluding Locked and rule-hidden items */
+  assetCount: number;
   /** A shared space rather than an album */
   isSpace: boolean;
   role: AlbumUserRole;
+  /** Name of the person who shared this album or space with the group */
+  sharedByName: string | null;
 };
 
 /** A group member, by name only */

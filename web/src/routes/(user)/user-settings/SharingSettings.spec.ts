@@ -126,6 +126,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     sdkMock.getPartners.mockResolvedValue([]);
     sdkMock.getFormerPartnersWithCopies.mockResolvedValue([]);
     sdkMock.getRecipientGroups.mockResolvedValue([]);
+    sdkMock.getMyUserGroups.mockResolvedValue([]);
     sdkMock.createPartner.mockResolvedValue({} as never);
     sdkMock.clusterGroupRegeneratePeople.mockResolvedValue(undefined as never);
   });

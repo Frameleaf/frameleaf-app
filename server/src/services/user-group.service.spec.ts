@@ -34,8 +34,61 @@ describe(UserGroupService.name, () => {
     const [mine] = await sut.getMine(AuthFactory.create(ann));
     expect(mine.members).toEqual([{ id: ann.id, name: 'Ann' }]);
     expect(JSON.stringify(mine)).not.toContain('ann@example.com');
-    expect(mine.albums).toBeUndefined();
+    expect(mine.albums).toEqual([]);
     expect(mocks.albumUser.getUserGroups).toHaveBeenCalledWith(ann.id);
+  });
+
+  it('returns one group with its members and shared rows (who shared it, count and cover) for a member', async () => {
+    const ann = UserFactory.create({ name: 'Ann', email: 'ann@example.com' });
+    const auth = AuthFactory.create(ann);
+    const albumId = newUuid();
+    const rawCoverId = newUuid();
+    const safeCoverId = newUuid();
+    mocks.albumUser.isUserGroupMember.mockResolvedValue(true);
+    mocks.albumUser.getUserGroupMembers.mockResolvedValue([{ groupId: group.id, userId: ann.id, name: ann.name }]);
+    mocks.albumUser.getGroupGrants.mockResolvedValue([
+      {
+        albumId,
+        groupId: group.id,
+        groupName: group.name,
+        groupColor: group.color,
+        role: AlbumUserRole.Editor,
+        albumName: 'Summer at the lake',
+        albumKind: 'album',
+        albumThumbnailAssetId: rawCoverId,
+        sharedByName: 'Taylor',
+      },
+    ]);
+    mocks.album.getMetadataForIds.mockResolvedValue([{ albumId, assetCount: 412 } as never]);
+    mocks.album.getNewestPictureIds.mockResolvedValue(new Map([[albumId, [safeCoverId]]]));
+
+    const result = await sut.getOne(auth, group.id);
+
+    expect(result.albums).toEqual([
+      {
+        albumId,
+        albumName: 'Summer at the lake',
+        isSpace: false,
+        role: AlbumUserRole.Editor,
+        sharedByName: 'Taylor',
+        assetCount: 412,
+        albumThumbnailAssetId: safeCoverId,
+      },
+    ]);
+    expect(mocks.album.getMetadataForIds).toHaveBeenCalledWith([albumId], {
+      excludeNsfw: true,
+      othersRulesViewerId: null,
+      hiddenContent: auth.suppressedContent,
+    });
+    expect(mocks.album.getNewestPictureIds).toHaveBeenCalledWith([albumId], 1, auth.suppressedContent, [rawCoverId]);
+  });
+
+  it('refuses getOne for a non-admin who is not in the group', async () => {
+    const outsider = UserFactory.create({ name: 'Sam' });
+    mocks.albumUser.isUserGroupMember.mockResolvedValue(false);
+
+    await expect(sut.getOne(AuthFactory.create(outsider), group.id)).rejects.toBeInstanceOf(NotFoundException);
+    expect(mocks.albumUser.getGroupGrants).not.toHaveBeenCalled();
   });
 
   it('refuses a member who is not a real account', async () => {

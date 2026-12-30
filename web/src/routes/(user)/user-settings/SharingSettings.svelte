@@ -44,7 +44,9 @@
   } from '@mdi/js';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { locale, type Translations } from 'svelte-i18n';
+  import { page } from '$app/state';
   import { t } from '$lib/frameleaf/american';
+  import { UUID_REGEX } from '$lib/constants';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -83,7 +85,9 @@
   import { createOwnPreferencesDraft } from '$lib/frameleaf/own-preferences-draft';
   import { summaryOfScope } from '$lib/frameleaf/partner-scope';
   import { backfillProgress } from '$lib/frameleaf/partner-sharing';
-  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { commandCenterPath, commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import UserGroupDetail from './sections/UserGroupDetail.svelte';
+  import UserGroupsSection from './sections/UserGroupsSection.svelte';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -171,6 +175,8 @@
   const fieldIdPrefix = $props.id();
 
   const currentUserId = $derived(authManager.user.id);
+  const groupParam = $derived(page.url.searchParams.get('group'));
+  const activeGroupId = $derived(groupParam && UUID_REGEX.test(groupParam) ? groupParam : undefined);
   const directoryById = $derived(Object.fromEntries(directoryUsers.map((u) => [u.id, u])));
   const canLeaveGroup = $derived(groupMembers.length > 1);
 
@@ -780,635 +786,658 @@
   }
 </script>
 
-<KitPage>
-  <Said message={bannerNotice} onDismiss={() => (bannerNotice = '')} />
+{#if activeGroupId}
+  {#key activeGroupId}
+    <UserGroupDetail
+      id={activeGroupId}
+      readOnly
+      users={directoryUsers}
+      overline={$t('frameleaf_settings_group_library')}
+      backHref={commandCenterPath('sharing', 'sharing')}
+      backLabel={$t('frameleaf_cc_section_sharing')}
+    />
+  {/key}
+{:else}
+  <KitPage>
+    <Said message={bannerNotice} onDismiss={() => (bannerNotice = '')} />
 
-  <Hero
-    tone={heroSummary.tone}
-    icon={heroSummary.icon}
-    title={heroSummary.title}
-    body={heroSummary.body}
-    label={$t('frameleaf_sharing_hero_label')}
-  >
-    {#snippet actions()}
-      {#if topInvitation}
-        <Button variant="primary" onclick={() => openInvitationReview(topInvitation)}>
-          {$t('frameleaf_sharing_review_action')}
-        </Button>
-        <Button
-          disabled={actionInFlight}
-          onclick={() => cancelOrDeclineRequest(topInvitation, $t('frameleaf_people_sharing.invitation_declined'))}
-        >
-          {$t('frameleaf_people_sharing.decline')}
-        </Button>
-      {/if}
-    {/snippet}
-  </Hero>
-
-  {#if directoryHidden}
-    <Notice tone="info" title={$t('frameleaf_user_visibility_nobody_notice_title')}>
-      {$t('frameleaf_user_visibility_nobody_notice_body')}
-    </Notice>
-  {/if}
-
-  <Section
-    title={$t('frameleaf_people_sharing.partners_title')}
-    description="{$t('frameleaf_sharing_partners_description')} {$t('partner_scope_section_note')}"
-  >
-    {#snippet action()}
-      {#if !child}
-        <span class="held-action">
-          <Button disabled={directoryState !== 'loaded'} onclick={() => openModal({ kind: 'partner-add', userId: '' })}>
-            <Icon icon={mdiAccountPlusOutline} size="18" aria-hidden={true} />
-            {$t('frameleaf_sharing_partner_add')}
+    <Hero
+      tone={heroSummary.tone}
+      icon={heroSummary.icon}
+      title={heroSummary.title}
+      body={heroSummary.body}
+      label={$t('frameleaf_sharing_hero_label')}
+    >
+      {#snippet actions()}
+        {#if topInvitation}
+          <Button variant="primary" onclick={() => openInvitationReview(topInvitation)}>
+            {$t('frameleaf_sharing_review_action')}
           </Button>
-        </span>
-      {/if}
-    {/snippet}
-
-    {#if emptyPartnerAddHint && !child}
-      <p class="hint">{emptyPartnerAddHint}</p>
-    {/if}
-
-    {#if directoryState === 'error'}
-      <div class="pad">
-        <InlineError compact message={$t('frameleaf_people_sharing.accounts_error')} onRetry={fetchDirectoryUsers} />
-      </div>
-    {/if}
-
-    {#if partnerLinks.length > 0}
-      <ItemList>
-        {#each partnerLinks as link (link.user.id)}
-          {@const partnerName = link.user.name}
-          {@const copyProgress = link.sharedByMe ? backfillProgress(link.backfill) : undefined}
-          {@const inboundSummary =
-            link.theirScope?.mode === PartnerScopeMode.Chosen
-              ? $t('partner_scope_theirs_part', { values: { name: partnerName } })
-              : $t('frameleaf_sharing_partner_theirs', { values: { name: partnerName } })}
-
-          {#snippet viewInboundScope()}
-            <TextLink
-              onclick={() => {
-                incomingPartner = link;
-                incomingScopeOpen = true;
-              }}
-            >
-              {$t('partner_scope_see_theirs', { values: { name: partnerName } })}
-            </TextLink>
-          {/snippet}
-
-          <Item
-            name={partnerName}
-            detail={link.user.email}
-            tone={link.sharedByMe ? 'good' : 'off'}
-            status={link.sharedByMe
-              ? $t('frameleaf_sharing_partner_mine', { values: { name: partnerName } })
-              : $t('frameleaf_sharing_partner_not_mine', { values: { name: partnerName } })}
-            note={link.sharedWithMe
-              ? link.received === undefined
-                ? inboundSummary
-                : `${inboundSummary} · ${$t('partner_scope_theirs_copied', { values: { count: link.received } })}`
-              : $t('frameleaf_sharing_partner_not_theirs', { values: { name: partnerName } })}
-            noteAction={link.sharedWithMe ? viewInboundScope : undefined}
+          <Button
+            disabled={actionInFlight}
+            onclick={() => cancelOrDeclineRequest(topInvitation, $t('frameleaf_people_sharing.invitation_declined'))}
           >
-            {#snippet media()}
-              <UserAvatar user={link.user} size="md" noTitle />
+            {$t('frameleaf_people_sharing.decline')}
+          </Button>
+        {/if}
+      {/snippet}
+    </Hero>
+
+    {#if directoryHidden}
+      <Notice tone="info" title={$t('frameleaf_user_visibility_nobody_notice_title')}>
+        {$t('frameleaf_user_visibility_nobody_notice_body')}
+      </Notice>
+    {/if}
+
+    <Section
+      title={$t('frameleaf_people_sharing.partners_title')}
+      description="{$t('frameleaf_sharing_partners_description')} {$t('partner_scope_section_note')}"
+    >
+      {#snippet action()}
+        {#if !child}
+          <span class="held-action">
+            <Button
+              disabled={directoryState !== 'loaded'}
+              onclick={() => openModal({ kind: 'partner-add', userId: '' })}
+            >
+              <Icon icon={mdiAccountPlusOutline} size="18" aria-hidden={true} />
+              {$t('frameleaf_sharing_partner_add')}
+            </Button>
+          </span>
+        {/if}
+      {/snippet}
+
+      {#if emptyPartnerAddHint && !child}
+        <p class="hint">{emptyPartnerAddHint}</p>
+      {/if}
+
+      {#if directoryState === 'error'}
+        <div class="pad">
+          <InlineError compact message={$t('frameleaf_people_sharing.accounts_error')} onRetry={fetchDirectoryUsers} />
+        </div>
+      {/if}
+
+      {#if partnerLinks.length > 0}
+        <ItemList>
+          {#each partnerLinks as link (link.user.id)}
+            {@const partnerName = link.user.name}
+            {@const copyProgress = link.sharedByMe ? backfillProgress(link.backfill) : undefined}
+            {@const inboundSummary =
+              link.theirScope?.mode === PartnerScopeMode.Chosen
+                ? $t('partner_scope_theirs_part', { values: { name: partnerName } })
+                : $t('frameleaf_sharing_partner_theirs', { values: { name: partnerName } })}
+
+            {#snippet viewInboundScope()}
+              <TextLink
+                onclick={() => {
+                  incomingPartner = link;
+                  incomingScopeOpen = true;
+                }}
+              >
+                {$t('partner_scope_see_theirs', { values: { name: partnerName } })}
+              </TextLink>
             {/snippet}
 
-            {#snippet measure()}
-              {#if link.sharedByMe}
-                {@const scopeText = summaryOfScope(link.scope, $t, $locale ?? undefined)}
-                <div class="receives">
-                  <small>{$t('partner_scope_title', { values: { name: partnerName } })}</small>
-                  <PartnerScopeChip
-                    summary={scopeText}
-                    everything={(link.scope?.mode ?? PartnerScopeMode.Everything) === PartnerScopeMode.Everything}
-                    label={$t('partner_scope_row_change', { values: { name: partnerName, summary: scopeText } })}
-                    onclick={isMyGuardian(link.user.id) ? undefined : () => launchScopeSheet(link.user, false)}
-                  />
-                </div>
-              {/if}
+            <Item
+              name={partnerName}
+              detail={link.user.email}
+              tone={link.sharedByMe ? 'good' : 'off'}
+              status={link.sharedByMe
+                ? $t('frameleaf_sharing_partner_mine', { values: { name: partnerName } })
+                : $t('frameleaf_sharing_partner_not_mine', { values: { name: partnerName } })}
+              note={link.sharedWithMe
+                ? link.received === undefined
+                  ? inboundSummary
+                  : `${inboundSummary} · ${$t('partner_scope_theirs_copied', { values: { count: link.received } })}`
+                : $t('frameleaf_sharing_partner_not_theirs', { values: { name: partnerName } })}
+              noteAction={link.sharedWithMe ? viewInboundScope : undefined}
+            >
+              {#snippet media()}
+                <UserAvatar user={link.user} size="md" noTitle />
+              {/snippet}
 
-              {#if copyProgress}
-                <div class="progress" data-state={copyProgress.state}>
-                  <div
-                    role="progressbar"
-                    aria-label={$t('frameleaf_partner_sharing.progress_label')}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={copyProgress.percent}
-                  >
-                    <span style:width="{copyProgress.percent}%"></span>
+              {#snippet measure()}
+                {#if link.sharedByMe}
+                  {@const scopeText = summaryOfScope(link.scope, $t, $locale ?? undefined)}
+                  <div class="receives">
+                    <small>{$t('partner_scope_title', { values: { name: partnerName } })}</small>
+                    <PartnerScopeChip
+                      summary={scopeText}
+                      everything={(link.scope?.mode ?? PartnerScopeMode.Everything) === PartnerScopeMode.Everything}
+                      label={$t('partner_scope_row_change', { values: { name: partnerName, summary: scopeText } })}
+                      onclick={isMyGuardian(link.user.id) ? undefined : () => launchScopeSheet(link.user, false)}
+                    />
                   </div>
-                  <small>{describeBackfillProgress(copyProgress)}</small>
+                {/if}
+
+                {#if copyProgress}
+                  <div class="progress" data-state={copyProgress.state}>
+                    <div
+                      role="progressbar"
+                      aria-label={$t('frameleaf_partner_sharing.progress_label')}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={copyProgress.percent}
+                    >
+                      <span style:width="{copyProgress.percent}%"></span>
+                    </div>
+                    <small>{describeBackfillProgress(copyProgress)}</small>
+                  </div>
+                {/if}
+              {/snippet}
+
+              {#snippet action()}
+                <div class="partner-actions">
+                  {#if link.sharedByMe && isMyGuardian(link.user.id)}
+                    <!-- A guardian always receives the child's photos: there is nothing to stop. -->
+                  {:else if link.sharedByMe}
+                    <Button
+                      disabled={actionInFlight}
+                      label={$t('frameleaf_sharing_partner_stop_label', { values: { name: partnerName } })}
+                      onclick={() => handleRevokePartner(link)}
+                    >
+                      {$t('frameleaf_people_sharing.stop_action')}
+                    </Button>
+                  {:else if !child || isMyGuardian(link.user.id)}
+                    <Button
+                      variant="primary"
+                      disabled={actionInFlight}
+                      label={$t('frameleaf_sharing_partner_share_label', { values: { name: partnerName } })}
+                      onclick={() => openModal({ kind: 'partner-add', userId: link.user.id })}
+                    >
+                      {$t('frameleaf_sharing_partner_share')}
+                    </Button>
+                  {/if}
+                  {#if link.sharedWithMe}
+                    <Button
+                      disabled={actionInFlight}
+                      label={$t('frameleaf_sharing_stop_receiving_label', { values: { name: partnerName } })}
+                      onclick={() => openStopReceiving(link.user.id, partnerName, true)}
+                    >
+                      {$t('frameleaf_sharing_stop_receiving_action')}
+                    </Button>
+                  {/if}
                 </div>
-              {/if}
-            {/snippet}
+              {/snippet}
+            </Item>
+          {/each}
+        </ItemList>
+      {:else}
+        <p class="hint">{$t('frameleaf_sharing_partners_empty')}</p>
+      {/if}
 
-            {#snippet action()}
-              <div class="partner-actions">
-                {#if link.sharedByMe && isMyGuardian(link.user.id)}
-                  <!-- A guardian always receives the child's photos: there is nothing to stop. -->
-                {:else if link.sharedByMe}
-                  <Button
-                    disabled={actionInFlight}
-                    label={$t('frameleaf_sharing_partner_stop_label', { values: { name: partnerName } })}
-                    onclick={() => handleRevokePartner(link)}
-                  >
-                    {$t('frameleaf_people_sharing.stop_action')}
-                  </Button>
-                {:else if !child || isMyGuardian(link.user.id)}
-                  <Button
-                    variant="primary"
-                    disabled={actionInFlight}
-                    label={$t('frameleaf_sharing_partner_share_label', { values: { name: partnerName } })}
-                    onclick={() => openModal({ kind: 'partner-add', userId: link.user.id })}
-                  >
-                    {$t('frameleaf_sharing_partner_share')}
-                  </Button>
-                {/if}
-                {#if link.sharedWithMe}
-                  <Button
-                    disabled={actionInFlight}
-                    label={$t('frameleaf_sharing_stop_receiving_label', { values: { name: partnerName } })}
-                    onclick={() => openStopReceiving(link.user.id, partnerName, true)}
-                  >
-                    {$t('frameleaf_sharing_stop_receiving_action')}
-                  </Button>
-                {/if}
-              </div>
-            {/snippet}
-          </Item>
-        {/each}
-      </ItemList>
-    {:else}
-      <p class="hint">{$t('frameleaf_sharing_partners_empty')}</p>
-    {/if}
+      {#if inboundNames.length > 0}
+        <p class="hint">{$t('frameleaf_sharing_partner_copies_note')}</p>
+      {/if}
 
-    {#if inboundNames.length > 0}
-      <p class="hint">{$t('frameleaf_sharing_partner_copies_note')}</p>
-    {/if}
+      {#if formerPartnerCopies.length > 0}
+        <p class="former-heading">{$t('frameleaf_sharing_former_partners_title')}</p>
+        <ItemList>
+          {#each formerPartnerCopies as item (item.partnerId)}
+            {@const displayName = item.name || item.email || item.partnerId}
+            {@const cleaning = item.cleanup?.state === 'pending' || item.cleanup?.state === 'running'}
+            <Item
+              icon={mdiAccountMultipleOutline}
+              quiet
+              name={displayName}
+              detail={item.email}
+              status={cleaning && item.cleanup
+                ? item.cleanup.state === 'running'
+                  ? $t('frameleaf_sharing_cleanup_running', {
+                      values: {
+                        done: formatNum(Math.min(item.cleanup.done, item.cleanup.total)),
+                        total: formatNum(item.cleanup.total),
+                      },
+                    })
+                  : $t('frameleaf_sharing_cleanup_queued')
+                : $t('frameleaf_sharing_former_partners_counts', {
+                    values: { assets: formatNum(item.assetCount), albums: formatNum(item.albumCount) },
+                  })}
+            >
+              {#snippet action()}
+                <Button
+                  variant="danger"
+                  disabled={actionInFlight || cleaning}
+                  onclick={() => openStopReceiving(item.partnerId, displayName, false)}
+                >
+                  {$t('frameleaf_sharing_remove_copies_action')}
+                </Button>
+              {/snippet}
+            </Item>
+          {/each}
+        </ItemList>
+      {/if}
 
-    {#if formerPartnerCopies.length > 0}
-      <p class="former-heading">{$t('frameleaf_sharing_former_partners_title')}</p>
+      <Row label={$t('frameleaf_sharing_partner_albums')} help={$t('frameleaf_sharing_partner_albums_help')}>
+        <Switch
+          label={$t('frameleaf_sharing_partner_albums')}
+          checked={accountPrefs.draft['albums.showPartnerAlbums']}
+          onChange={(val) => accountPrefs.set('albums.showPartnerAlbums', val)}
+        />
+      </Row>
+    </Section>
+
+    <Section title={$t('frameleaf_sharing_family_title')} description={$t('frameleaf_sharing_family_description')}>
+      {#snippet action()}
+        <Button
+          disabled={directoryState !== 'loaded'}
+          onclick={() => openModal({ kind: 'invite', userId: inviteCandidates[0]?.id ?? '' })}
+        >
+          <Icon icon={mdiAccountPlusOutline} size="18" aria-hidden={true} />
+          {$t('frameleaf_sharing_invite')}
+        </Button>
+      {/snippet}
+
       <ItemList>
-        {#each formerPartnerCopies as item (item.partnerId)}
-          {@const displayName = item.name || item.email || item.partnerId}
-          {@const cleaning = item.cleanup?.state === 'pending' || item.cleanup?.state === 'running'}
-          <Item
-            icon={mdiAccountMultipleOutline}
-            quiet
-            name={displayName}
-            detail={item.email}
-            status={cleaning && item.cleanup
-              ? item.cleanup.state === 'running'
-                ? $t('frameleaf_sharing_cleanup_running', {
-                    values: {
-                      done: formatNum(Math.min(item.cleanup.done, item.cleanup.total)),
-                      total: formatNum(item.cleanup.total),
-                    },
+        {#each groupMembers as member (member.id)}
+          {#if member.id === currentUserId}
+            <Item
+              name={$t('frameleaf_sharing_member_you', { values: { name: member.name } })}
+              detail={member.email}
+              tone={otherFamilyMembers.length > 0 ? 'good' : 'off'}
+              status={otherFamilyMembers.length > 0
+                ? $t('frameleaf_sharing_member_sharing')
+                : $t('frameleaf_sharing_member_alone')}
+              note={otherFamilyMembers.length > 0
+                ? $t('frameleaf_sharing_member_with', {
+                    values: { names: joinNames(otherFamilyMembers.map((u) => u.name)) },
                   })
-                : $t('frameleaf_sharing_cleanup_queued')
-              : $t('frameleaf_sharing_former_partners_counts', {
-                  values: { assets: formatNum(item.assetCount), albums: formatNum(item.albumCount) },
-                })}
+                : $t('frameleaf_sharing_member_alone_note')}
+            >
+              {#snippet media()}
+                <UserAvatar user={member} size="md" noTitle />
+              {/snippet}
+              {#snippet action()}
+                {#if canLeaveGroup}
+                  <Button disabled={actionInFlight} onclick={handleLeaveGroup}>{$t('frameleaf_sharing_leave')}</Button>
+                {/if}
+              {/snippet}
+            </Item>
+          {:else}
+            <Item
+              name={member.name}
+              detail={member.email}
+              tone="good"
+              status={$t('frameleaf_sharing_member_same')}
+              note={$t('frameleaf_sharing_member_no_photos')}
+            >
+              {#snippet media()}
+                <UserAvatar user={member} size="md" noTitle />
+              {/snippet}
+            </Item>
+          {/if}
+        {/each}
+
+        {#each outgoingInvites as invite (invite.id)}
+          {@const invitee = directoryById[invite.userId]}
+          <Item
+            icon={mdiAccountHeartOutline}
+            quiet
+            name={invitee?.name ?? $t('frameleaf_sharing_invited_someone')}
+            detail={invitee?.email}
+            status={$t('frameleaf_sharing_invited_waiting')}
+            note={$t('frameleaf_sharing_invited_note')}
           >
             {#snippet action()}
               <Button
-                variant="danger"
-                disabled={actionInFlight || cleaning}
-                onclick={() => openStopReceiving(item.partnerId, displayName, false)}
+                disabled={actionInFlight}
+                onclick={() => cancelOrDeclineRequest(invite, $t('frameleaf_people_sharing.invitation_cancelled'))}
               >
-                {$t('frameleaf_sharing_remove_copies_action')}
+                {$t('frameleaf_people_sharing.cancel_invitation')}
               </Button>
             {/snippet}
           </Item>
         {/each}
       </ItemList>
-    {/if}
 
-    <Row label={$t('frameleaf_sharing_partner_albums')} help={$t('frameleaf_sharing_partner_albums_help')}>
-      <Switch
-        label={$t('frameleaf_sharing_partner_albums')}
-        checked={accountPrefs.draft['albums.showPartnerAlbums']}
-        onChange={(val) => accountPrefs.set('albums.showPartnerAlbums', val)}
-      />
-    </Row>
-  </Section>
-
-  <Section title={$t('frameleaf_sharing_family_title')} description={$t('frameleaf_sharing_family_description')}>
-    {#snippet action()}
-      <Button
-        disabled={directoryState !== 'loaded'}
-        onclick={() => openModal({ kind: 'invite', userId: inviteCandidates[0]?.id ?? '' })}
-      >
-        <Icon icon={mdiAccountPlusOutline} size="18" aria-hidden={true} />
-        {$t('frameleaf_sharing_invite')}
-      </Button>
-    {/snippet}
-
-    <ItemList>
-      {#each groupMembers as member (member.id)}
-        {#if member.id === currentUserId}
-          <Item
-            name={$t('frameleaf_sharing_member_you', { values: { name: member.name } })}
-            detail={member.email}
-            tone={otherFamilyMembers.length > 0 ? 'good' : 'off'}
-            status={otherFamilyMembers.length > 0
-              ? $t('frameleaf_sharing_member_sharing')
-              : $t('frameleaf_sharing_member_alone')}
-            note={otherFamilyMembers.length > 0
-              ? $t('frameleaf_sharing_member_with', {
-                  values: { names: joinNames(otherFamilyMembers.map((u) => u.name)) },
-                })
-              : $t('frameleaf_sharing_member_alone_note')}
-          >
-            {#snippet media()}
-              <UserAvatar user={member} size="md" noTitle />
-            {/snippet}
-            {#snippet action()}
-              {#if canLeaveGroup}
-                <Button disabled={actionInFlight} onclick={handleLeaveGroup}>{$t('frameleaf_sharing_leave')}</Button>
-              {/if}
-            {/snippet}
-          </Item>
-        {:else}
-          <Item
-            name={member.name}
-            detail={member.email}
-            tone="good"
-            status={$t('frameleaf_sharing_member_same')}
-            note={$t('frameleaf_sharing_member_no_photos')}
-          >
-            {#snippet media()}
-              <UserAvatar user={member} size="md" noTitle />
-            {/snippet}
-          </Item>
-        {/if}
-      {/each}
-
-      {#each outgoingInvites as invite (invite.id)}
-        {@const invitee = directoryById[invite.userId]}
-        <Item
-          icon={mdiAccountHeartOutline}
-          quiet
-          name={invitee?.name ?? $t('frameleaf_sharing_invited_someone')}
-          detail={invitee?.email}
-          status={$t('frameleaf_sharing_invited_waiting')}
-          note={$t('frameleaf_sharing_invited_note')}
-        >
-          {#snippet action()}
-            <Button
-              disabled={actionInFlight}
-              onclick={() => cancelOrDeclineRequest(invite, $t('frameleaf_people_sharing.invitation_cancelled'))}
-            >
-              {$t('frameleaf_people_sharing.cancel_invitation')}
-            </Button>
-          {/snippet}
-        </Item>
-      {/each}
-    </ItemList>
-
-    <Row label={$t('frameleaf_sharing_suggest_spaces')} help={$t('frameleaf_sharing_suggest_spaces_help')}>
-      <Switch
-        label={$t('frameleaf_sharing_suggest_spaces')}
-        checked={accountPrefs.draft['people.suggestInSpaces']}
-        onChange={(val) => accountPrefs.set('people.suggestInSpaces', val)}
-      />
-    </Row>
-
-    <Advanced>
-      <Row
-        label={$t('frameleaf_sharing_erase_label')}
-        help={$t('frameleaf_sharing_erase_help', { values: { who: affectedPeopleLabel } })}
-      >
-        <Button
-          variant="danger"
-          disabled={actionInFlight || !groupId}
-          onclick={() => openModal({ kind: 'erase', sure: false })}
-        >
-          {$t('frameleaf_sharing_erase_open')}
-        </Button>
-      </Row>
-    </Advanced>
-  </Section>
-
-  <Section title={$t('frameleaf_sharing_groups_title')} description={$t('frameleaf_sharing_groups_description')}>
-    {#snippet action()}
-      <Button disabled={recipientGroups === null} onclick={() => (groupsDialogOpen = true)}>
-        {$t('frameleaf_sharing_groups_manage')}
-      </Button>
-    {/snippet}
-
-    {#if groupsError}
-      <div class="pad">
-        <InlineError
-          compact
-          message={$t('frameleaf_sharing_groups_error')}
-          onRetry={fetchRecipientGroups}
-          retrying={groupsLoading}
-        />
-      </div>
-    {/if}
-
-    {#if recipientGroups && recipientGroups.length > 0}
-      <ItemList>
-        {#each recipientGroups as group (group.id)}
-          <Item
-            icon={mdiAccountGroupOutline}
-            quiet
-            name={group.name}
-            detail={joinNames(group.users.map((u) => u.name))}
-            status={$t('frameleaf_sharing_groups_count', { values: { count: group.users.length } })}
-          />
-        {/each}
-      </ItemList>
-    {:else if recipientGroups}
-      <p class="hint">{$t('frameleaf_sharing_groups_empty')}</p>
-    {/if}
-  </Section>
-
-  <Section title={$t('frameleaf_sharing_also_title')}>
-    <Links
-      stacked
-      rows={[
-        {
-          icon: mdiImageMultipleOutline,
-          // FL-2246: the All shared page lists spaces, partners and what is shared with you; albums you share
-          // are on the Albums page. The row says what the page holds, under the page's own name.
-          title: $t('frameleaf_rail_all_shared'),
-          body: $t('frameleaf_sharing_also_all_shared_body'),
-          href: Route.sharing(),
-        },
-        ...(child && !earlierLinks.any
-          ? []
-          : [
-              {
-                icon: mdiLinkVariant,
-                title: $t('frameleaf_sharing_also_links'),
-                body: $t('frameleaf_sharing_also_links_body'),
-                href: Route.sharedLinks(),
-              },
-            ]),
-        {
-          icon: mdiImageFrame,
-          title: $t('frameleaf_frames_title'),
-          body: $t('frameleaf_frames_row_body'),
-          href: commandCenterUrl('sharing', 'frames'),
-        },
-        ...(authManager.user.isAdmin
-          ? [
-              {
-                icon: mdiHomeGroup,
-                title: $t('frameleaf_households_title'),
-                body: $t('frameleaf_households_description'),
-                href: commandCenterUrl('sharing', 'households'),
-              },
-            ]
-          : []),
-      ]}
-    />
-  </Section>
-
-  {#if serverDraft}
-    <Section title={$t('frameleaf_sharing_server_title')} description={$t('frameleaf_sharing_server_description')}>
-      <Row label={$t('frameleaf_user_visibility_title')} help={visibilityLabel}>
-        <TextLink href={Route.users()}>{$t('frameleaf_user_visibility_change')}</TextLink>
-      </Row>
-
-      <Row
-        label={$t('frameleaf_link_expiry_label')}
-        help={$t('frameleaf_link_expiry_everyone_help')}
-        helpId="{fieldIdPrefix}-expiry"
-      >
-        <Select
-          label={$t('frameleaf_link_expiry_everyone_label')}
-          value={linkExpiryValue(defaultServerExpiry)}
-          options={[
-            { value: LINK_EXPIRY_NONE, label: $t('frameleaf_link_expiry_never') },
-            ...linkExpiryChoices(defaultServerExpiry).map((days) => ({
-              value: String(days),
-              label: $t('frameleaf_link_expiry_days', { values: { count: days } }),
-            })),
-          ]}
-          disabled={featureFlagsManager.value.configFile}
-          describedBy="{fieldIdPrefix}-expiry"
-          onChange={(val) => (serverDraft.draft.sharedLinks = { defaultExpiryDays: linkExpiryFromValue(val) })}
+      <Row label={$t('frameleaf_sharing_suggest_spaces')} help={$t('frameleaf_sharing_suggest_spaces_help')}>
+        <Switch
+          label={$t('frameleaf_sharing_suggest_spaces')}
+          checked={accountPrefs.draft['people.suggestInSpaces']}
+          onChange={(val) => accountPrefs.set('people.suggestInSpaces', val)}
         />
       </Row>
+
+      <Advanced>
+        <Row
+          label={$t('frameleaf_sharing_erase_label')}
+          help={$t('frameleaf_sharing_erase_help', { values: { who: affectedPeopleLabel } })}
+        >
+          <Button
+            variant="danger"
+            disabled={actionInFlight || !groupId}
+            onclick={() => openModal({ kind: 'erase', sure: false })}
+          >
+            {$t('frameleaf_sharing_erase_open')}
+          </Button>
+        </Row>
+      </Advanced>
     </Section>
-  {/if}
-</KitPage>
 
-<OwnPreferencesForm store={accountPrefs} />
-
-{#if recipientGroups}
-  <RecipientGroupsDialog
-    bind:open={groupsDialogOpen}
-    groups={recipientGroups}
-    people={directoryUsers.filter((u) => u.id !== currentUserId)}
-    onChanged={fetchRecipientGroups}
-  />
-{/if}
-
-{#if scopeEditor}
-  {#key scopeEditor}
-    <PartnerScopeSheet
-      bind:open={scopeEditorOpen}
-      partner={scopeEditor.partner}
-      adding={scopeEditor.adding}
-      onSave={persistPartnerScope}
-      onClosed={() => (scopeEditor = null)}
-    />
-  {/key}
-{/if}
-
-{#if incomingPartner}
-  <PartnerScopeReadOnly
-    bind:open={incomingScopeOpen}
-    owner={incomingPartner.user.name}
-    scope={incomingPartner.theirScope}
-    received={incomingPartner.received}
-    onClosed={() => (incomingPartner = null)}
-  />
-{/if}
-
-{#if activeModal}
-  <Dialog title={modalHeading} closeLabel={$t('close')} bind:open={modalVisible}>
-    {#if activeModal.kind === 'partner-add'}
-      <PartnerPersonPicker
-        people={partnerPickerUsers}
-        bind:picked={activeModal.userId}
-        listing={authManager.user.isAdmin
-          ? 'admin'
-          : serverVisibility === UserVisibility.Everyone
-            ? 'everyone'
-            : serverVisibility === UserVisibility.Nobody
-              ? 'nobody'
-              : 'shared'}
-        status={directoryState}
-        onFound={(matched) => {
-          if (matched.id !== currentUserId) {
-            directoryUsers = withAddressMatch(directoryUsers, matched);
-          }
-        }}
-      />
-      {@const chosenId = activeModal.userId}
-      {@const chosenUser = partnerPickerUsers.find((u) => u.id === chosenId)}
-      {#if chosenUser}
-        <Notice tone="info" title={$t('partner_scope_add_notice_title', { values: { name: chosenUser.name } })}>
-          {$t('partner_scope_add_notice_body')}
-        </Notice>
-      {/if}
-    {:else if activeModal.kind === 'invite'}
-      {@const availableChoices = modalPickChoices}
-      {#if availableChoices.length > 0}
-        <label class="field" for={fieldIdPrefix}>
-          {$t('frameleaf_sharing_choose')}
-          <select id={fieldIdPrefix} bind:value={activeModal.userId} data-initial-focus>
-            {#each availableChoices as candidate (candidate.id)}
-              <option value={candidate.id}>
-                {candidate.email ? `${candidate.name} · ${candidate.email}` : candidate.name}
-              </option>
-            {/each}
-          </select>
-        </label>
-      {/if}
-
-      <label class="field" for="{fieldIdPrefix}-address">
-        {$t('frameleaf_sharing_exact_email')}
-        <input
-          id="{fieldIdPrefix}-address"
-          type="email"
-          autocomplete="off"
-          bind:value={exactEmailInput}
-          data-initial-focus={availableChoices.length === 0 ? true : undefined}
-        />
-      </label>
-
-      {#if exactEmailFeedback}
-        <p class="hint" role="status">
-          {exactEmailFeedback === 'none'
-            ? $t('frameleaf_sharing_exact_email_none')
-            : $t('frameleaf_sharing_exact_email_taken')}
-        </p>
-      {/if}
-      <p class="hint">{$t('frameleaf_sharing_invite_body')}</p>
-    {:else if activeModal.kind === 'erase'}
-      <Notice tone="warn" title={$t('frameleaf_sharing_erase_warning_title', { values: { who: affectedPeopleLabel } })}>
-        {$t('frameleaf_sharing_erase_warning_body')}
-      </Notice>
-      <label class="pick">
-        <input type="checkbox" bind:checked={activeModal.sure} />
-        <span>
-          <strong>{$t('frameleaf_sharing_erase_sure')}</strong>
-          <small>{$t('frameleaf_sharing_erase_sure_note')}</small>
-        </span>
-      </label>
-    {:else if activeModal.kind === 'stop-receiving'}
-      {#if activeModal.active}
-        <p class="hint">
-          {$t('frameleaf_sharing_stop_receiving_body', { values: { name: activeModal.partnerName } })}
-        </p>
-      {/if}
-      {#if activeModal.summary}
-        {#if activeModal.active}
-          <label class="pick">
-            <input type="checkbox" bind:checked={activeModal.removeCopies} />
-            <span>
-              <strong>
-                {$t('frameleaf_sharing_stop_receiving_remove_option', { values: { name: activeModal.partnerName } })}
-              </strong>
-              <small>
-                {$t('frameleaf_sharing_stop_receiving_remove_note', {
-                  values: {
-                    name: activeModal.partnerName,
-                    assets: formatNum(activeModal.summary.assetCount),
-                    albums: formatNum(activeModal.summary.albumCount),
-                  },
-                })}
-              </small>
-            </span>
-          </label>
-        {:else}
-          <p class="hint">
-            {$t('frameleaf_sharing_stop_receiving_remove_note', {
-              values: {
-                name: activeModal.partnerName,
-                assets: formatNum(activeModal.summary.assetCount),
-                albums: formatNum(activeModal.summary.albumCount),
-              },
-            })}
-          </p>
-        {/if}
-        {#if (activeModal.removeCopies || !activeModal.active) && activeModal.summary.editedCount > 0}
-          <p class="hint">
-            {$t('frameleaf_sharing_stop_receiving_edited_note', {
-              values: { count: formatNum(activeModal.summary.editedCount) },
-            })}
-          </p>
-        {/if}
-        {#if (activeModal.removeCopies || !activeModal.active) && activeModal.summary.lockedCount > 0}
-          <p class="hint">
-            {$t('frameleaf_sharing_stop_receiving_locked_note', {
-              values: { count: formatNum(activeModal.summary.lockedCount) },
-            })}
-          </p>
-        {/if}
-      {:else}
-        <div role="status" aria-busy="true">
-          <span class="sr-only">{$t('loading')}</span>
-          <Skeleton lines={2} />
-        </div>
-      {/if}
-    {:else if activeModal.kind === 'review'}
-      {#if activeModal.members}
-        <p class="hint">
-          {$t('frameleaf_sharing_review_body', {
-            values: { members: joinNames(activeModal.members.map((u) => u.name)) },
-          })}
-        </p>
-      {:else}
-        <div role="status" aria-busy="true">
-          <span class="sr-only">{$t('loading')}</span>
-          <Skeleton lines={2} />
-        </div>
-      {/if}
+    {#if !authManager.user.isAdmin}
+      <UserGroupsSection readOnly users={directoryUsers} />
     {/if}
 
-    {#snippet actions()}
-      {#if activeModal?.kind === 'erase'}
-        <Button initialFocus onclick={() => (modalVisible = false)}>{$t('frameleaf_sharing_erase_keep')}</Button>
-        <Button variant="danger" disabled={actionInFlight || !activeModal.sure} onclick={submitModalAction}>
-          {$t('frameleaf_sharing_erase_confirm')}
+    <Section title={$t('frameleaf_sharing_groups_title')} description={$t('frameleaf_sharing_groups_description')}>
+      {#snippet action()}
+        <Button disabled={recipientGroups === null} onclick={() => (groupsDialogOpen = true)}>
+          {$t('frameleaf_sharing_groups_manage')}
         </Button>
-      {:else if activeModal?.kind === 'stop-receiving'}
-        <Button onclick={() => (modalVisible = false)}>{$t('cancel')}</Button>
-        <Button
-          variant={activeModal.removeCopies || !activeModal.active ? 'danger' : 'primary'}
-          disabled={actionInFlight || !activeModal.summary}
-          onclick={submitModalAction}
-        >
-          {activeModal.removeCopies || !activeModal.active
-            ? $t('frameleaf_sharing_remove_copies_action')
-            : $t('frameleaf_sharing_stop_receiving_action')}
-        </Button>
-      {:else}
-        <Button onclick={() => (modalVisible = false)}>{$t('cancel')}</Button>
-        <Button
-          variant="primary"
-          disabled={actionInFlight || (activeModal?.kind !== 'review' && !activeModal?.userId)}
-          onclick={submitModalAction}
-        >
-          {activeModal?.kind === 'review'
-            ? $t('frameleaf_people_sharing.accept')
-            : activeModal?.kind === 'partner-add'
-              ? $t('partner_scope_next')
-              : $t('frameleaf_sharing_invite_confirm')}
-        </Button>
+      {/snippet}
+
+      {#if groupsError}
+        <div class="pad">
+          <InlineError
+            compact
+            message={$t('frameleaf_sharing_groups_error')}
+            onRetry={fetchRecipientGroups}
+            retrying={groupsLoading}
+          />
+        </div>
       {/if}
-    {/snippet}
-  </Dialog>
+
+      {#if recipientGroups && recipientGroups.length > 0}
+        <ItemList>
+          {#each recipientGroups as group (group.id)}
+            <Item
+              icon={mdiAccountGroupOutline}
+              quiet
+              name={group.name}
+              detail={joinNames(group.users.map((u) => u.name))}
+              status={$t('frameleaf_sharing_groups_count', { values: { count: group.users.length } })}
+            />
+          {/each}
+        </ItemList>
+      {:else if recipientGroups}
+        <p class="hint">{$t('frameleaf_sharing_groups_empty')}</p>
+      {/if}
+    </Section>
+
+    <Section title={$t('frameleaf_sharing_also_title')}>
+      <Links
+        stacked
+        rows={[
+          {
+            icon: mdiImageMultipleOutline,
+            // FL-2246: the All shared page lists spaces, partners and what is shared with you; albums you share
+            // are on the Albums page. The row says what the page holds, under the page's own name.
+            title: $t('frameleaf_rail_all_shared'),
+            body: $t('frameleaf_sharing_also_all_shared_body'),
+            href: Route.sharing(),
+          },
+          ...(child && !earlierLinks.any
+            ? []
+            : [
+                {
+                  icon: mdiLinkVariant,
+                  title: $t('frameleaf_sharing_also_links'),
+                  body: $t('frameleaf_sharing_also_links_body'),
+                  href: Route.sharedLinks(),
+                },
+              ]),
+          {
+            icon: mdiImageFrame,
+            title: $t('frameleaf_frames_title'),
+            body: $t('frameleaf_frames_row_body'),
+            href: commandCenterUrl('sharing', 'frames'),
+          },
+          ...(authManager.user.isAdmin
+            ? [
+                {
+                  icon: mdiHomeGroup,
+                  title: $t('frameleaf_households_title'),
+                  body: $t('frameleaf_households_description'),
+                  href: commandCenterUrl('sharing', 'households'),
+                },
+              ]
+            : []),
+        ]}
+      />
+    </Section>
+
+    {#if serverDraft}
+      <Section title={$t('frameleaf_sharing_server_title')} description={$t('frameleaf_sharing_server_description')}>
+        <Row label={$t('frameleaf_user_visibility_title')} help={visibilityLabel}>
+          <TextLink href={Route.users()}>{$t('frameleaf_user_visibility_change')}</TextLink>
+        </Row>
+
+        <Row
+          label={$t('frameleaf_link_expiry_label')}
+          help={$t('frameleaf_link_expiry_everyone_help')}
+          helpId="{fieldIdPrefix}-expiry"
+        >
+          <Select
+            label={$t('frameleaf_link_expiry_everyone_label')}
+            value={linkExpiryValue(defaultServerExpiry)}
+            options={[
+              { value: LINK_EXPIRY_NONE, label: $t('frameleaf_link_expiry_never') },
+              ...linkExpiryChoices(defaultServerExpiry).map((days) => ({
+                value: String(days),
+                label: $t('frameleaf_link_expiry_days', { values: { count: days } }),
+              })),
+            ]}
+            disabled={featureFlagsManager.value.configFile}
+            describedBy="{fieldIdPrefix}-expiry"
+            onChange={(val) => (serverDraft.draft.sharedLinks = { defaultExpiryDays: linkExpiryFromValue(val) })}
+          />
+        </Row>
+      </Section>
+    {/if}
+  </KitPage>
+
+  <OwnPreferencesForm store={accountPrefs} />
+
+  {#if recipientGroups}
+    <RecipientGroupsDialog
+      bind:open={groupsDialogOpen}
+      groups={recipientGroups}
+      people={directoryUsers.filter((u) => u.id !== currentUserId)}
+      onChanged={fetchRecipientGroups}
+    />
+  {/if}
+
+  {#if scopeEditor}
+    {#key scopeEditor}
+      <PartnerScopeSheet
+        bind:open={scopeEditorOpen}
+        partner={scopeEditor.partner}
+        adding={scopeEditor.adding}
+        onSave={persistPartnerScope}
+        onClosed={() => (scopeEditor = null)}
+      />
+    {/key}
+  {/if}
+
+  {#if incomingPartner}
+    <PartnerScopeReadOnly
+      bind:open={incomingScopeOpen}
+      owner={incomingPartner.user.name}
+      scope={incomingPartner.theirScope}
+      received={incomingPartner.received}
+      onClosed={() => (incomingPartner = null)}
+    />
+  {/if}
+
+  {#if activeModal}
+    <Dialog title={modalHeading} closeLabel={$t('close')} bind:open={modalVisible}>
+      {#if activeModal.kind === 'partner-add'}
+        <PartnerPersonPicker
+          people={partnerPickerUsers}
+          bind:picked={activeModal.userId}
+          listing={authManager.user.isAdmin
+            ? 'admin'
+            : serverVisibility === UserVisibility.Everyone
+              ? 'everyone'
+              : serverVisibility === UserVisibility.Nobody
+                ? 'nobody'
+                : 'shared'}
+          status={directoryState}
+          onFound={(matched) => {
+            if (matched.id !== currentUserId) {
+              directoryUsers = withAddressMatch(directoryUsers, matched);
+            }
+          }}
+        />
+        {@const chosenId = activeModal.userId}
+        {@const chosenUser = partnerPickerUsers.find((u) => u.id === chosenId)}
+        {#if chosenUser}
+          <Notice tone="info" title={$t('partner_scope_add_notice_title', { values: { name: chosenUser.name } })}>
+            {$t('partner_scope_add_notice_body')}
+          </Notice>
+        {/if}
+      {:else if activeModal.kind === 'invite'}
+        {@const availableChoices = modalPickChoices}
+        {#if availableChoices.length > 0}
+          <label class="field" for={fieldIdPrefix}>
+            {$t('frameleaf_sharing_choose')}
+            <select id={fieldIdPrefix} bind:value={activeModal.userId} data-initial-focus>
+              {#each availableChoices as candidate (candidate.id)}
+                <option value={candidate.id}>
+                  {candidate.email ? `${candidate.name} · ${candidate.email}` : candidate.name}
+                </option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+
+        <label class="field" for="{fieldIdPrefix}-address">
+          {$t('frameleaf_sharing_exact_email')}
+          <input
+            id="{fieldIdPrefix}-address"
+            type="email"
+            autocomplete="off"
+            bind:value={exactEmailInput}
+            data-initial-focus={availableChoices.length === 0 ? true : undefined}
+          />
+        </label>
+
+        {#if exactEmailFeedback}
+          <p class="hint" role="status">
+            {exactEmailFeedback === 'none'
+              ? $t('frameleaf_sharing_exact_email_none')
+              : $t('frameleaf_sharing_exact_email_taken')}
+          </p>
+        {/if}
+        <p class="hint">{$t('frameleaf_sharing_invite_body')}</p>
+      {:else if activeModal.kind === 'erase'}
+        <Notice
+          tone="warn"
+          title={$t('frameleaf_sharing_erase_warning_title', { values: { who: affectedPeopleLabel } })}
+        >
+          {$t('frameleaf_sharing_erase_warning_body')}
+        </Notice>
+        <label class="pick">
+          <input type="checkbox" bind:checked={activeModal.sure} />
+          <span>
+            <strong>{$t('frameleaf_sharing_erase_sure')}</strong>
+            <small>{$t('frameleaf_sharing_erase_sure_note')}</small>
+          </span>
+        </label>
+      {:else if activeModal.kind === 'stop-receiving'}
+        {#if activeModal.active}
+          <p class="hint">
+            {$t('frameleaf_sharing_stop_receiving_body', { values: { name: activeModal.partnerName } })}
+          </p>
+        {/if}
+        {#if activeModal.summary}
+          {#if activeModal.active}
+            <label class="pick">
+              <input type="checkbox" bind:checked={activeModal.removeCopies} />
+              <span>
+                <strong>
+                  {$t('frameleaf_sharing_stop_receiving_remove_option', { values: { name: activeModal.partnerName } })}
+                </strong>
+                <small>
+                  {$t('frameleaf_sharing_stop_receiving_remove_note', {
+                    values: {
+                      name: activeModal.partnerName,
+                      assets: formatNum(activeModal.summary.assetCount),
+                      albums: formatNum(activeModal.summary.albumCount),
+                    },
+                  })}
+                </small>
+              </span>
+            </label>
+          {:else}
+            <p class="hint">
+              {$t('frameleaf_sharing_stop_receiving_remove_note', {
+                values: {
+                  name: activeModal.partnerName,
+                  assets: formatNum(activeModal.summary.assetCount),
+                  albums: formatNum(activeModal.summary.albumCount),
+                },
+              })}
+            </p>
+          {/if}
+          {#if (activeModal.removeCopies || !activeModal.active) && activeModal.summary.editedCount > 0}
+            <p class="hint">
+              {$t('frameleaf_sharing_stop_receiving_edited_note', {
+                values: { count: formatNum(activeModal.summary.editedCount) },
+              })}
+            </p>
+          {/if}
+          {#if (activeModal.removeCopies || !activeModal.active) && activeModal.summary.lockedCount > 0}
+            <p class="hint">
+              {$t('frameleaf_sharing_stop_receiving_locked_note', {
+                values: { count: formatNum(activeModal.summary.lockedCount) },
+              })}
+            </p>
+          {/if}
+        {:else}
+          <div role="status" aria-busy="true">
+            <span class="sr-only">{$t('loading')}</span>
+            <Skeleton lines={2} />
+          </div>
+        {/if}
+      {:else if activeModal.kind === 'review'}
+        {#if activeModal.members}
+          <p class="hint">
+            {$t('frameleaf_sharing_review_body', {
+              values: { members: joinNames(activeModal.members.map((u) => u.name)) },
+            })}
+          </p>
+        {:else}
+          <div role="status" aria-busy="true">
+            <span class="sr-only">{$t('loading')}</span>
+            <Skeleton lines={2} />
+          </div>
+        {/if}
+      {/if}
+
+      {#snippet actions()}
+        {#if activeModal?.kind === 'erase'}
+          <Button initialFocus onclick={() => (modalVisible = false)}>{$t('frameleaf_sharing_erase_keep')}</Button>
+          <Button variant="danger" disabled={actionInFlight || !activeModal.sure} onclick={submitModalAction}>
+            {$t('frameleaf_sharing_erase_confirm')}
+          </Button>
+        {:else if activeModal?.kind === 'stop-receiving'}
+          <Button onclick={() => (modalVisible = false)}>{$t('cancel')}</Button>
+          <Button
+            variant={activeModal.removeCopies || !activeModal.active ? 'danger' : 'primary'}
+            disabled={actionInFlight || !activeModal.summary}
+            onclick={submitModalAction}
+          >
+            {activeModal.removeCopies || !activeModal.active
+              ? $t('frameleaf_sharing_remove_copies_action')
+              : $t('frameleaf_sharing_stop_receiving_action')}
+          </Button>
+        {:else}
+          <Button onclick={() => (modalVisible = false)}>{$t('cancel')}</Button>
+          <Button
+            variant="primary"
+            disabled={actionInFlight || (activeModal?.kind !== 'review' && !activeModal?.userId)}
+            onclick={submitModalAction}
+          >
+            {activeModal?.kind === 'review'
+              ? $t('frameleaf_people_sharing.accept')
+              : activeModal?.kind === 'partner-add'
+                ? $t('partner_scope_next')
+                : $t('frameleaf_sharing_invite_confirm')}
+          </Button>
+        {/if}
+      {/snippet}
+    </Dialog>
+  {/if}
 {/if}
 
 <style>

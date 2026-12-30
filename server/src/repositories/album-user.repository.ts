@@ -54,6 +54,8 @@ export type UserGroupGrant = {
   role: AlbumUserRole;
   albumName?: string;
   albumKind?: string;
+  albumThumbnailAssetId?: string | null;
+  sharedByName?: string | null;
 };
 
 export type GroupAccessChange = {
@@ -1222,6 +1224,7 @@ export class AlbumUserRepository {
       .selectFrom('album_group_grant')
       .innerJoin('user_group', 'user_group.id', 'album_group_grant.groupId')
       .innerJoin('album', 'album.id', 'album_group_grant.albumId')
+      .leftJoin('user as sharedBy', 'sharedBy.id', 'album_group_grant.createdById')
       .select([
         'album_group_grant.albumId',
         'album_group_grant.groupId',
@@ -1230,6 +1233,8 @@ export class AlbumUserRepository {
         'album_group_grant.role',
         'album.albumName as albumName',
         'album.kind as albumKind',
+        'album.albumThumbnailAssetId as albumThumbnailAssetId',
+        'sharedBy.name as sharedByName',
       ])
       .where('album.deletedAt', 'is', null)
       .$if(Boolean(filter.groupIds), (qb) => qb.where('album_group_grant.groupId', 'in', filter.groupIds!))
