@@ -1,0 +1,519 @@
+diff --git a/src/infrastructure/gpu-effects/effects/keying.ts b/src/infrastructure/gpu-effects/effects/keying.ts
+index 1f9f5111c7..1b99bc21f9 100644
+--- a/src/infrastructure/gpu-effects/effects/keying.ts
++++ b/src/infrastructure/gpu-effects/effects/keying.ts
+@@ -1,6 +1,29 @@
+ import type { GpuEffectDefinition } from '../types'
+ import { LINEAR_GRADE_WGSL } from './linear-grade'
+ 
++export function parseKeyHexColor(
++  color: unknown,
++  fallback: [number, number, number] = [0, 1, 0],
++): [number, number, number] {
++  if (typeof color !== 'string' || !color.startsWith('#')) return fallback
++  const hex = color.slice(1)
++  if ((hex.length === 3 || hex.length === 4) && /^[0-9a-fA-F]+$/.test(hex)) {
++    return [
++      parseInt(hex[0]! + hex[0]!, 16) / 255,
++      parseInt(hex[1]! + hex[1]!, 16) / 255,
++      parseInt(hex[2]! + hex[2]!, 16) / 255,
++    ]
++  }
++  if ((hex.length === 6 || hex.length === 8) && /^[0-9a-fA-F]+$/.test(hex)) {
++    return [
++      parseInt(hex.slice(0, 2), 16) / 255,
++      parseInt(hex.slice(2, 4), 16) / 255,
++      parseInt(hex.slice(4, 6), 16) / 255,
++    ]
++  }
++  return fallback
++}
++
+ export const chromaKey: GpuEffectDefinition = {
+   id: 'gpu-chroma-key',
+   name: 'Chroma Key',
+@@ -56,6 +79,18 @@ fn chromaKeyFragment(input: VertexOutput) -> @location(0) vec4f {
+       finalColor.b -= spillAmount;
+       finalColor.r += spillAmount * 0.5;
+       finalColor.g += spillAmount * 0.5;
++    } else if (params.keyR > params.keyG && params.keyR > params.keyB) {
++      let spillAmount = max(0.0, finalColor.r - max(finalColor.g, finalColor.b)) * params.spillSuppression;
++      finalColor.r -= spillAmount;
++      finalColor.g += spillAmount * 0.5;
++      finalColor.b += spillAmount * 0.5;
++    } else {
++      let keyLen = length(keyYCbCr.yz);
++      if (keyLen > 0.0001) {
++        let proj = max(0.0, dot(colorYCbCr.yz, keyYCbCr.yz) / (keyLen * keyLen));
++        let s = clamp(proj, 0.0, 1.0) * params.spillSuppression;
++        finalColor = mix(finalColor, vec3f(colorYCbCr.x), s);
++      }
+     }
+   }
+   if (FL_EXTENDED_RANGE) { return vec4f(fl_range3(fl_grade_decode3(finalColor)), color.a * alpha); }
+@@ -69,8 +104,16 @@ fn chromaKeyFragment(input: VertexOutput) -> @location(0) vec4f {
+       options: [
+         { value: 'green', label: 'Green Screen' },
+         { value: 'blue', label: 'Blue Screen' },
++        { value: 'custom', label: 'Custom' },
+       ],
+     },
++    customColor: {
++      type: 'color',
++      label: 'Custom Color',
++      default: '#00ff00',
++      animatable: true,
++      visibleWhen: (p) => p.keyColor === 'custom',
++    },
+     tolerance: {
+       type: 'number',
+       label: 'Tolerance',
+@@ -107,6 +150,8 @@ fn chromaKeyFragment(input: VertexOutput) -> @location(0) vec4f {
+       keyR = 0
+       keyG = 0
+       keyB = 1
++    } else if ((p.keyColor as string) === 'custom') {
++      ;[keyR, keyG, keyB] = parseKeyHexColor(p.customColor, [0, 1, 0])
+     }
+     return new Float32Array([
+       keyR,
+@@ -120,3 +165,67 @@ fn chromaKeyFragment(input: VertexOutput) -> @location(0) vec4f {
+     ])
+   },
+ }
++
++// FL-1619: Luma key — keys pixels transparent by BT.709 luminance.
++export const lumaKey: GpuEffectDefinition = {
++  id: 'gpu-luma-key',
++  name: 'Luma Key',
++  category: 'keying',
++  entryPoint: 'lumaKeyFragment',
++  uniformSize: 16,
++  shader: /* wgsl */ `
++struct LumaKeyParams {
++  threshold: f32, softness: f32, invert: f32, _p1: f32,
++};
++@group(0) @binding(0) var texSampler: sampler;
++@group(0) @binding(1) var inputTex: texture_2d<f32>;
++@group(0) @binding(2) var<uniform> params: LumaKeyParams;
++
++@fragment
++fn lumaKeyFragment(input: VertexOutput) -> @location(0) vec4f {
++  let color = textureSample(inputTex, texSampler, input.uv);
++  let luma = luminance(color.rgb);
++  let inner = params.threshold;
++  let outer = params.threshold + params.softness;
++  var alpha = select(0.0, 1.0, luma > inner + 1.0 / 65536.0);
++  if (outer > inner) {
++    alpha = smoothstep(inner, outer, luma);
++  }
++  if (params.invert > 0.5) {
++    alpha = 1.0 - alpha;
++  }
++  return vec4f(color.rgb, color.a * alpha);
++}`,
++  params: {
++    threshold: {
++      type: 'number',
++      label: 'Threshold',
++      default: 0.2,
++      min: 0,
++      max: 1,
++      step: 0.01,
++      animatable: true,
++    },
++    softness: {
++      type: 'number',
++      label: 'Softness',
++      default: 0.1,
++      min: 0,
++      max: 0.5,
++      step: 0.01,
++      animatable: true,
++    },
++    invert: {
++      type: 'boolean',
++      label: 'Invert',
++      default: false,
++    },
++  },
++  packUniforms: (p) =>
++    new Float32Array([
++      (p.threshold as number) ?? 0.2,
++      (p.softness as number) ?? 0.1,
++      p.invert ? 1 : 0,
++      0,
++    ]),
++}
+diff --git a/src/infrastructure/gpu-effects/effects/keying.test.ts b/src/infrastructure/gpu-effects/effects/keying.test.ts
+new file mode 100644
+index 0000000000..f978517ff8
+--- /dev/null
++++ b/src/infrastructure/gpu-effects/effects/keying.test.ts
+@@ -0,0 +1,37 @@
++// @vitest-environment node
++
++import { describe, expect, it } from 'vite-plus/test'
++import { getGpuEffect } from '../registry'
++import { chromaKey, lumaKey, parseKeyHexColor } from './keying'
++
++describe('FL-1619 keying effects', () => {
++  it('registers chroma key and luma key in keying category', () => {
++    expect(getGpuEffect('gpu-chroma-key')?.category).toBe('keying')
++    expect(getGpuEffect('gpu-luma-key')?.category).toBe('keying')
++  })
++
++  it('packs custom key colour for chroma key and falls back to green on invalid hex', () => {
++    const custom = Array.from(
++      chromaKey.packUniforms({ keyColor: 'custom', customColor: '#3366cc', tolerance: 0.3 }, 1, 1)!,
++    )
++    expect(custom[0]).toBeCloseTo(0x33 / 255, 5)
++    expect(custom[1]).toBeCloseTo(0x66 / 255, 5)
++    expect(custom[2]).toBeCloseTo(0xcc / 255, 5)
++    expect(custom[3]).toBeCloseTo(0.3, 5)
++
++    const fallback = Array.from(
++      chromaKey.packUniforms({ keyColor: 'custom', customColor: 'not-a-color' }, 1, 1)!,
++    )
++    expect(fallback.slice(0, 3)).toEqual([0, 1, 0])
++    expect(parseKeyHexColor('#f08')).toEqual([1, 0, 0x88 / 255])
++  })
++
++  it('packs luma key uniforms with defaults and invert flag', () => {
++    expect(Array.from(lumaKey.packUniforms({}, 1, 1)!).map((v) => Number(v.toFixed(4)))).toEqual([
++      0.2, 0.1, 0, 0,
++    ])
++    expect(
++      Array.from(lumaKey.packUniforms({ threshold: 0.5, softness: 0.25, invert: true }, 1, 1)!),
++    ).toEqual([0.5, 0.25, 1, 0])
++  })
++})
+diff --git a/src/infrastructure/gpu-effects/effects/blur.ts b/src/infrastructure/gpu-effects/effects/blur.ts
+index 94466f25f9..ec064f044f 100644
+--- a/src/infrastructure/gpu-effects/effects/blur.ts
++++ b/src/infrastructure/gpu-effects/effects/blur.ts
+@@ -354,3 +354,93 @@ fn zoomBlurFragment(input: VertexOutput) -> @location(0) vec4f {
+       (p.samples as number) ?? 16,
+     ]),
+ }
++
++// FL-1619: Spatial edge-preserving video noise reduction (bilateral filter).
++export const denoise: GpuEffectDefinition = {
++  id: 'gpu-denoise',
++  name: 'Noise Reduction',
++  category: 'blur',
++  entryPoint: 'denoiseFragment',
++  uniformSize: 32,
++  shader: /* wgsl */ `
++struct DenoiseParams {
++  strength: f32, radius: f32, edgePreserve: f32, width: f32,
++  height: f32, _p1: f32, _p2: f32, _p3: f32,
++};
++@group(0) @binding(0) var texSampler: sampler;
++@group(0) @binding(1) var inputTex: texture_2d<f32>;
++@group(0) @binding(2) var<uniform> params: DenoiseParams;
++
++@fragment
++fn denoiseFragment(input: VertexOutput) -> @location(0) vec4f {
++  let center = textureSample(inputTex, texSampler, input.uv);
++  let strength = clamp(params.strength, 0.0, 1.0);
++  if (strength <= 0.001) {
++    return center;
++  }
++  let r = i32(clamp(round(params.radius), 1.0, 5.0));
++  let texelSize = vec2f(1.0 / params.width, 1.0 / params.height);
++  let spatialSigma = max(f32(r) * 0.6, 0.5);
++  let twoSpatialSq = 2.0 * spatialSigma * spatialSigma;
++  let rangeSigma = max(params.edgePreserve, 0.01);
++  let twoRangeSq = 2.0 * rangeSigma * rangeSigma;
++
++  var sumRgb = vec3f(0.0);
++  var sumW = 0.0;
++  for (var y = -r; y <= r; y++) {
++    for (var x = -r; x <= r; x++) {
++      let offset = vec2f(f32(x), f32(y)) * texelSize;
++      let sampleCol = textureSampleLevel(inputTex, texSampler, input.uv + offset, 0.0);
++      let spatialDistSq = f32(x * x + y * y);
++      let diff = sampleCol.rgb - center.rgb;
++      let colorDistSq = dot(diff, diff);
++      let w = exp(-spatialDistSq / twoSpatialSq - colorDistSq / twoRangeSq) * clamp(sampleCol.a, 0.0, 1.0);
++      sumRgb += sampleCol.rgb * w;
++      sumW += w;
++    }
++  }
++  let denoised = select(center.rgb, sumRgb / sumW, sumW > 0.0);
++  let finalRgb = mix(center.rgb, denoised, strength);
++  return vec4f(clamp(finalRgb, vec3f(0.0), vec3f(1.0)), center.a);
++}`,
++  params: {
++    strength: {
++      type: 'number',
++      label: 'Strength',
++      default: 0.5,
++      min: 0,
++      max: 1,
++      step: 0.01,
++      animatable: true,
++    },
++    radius: {
++      type: 'number',
++      label: 'Radius',
++      default: 2,
++      min: 1,
++      max: 5,
++      step: 1,
++      animatable: false,
++    },
++    edgePreserve: {
++      type: 'number',
++      label: 'Edge Preserve',
++      default: 0.15,
++      min: 0.01,
++      max: 1,
++      step: 0.01,
++      animatable: true,
++    },
++  },
++  packUniforms: (p, w, h) =>
++    new Float32Array([
++      (p.strength as number) ?? 0.5,
++      (p.radius as number) ?? 2,
++      (p.edgePreserve as number) ?? 0.15,
++      w,
++      h,
++      0,
++      0,
++      0,
++    ]),
++}
+diff --git a/src/infrastructure/gpu-effects/effects/blur.test.ts b/src/infrastructure/gpu-effects/effects/blur.test.ts
+index 210c08425f..f4e2777835 100644
+--- a/src/infrastructure/gpu-effects/effects/blur.test.ts
++++ b/src/infrastructure/gpu-effects/effects/blur.test.ts
+@@ -1,7 +1,7 @@
+ // @vitest-environment node
+ 
+ import { describe, expect, it } from 'vitest'
+-import { motionBlur } from './blur'
++import { denoise, motionBlur } from './blur'
+ 
+ describe('shutter motion blur', () => {
+   it('exposes a bounded shutter-quality control surface', () => {
+@@ -39,3 +39,14 @@ describe('shutter motion blur', () => {
+     expect(shutter[4]).toBeCloseTo(0.2)
+   })
+ })
++
++describe('FL-1619 spatial video noise reduction', () => {
++  it('packs denoise uniforms with defaults and dimensions', () => {
++    const packed = Array.from(denoise.packUniforms({}, 1920, 1080)!)
++    expect(packed[0]).toBeCloseTo(0.5)
++    expect(packed[1]).toBe(2)
++    expect(packed[2]).toBeCloseTo(0.15)
++    expect(packed[3]).toBe(1920)
++    expect(packed[4]).toBe(1080)
++  })
++})
+diff --git a/src/infrastructure/gpu-effects/effects/stylize.ts b/src/infrastructure/gpu-effects/effects/stylize.ts
+index 5b85f3dd31..fe385fd08e 100644
+--- a/src/infrastructure/gpu-effects/effects/stylize.ts
++++ b/src/infrastructure/gpu-effects/effects/stylize.ts
+@@ -2903,3 +2903,129 @@ fn pixelSortHqMain(@builtin(global_invocation_id) gid: vec3u) {
+       0,
+     ]),
+ }
++
++// FL-1619: Drop shadow — blurred, offset, tinted silhouette composited behind the source layer.
++export const dropShadow: GpuEffectDefinition = {
++  id: 'gpu-drop-shadow',
++  name: 'Drop Shadow',
++  category: 'stylize',
++  entryPoint: 'dropShadowFragment',
++  uniformSize: 48,
++  shader: /* wgsl */ `
++struct DropShadowParams {
++  offsetX: f32, offsetY: f32, blur: f32, opacity: f32,
++  colorR: f32, colorG: f32, colorB: f32, width: f32,
++  height: f32, _p1: f32, _p2: f32, _p3: f32,
++};
++@group(0) @binding(0) var texSampler: sampler;
++@group(0) @binding(1) var inputTex: texture_2d<f32>;
++@group(0) @binding(2) var<uniform> params: DropShadowParams;
++
++fn sampleShadowAlpha(uv: vec2f) -> f32 {
++  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
++    return 0.0;
++  }
++  return clamp(textureSampleLevel(inputTex, texSampler, uv, 0.0).a, 0.0, 1.0);
++}
++
++@fragment
++fn dropShadowFragment(input: VertexOutput) -> @location(0) vec4f {
++  let fg = textureSample(inputTex, texSampler, input.uv);
++  let texelSize = vec2f(1.0 / params.width, 1.0 / params.height);
++  let shadowUv = input.uv - vec2f(params.offsetX, params.offsetY) * texelSize;
++  let blurRadius = max(params.blur, 0.0);
++
++  var blurredAlpha = 0.0;
++  if (blurRadius < 0.5) {
++    blurredAlpha = sampleShadowAlpha(shadowUv);
++  } else {
++    let sampleRadius = 4;
++    let stepScale = blurRadius / f32(sampleRadius);
++    let sigma = max(blurRadius / 3.0, 0.5);
++    let twoSigmaSq = 2.0 * sigma * sigma;
++    var sumA = 0.0;
++    var sumW = 0.0;
++    for (var y = -sampleRadius; y <= sampleRadius; y++) {
++      for (var x = -sampleRadius; x <= sampleRadius; x++) {
++        let delta = vec2f(f32(x), f32(y)) * stepScale;
++        let distSq = dot(delta, delta);
++        let w = exp(-distSq / twoSigmaSq);
++        sumA += sampleShadowAlpha(shadowUv + delta * texelSize) * w;
++        sumW += w;
++      }
++    }
++    blurredAlpha = sumA / sumW;
++  }
++
++  let sa = blurredAlpha * clamp(params.opacity, 0.0, 1.0);
++  let fa = clamp(fg.a, 0.0, 1.0);
++  let outA = fa + sa * (1.0 - fa);
++  if (outA <= 0.0) {
++    return vec4f(0.0);
++  }
++  let shadowColor = vec3f(params.colorR, params.colorG, params.colorB);
++  let outRgb = (fg.rgb * fa + shadowColor * sa * (1.0 - fa)) / outA;
++  return vec4f(clamp(outRgb, vec3f(0.0), vec3f(1.0)), outA);
++}`,
++  params: {
++    offsetX: {
++      type: 'number',
++      label: 'Offset X',
++      default: 8,
++      min: -100,
++      max: 100,
++      step: 1,
++      animatable: true,
++    },
++    offsetY: {
++      type: 'number',
++      label: 'Offset Y',
++      default: 8,
++      min: -100,
++      max: 100,
++      step: 1,
++      animatable: true,
++    },
++    blur: {
++      type: 'number',
++      label: 'Blur',
++      default: 10,
++      min: 0,
++      max: 50,
++      step: 1,
++      animatable: true,
++    },
++    opacity: {
++      type: 'number',
++      label: 'Opacity',
++      default: 0.6,
++      min: 0,
++      max: 1,
++      step: 0.01,
++      animatable: true,
++    },
++    colorShadow: {
++      type: 'color',
++      label: 'Shadow Color',
++      default: '#000000',
++      animatable: true,
++    },
++  },
++  packUniforms: (p, w, h) => {
++    const color = parseHexColor((p.colorShadow as string) ?? '#000000', [0, 0, 0, 1])
++    return new Float32Array([
++      (p.offsetX as number) ?? 8,
++      (p.offsetY as number) ?? 8,
++      (p.blur as number) ?? 10,
++      (p.opacity as number) ?? 0.6,
++      color[0],
++      color[1],
++      color[2],
++      w,
++      h,
++      0,
++      0,
++      0,
++    ])
++  },
++}
+diff --git a/src/features/effects/components/panels/gpu-effect-panel.tsx b/src/features/effects/components/panels/gpu-effect-panel.tsx
+index 6eff161dc6..8841ce7fa1 100644
+--- a/src/features/effects/components/panels/gpu-effect-panel.tsx
++++ b/src/features/effects/components/panels/gpu-effect-panel.tsx
+@@ -24,11 +24,15 @@ import {
+   useSpatialEffectEditorStore,
+ } from '@/features/effects/deps/preview-contract'
+ import { getSpatialPointEffectConfig } from '@/infrastructure/gpu-effects/spatial-point-editor'
++import { isLinearHdrEffectType } from '@/infrastructure/gpu-effects/registry'
+ import { EffectPanelHeaderRow } from './effect-panel-header-actions'
+ import { ParamResetButton } from './param-reset-button'
+ import type { GpuKeyframePanelProps, GpuParamValue } from './panel-props'
+ 
+-type GpuEffectPanelProps = GpuKeyframePanelProps
++interface GpuEffectPanelProps extends GpuKeyframePanelProps {
++  /** The project works in HDR, where unmigrated effects are refused. */
++  hdrProject?: boolean
++}
+ 
+ interface TextParamRowProps {
+   effectId: string
+@@ -112,6 +116,7 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
+   onMove,
+   canMoveUp,
+   canMoveDown,
++  hdrProject,
+ }: GpuEffectPanelProps) {
+   const { t } = useTranslation()
+   const paramEntries = Object.entries(definition.params)
+@@ -213,6 +218,11 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
+ 
+       {collapsed ? null : (
+         <>
++          {hdrProject && !isLinearHdrEffectType(definition.id) ? (
++            <p role="note" className="px-2 py-1 text-[11px] leading-snug text-destructive">
++              {t('engineControls.grade.hdr')}
++            </p>
++          ) : null}
+           {spatialConfig ? (
+             <div className="px-2 pb-1 pt-1">
+               <Button
+diff --git a/src/features/effects/components/effects-section.tsx b/src/features/effects/components/effects-section.tsx
+index f4576030ab..87e879867f 100644
+--- a/src/features/effects/components/effects-section.tsx
++++ b/src/features/effects/components/effects-section.tsx
+@@ -971,6 +971,7 @@ export const EffectsSection = memo(function EffectsSection({
+               effect={effect}
+               gpuEffect={displayGpuEffect}
+               definition={def}
++              hdrProject={hdrProject}
+               getKeyframeProperty={getKeyframeProperty}
+               onParamChange={handleGpuParamChange}
+               onParamLiveChange={handleGpuParamLiveChange}
+diff --git a/src/i18n/locales/partials/en/effects.json b/src/i18n/locales/partials/en/effects.json
+index 9c6792e0c4..703f17d73b 100644
+--- a/src/i18n/locales/partials/en/effects.json
++++ b/src/i18n/locales/partials/en/effects.json
+@@ -138,8 +138,11 @@
+     "level": "Level",
+     "roundness": "Roundness",
+     "keyColor": "Key Color",
++    "customColor": "Custom Color",
+     "tolerance": "Tolerance",
+     "spillSuppression": "Spill Suppression",
++    "threshold": "Threshold",
++    "edgePreserve": "Edge Preserve",
+     "charSet": "Character Set",
+     "fontSize": "Font Size",
+     "letterSpacing": "Letter Spacing",
