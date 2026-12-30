@@ -23,6 +23,7 @@
     type AssetResponseDto,
     type DevelopExportResponseDto,
   } from '@frameleaf/sdk';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiExport, mdiImport } from '@mdi/js';
   import { onMount } from 'svelte';
@@ -112,7 +113,7 @@
 
 <p><a href={withBase('/develop-batches')}>{$t('frameleaf_batch.manage')}</a></p>
 
-<h3>{$t('frameleaf_editor_roundtrip_heading')}</h3>
+<h3>{$headingName($t('frameleaf_editor_roundtrip_heading'))}</h3>
 <p>{$t('frameleaf_editor_roundtrip_help')}</p>
 <button type="button" class="ed-button" disabled={exporting} onclick={exportOriginal}>
   <Icon icon={mdiExport} size="18" />

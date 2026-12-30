@@ -121,6 +121,8 @@ export type BulkAsset = {
   isLivePhoto?: boolean;
   /** In the Locked folder. Such an item may sit in an album but is never its cover. */
   isLocked?: boolean;
+  /** Hidden from everyone else by the owner's Locked rules, so it is shared no more than a Locked item (FL-2513). */
+  hiddenByRules?: boolean;
   stackId?: string | null;
   /**
    * The capture date and time on the item's own clock (`yyyy-MM-ddTHH:mm`), which the Change date
@@ -142,6 +144,7 @@ export const toBulkAsset = (asset: AssetResponseDto): BulkAsset => ({
   isTrashed: asset.isTrashed,
   isLivePhoto: !!asset.livePhotoVideoId,
   isLocked: asset.visibility === AssetVisibility.Locked,
+  hiddenByRules: asset.hiddenByRules,
   stackId: asset.stack?.id ?? null,
 });
 
@@ -191,6 +194,8 @@ export type BulkActionContext = {
   spaceViewerMatching?: boolean;
   /** The browser's share sheet takes files, so "Send a copy…" can be offered (`canSendCopies`). */
   canSendCopy?: boolean;
+  /** A child account, which can't make public links (FL-814, `isChildAccount`). */
+  isChild?: boolean;
   /**
    * False when the server has trash turned off. A delete then cannot be undone, so the bar offers the
    * confirmed permanent delete in its place, as the viewer's delete does (FL-529).
@@ -203,6 +208,9 @@ export type BulkActionContext = {
    */
   customOrder?: { earlier: boolean; later: boolean } | null;
 };
+
+/** Locked, or hidden by a Locked rule: it never reaches other people, in a link or a copy (`mayLeave`). */
+const staysIn = (asset: BulkAsset) => !!asset.isLocked || !!asset.hiddenByRules;
 
 /** The only actions a shared space's "select everything matching" offers a viewer (FL-48). */
 const SPACE_VIEWER_MATCHING_ACTIONS: ReadonlySet<BulkActionId> = new Set<BulkActionId>(['download', 'add-to-album']);
@@ -331,7 +339,8 @@ export const bulkActions = (context: BulkActionContext = {}): BulkAction[] => {
       // to hand the form, so the action waits until the selection is explicit. A revealed mark or
       // detection (FL-195) is never shared: a link must never carry it to anybody else.
       dialog: true,
-      available: live && has && !snapshot && !any((asset) => !!asset.isLocked),
+      // Nor is a photo the owner's Locked rules hide, which the link would not show (FL-2513).
+      available: live && has && !snapshot && !context.isChild && !any(staysIn),
     },
     {
       id: 'send-copy',
@@ -339,8 +348,10 @@ export const bulkActions = (context: BulkActionContext = {}): BulkAction[] => {
       icon: 'mdiExportVariant',
       group: 'primary',
       // A copy of each original through the native share sheet, separate from Frameleaf sharing. It
-      // needs the explicit items (a snapshot has none), and Locked and trashed items are never sent.
-      available: !trash && !locked && has && !snapshot && !!context.canSendCopy,
+      // needs the explicit items (a snapshot has none), and Locked and trashed items are never sent: from a
+      // mixed selection the others go, and the toast says how many stayed (`send-copy.ts`).
+      available:
+        !trash && !locked && has && !snapshot && !!context.canSendCopy && (unknown || any((asset) => !staysIn(asset))),
     },
     {
       id: 'download',

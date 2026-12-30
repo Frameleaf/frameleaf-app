@@ -42,6 +42,7 @@ import { FileDownloadResponse } from 'src/utils/file.js';
 import { identityDirectory } from 'src/utils/frameleaf-cloud-gateway.js';
 import {
   type HiddenContentQueryOptions,
+  LOCKED_NOT_SHARED,
   everyOwnersRules,
   getHiddenContentQueryOptions,
 } from 'src/utils/hidden-content.js';
@@ -504,7 +505,10 @@ export class SharedLinkService extends BaseService {
       await this.requireAccess({ auth, permission: Permission.AssetShare, ids: dto.assetIds });
       const lockedIds = await this.findLockedAssetIds(auth, dto.assetIds);
       if (lockedIds.size > 0) {
-        throw new BadRequestException('Locked media cannot be put in a shared link');
+        throw new BadRequestException({
+          message: 'Locked media cannot be put in a shared link',
+          code: LOCKED_NOT_SHARED,
+        });
       }
     }
   }
@@ -560,11 +564,16 @@ export class SharedLinkService extends BaseService {
     );
   }
 
+  /** Locked items, and those a Locked rule hides (FL-2513): a link shows neither, so it takes neither. */
   private async findLockedAssetIds(auth: AuthDto, assetIds: string[]): Promise<Set<string>> {
-    if (!auth.session?.hasElevatedPermission || assetIds.length === 0) {
+    if (assetIds.length === 0) {
       return new Set();
     }
-    return this.assetRepository.getLockedAssetIds(assetIds);
+    const [locked, hidden] = await Promise.all([
+      auth.session?.hasElevatedPermission ? this.assetRepository.getLockedAssetIds(assetIds) : new Set<string>(),
+      this.assetRepository.getHiddenContentAssetIds(assetIds, everyOwnersRules),
+    ]);
+    return new Set([...(locked ?? []), ...(hidden ?? [])]);
   }
 
   private async lookupDirectLink(address: DirectImageAddress) {

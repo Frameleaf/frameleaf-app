@@ -377,6 +377,12 @@ const TimeBucketAssetResponseSchema = z
       .describe(
         'Why each asset is locked, or null when it is not. Returned with visibility LOCKED and for the timeline of an elevated owner, which reveals their marked and detected items',
       ),
+    hiddenByRules: z
+      .array(z.boolean())
+      .optional()
+      .describe(
+        'Whether each asset is your own and hidden from everyone else by your Locked rules, so it is never shared, sent or cast. Only returned to a session that has entered the PIN and has such rules',
+      ),
     rating: z
       .array(z.int32().min(-1).max(5).nullable())
       .optional()

@@ -84,6 +84,8 @@ export type TimelineAsset = {
   aiContent?: string | null;
   /** Lock reason for Locked view buckets. */
   lockReason?: AssetLockReason | null;
+  /** The owner's Locked rules hide it from everyone else: it is never shared, sent or cast (`mayLeave`). */
+  hiddenByRules?: boolean;
   /** True when the backing file is offline in an external library; absent when unknown. */
   isOffline?: boolean;
   /** Number of versions grouped behind this asset in a folder-backed album (including itself). */

@@ -16,6 +16,7 @@ const baseContext = (overrides: Partial<ViewerMenuContext> = {}): ViewerMenuCont
   isOwner: true,
   isTrashed: false,
   isLocked: false,
+  mayLeave: !overrides.isLocked,
   isArchived: false,
   isEdited: false,
   isSharedLink: false,
@@ -94,6 +95,12 @@ describe('viewerMenuGroups', () => {
       expect(idsOf(baseContext())).not.toContain('send-copy');
       expect(idsOf(baseContext({ canSendCopy: true }))).toContain('send-copy');
       expect(idsOf(baseContext({ canSendCopy: true, canDownload: false }))).not.toContain('send-copy');
+    });
+
+    it('never sends or casts a photo a Locked rule hides (FL-2513)', () => {
+      const ids = idsOf(baseContext({ canSendCopy: true, hasCastDestination: true, mayLeave: false }));
+      expect(ids).not.toContain('send-copy');
+      expect(ids).not.toContain('cast');
     });
 
     it('never offers Send a copy for a Locked or trashed item', () => {

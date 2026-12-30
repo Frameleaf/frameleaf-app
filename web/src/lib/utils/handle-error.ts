@@ -13,6 +13,8 @@ type UnauthorizedCallback = (showFallbackToast: () => void) => void;
 const FORBIDDEN_REASON_REMOTE_SIGN_IN = 'frameleaf_sign_in_required';
 const FORBIDDEN_REASON_PASSWORD_CHANGE = 'password_change_required';
 const FORBIDDEN_REASON_CONFIRMATION = 'confirmation_required';
+/** FL-2513: a link or a share named something Locked, or hidden by one of the owner's Locked rules. */
+const LOCKED_NOT_SHARED = 'locked_not_shared';
 
 let activeUnauthorizedHandler: UnauthorizedCallback | undefined;
 
@@ -164,6 +166,9 @@ const resolveReasonDetail = (error: unknown): string | undefined => {
   if (moveKind) {
     void import('$lib/frameleaf/library-move.svelte').then(({ libraryMove }) => libraryMove.refresh());
     return get(t)(moveKind === 'upload' ? 'frameleaf_libmove_refused_upload' : 'frameleaf_libmove_refused');
+  }
+  if (readErrorCode(error) === LOCKED_NOT_SHARED) {
+    return get(t)('frameleaf_share_refused_locked');
   }
   // FC-62: surface Frameleaf Cloud pause notices verbatim
   return pausedRefusalMessage(error) ?? translateStatusReason(error);

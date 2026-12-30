@@ -1,5 +1,7 @@
-import { SidebarSection } from '@frameleaf/sdk';
+import { AccountKind, SidebarSection } from '@frameleaf/sdk';
 import { describe, expect, it } from 'vitest';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { earlierLinks } from '$lib/frameleaf/earlier-links.svelte';
 import {
   buildPhoneMenuDestinations,
   buildPrimaryDestinations,
@@ -22,7 +24,10 @@ import {
   type RailDestination,
 } from '$lib/frameleaf/navigation';
 import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 import { Route } from '$lib/route';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 
 const allCapabilities = (): RailCapabilities => ({
   recentlyAdded: true,
@@ -562,5 +567,28 @@ describe('Frameleaf phone tab bar', () => {
     expect(currentTab(Route.tidy())).toBeNull();
     expect(currentTab(Route.sharedLinks())).toBeNull();
     expect(currentTab(Route.activity())).toBeNull();
+  });
+});
+
+describe('a child account (FL-2513)', () => {
+  it('has the page of public links in the sidebar only while links from before are left', async () => {
+    const shared = () =>
+      buildRailSections(allCapabilities(), new Set()).flatMap(({ destinations }) => destinations.map(({ id }) => id));
+    expect(shared()).toContain('sharedLinks');
+    authManager.setUser(userAdminFactory.build({ accountKind: AccountKind.Child }));
+    authManager.setPreferences(preferencesFactory.build());
+    try {
+      expect(shared()).not.toContain('sharedLinks');
+      sdkMock.getSharedLinkPage.mockRejectedValueOnce(new Error('offline'));
+      await earlierLinks.load();
+      expect(shared()).not.toContain('sharedLinks');
+      sdkMock.getSharedLinkPage.mockResolvedValueOnce({ links: [{ id: 'old' }] } as never);
+      await earlierLinks.load();
+      expect(shared()).toContain('sharedLinks');
+      authManager.setUser(userAdminFactory.build({ accountKind: AccountKind.Child }));
+      expect(shared()).not.toContain('sharedLinks');
+    } finally {
+      authManager.reset();
+    }
   });
 });

@@ -1026,7 +1026,7 @@
   }
   > :not(.pd-hero, .fl2-pp-tabs, .fl2-pp-panel),
   > .fl2-pp-panel > .about.about,
-  > .fl2-pp-panel > :not(.decisions) {
+  > .fl2-pp-panel > :not(.decisions, .in-videos) {
     padding-inline: 0;
     padding-top: 0;
   }

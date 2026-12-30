@@ -3,7 +3,6 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { SearchFilter } from 'src/dtos/search.dto.js';
 import type { DB } from 'src/schema/index.js';
 import type { AlbumFolderView } from 'src/utils/album-folders.js';
-import type { HiddenContentFilter, HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import {
   AssetLockReason,
   AssetOrder,
@@ -24,6 +23,7 @@ import {
   getHiddenContentFilter,
   hasPeople,
   hasPets,
+  hiddenByOwnerRules,
   hiddenContentAssetIdExists,
   inSharedAlbum,
   isMotionOfLockedStill,
@@ -37,6 +37,11 @@ import {
 } from 'src/utils/database.js';
 import { TimelineDatesToCheck, hasDateToCheck, hasGoodDate } from 'src/utils/date-sanity.js';
 import { favoriteFor } from 'src/utils/favorite.js';
+import {
+  type HiddenContentFilter,
+  type HiddenContentQueryOptions,
+  showsOwnRuleMatches,
+} from 'src/utils/hidden-content.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { effectiveVisibility, isLocked, lockReasonOf, lockedForReason, visibilityIs } from 'src/utils/locked.js';
 import { filterNamesPeople } from 'src/utils/search-filter.js';
@@ -536,6 +541,11 @@ export const executeTimelineAssetColumns = (
         .$if(options.visibility === AssetVisibility.Locked || Boolean(options.revealLockedOwnerId), (qb) =>
           qb.select(lockReasonOf('asset').as('lockReason')),
         )
+        .$if(showsOwnRuleMatches(auth), (qb) =>
+          qb.select(
+            sql<boolean>`(asset."ownerId" = ${asUuid(auth.user.id)} and ${hiddenByOwnerRules()})`.as('hiddenByRules'),
+          ),
+        )
         .$if(withPlaces, (qb) => qb.select(['asset_exif.rating', 'asset.originalFileName']))
         .$if(withPlaces, (qb) => qb.select(['asset.width', 'asset.height', 'asset_exif.fileSizeInByte']))
         .$if(Boolean(calendarPage?.membershipAlbumId), (qb) =>
@@ -782,6 +792,9 @@ export const executeTimelineAssetColumns = (
         )
         .$if(options.visibility === AssetVisibility.Locked || Boolean(options.revealLockedOwnerId), (qb) =>
           qb.select((eb) => eb.fn.coalesce(eb.fn('array_agg', ['lockReason']), sql.lit('{}')).as('lockReason')),
+        )
+        .$if(showsOwnRuleMatches(auth), (qb) =>
+          qb.select((eb) => eb.fn.coalesce(eb.fn('array_agg', ['hiddenByRules']), sql.lit('{}')).as('hiddenByRules')),
         )
         .$if(withPlaces, (qb) =>
           qb.select((eb) => [

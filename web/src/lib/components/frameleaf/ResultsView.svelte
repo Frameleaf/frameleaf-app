@@ -203,6 +203,7 @@
     isTrashed: asset.isTrashed,
     isLivePhoto: !!asset.livePhotoVideoId,
     isLocked: asset.visibility === AssetVisibility.Locked,
+    hiddenByRules: asset.hiddenByRules,
     stackId: asset.stack?.id ?? null,
   });
 

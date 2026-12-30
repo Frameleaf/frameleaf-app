@@ -39,7 +39,10 @@
   const state = (section: SettingsHostSection) => {
     switch (section.key) {
       case 'account': {
-        return $t('frameleaf_prefs_landing_profile', { values: { name: user.name, email: user.email } });
+        // a child, or anyone who signs in with a username, may have no email
+        return user.email
+          ? $t('frameleaf_prefs_landing_profile', { values: { name: user.name, email: user.email } })
+          : user.name;
       }
       case 'user-usage-info': {
         const used = size(user.quotaUsageInBytes ?? 0);

@@ -43,6 +43,7 @@
   import ViewerTitle from '$lib/components/frameleaf/ViewerTitle.svelte';
   import LoadingDots from '$lib/components/LoadingDots.svelte';
   import ButtonContextMenu from '$lib/components/shared-components/context-menu/ButtonContextMenu.svelte';
+  import { mayLeave } from '$lib/frameleaf/may-leave';
   import { filmstrip } from '$lib/frameleaf/look2-filmstrip.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
   import { sendCopyPermitted } from '$lib/frameleaf/send-copy';
@@ -184,8 +185,15 @@
     title: $t('frameleaf_viewer_menu_copy_image'),
   });
 
+  /** Never a Locked photo, nor one a Locked rule hides: not from the bar, nor from the command palette. */
+  const mayCast = $derived(!asset.isTrashed && mayLeave(asset));
   const paletteActions = $derived(
-    withoutIcons([closeAction, globalActions.Cast, toggleOriginalVideoAction, ...Object.values(assetActions)]),
+    withoutIcons([
+      closeAction,
+      ...(mayCast ? [globalActions.Cast] : []),
+      toggleOriginalVideoAction,
+      ...Object.values(assetActions),
+    ]),
   );
 
   /** The More menu keeps clear of the phone's bottom toolbar (the top bar's actions, moved down). */
@@ -216,7 +224,7 @@
 {/snippet}
 
 {#snippet castTool()}
-  {#if !asset.isTrashed && asset.visibility !== AssetVisibility.Locked}
+  {#if mayCast}
     <ActionButton action={globalActions.Cast} />
   {/if}
 {/snippet}

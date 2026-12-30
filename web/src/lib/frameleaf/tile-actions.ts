@@ -1,4 +1,6 @@
 import { AssetVisibility } from '@frameleaf/sdk';
+import { isChildAccount } from '$lib/frameleaf/child-account';
+import { mayLeave } from '$lib/frameleaf/may-leave';
 import { isRevealedLock } from '$lib/frameleaf/session-access.svelte';
 import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
 
@@ -39,7 +41,7 @@ export type TileActionAvailability = { favorite: boolean; edit: boolean; share: 
  * people who must never see it. More (the viewer, which applies its own Locked rules) always remains.
  */
 export const tileActionAvailability = (
-  asset: Pick<TimelineAsset, 'ownerId' | 'isTrashed' | 'visibility' | 'lockReason'>,
+  asset: Pick<TimelineAsset, 'ownerId' | 'isTrashed' | 'visibility' | 'lockReason' | 'hiddenByRules'>,
   context: TileActionContext,
 ): TileActionAvailability => {
   const owned = !!context.currentUserId && asset.ownerId === context.currentUserId;
@@ -51,7 +53,7 @@ export const tileActionAvailability = (
   return {
     favorite: live,
     edit: live && context.canEdit,
-    share: live && !revealed && context.canShare,
+    share: live && mayLeave(asset) && !isChildAccount() && context.canShare,
     more: context.canOpen,
   };
 };

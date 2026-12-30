@@ -19,12 +19,16 @@
     asset: TimelineAsset;
     onAction: OnAction;
     preAction: PreAction;
+    /** Menu label override passed by the viewer's More menu. */
+    text?: string;
   };
 
-  const { asset, onAction, preAction }: SetVisibilityActionProps = $props();
+  const { asset, onAction, preAction, text }: SetVisibilityActionProps = $props();
 
   const isLocked = $derived(asset.visibility === AssetVisibility.Locked);
-  const optionLabel = $derived(isLocked ? $t('frameleaf_bulk_unmark_sensitive') : $t('frameleaf_bulk_mark_sensitive'));
+  const optionLabel = $derived(
+    text ?? (isLocked ? $t('frameleaf_bulk_unmark_sensitive') : $t('frameleaf_bulk_mark_sensitive')),
+  );
   const optionIcon = $derived(isLocked ? mdiLockOpenVariantOutline : mdiLockOutline);
 
   async function revertLock(assetId: string) {

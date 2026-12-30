@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { AssetVisibility, JobName, Permission } from 'src/enum.js';
 import { StackService } from 'src/services/stack.service.js';
+import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import * as assetFactoryMod from 'test/factories/asset.factory.js';
 import * as authFactoryMod from 'test/factories/auth.factory.js';
 import * as stackFactoryMod from 'test/factories/stack.factory.js';
@@ -292,6 +293,24 @@ function suiteBlock_1() {
       expect(deps.access.stack.checkOwnerAccess).toHaveBeenCalled();
       expect(deps.stack.getById).toHaveBeenCalledWith(target.id);
     }
+
+    it('says which photos of the stack the Locked rules hide (FL-2513)', async () => {
+      const { lead, stack } = buildTwoAssetStack();
+      const caller = AuthFactory.create({ id: lead.ownerId });
+      deps.access.stack.checkOwnerAccess.mockResolvedValue(new Set([stack.id]));
+      deps.stack.getById.mockResolvedValue(getForStack(stack));
+      deps.asset.getHiddenContentAssetIds.mockResolvedValue(new Set([lead.id]));
+
+      const { assets } = await service.get(
+        {
+          ...caller,
+          session: { id: 'session', hasElevatedPermission: true } as never,
+          suppressedContent: { ...emptyHiddenContentFilter(caller.user.id), personIds: ['person'] },
+        },
+        stack.id,
+      );
+      expect(assets.filter(({ hiddenByRules }) => hiddenByRules).map(({ id }) => id)).toEqual([lead.id]);
+    });
 
     it('propagates excludeNsfw to access check and stack lookup when hiding NSFW media', async () => {
       const caller = { ...AuthFactory.create(), hideNsfwAssets: true };

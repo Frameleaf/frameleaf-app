@@ -4,7 +4,7 @@ import { AssetResponseDto, mapAsset } from 'src/dtos/asset-response.dto.js';
 import { FolderSummaryResponseDto } from 'src/dtos/view.dto.js';
 import { BaseService } from 'src/services/base.service.js';
 import { asDateTimeString } from 'src/utils/date.js';
-import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { getHiddenContentQueryOptions, markHiddenByRules } from 'src/utils/hidden-content.js';
 
 interface FolderPageParams {
   take?: number;
@@ -33,7 +33,9 @@ export class ViewService extends BaseService {
       visibility,
       toFolderPage({ take, after }),
     );
-    return rows.map((row) => mapAsset(row, { auth }));
+    const items = rows.map((row) => mapAsset(row, { auth }));
+    await markHiddenByRules(auth, items, (ids, query) => this.assetRepository.getHiddenContentAssetIds(ids, query));
+    return items;
   }
 
   /** Summarizes direct asset counts, sizes, covers, and date ranges per visible folder. */

@@ -175,6 +175,12 @@ export const AssetResponseSchema = SanitizedAssetResponseSchema.extend(
     isTrashed: z.boolean().describe('Is trashed'),
     isOffline: z.boolean().describe('Is offline'),
     visibility: AssetVisibilitySchema,
+    hiddenByRules: z
+      .boolean()
+      .optional()
+      .describe(
+        'True for your own item that your Locked rules (people, pets or tags marked Locked) hide from everyone else: it is never put in a shared link, sent or cast. Only told to a session that has entered the PIN',
+      ),
     libraryScope: LibraryScopeSchema.optional(),
     exifInfo: ExifResponseSchema.optional(),
     contentCredentials: AssetContentCredentialsSummarySchema.optional().describe(

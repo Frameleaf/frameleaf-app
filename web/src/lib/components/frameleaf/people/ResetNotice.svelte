@@ -186,7 +186,8 @@
         onclick={() => void act(() => personResets.undo(resets), $t('frameleaf_people_reset_undo_error'))}
       >
         <Icon icon={mdiUndo} size="18" aria-hidden="true" />
-        {$t('frameleaf_people_reset_undo')}
+        <!-- "1 person is back" and "Undo reset" side by side did not say that it merges them again (FL-2513) -->
+        {merges ? $t('frameleaf_people_reset_merge_again') : $t('frameleaf_people_reset_undo')}
       </Button>
       <Button variant="primary" onclick={() => personResets.close(resets)}>{$t('done')}</Button>
     </div>

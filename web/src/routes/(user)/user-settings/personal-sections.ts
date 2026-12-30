@@ -16,7 +16,7 @@ import {
   mdiTwoFactorAuthentication,
 } from '@mdi/js';
 import type { MessageFormatter, Translations } from 'svelte-i18n';
-import { USER_SETTINGS_AREAS } from '$lib/frameleaf/command-index';
+import { offeredSettingsAreas } from '$lib/frameleaf/command-index';
 import type { SettingsHostSection } from '$lib/frameleaf/settings-areas';
 
 /**
@@ -27,7 +27,7 @@ import type { SettingsHostSection } from '$lib/frameleaf/settings-areas';
  * the account's Trash.
  */
 export const personalSections = ($t: MessageFormatter, options: { oauth: boolean }): SettingsHostSection[] => [
-  ...USER_SETTINGS_AREAS.map((area) =>
+  ...offeredSettingsAreas().map((area) =>
     // Partner sharing is the template's People & sharing → "Partners & recipient groups".
     area.key === 'sharing'
       ? {

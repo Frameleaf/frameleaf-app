@@ -7982,6 +7982,8 @@ export type AssetResponseDto = {
   hasMetadata: boolean;
   /** Asset height */
   height: number | null;
+  /** True for your own item that your Locked rules (people, pets or tags marked Locked) hide from everyone else: it is never put in a shared link, sent or cast. Only told to a session that has entered the PIN */
+  hiddenByRules?: boolean;
   /** Set on GET and PUT /assets/{id} only (not the batch reads), on your own photo from an iCloud Shared Library when it can be told: 'me' when your connected Apple account added it, 'other' when another member did. iCloud gives no names. */
   icloudAddedBy?: string;
   /** Asset ID */
@@ -11901,6 +11903,8 @@ export type BestPhotoAssetResponseDto = {
   hasMetadata: boolean;
   /** Asset height */
   height: number | null;
+  /** True for your own item that your Locked rules (people, pets or tags marked Locked) hide from everyone else: it is never put in a shared link, sent or cast. Only told to a session that has entered the PIN */
+  hiddenByRules?: boolean;
   /** Set on GET and PUT /assets/{id} only (not the batch reads), on your own photo from an iCloud Shared Library when it can be told: 'me' when your connected Apple account added it, 'other' when another member did. iCloud gives no names. */
   icloudAddedBy?: string;
   /** Asset ID */
@@ -29893,6 +29897,8 @@ export type TimeBucketAssetResponseDto = {
   fileSizeInByte?: (number | null)[];
   /** Array of heights in pixels (null when unknown). Omitted for shared links that hide EXIF */
   height?: (number | null)[];
+  /** Whether each asset is your own and hidden from everyone else by your Locked rules, so it is never shared, sent or cast. Only returned to a session that has entered the PIN and has such rules */
+  hiddenByRules?: boolean[];
   /** Array of asset IDs in the time bucket */
   id: string[];
   /** Membership in the requested readable album, aligned with id */
