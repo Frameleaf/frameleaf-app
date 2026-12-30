@@ -956,7 +956,7 @@ it('epoch 32 appends protocolVersion 3 profiles across all 24 workloads without 
 });
 
 it('epoch 45 appends efe40ba972 full-matrix profiles plus ProGpu object-removal (objectclear) without altering profiles 0..1056', () => {
-  const catalogue = parsedCatalogue;
+  const catalogue = loadDesktopV3ModelCatalogue();
   expect(catalogue.epoch).toBe(45);
   expect(catalogue.profiles).toHaveLength(1396);
   const appended = catalogue.profiles.slice(1057);
