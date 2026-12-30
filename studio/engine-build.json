@@ -1179,7 +1179,12 @@
       "path": "patches/0256-photo-strip.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "0104315aa8dacb2b6e9e3ef8c55cd00f05fee7e7d5ea3532b429c3e29a18affe"
+    },
+    {
+      "path": "patches/0257-meter-words.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "6dd51470c241278db125561cb661b55af17d0599507c362a4e4382259cb9a58d"
     }
   ],
-  "sourceSha256": "e70a7a2f278517d012ac030150313c9f940c6ace816041be75badfee10fcd5c7"
+  "sourceSha256": "64dae1cb5a46b4860c0ccad7791008f0ec19a017f35e38f2b540b48d7144a9c8"
 }

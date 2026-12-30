@@ -178,7 +178,9 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-2511 a take has the person's own time, and a second press never discards it, no composition or raster producer.
     sourceSha256 === '4d11353d615e2f0cfc5fd07e23b0227bf38a09222170a6f02f2ff5d709e233bf' ||
     // FL-2511 photos keep their picture on the timeline of a reopened project, no composition or raster producer.
-    sourceSha256 === 'e70a7a2f278517d012ac030150313c9f940c6ace816041be75badfee10fcd5c7'
+    sourceSha256 === 'e70a7a2f278517d012ac030150313c9f940c6ace816041be75badfee10fcd5c7' ||
+    // the meters' own words can be translated, no composition or raster producer.
+    sourceSha256 === '64dae1cb5a46b4860c0ccad7791008f0ec19a017f35e38f2b540b48d7144a9c8'
   )
     return {
       ...COMPOSITION_SOURCES,

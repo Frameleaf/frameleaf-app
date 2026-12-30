@@ -131,6 +131,8 @@ const PLAIN: Record<string, string> = {
     'Use headphones so the microphone does not pick up the film.',
   'Click to apply to the selected cut, or drag a transition onto any valid cut in the timeline.':
     'Click a transition to use it on the chosen cut. In Advanced you can also drag it onto any cut.',
+  'Drag a transition onto a valid cut. Click-to-apply is unavailable here: {{reason}}.':
+    'This cut has no room for a transition. Trim the clips on both sides a little, then try again.',
 }
 const inTwo = (text: string) => PLAIN[text] ?? american(text)
 

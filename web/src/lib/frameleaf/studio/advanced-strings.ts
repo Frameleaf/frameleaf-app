@@ -231,7 +231,7 @@ export const ADVANCED_STRINGS = {
   frameleaf_studio_advanced_mask_hard: ['editor.shapeSection.maskTypeClip'],
   frameleaf_studio_advanced_mask_type: ['editor.shapeSection.maskType'],
   frameleaf_studio_advanced_mask_use: ['editor.shapeSection.useAsMask'],
-  frameleaf_studio_advanced_master: ['effects.curves.channelMaster'],
+  frameleaf_studio_advanced_master: ['editor.audioMeters.master', 'effects.curves.channelMaster'],
   frameleaf_studio_advanced_media_info: ['media.info.mediaInfo'],
   frameleaf_studio_advanced_meters: ['editor.audioMeters.meters'],
   frameleaf_studio_advanced_mic: ['recording.chooseDevice', 'recording.microphone', 'recording.settings'],
@@ -240,6 +240,7 @@ export const ADVANCED_STRINGS = {
   frameleaf_studio_advanced_mic_none: ['recording.errors.noDevice'],
   frameleaf_studio_advanced_mix: ['voiceMix.title'],
   frameleaf_studio_advanced_mix_note: ['voiceMix.note'],
+  frameleaf_studio_advanced_mix_range: ['voiceMix.range'],
   frameleaf_studio_advanced_mix_review: ['voiceMix.review'],
   frameleaf_studio_advanced_mixer: ['editor.audioMeters.audioMixer', 'editor.audioMeters.mixer'],
   frameleaf_studio_advanced_motion_clip: [
@@ -371,6 +372,11 @@ export const ADVANCED_STRINGS = {
   video: ['editor.clipPanel.tabVideo', 'media.type.video'],
   zoom_in: ['editor.motionPresets.items.zoomIn', 'timeline.header.zoomIn', 'timeline.header.zoomInTooltip'],
   zoom_out: ['editor.motionPresets.items.zoomOut', 'timeline.header.zoomOut', 'timeline.header.zoomOutTooltip'],
+  frameleaf_frames_status_idle: ['editor.audioMeters.idle'],
+  frameleaf_studio_advanced_keyframe_sheet: ['timeline.keyframeEditor.sheet'],
+  frameleaf_studio_advanced_keyframe_graph: ['editor.compose.graph', 'timeline.keyframeEditor.graph'],
+  frameleaf_studio_advanced_parameters: ['timeline.keyframeEditor.parameters'],
+  frameleaf_studio_advanced_parameters_none: ['timeline.keyframeEditor.noParametersMatch'],
 } as const satisfies Partial<Record<Translations, readonly string[]>>;
 
 export type AdvancedString = keyof typeof ADVANCED_STRINGS;

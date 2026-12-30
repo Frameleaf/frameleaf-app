@@ -444,7 +444,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             '4d11353d615e2f0cfc5fd07e23b0227bf38a09222170a6f02f2ff5d709e233bf' ||
           // FL-2511 photos keep their picture on the timeline of a reopened project; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            'e70a7a2f278517d012ac030150313c9f940c6ace816041be75badfee10fcd5c7')),
+            'e70a7a2f278517d012ac030150313c9f940c6ace816041be75badfee10fcd5c7' ||
+          // the meters' own words can be translated; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '64dae1cb5a46b4860c0ccad7791008f0ec19a017f35e38f2b540b48d7144a9c8')),
     'SOURCE_BROWSER',
   )
   check(
