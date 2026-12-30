@@ -265,13 +265,10 @@ export class IntegrityRepository {
     const category = type === IntegrityReport.MissingFile ? MediaHealthCategory.Missing : MediaHealthCategory.Corrupt;
     return this.db
       .selectFrom('integrity_report')
-      .innerJoin('asset', (join) =>
-        join
-          .onRef('asset.id', '=', 'integrity_report.assetId')
-          .onRef('asset.originalPath', '=', 'integrity_report.path'),
-      )
+      .innerJoin('asset', 'asset.originalPath', 'integrity_report.path')
       .select(['asset.id', 'asset.originalPath'])
       .where('integrity_report.type', '=', type)
+      .where('integrity_report.assetId', 'is not', null)
       .$if(!!options.assetIds, (qb) => qb.where(sql<boolean>`asset.id = any(${options.assetIds}::uuid[])`))
       .$if(!!options.cursor, (qb) => qb.where('asset.id', '>', options.cursor!))
       .where('asset.deletedAt', 'is', null)

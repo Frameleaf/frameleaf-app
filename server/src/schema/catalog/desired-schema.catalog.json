@@ -42555,6 +42555,30 @@
           "using": "btree",
           "unique": false,
           "synchronize": true
+        },
+        {
+          "name": "found_file_sha1_idx",
+          "definition": "CREATE INDEX found_file_sha1_idx ON public.found_file USING btree (sha1) WHERE (sha1 IS NOT NULL)",
+          "tableName": "found_file",
+          "columnNames": [
+            "sha1"
+          ],
+          "using": "btree",
+          "where": "(sha1 IS NOT NULL)",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "found_file_sha256_idx",
+          "definition": "CREATE INDEX found_file_sha256_idx ON public.found_file USING btree (sha256) WHERE (sha256 IS NOT NULL)",
+          "tableName": "found_file",
+          "columnNames": [
+            "sha256"
+          ],
+          "using": "btree",
+          "where": "(sha256 IS NOT NULL)",
+          "unique": false,
+          "synchronize": true
         }
       ],
       "triggers": [],

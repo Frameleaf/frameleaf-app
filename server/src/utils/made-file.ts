@@ -29,8 +29,10 @@ const PREVIEW = new RegExp(String.raw`^(${UUID})_(${PICTURES.join('|')})(\.tmp|\
 /** Files a person sent for a version of a photo, kept beside its previews (`AssetDevelopService`). */
 const SENT = new RegExp(String.raw`^${UUID}_develop_(import_${UUID}\.[a-z]+|artifact_[0-9a-f]{64}\.png)$`);
 const FACE = new RegExp(String.raw`^${UUID}\.jpeg$`);
-/** `StorageCore.getEncodedVideoPath` and `getStudioHdrProxyPath`. */
-const PLAYBACK = new RegExp(String.raw`^(${UUID})(-studio-hdr-${UUID})?\.mp4$`);
+/** `StorageCore.getEncodedVideoPath`, `getStudioHdrProxyPath`, and edited videos (`getEditedEncodedVideoPath`, `renderVideoVersionFrom`). */
+const PLAYBACK = new RegExp(
+  String.raw`^(${UUID})(-studio-hdr-${UUID}|_edited(\.${UUID}_${UUID}\.(master|proxy))?)?\.mp4$`,
+);
 const ID = new RegExp(`^${UUID}$`);
 /** Where cloud jobs (`cloud_ml_<id>`, `cloud_ml_input_<key>`) and restorations (`restorationWorkDir`) work. */
 const WORK_FOLDER = new RegExp(`^(cloud_ml_.+|restore_${UUID}_work)$`);

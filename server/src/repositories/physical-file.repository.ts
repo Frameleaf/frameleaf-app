@@ -20,6 +20,7 @@ import {
   StudioExportVersionState,
 } from 'src/enum.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
+import { putBackUndone } from 'src/repositories/found-file.repository.js';
 import { DB } from 'src/schema/index.js';
 import { PhysicalFileTable } from 'src/schema/tables/physical-file.table.js';
 import { sweepAttemptOutputs } from 'src/utils/attempt-sweep.js';
@@ -1044,6 +1045,8 @@ export class PhysicalFileRepository {
       reason: 'restored_by_upload' | 'restored_from_untracked_file';
       /** FL-1337: what the history of each missing finding this resolves gains, written with it. */
       finding?: { evidence: Record<string, unknown>; steps: FindingStep[] };
+      /** FL-2463: automatic restore: refuse inside the transaction if a person undid or kept the photo. */
+      respectDeclined?: boolean;
     },
     /** FL-2458: the caller's own transaction, for a file that is only there if this succeeds. */
     transaction?: Transaction<DB>,
@@ -1079,6 +1082,30 @@ export class PhysicalFileRepository {
         !(asset.checksum.equals(input.sha256) || asset.checksum.equals(input.sha1))
       ) {
         return false;
+      }
+      if (input.respectDeclined) {
+        const { rows } = await sql<{ declined: boolean }>`
+          SELECT (
+            ${putBackUndone(sql`${asset.id}::uuid`)}
+            OR EXISTS (
+              SELECT 1 FROM public.asset_health h
+              WHERE h."assetId" = ${asset.id}::uuid AND h.category = 'missing'
+                AND (
+                  h.evidence->>'fixState' = 'left-as-is'
+                  OR h.evidence->'autoRepairDeclined' = 'true'::jsonb
+                  OR EXISTS (
+                    SELECT 1 FROM public.asset_health_step s
+                    WHERE s."healthId" = h.id AND s.step = 'undone'
+                      AND s.facts->'redo' IS DISTINCT FROM 'true'::jsonb
+                      AND (h.evidence->>'retriedAt' IS NULL
+                        OR (h.evidence->>'retriedAt')::timestamptz <= s.at)
+                  )
+                )
+            )
+          ) AS declined`.execute(trx);
+        if (rows[0]?.declined) {
+          return false;
+        }
       }
       const physical = asset.physicalOriginalFileId
         ? await trx

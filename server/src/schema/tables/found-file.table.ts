@@ -24,6 +24,8 @@ export type FoundFileStep = { step: string; at: string; outcome?: string; facts?
 @Unique({ name: 'found_file_path_uq', columns: ['path'] })
 @Index({ name: 'found_file_outcome_idx', columns: ['outcome', 'sortedAt', 'id'] })
 @Index({ name: 'found_file_owner_idx', columns: ['ownerId', 'outcome'] })
+@Index({ name: 'found_file_sha1_idx', columns: ['sha1'], where: '(sha1 IS NOT NULL)' })
+@Index({ name: 'found_file_sha256_idx', columns: ['sha256'], where: '(sha256 IS NOT NULL)' })
 export class FoundFileTable {
   @PrimaryGeneratedUuidV7Column()
   id!: Generated<string>;

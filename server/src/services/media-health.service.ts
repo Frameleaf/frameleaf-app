@@ -280,6 +280,8 @@ type FixWrite = {
   evidence: Record<string, unknown>;
   steps: FindingStep[];
   kept?: (retainedPath: string, after: { originalPath: string; checksum: string }) => FindingStep;
+  /** FL-2463: automatic restore from a search: refused inside the transaction if a person kept or undid the photo. */
+  unlessKept?: boolean;
 };
 /** What a history step says about the backup it asked: Cloud Backup, kept since its oldest backup began. */
 const backupFacts = ({ since }: LostOriginalRestore) => ({ backup: 'cloud', ...(since && { since }) });
@@ -2131,6 +2133,19 @@ export class MediaHealthService {
       const search = await this.copiesFound(finding);
       const places = { places: [asset.isExternal ? 'library' : 'managed'] };
       if (search.copies > 0) {
+        if (
+          job.from !== 'person' &&
+          (finding.category === MediaHealthCategory.Missing
+            ? await this.isPutBackDeclined(asset.id)
+            : await this.isLeftByPerson(finding))
+        ) {
+          await this.settle(
+            finding,
+            finding.category === MediaHealthCategory.Missing ? 'missing' : 'cant-repair',
+            lead,
+          );
+          return 'done';
+        }
         const found: FindingStep = {
           step: 'searched-copy',
           outcome: 'ok',
@@ -2141,7 +2156,7 @@ export class MediaHealthService {
               folderFacts(await this.ownerFolders(asset), search.verified[0].candidatePath)),
           },
         };
-        const put = await this.putBackCopy(asset, finding, search.verified, [...lead, found]);
+        const put = await this.putBackCopy(asset, finding, search.verified, [...lead, found], job.from === 'person');
         if (put === 'wait' && (job.waits ?? 0) < MAX_DRIVE_WAITS) {
           // F2: the drive it goes to is not there; the search is done, so the next try only puts it back
           await this.waitForDrive(job, asset);
@@ -2158,7 +2173,7 @@ export class MediaHealthService {
       }
       await this.mediaHealthRepository.settleFinding({
         healthId: finding.id,
-        evidence: { searchPending: false },
+        evidence: { searchPending: false, searchByPerson: false },
         steps: [...lead, { step: 'searched-copy', outcome: 'not-found', facts: places }],
       });
     }
@@ -2295,20 +2310,29 @@ export class MediaHealthService {
         (await this.untrackedAsRead(file)) &&
         (await this.isStillMissing(asset, digests, byPerson))
       ) {
-        const { id: _id, sortedAt, ...known } = file;
+        const { id: _id, sortedAt, revision: _revision, ...known } = file;
         const steps =
           file.outcome === 'read'
             ? [{ step: 'read', at: new Date(sortedAt).toISOString(), outcome: 'ok' }]
             : file.steps;
-        // together: without what its Undo goes by the photo is not put back
-        const restored = await this.foundFileRepository.transaction(async (trx) => {
-          const history = [...lead, putBackStep({ foundOnDrive: true })];
-          if (!(await this.restoreFrom(asset, file.path, digests, history, trx))) {
-            return false;
+        // together: without what its Undo goes by the photo is not put back; a newer put-back or Undo wins
+        let restored = false;
+        try {
+          restored = await this.foundFileRepository.transaction(async (trx) => {
+            const history = [...lead, putBackStep({ foundOnDrive: true })];
+            if (!(await this.restoreFrom(asset, file.path, digests, history, trx, byPerson))) {
+              return false;
+            }
+            if (!(await this.rememberPutBack(asset, { ...known, steps }, trx, file))) {
+              throw new BackNotRecorded();
+            }
+            return true;
+          });
+        } catch (error) {
+          if (!(error instanceof BackNotRecorded)) {
+            throw error;
           }
-          await this.rememberPutBack(asset, { ...known, steps }, trx);
-          return true;
-        });
+        }
         if (restored) {
           await this.queueRelinkJobs(asset.id);
           return true;
@@ -2385,6 +2409,7 @@ export class MediaHealthService {
     digests: FileDigests,
     steps: FindingStep[],
     transaction: Transaction<DB>,
+    byPerson: boolean,
   ): Promise<boolean> {
     const undo = {
       kind: 'relink',
@@ -2401,6 +2426,7 @@ export class MediaHealthService {
         ...digests,
         reason: 'restored_from_untracked_file',
         finding: { evidence: { fixState: 'found-again' satisfies FixState }, steps: recordedSteps },
+        respectDeclined: !byPerson,
       },
       transaction,
     );
@@ -2411,9 +2437,10 @@ export class MediaHealthService {
     asset: MediaHealthAsset,
     file: Pick<FoundFile, 'path' | 'sizeInBytes' | 'modifiedAt' | 'sha1' | 'sha256' | 'steps'>,
     transaction: Transaction<DB>,
-  ): Promise<void> {
+    known?: { revision?: string },
+  ): Promise<boolean> {
     const previousPath = asset.originalPath;
-    return this.foundFileRepository.upsert(
+    return this.foundFileRepository.upsertSorted(
       {
         ...file,
         outcome: 'back',
@@ -2423,6 +2450,7 @@ export class MediaHealthService {
         previousPath,
         steps: [...file.steps, { step: 'back', at: new Date().toISOString(), facts: { previousPath } }],
       },
+      known,
       transaction,
     );
   }
@@ -2434,6 +2462,10 @@ export class MediaHealthService {
    * never one that was or may have been Locked.
    */
   private async putBackUnusedFile(asset: MediaHealthAsset, lead: FindingStep[], byPerson: boolean): Promise<boolean> {
+    // FL-2463: check the Upload folder first so an unreachable drive never hashes up to 20 files in Unused files
+    if (!(await this.canReach(StorageCore.getNestedPath(StorageFolder.Upload, asset.ownerId, 'probe')))) {
+      return false;
+    }
     const [stored] = await this.mediaHealthRepository.getAssetChecksums([asset.id]);
     if (!stored?.sha1 || !stored.sha256 || ![stored.sha1, stored.sha256].some((sum) => sum.equals(asset.checksum))) {
       return false;
@@ -2497,12 +2529,14 @@ export class MediaHealthService {
             // the drive and the photo being fixed, read again: moving a large file can take minutes
             !(await this.canReach(target)) ||
             !(await this.isStillMissing(asset, digests, byPerson)) ||
-            !(await this.restoreFrom(asset, target, digests, steps, trx))
+            !(await this.restoreFrom(asset, target, digests, steps, trx, byPerson))
           ) {
             throw new Error('the photo or its drive changed meanwhile');
           }
           const { mtime: modifiedAt } = await this.storageRepository.stat(target);
-          await this.rememberPutBack(asset, { path: target, ...digests, modifiedAt, steps: [] }, trx);
+          if (!(await this.rememberPutBack(asset, { path: target, ...digests, modifiedAt, steps: [] }, trx))) {
+            throw new Error('the found file changed meanwhile');
+          }
         },
       );
       return !!taken;
@@ -2525,7 +2559,7 @@ export class MediaHealthService {
     if (!claimed || lead.length > 0) {
       await this.mediaHealthRepository.settleFinding({
         healthId: finding.id,
-        evidence: claimed ? {} : { searchPending: true },
+        evidence: claimed ? {} : { searchPending: true, ...(job.from === 'person' && { searchByPerson: true }) },
         steps: lead,
       });
     }
@@ -2567,6 +2601,7 @@ export class MediaHealthService {
     finding: MediaHealthFinding,
     verified: MediaHealthCandidate[],
     steps: FindingStep[],
+    byPerson = false,
   ): Promise<boolean | 'wait'> {
     if (verified.length !== 1) {
       return false;
@@ -2599,6 +2634,7 @@ export class MediaHealthService {
           ...steps,
           { step: 'put-back', outcome: 'ok', undo: { kind: 'relink', previousPath: current.originalPath } },
         ],
+        unlessKept: !byPerson,
       });
       return item.status === MediaOperationItemStatus.Ok;
     }
@@ -2624,6 +2660,7 @@ export class MediaHealthService {
           outcome: 'ok',
           undo: { kind: 'relink', previousPath: retainedPath, ...after },
         }),
+        unlessKept: !byPerson,
       },
     );
     return item.status === MediaOperationItemStatus.Ok;
@@ -2696,7 +2733,10 @@ export class MediaHealthService {
     if (evidence.autoRepairDeclined === true || evidence.fixState === ('left-as-is' satisfies FixState)) {
       return true;
     }
-    const retriedAt = typeof evidence.retriedAt === 'string' ? new Date(evidence.retriedAt).getTime() : undefined;
+    const retriedAt =
+      finding.category === MediaHealthCategory.Missing && typeof evidence.retriedAt === 'string'
+        ? new Date(evidence.retriedAt).getTime()
+        : undefined;
     const steps = await this.mediaHealthRepository.listSteps(finding.id);
     return steps.some((step) => isUndoneByPerson(step) && (retriedAt === undefined || step.at.getTime() > retriedAt));
   }
@@ -2724,11 +2764,12 @@ export class MediaHealthService {
       return JobStatus.Skipped;
     }
     if (await this.matchesStoredChecksum(asset)) {
-      // the file there is these very bytes: an upload can do no better, so none is asked for again
-      await this.mediaHealthRepository.upsertFinding({
-        ...finding,
-        resolution: { ...(finding.resolution as Record<string, unknown> | null), reuploadRecommended: false },
-        expectedUpdateId: asset.updateId,
+      // the file there is these very bytes: an upload can do no better, so none is asked for again;
+      // merge only into resolution so a Keep chosen meanwhile stays
+      await this.mediaHealthRepository.settleFinding({
+        healthId: finding.id,
+        evidence: {},
+        resolution: { reuploadRecommended: false },
       });
       return JobStatus.Success;
     }
@@ -4208,7 +4249,7 @@ export class MediaHealthService {
       ...digests,
       fileModifiedAt: stat.mtime,
       provenance: { relinkedBy: actorId, ...(fix && { automatic: true }), rootId: this.candidateRootId(candidate) },
-      ...(fix && { evidence: fix.evidence, steps: fix.steps }),
+      ...(fix && { evidence: fix.evidence, steps: fix.steps, ...(fix.unlessKept && { unlessKept: true }) }),
       verifyCandidate: await this.verifiedBeforeLocks(candidate.candidatePath),
     };
     const relinked = asset.isExternal
@@ -4415,7 +4456,7 @@ export class MediaHealthService {
         rootLabel: root.label,
         recoveredAt: new Date().toISOString(),
       },
-      ...(fix && { evidence: fix.evidence, steps: fix.steps }),
+      ...(fix && { evidence: fix.evidence, steps: fix.steps, ...(fix.unlessKept && { unlessKept: true }) }),
       verifyCandidate: await this.verifiedBeforeLocks(destination),
     });
     if (!committed) {
@@ -5002,10 +5043,13 @@ export class MediaHealthService {
     if (waiting.length > 0) {
       // F8: outside any run, so a later search's feed for the same photo is never dropped as already done
       await this.jobRepository.queueOutsideRun(
-        waiting.map(({ assetId }) => ({
-          name: JobName.MediaHealthFixAsset as const,
-          data: { id: assetId, from: 'check' as const, searched: true },
-        })),
+        waiting.map((finding) => {
+          const byPerson = (finding.evidence as Record<string, unknown> | null)?.searchByPerson === true;
+          return {
+            name: JobName.MediaHealthFixAsset as const,
+            data: { id: finding.assetId, from: (byPerson ? 'person' : 'check') as 'person' | 'check', searched: true },
+          };
+        }),
       );
     }
   }
@@ -5946,8 +5990,14 @@ export class MediaHealthService {
         type: mimeTypes.assetType(candidatePath),
         deep: true,
       });
-      // only a decoder's verdict counts: a busy or timed-out check says nothing about the file
-      if (opens.status === 'corrupt') {
+      // only a decoder's verdict counts: a busy or timed-out check says nothing about the file;
+      // a non-RAW file that no decoder accepts (such as a text file named .jpg) waits as wont-open
+      if (
+        opens.status === 'corrupt' ||
+        (opens.status === 'unsupported' &&
+          opens.reason !== 'raw_decode_unsupported' &&
+          !mimeTypes.isCinemaRaw(candidatePath))
+      ) {
         return { outcome: 'wont-open' };
       }
     }
@@ -6163,6 +6213,7 @@ export class MediaHealthService {
               originalPath: candidatePath,
               ...digests,
               reason: 'restored_from_untracked_file',
+              respectDeclined: !options.byPerson,
               finding: {
                 evidence: { fixState: 'found-again' satisfies FixState },
                 steps: [
