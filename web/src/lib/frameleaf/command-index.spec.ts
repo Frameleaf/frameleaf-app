@@ -1,4 +1,4 @@
-import { AlbumKind, AlbumUserRole } from '@frameleaf/sdk';
+import { AccountKind, AlbumKind, AlbumUserRole } from '@frameleaf/sdk';
 import type { MessageFormatter } from 'svelte-i18n';
 import { describe, expect, it } from 'vitest';
 import {
@@ -13,7 +13,10 @@ import {
 import { buildCommandIndex } from '$lib/frameleaf/command-palette';
 import { defaultRailCapabilities } from '$lib/frameleaf/navigation';
 import { SETTINGS_SEARCH_WORDS } from '$lib/frameleaf/settings-search-words';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 import { Route } from '$lib/route';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 
 const $t = ((key: string) => key) as unknown as MessageFormatter;
 
@@ -115,6 +118,21 @@ describe('settings areas', () => {
     const adminTheme = commands.find((command) => command.id === 'admin:theme');
     expect(appSettings?.href).toBe('/user-settings?isOpen=app-settings');
     expect(adminTheme?.href).toBe('/user-settings?area=server&section=theme');
+  });
+
+  it('finds no page the server refuses a child account (FL-2513)', () => {
+    authManager.setUser(userAdminFactory.build({ accountKind: AccountKind.Child }));
+    authManager.setPreferences(preferencesFactory.build());
+    try {
+      const ids = buildSettingsCommands($t, context()).map(({ id }) => id);
+      for (const key of ['shared-link-defaults', 'legacy-contact', 'frameleaf-account']) {
+        expect(USER_SETTINGS_AREAS.some((area) => area.key === key)).toBe(true);
+        expect(ids).not.toContain(`user:${key}`);
+      }
+      expect(ids).toContain('user:app-settings');
+    } finally {
+      authManager.reset();
+    }
   });
 
   it('withholds the system settings areas from a non-administrator', () => {

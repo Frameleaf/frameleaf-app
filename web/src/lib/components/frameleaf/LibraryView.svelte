@@ -957,6 +957,7 @@
     isTrashed: asset.isTrashed,
     isLivePhoto: !!asset.livePhotoVideoId,
     isLocked: asset.visibility === AssetVisibility.Locked,
+    hiddenByRules: asset.hiddenByRules,
     stackId: asset.stack?.id ?? null,
     // In an Added-date view the bucket's dates are upload times, never offered as capture times.
     ...(!addedDateSource && {

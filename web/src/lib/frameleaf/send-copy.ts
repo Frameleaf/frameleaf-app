@@ -2,7 +2,7 @@ import { downloadAsset, getAssetInfo, type AssetResponseDto, type SharedLinkResp
 import { toastManager } from '@frameleaf/ui';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
-import { actsAsRegular } from '$lib/frameleaf/session-access.svelte';
+import { mayLeave } from '$lib/frameleaf/may-leave';
 import { stickyToast } from '$lib/frameleaf/toast';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { getSharedLink } from '$lib/utils';
@@ -16,8 +16,8 @@ import { getSharedLink } from '$lib/utils';
  * the ordinary download endpoint (`GET /assets/:id/original`, which checks the download permission
  * for the signed-in user or the shared link) and handed to the browser. Before anything is
  * downloaded it leaves out:
- * - Locked and trashed items, whatever the session can see (owner rule: Locked content is never
- *   revealed through a share);
+ * - Locked and trashed items, and those a Locked rule hides, whatever the session can see (owner rule:
+ *   Locked content never leaves the app, not even with the PIN entered);
  *
  * A shared link sends copies only when it allows downloads and shows metadata, the same gate as its
  * download (an original carries all of its metadata). Where the browser cannot share files the entry
@@ -71,12 +71,9 @@ export const sendCopyPermitted = (
   return sharedLink.allowDownload && sharedLink.showMetadata;
 };
 
-/**
- * Locked and trashed items are never sent — except (FL-195) the owner's revealed marks and detections
- * in their unlocked session, which download and send like any other item.
- */
-export const isSendable = (asset: Pick<AssetResponseDto, 'visibility' | 'isTrashed'>): boolean =>
-  actsAsRegular(asset) && !asset.isTrashed;
+/** Locked and trashed items are never sent, with the PIN entered or not (FL-2513, in place of FL-195's exception). */
+export const isSendable = (asset: Pick<AssetResponseDto, 'visibility' | 'isTrashed' | 'hiddenByRules'>): boolean =>
+  mayLeave(asset) && !asset.isTrashed;
 
 export type SendCopyDeps = {
   getInfo: (id: string) => Promise<AssetResponseDto>;

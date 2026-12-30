@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isChildAccount } from '$lib/frameleaf/child-account';
   import type { AnyAlbum } from '$lib/frameleaf/album-tree';
   import { goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
@@ -442,6 +443,8 @@
       cancelled = true;
     };
   });
+  /** A child account can't make public links; ones from before still lead to their page. */
+  const hasLinks = $derived(owner && (linkCount > 0 || !isChildAccount()));
   const openLinks = () => {
     if (linkCount > 0) {
       void goto(Route.sharedLinks());
@@ -687,7 +690,7 @@
 
       <!-- On phones these move into the "…" menu, as on the album header (SHARING-P4). -->
       {#if !compact}
-        {#if owner}
+        {#if hasLinks}
           <button
             type="button"
             class="action fl-control"
@@ -743,7 +746,7 @@
           <span class="trigger-content"><Icon icon={mdiDotsHorizontal} size="18" /></span>
         {/snippet}
         {#if compact}
-          {#if owner}
+          {#if hasLinks}
             <MenuItem onSelect={openLinks}>
               <Icon icon={mdiLinkVariant} size="18" />
               {$t('frameleaf_spaces_links')}

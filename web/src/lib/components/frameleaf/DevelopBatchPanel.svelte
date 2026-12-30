@@ -280,10 +280,10 @@
   };
   /** FL-2307: a cancelled batch can leave the list; the versions it made stay with their photos. */
   const remove = async () => {
-    if (!batch || batch.status !== 'cancelled') {
+    if (!batch || batch.status === 'open') {
       return;
     }
-    const id = batch.id;
+    const { id, status } = batch;
     const confirmed = await confirmFrameleaf({
       title: $t('frameleaf_batch.remove_title'),
       prompt: $t('frameleaf_batch.remove_prompt'),
@@ -294,6 +294,10 @@
       return;
     }
     await perform(async () => {
+      // the server removes only a stopped batch; a finished one has nothing left to stop (FL-2513)
+      if (status === 'completed') {
+        await cancelDevelopBatch({ id });
+      }
       await deleteDevelopBatch({ id });
       batch = null;
       files = [];
@@ -381,7 +385,9 @@
                   $locale,
                 )} · {$t('frameleaf_batch.photo_count', {
                   values: { count: entry.itemCount },
-                })} · {$t(`frameleaf_batch.${entry.status}` as Translations)}</option
+                })} · {$t(
+                  `frameleaf_batch.${entry.id === batch?.id ? batch.status : entry.status}` as Translations,
+                )}</option
               >{/each}
           </select>
           <Button disabled={busy || uploading} onclick={() => void perform(load)}>{$t('refresh')}</Button>
@@ -528,7 +534,7 @@
         </ul>
       </div>
       <div class="buttons footer">
-        {#if batch.status === 'cancelled'}<Button variant="danger" disabled={busy} onclick={() => void remove()}
+        {#if batch.status !== 'open'}<Button variant="danger" disabled={busy} onclick={() => void remove()}
             >{$t('frameleaf_batch.remove')}</Button
           >{:else}<a href={withBase(`/develop-batches?batch=${batch.id}`)}>{$t('frameleaf_batch.resume_link')}</a>
           <Button variant="danger" disabled={busy} onclick={() => void cancel()}>{$t('frameleaf_batch.cancel')}</Button

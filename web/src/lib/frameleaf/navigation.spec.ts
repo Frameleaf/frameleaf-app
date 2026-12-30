@@ -1,4 +1,4 @@
-import { SidebarSection } from '@frameleaf/sdk';
+import { AccountKind, SidebarSection } from '@frameleaf/sdk';
 import { describe, expect, it } from 'vitest';
 import {
   buildPhoneMenuDestinations,
@@ -22,7 +22,10 @@ import {
   type RailDestination,
 } from '$lib/frameleaf/navigation';
 import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 import { Route } from '$lib/route';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 
 const allCapabilities = (): RailCapabilities => ({
   recentlyAdded: true,
@@ -562,5 +565,20 @@ describe('Frameleaf phone tab bar', () => {
     expect(currentTab(Route.tidy())).toBeNull();
     expect(currentTab(Route.sharedLinks())).toBeNull();
     expect(currentTab(Route.activity())).toBeNull();
+  });
+});
+
+describe('a child account (FL-2513)', () => {
+  it('has no page of public links in the sidebar', () => {
+    const shared = () =>
+      buildRailSections(allCapabilities(), new Set()).flatMap(({ destinations }) => destinations.map(({ id }) => id));
+    expect(shared()).toContain('sharedLinks');
+    authManager.setUser(userAdminFactory.build({ accountKind: AccountKind.Child }));
+    authManager.setPreferences(preferencesFactory.build());
+    try {
+      expect(shared()).not.toContain('sharedLinks');
+    } finally {
+      authManager.reset();
+    }
   });
 });

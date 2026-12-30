@@ -161,8 +161,8 @@ export const revealsLocks = (
 /**
  * FL-195 (owner decisions, September 27, 2026): a Locked item this session is shown outside the Locked
  * view is the owner's own, revealed because the session is unlocked — a mark, a detection or an item
- * moved from the old Locked folder — and it behaves like any other item: search, Studio, bulk actions,
- * downloads. The server only ever sends such an item to its owner's unlocked session, and refuses
+ * moved from the old Locked folder — and it behaves like any other item: search, bulk actions,
+ * downloads. It never leaves Frameleaf, though (`mayLeave`, FL-2513). The server only ever sends such an item to its owner's unlocked session, and refuses
  * what it must; the reason is kept for the Locked view's filters and badges.
  */
 export const isRevealedLock = (

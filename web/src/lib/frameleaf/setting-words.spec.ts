@@ -151,6 +151,16 @@ describe('setting words (FL-368)', () => {
     ).toMatchObject({ label: 'Schedule', before: 'A custom schedule', after: 'A custom schedule' });
   });
 
+  it('says saved searches by name, never as an object (FL-2513)', () => {
+    const change = (before: unknown) =>
+      describeChange($t(), 'preference', { path: 'search.savedSearches', before, after: null } as never);
+    expect(change([{ id: '1', name: 'Dogs' }, { name: 'Snow' }])).toMatchObject({
+      before: 'Dogs, Snow',
+      after: 'Not set',
+    });
+    expect(change([{ id: '1' }, { id: '2' }]).before).toBe('2 items');
+  });
+
   it('says the server time zone, the welcome format and the email look in their own words (FL-426)', () => {
     expect(
       describeChange($t(), 'server', { path: 'server.timeZone', before: '', after: 'America/Edmonton' }).said,

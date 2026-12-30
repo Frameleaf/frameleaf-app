@@ -10,6 +10,7 @@
    * The server does not record when a password last changed, so the password row says whether one
    * is set rather than when (the prototype's "Changed 3 months ago").
    */
+  import { isChildAccount } from '$lib/frameleaf/child-account';
   import { formatDate } from '$lib/frameleaf/date-format';
   import { goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -264,7 +265,9 @@
           {/snippet}
         </Item>
       {/if}
-      <FrameleafAccountSection view="row" bind:link bind:this={frameleaf} />
+      {#if !isChildAccount()}
+        <FrameleafAccountSection view="row" bind:link bind:this={frameleaf} />
+      {/if}
       {#if providerOn}
         <SignInProviderSection />
       {/if}

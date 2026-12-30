@@ -33,6 +33,7 @@ import { AssetDevelopService, developImportStagingFolder } from 'src/services/as
 import { checkAccess, isGranted, requireAccess } from 'src/utils/access.js';
 import { batchExportName, matchBatchReturns } from 'src/utils/develop-batch.js';
 import { lockedViewerOf } from 'src/utils/file.js';
+import { everyOwnersRules } from 'src/utils/hidden-content.js';
 import {
   LockedKeyUnavailableError,
   assertLockedReadable,
@@ -78,6 +79,14 @@ export class DevelopBatchService {
       )
     )
       throw new BadRequestException('Choose available still photos that you own');
+    // FL-2513: Locked photos, and those a Locked rule hides, never go to another app, with the PIN or without
+    const [locked, hidden] = await Promise.all([
+      this.assets.getLockedAssetIds(ids),
+      this.assets.getHiddenContentAssetIds(ids, everyOwnersRules),
+    ]);
+    if (locked.size > 0 || hidden.size > 0) {
+      throw new BadRequestException('Locked photos cannot be edited in another app');
+    }
     const items = assets.map((asset) => {
       const id = randomUUID();
       return {

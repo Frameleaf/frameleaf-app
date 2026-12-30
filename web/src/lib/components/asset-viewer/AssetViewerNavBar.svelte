@@ -43,6 +43,7 @@
   import ViewerTitle from '$lib/components/frameleaf/ViewerTitle.svelte';
   import LoadingDots from '$lib/components/LoadingDots.svelte';
   import ButtonContextMenu from '$lib/components/shared-components/context-menu/ButtonContextMenu.svelte';
+  import { mayLeave } from '$lib/frameleaf/may-leave';
   import { filmstrip } from '$lib/frameleaf/look2-filmstrip.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
   import { sendCopyPermitted } from '$lib/frameleaf/send-copy';
@@ -216,7 +217,7 @@
 {/snippet}
 
 {#snippet castTool()}
-  {#if !asset.isTrashed && asset.visibility !== AssetVisibility.Locked}
+  {#if !asset.isTrashed && mayLeave(asset)}
     <ActionButton action={globalActions.Cast} />
   {/if}
 {/snippet}

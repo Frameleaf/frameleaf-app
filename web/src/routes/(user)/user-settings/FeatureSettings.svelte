@@ -13,6 +13,7 @@
   import { isEqual } from 'lodash-es';
   import { onMount } from 'svelte';
   import type { Translations } from 'svelte-i18n';
+  import { isChildAccount } from '$lib/frameleaf/child-account';
   import { t } from '$lib/frameleaf/american';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
@@ -84,7 +85,7 @@
     fixed?: boolean;
   }
 
-  const TOOL_CATALOG: ToolDescriptor[] = [
+  const ALL_TOOLS: ToolDescriptor[] = [
     { id: 'folders', useKey: 'folders.enabled', sidebarKey: 'folders.sidebarWeb', railId: 'folders' },
     { id: 'memories', useKey: 'memories.enabled', sidebarKey: 'memories.sidebarWeb', railId: 'memories' },
     { id: 'people', useKey: 'people.enabled', sidebarKey: 'people.sidebarWeb', railId: 'people' },
@@ -98,6 +99,8 @@
     { id: 'recent', sidebarKey: 'recentlyAdded.sidebarWeb', railId: 'recentlyAdded' },
     { id: 'best', useKey: 'bestPhotos.enabled', sidebarKey: 'bestPhotos.sidebarWeb', railId: 'bestPhotos' },
   ];
+  // A child account can't make public links, so it has no Shared Links to turn on.
+  const TOOL_CATALOG = $derived(ALL_TOOLS.filter(({ id }) => id !== 'shared_links' || !isChildAccount()));
 
   const TOP_BAR_KEYS = TOP_NAV_DESTINATIONS.map(({ key }) => `topNav.${key}` as const);
   const SIDEBAR_PLACE_KEYS = SIDEBAR_PLACES.map((id) => `sidebar.${id}` as const);

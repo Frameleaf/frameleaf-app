@@ -73,6 +73,7 @@ import {
 } from '@mdi/js';
 import type { MessageFormatter, Translations } from 'svelte-i18n';
 import { searchAlbums } from '$lib/frameleaf/album-tree';
+import { isChildAccount } from '$lib/frameleaf/child-account';
 import type { CommandIndexInput, CommandInput } from '$lib/frameleaf/command-palette';
 import { buildPrimaryDestinations, buildRailSections, type RailCapabilities } from '$lib/frameleaf/navigation';
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
@@ -659,6 +660,13 @@ const settingsHref = (base: string, key: string) => `${base}?isOpen=${encodeURIC
 /** A server settings section opens in its Command Center area (FL-71). */
 const serverSettingsHref = (key: string) => commandCenterUrl(areaForSection(key), key);
 
+/** The server refuses these to a child account (FL-814), so its settings and its search leave them out. */
+const NOT_FOR_A_CHILD: ReadonlySet<string> = new Set(['shared-link-defaults', 'legacy-contact', 'frameleaf-account']);
+
+/** The account's own settings pages, without those this account can't use. */
+export const offeredSettingsAreas = () =>
+  isChildAccount() ? USER_SETTINGS_AREAS.filter(({ key }) => !NOT_FOR_A_CHILD.has(key)) : USER_SETTINGS_AREAS;
+
 /** `words` is large and every page has the search entry, so it is loaded when search opens (the page names work before). */
 export const buildSettingsCommands = (
   $t: MessageFormatter,
@@ -670,7 +678,7 @@ export const buildSettingsCommands = (
       .filter(({ server }) => context.isAdmin || !server)
       .flatMap(({ name, words }) => [name, words])
       .flatMap((message) => (message ? [$t(message)] : []));
-  const areas: CommandInput[] = USER_SETTINGS_AREAS.map((area) => ({
+  const areas: CommandInput[] = offeredSettingsAreas().map((area) => ({
     id: `user:${area.key}`,
     title: $t(area.titleKey as Translations),
     subtitle: $t('frameleaf_search_subtitle_settings'),

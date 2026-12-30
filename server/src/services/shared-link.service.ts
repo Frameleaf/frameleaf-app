@@ -560,11 +560,16 @@ export class SharedLinkService extends BaseService {
     );
   }
 
+  /** Locked items, and those a Locked rule hides (FL-2513): a link shows neither, so it takes neither. */
   private async findLockedAssetIds(auth: AuthDto, assetIds: string[]): Promise<Set<string>> {
-    if (!auth.session?.hasElevatedPermission || assetIds.length === 0) {
+    if (assetIds.length === 0) {
       return new Set();
     }
-    return this.assetRepository.getLockedAssetIds(assetIds);
+    const [locked, hidden] = await Promise.all([
+      auth.session?.hasElevatedPermission ? this.assetRepository.getLockedAssetIds(assetIds) : new Set<string>(),
+      this.assetRepository.getHiddenContentAssetIds(assetIds, everyOwnersRules),
+    ]);
+    return new Set([...(locked ?? []), ...(hidden ?? [])]);
   }
 
   private async lookupDirectLink(address: DirectImageAddress) {

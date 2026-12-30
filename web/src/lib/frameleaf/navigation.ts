@@ -31,6 +31,7 @@ import {
   mdiViewDashboardOutline,
 } from '@mdi/js';
 import type { Translations } from 'svelte-i18n';
+import { isChildAccount } from '$lib/frameleaf/child-account';
 import { isImportTool } from '$lib/frameleaf/utilities';
 import { Route } from '$lib/route';
 import { appPath, withBase } from '$lib/utils/base-path';
@@ -463,7 +464,8 @@ export const buildRailSections = (
           exact: true,
         }),
         ...keep(
-          capabilities.sharedLinks,
+          // A child account can't make public links, so it has no page of them.
+          capabilities.sharedLinks && !isChildAccount(),
           destination('sharedLinks', 'shared_links', mdiLinkVariant, Route.sharedLinks()),
         ),
       ],

@@ -143,6 +143,23 @@ describe('People and Pets in Frameleaf 2.0', () => {
     expect(sdkMock.updatePet).toHaveBeenCalledWith({ id: 'r', petUpdateDto: { isHidden: true } });
   });
 
+  it('merges two chosen pets, one already picked to keep (FL-2513)', async () => {
+    sdkMock.getAllPets.mockResolvedValue([rex, { ...rex, id: 'm', name: 'Milo' }]);
+    const page = tools([person('Ada')]);
+    render(PeoplePage, { page });
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    const merge = () => screen.getByRole('button', { name: 'frameleaf_people_merge_selected' });
+
+    await fireEvent.click(within(card('pet:r')).getByRole('checkbox'));
+    expect(merge()).toBeDisabled();
+    await fireEvent.click(within(card('pet:m')).getByRole('checkbox'));
+    await fireEvent.click(merge());
+
+    expect(page.askAbout).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog', { name: 'frameleaf_pets_merge_into', hidden: true });
+    expect(dialog.querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
+  });
+
   it('offers Undo after deleting a pet', async () => {
     render(PeoplePage, { page: tools([]) });
     await waitFor(() => expect(cards()).toEqual(['pet:r']));

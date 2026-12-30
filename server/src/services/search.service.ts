@@ -85,6 +85,7 @@ import { FileDownloadResponse } from 'src/utils/file.js';
 import {
   getHiddenContentQueryOptions,
   getPrivacyQueryOptions,
+  markHiddenByRules,
   requireSuppressedOnlyAccess,
 } from 'src/utils/hidden-content.js';
 import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
@@ -1624,6 +1625,9 @@ export class SearchService extends BaseService {
     pagination: { nextPage?: string | null; nextCursor?: string | null; closeMatches?: number } = {},
   ): Promise<SearchResponseDto> {
     const mappedItems = assets.map((item) => mapAsset(item, options));
+    await markHiddenByRules(options.auth, mappedItems, (ids, query) =>
+      this.assetRepository.getHiddenContentAssetIds(ids, query),
+    );
     const localizedItems = await this.localizeAssetPlaces(options.auth, mappedItems);
 
     const assetSection = {

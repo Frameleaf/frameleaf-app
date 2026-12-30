@@ -10,6 +10,7 @@
   import BulkDescriptionDialog from '$lib/components/frameleaf/BulkDescriptionDialog.svelte';
   import BulkOperationStatus from '$lib/components/frameleaf/BulkOperationStatus.svelte';
   import BulkTagDialog from '$lib/components/frameleaf/BulkTagDialog.svelte';
+  import { isChildAccount } from '$lib/frameleaf/child-account';
   import { dockLift } from '$lib/frameleaf/panel-dock.svelte';
   import SharedLinkForm from '$lib/components/frameleaf/SharedLinkForm.svelte';
   import {
@@ -208,6 +209,12 @@
   /** A choice in a menu; the bar's own buttons keep sentence case. */
   const name: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
   let batchOpen = $state(false);
+  /** Locked photos, and those a Locked rule hides, never go to another app (FL-2513); the others do. */
+  const staying = $derived(
+    new Set(assets.filter((asset) => asset.isLocked || asset.hiddenByRules).map(({ id }) => id)),
+  );
+  const batchIds = $derived([...selectedIds].filter((id) => !staying.has(id)));
+  const batchLeftOut = $derived([...selectedIds].length - batchIds.length);
   let dialog = $state<BulkActionId | null>(null);
   /** Bound to the open dialog, so closing it from inside clears the parent's choice too. */
   let dialogOpen = $state(false);
@@ -336,6 +343,7 @@
   let actions = $derived(
     bulkActions({
       canSendCopy: canSendCopies() && sendCopyPermitted(),
+      isChild: isChildAccount(),
       trashEnabled: trashEnabled(),
       ...context,
       assets,
@@ -709,7 +717,7 @@
               aria-label={$t('frameleaf_selection_more_actions')}
               onkeydown={menuKeydown}
             >
-              {#if !context.sharedLinkId && !context.readOnly && !context.trash && !context.snapshot}
+              {#if !context.sharedLinkId && !context.readOnly && !context.trash && !context.snapshot && !context.locked && batchIds.length > 0}
                 <button
                   type="button"
                   role="menuitem"
@@ -799,8 +807,13 @@
   </div>
 {/if}
 
-<Dialog bind:open={batchOpen} title={$t('frameleaf_batch.title')} closeLabel={$t('close')} size="wide">
-  {#if batchOpen}<DevelopBatchPanel assetIds={[...selectedIds]} />{/if}
+<Dialog bind:open={batchOpen} title={name('frameleaf_batch.title')} closeLabel={$t('close')} size="wide">
+  {#if batchOpen}
+    {#if batchLeftOut > 0}
+      <p role="status">{$t('frameleaf_preservation_verify_locked_excluded', { values: { count: batchLeftOut } })}</p>
+    {/if}
+    <DevelopBatchPanel assetIds={batchIds} />
+  {/if}
   <p><a href={withBase('/develop-batches')}>{$t('frameleaf_batch.manage')}</a></p>
 </Dialog>
 

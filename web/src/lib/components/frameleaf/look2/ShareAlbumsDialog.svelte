@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isChildAccount } from '$lib/frameleaf/child-account';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
@@ -43,7 +44,7 @@
       : new Intl.ListFormat($locale ?? undefined, { type: 'conjunction' }).format(names)
     ).slice(0, NAME_MAX),
   );
-  let withLink = $state(true);
+  let withLink = $state(!isChildAccount());
   let people = $state<UserResponseDto[]>([]);
   let query = $state('');
   const invited = new SvelteSet<string>();
@@ -120,13 +121,15 @@
       <span>{$t('frameleaf_albums_share_space_name')}</span>
       <input type="text" bind:value={name} maxlength={NAME_MAX} required data-initial-focus />
     </label>
-    <label class="choice">
-      <input type="checkbox" bind:checked={withLink} />
-      <span>
-        <strong>{$t('frameleaf_albums_create_link')}</strong>
-        <small>{$t('frameleaf_albums_share_make_link_note')}</small>
-      </span>
-    </label>
+    {#if !isChildAccount()}
+      <label class="choice">
+        <input type="checkbox" bind:checked={withLink} />
+        <span>
+          <strong>{$t('frameleaf_albums_create_link')}</strong>
+          <small>{$t('frameleaf_albums_share_make_link_note')}</small>
+        </span>
+      </label>
+    {/if}
     <fieldset>
       <legend>{$t('frameleaf_album_share_people')}</legend>
       <input

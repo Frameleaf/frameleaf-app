@@ -32,8 +32,11 @@
   import ViewerChooserDialog, { type ViewerChooserPick } from '$lib/components/frameleaf/ViewerChooserDialog.svelte';
   import MenuOption from '$lib/components/shared-components/context-menu/MenuOption.svelte';
   import { AssetAction } from '$lib/constants';
+  import { mayLeave } from '$lib/frameleaf/may-leave';
   import { canSendCopies, sendCopyPermitted } from '$lib/frameleaf/send-copy';
   import { filmstrip } from '$lib/frameleaf/look2-filmstrip.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { isJpegName } from '$lib/frameleaf/library-care';
   import { orderPrints } from '$lib/frameleaf/prints/entry';
   import { folderOf } from '$lib/frameleaf/viewer-headline';
@@ -202,6 +205,7 @@
     isOwner,
     isTrashed: asset.isTrashed,
     isLocked,
+    mayLeave: mayLeave(asset),
     isArchived: asset.isArchived,
     // An edited file or the owner's current develop version: Download is that, so the original is offered too.
     isEdited: showsEdit(asset),
@@ -302,7 +306,9 @@
     fix: mdiWrenchOutline,
     viewer: mdiMonitor,
   };
-  const label = (id: ViewerActionId) => $t(viewerMenuLabelKey(id, context));
+  /** FL-2513: the 2.0 menus take capitals in English, as the grid's right-click menu does. */
+  const name: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
+  const label = (id: ViewerActionId) => name(viewerMenuLabelKey(id, context));
   const run = (action: ActionItem) => action.onAction(action);
 
   const setAlbumCover = (target: AlbumResponseDto, source: AssetResponseDto) =>
@@ -394,9 +400,14 @@
       onClick={() => run(Actions.RemoveFromAlbum)}
     />
   {:else if id === 'archive' || id === 'unarchive'}
-    <ArchiveAction {asset} {onAction} {preAction} />
+    <ArchiveAction {asset} {onAction} {preAction} text={look.isV2 ? label(id) : undefined} />
   {:else if id === 'set-visibility-locked'}
-    <SetVisibilityAction asset={toTimelineAsset(asset)} {onAction} {preAction} />
+    <SetVisibilityAction
+      asset={toTimelineAsset(asset)}
+      {onAction}
+      {preAction}
+      text={look.isV2 ? label(id) : undefined}
+    />
   {:else if id === 'add-to-stack'}
     <AddToStackAction {asset} {stack} {onAction} text={label('add-to-stack')} />
   {:else if id === 'unstack' && stack}
@@ -491,10 +502,10 @@
   {@render entry(id)}
 {/each}
 <!-- FL-1066 (approved mock FL-857): a print of this photo; never for a video, a trashed, Locked or shared-link item. -->
-{#if featureFlagsManager.value.prints && userId && !sharedLink && isImageAsset(asset) && !asset.isTrashed && !isLocked}
+{#if featureFlagsManager.value.prints && userId && !sharedLink && isImageAsset(asset) && !asset.isTrashed && mayLeave(asset)}
   <MenuOption
     icon={mdiPrinterOutline}
-    text={$t('frameleaf_prints_order_prints')}
+    text={name('frameleaf_prints_order_prints')}
     onClick={() => void orderPrints([asset.id])}
   />
 {/if}
@@ -502,7 +513,7 @@
 {#each menu.sections as section (section.id)}
   <MenuOption
     icon={SECTION_ICONS[section.id]}
-    text={$t(section.labelKey)}
+    text={name(section.labelKey)}
     expanded={openSection === section.id}
     onClick={() => (openSection = openSection === section.id ? null : section.id)}
   />
@@ -511,7 +522,7 @@
       {#each stillExportFormats as format (format)}
         <MenuOption
           icon={Actions.Download.icon}
-          text={$t(
+          text={name(
             format === 'sdr-jpeg'
               ? 'frameleaf_editor_export_sdr_jpeg'
               : format === 'hdr-jpeg'
@@ -530,19 +541,19 @@
       {#if fullscreenInMenu}
         <MenuOption
           icon={FULLSCREEN_ROW[control].icon}
-          text={$t(FULLSCREEN_ROW[control].label)}
+          text={name(FULLSCREEN_ROW[control].label)}
           onClick={() => onToggleFullscreen?.()}
         />
       {/if}
       {#if imageDisplayInMenu}
         <MenuOption
-          text={`${$t('frameleaf_image_display')}: ${$t('frameleaf_image_display_auto')}`}
+          text={`${name('frameleaf_image_display')}: ${name('frameleaf_image_display_auto')}`}
           subtitle={$imageViewingPreference === 'auto' ? $t('selected') : ''}
           icon={$imageViewingPreference === 'auto' ? mdiCheckCircleOutline : undefined}
           onClick={() => imageViewingPreference.set('auto')}
         />
         <MenuOption
-          text={`${$t('frameleaf_image_display')}: ${$t('frameleaf_image_display_sdr')}`}
+          text={`${name('frameleaf_image_display')}: ${name('frameleaf_image_display_sdr')}`}
           subtitle={$imageViewingPreference === 'sdr' ? $t('selected') : ''}
           icon={$imageViewingPreference === 'sdr' ? mdiCheckCircleOutline : undefined}
           onClick={() => imageViewingPreference.set('sdr')}

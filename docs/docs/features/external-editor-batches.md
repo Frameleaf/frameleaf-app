@@ -1,6 +1,6 @@
 # Edit a batch in another application
 
-Select your still photos and choose **Edit in another app** from the selection menu. Create a batch, then prepare its originals. Preparation is saved per photo, so you can close the page and resume later at **Manage external editor batches** in the Versions panel.
+Select your still photos and choose **Edit in another app** from the selection menu. Photos that are Locked, or that your Locked rules hide, are left out, also after you enter your PIN. Create a batch, then prepare its originals. Preparation is saved per photo, so you can close the page and resume later at **Manage external editor batches** in the Versions panel.
 
 The ZIP includes the available, prepared originals, their permitted associated XMP sidecars, and `frameleaf-roundtrip.json`. Check the included and excluded counts and each photo’s status before downloading. Originals are never overwritten. Exported filenames carry stable Frameleaf export identifiers; keep those identifiers when saving edited files if your editor allows it.
 
@@ -8,7 +8,7 @@ Choose the returned files or a folder. Review the matches and skipped files, map
 
 Every distinct returned checksum has its own confirmation and version in the batch. Retrying the same bytes reuses that version, including after a restart. You can review a corrected file in the same batch without deleting earlier versions. Failed previews can be retried from the stored master. Browser file selections do not survive reopening: choose the local files again when needed, then review the matches again.
 
-A returned version becomes current only after its preview renders successfully, while the original and access remain valid and the working selection has not changed since confirmation. If the working selection changed—even if it was later restored—the returned version stays in Versions, inactive, with an explanation. Other photos and earlier completed versions remain available when an item fails. Cancelling stops unfinished work and cleans its staging; completed versions are retained.
+A returned version becomes current only after its preview renders successfully, while the original and access remain valid and the working selection has not changed since confirmation. If the working selection changed—even if it was later restored—the returned version stays in Versions, inactive, with an explanation. Other photos and earlier completed versions remain available when an item fails. Cancelling stops unfinished work and cleans its staging; completed versions are retained. A finished or cancelled batch can be removed from the list.
 
 ## API contract
 
