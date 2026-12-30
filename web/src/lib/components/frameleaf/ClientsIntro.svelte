@@ -16,7 +16,8 @@
     mdiPackageVariantClosed,
     mdiWeb,
   } from '@mdi/js';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     onStart,

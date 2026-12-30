@@ -31,7 +31,8 @@
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiClose, mdiPlayCircleOutline, mdiUndo } from '@mdi/js';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import type { UtilityData } from '$lib/frameleaf/utilities-load';
   type PageData = Extract<UtilityData, { tool: 'live-photos' }>;
 

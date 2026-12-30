@@ -12,7 +12,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiMagnify } from '@mdi/js';
   import { onMount, tick } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * Searchable icon chooser over the whole icon catalogue (Material Design Icons

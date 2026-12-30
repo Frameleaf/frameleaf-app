@@ -161,7 +161,7 @@
   import { hasRouterStarted } from '$lib/utils/router-started';
   import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
   import type SelectionBarComponent from '$lib/components/frameleaf/SelectionBar.svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     /** Timeline source options (visibility, album, person, partners). */

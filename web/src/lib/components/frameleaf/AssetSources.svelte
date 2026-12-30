@@ -16,7 +16,8 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiDownloadOutline, mdiFolderZipOutline, mdiPuzzleOutline, mdiTrayArrowUp } from '@mdi/js';
   import { onDestroy } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { formatDate as displayDate } from '$lib/frameleaf/date-format';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { libraryReferenceUrl } from '$lib/frameleaf/library-reference';

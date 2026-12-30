@@ -18,7 +18,7 @@
   import { Icon, modalManager } from '@frameleaf/ui';
   import { mdiLockOutline, mdiMapMarkerPlusOutline, mdiMapMarkerRadiusOutline, mdiMapOutline } from '@mdi/js';
   import { onMount, untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   interface Props {
     /** The towns on the Places page, to say where each place is. */

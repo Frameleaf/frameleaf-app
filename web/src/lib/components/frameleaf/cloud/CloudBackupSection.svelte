@@ -78,7 +78,8 @@
     mdiUpload,
   } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** How often the card reads the status again while a run is queued or running. */
   const ACTIVE_POLL_MS = 3000;

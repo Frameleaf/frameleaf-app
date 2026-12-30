@@ -12,7 +12,8 @@
    * `.help-notices`): grouped rows on the raised surface, disclosure for the long parts.
    */
   import acknowledgements from '$licenses/acknowledgements.json';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Component = (typeof acknowledgements.components)[number] & { voices?: string[]; version?: string };
 

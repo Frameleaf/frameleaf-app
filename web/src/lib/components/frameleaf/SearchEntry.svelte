@@ -51,7 +51,7 @@
     mdiWhiteBalanceSunny,
   } from '@mdi/js';
   import { onDestroy } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * The library's single search entry point (FL-49).

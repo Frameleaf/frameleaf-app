@@ -45,7 +45,7 @@
   import type { Translations } from 'svelte-i18n';
   import { onMount } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let providers = $state<string[]>([]);
   /** The drives whose sign-in works from this server (`GET /import-connections/{provider}/sign-in`). */

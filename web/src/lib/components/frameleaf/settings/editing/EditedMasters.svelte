@@ -19,7 +19,7 @@
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { ToneMapping, VideoTrimMode } from '@frameleaf/sdk';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   const disabled = $derived(featureFlagsManager.value.configFile);
   const settingsDraft = requireSystemConfigDraft();

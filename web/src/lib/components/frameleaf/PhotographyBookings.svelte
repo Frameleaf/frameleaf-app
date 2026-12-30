@@ -16,7 +16,8 @@
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiAlertCircleOutline, mdiCalendarOutline, mdiCheckCircleOutline, mdiClockOutline } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * FL-1606: Clients › Bookings, built to the approved mock (frameleaf-prototype#67). Requests from the studio website

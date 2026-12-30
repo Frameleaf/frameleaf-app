@@ -36,7 +36,7 @@
     mdiTagMultipleOutline,
   } from '@mdi/js';
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { get } from 'svelte/store';
   import { goto } from '$app/navigation';
   import { page as currentRoute } from '$app/state';

@@ -20,7 +20,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronRight, mdiHarddisk, mdiPauseCircleOutline, mdiPlay, mdiProgressClock } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   const progress = $derived(importProgress(runningJobsSession.summary));
   /** The first-run import's bar is showing: one bar at a time. */

@@ -1,6 +1,7 @@
 import { MediaHealthCategory, type FileProblemRowDto, type FileStepDto } from '@frameleaf/sdk';
-import { t, type MessageFormatter, type Translations } from 'svelte-i18n';
+import type { MessageFormatter, Translations } from 'svelte-i18n';
 import { get } from 'svelte/store';
+import { t } from '$lib/frameleaf/american';
 import { formatDate } from '$lib/frameleaf/date-format';
 
 /** The Pill tones (`settings/kit/Pill.svelte`). */

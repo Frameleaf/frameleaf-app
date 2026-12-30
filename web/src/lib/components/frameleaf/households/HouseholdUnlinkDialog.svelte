@@ -6,7 +6,7 @@
   import { handleError } from '$lib/utils/handle-error';
   import { endHouseholdLink, type HouseholdLinkDto } from '@frameleaf/sdk';
   import { mdiShieldCheckOutline } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     link,

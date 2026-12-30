@@ -17,7 +17,7 @@
     retryMediaOperation,
     type MediaOperationDto,
   } from '@frameleaf/sdk';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     operation: MediaOperationDto;

@@ -83,7 +83,7 @@
   import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { look } from '$lib/frameleaf/look.svelte';
   import { menuName } from '$lib/frameleaf/menu-name';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { canAnimate, leave } from '$lib/frameleaf/motion';
   import type { SelectionBarLeadingAction } from '$lib/frameleaf/selection-bar';
   import type { CaptureTime } from '$lib/frameleaf/time-zones';

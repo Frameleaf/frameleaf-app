@@ -48,7 +48,8 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiBackupRestore, mdiRestore, mdiWrenchOutline } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     status: CloudBackupStatusResponseDto;

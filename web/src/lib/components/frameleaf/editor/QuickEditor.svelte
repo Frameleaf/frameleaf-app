@@ -213,7 +213,8 @@
   } from '$lib/frameleaf/editor-continuity';
   import { imageViewingPreference } from '$lib/frameleaf/viewer-preferences';
   import { getPrivateBrowserStateGeneration } from '$lib/frameleaf/private-browser-state';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Tool = 'adjust' | 'crop' | 'masks' | 'presets' | 'enhance' | 'generate' | 'versions';
 

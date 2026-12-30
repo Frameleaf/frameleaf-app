@@ -19,7 +19,8 @@
     type LocationScanStatusResponseDto,
   } from '@frameleaf/sdk';
   import { onDestroy, untrack } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   const statusKeys = {
     queued: 'frameleaf_location_scan_queued',

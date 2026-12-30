@@ -15,7 +15,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiNoteTextOutline, mdiPencilOutline } from '@mdi/js';
   import { onDestroy } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   interface Props {
     person: PersonResponseDto;

@@ -8,7 +8,8 @@
   import { locale } from '$lib/stores/preferences.store';
   import { mdiPackageVariantClosed } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * Store orders and earnings (mock `StoreOrders`): what clients paid, the lab cost, Frameleaf's fee and

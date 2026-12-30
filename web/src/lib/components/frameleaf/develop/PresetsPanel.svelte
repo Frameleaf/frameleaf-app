@@ -6,7 +6,7 @@
    */
   import { Icon } from '@frameleaf/ui';
   import { mdiCheck, mdiClose, mdiPlus } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import DevelopSlider from '$lib/components/frameleaf/develop/DevelopSlider.svelte';
   import PhotographyThumb from '$lib/components/frameleaf/PhotographyThumb.svelte';
   import { LOOKS } from '$lib/frameleaf/raw-develop';

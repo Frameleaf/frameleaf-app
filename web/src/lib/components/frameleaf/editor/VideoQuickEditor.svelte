@@ -147,7 +147,8 @@
     secondsToRational,
   } from '$lib/frameleaf/editor-continuity';
   import { getPrivateBrowserStateGeneration } from '$lib/frameleaf/private-browser-state';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Tool = 'trim' | 'speed' | 'adjust' | 'crop' | 'audio' | 'text' | 'enhance' | 'presets';
 

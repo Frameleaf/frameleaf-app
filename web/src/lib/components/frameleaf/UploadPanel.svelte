@@ -40,7 +40,7 @@
     mdiWifiOff,
   } from '@mdi/js';
   import { onDestroy } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { dock } from '$lib/frameleaf/motion';
   import { EXIT_DURATION } from '$lib/frameleaf/tokens';
   import { Route } from '$lib/route';

@@ -5,7 +5,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import PhotographyMailNeeded from '$lib/components/frameleaf/PhotographyMailNeeded.svelte';
   import { onDestroy, onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { mdiEmailOutline } from '@mdi/js';
   import {
     PhotographyCampaignAudienceSource,

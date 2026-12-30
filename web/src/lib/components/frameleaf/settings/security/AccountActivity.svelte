@@ -39,7 +39,7 @@
   import { getMyActivity } from '@frameleaf/sdk';
   import { mdiCloudAlertOutline, mdiHistory, mdiShieldAlertOutline, mdiShieldCheckOutline } from '@mdi/js';
   import { onMount, untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** The moment "today" is measured from (for tests). */
   let { now = new Date() }: { now?: Date } = $props();

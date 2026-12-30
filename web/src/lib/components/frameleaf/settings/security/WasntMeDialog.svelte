@@ -10,7 +10,7 @@
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import TextLink from '$lib/components/frameleaf/settings/kit/TextLink.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     /** The row's sentence. */

@@ -55,7 +55,7 @@
     mdiPlus,
   } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { isClientsEnabled } from '$lib/frameleaf/navigation';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { beforeNavigate, goto } from '$app/navigation';

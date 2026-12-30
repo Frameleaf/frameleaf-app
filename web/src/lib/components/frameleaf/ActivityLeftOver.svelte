@@ -17,7 +17,8 @@
   import { handleError } from '$lib/utils/handle-error';
   import type { DurableJobRun } from '@frameleaf/sdk';
   import { mdiAlertCircleOutline } from '@mdi/js';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     runs,

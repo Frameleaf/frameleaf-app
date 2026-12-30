@@ -99,7 +99,7 @@
   import { mdiCheckCircleOutline, mdiClose, mdiImageOffOutline, mdiUndo } from '@mdi/js';
   import { DateTime } from 'luxon';
   import { onDestroy, onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
 

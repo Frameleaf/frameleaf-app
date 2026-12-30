@@ -2,7 +2,7 @@
   import { look } from '$lib/frameleaf/look.svelte';
   import { menuName } from '$lib/frameleaf/menu-name';
   import { onMount, onDestroy } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import Button from './Button.svelte';
   import { photographyErrorKey } from './PhotographyStatus.svelte';
   import { watermarkPreview, type Watermark } from '$lib/frameleaf/photography/workflow-api';

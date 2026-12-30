@@ -32,7 +32,8 @@
   import { getServerErrorMessage, handleError } from '$lib/utils/handle-error';
   import { createProfileImage, deleteProfileImage, getMyUser, updateMyUser, UserAvatarColor } from '@frameleaf/sdk';
   import { toastManager } from '@frameleaf/ui';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   const user = $derived(authManager.user);
   const colors = Object.values(UserAvatarColor);

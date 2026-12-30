@@ -5,7 +5,7 @@
    */
   import { Icon } from '@frameleaf/ui';
   import { mdiCropRotate } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import DevelopSlider from '$lib/components/frameleaf/develop/DevelopSlider.svelte';
   import { initialNativeRecipe } from '$lib/frameleaf/native-develop';
   import {

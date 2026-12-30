@@ -7,7 +7,8 @@
    * preview with a one-line summary and leads there (approved design, 2026-11-04).
    */
   import { onDestroy, onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { Icon } from '@frameleaf/ui';
   import { mdiBrushOutline } from '@mdi/js';
   import { photographyErrorKey } from '$lib/components/frameleaf/PhotographyStatus.svelte';
