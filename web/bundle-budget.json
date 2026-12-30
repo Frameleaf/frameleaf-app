@@ -115,7 +115,7 @@
     "messages/prints": 9985,
     "messages/rest": 29035,
     "messages/settings": 334734,
-    "messages/setup": 6400,
+    "messages/setup": 6655,
     "messages/studio": 16954
   },
   "raises": [
@@ -1374,6 +1374,17 @@
       "routes": {
         "/auth/onboarding": 12127,
         "/auth/register": 13155
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 255,
+      "date": "2026-12-30",
+      "raised": 1,
+      "reason": "FL-2380: measured first-scan estimate and server hardware strings in Setup",
+      "removed": 0,
+      "routes": {
+        "messages/setup": 255
       }
     }
   ]
