@@ -632,7 +632,7 @@ test('capture delivery preserves one receipt through HTTP faults and browser res
     });
     const chooser = await opened;
     await expect(
-      chooser.getByRole('heading', { name: 'Save images', exact: true }),
+      chooser.getByRole('heading', { name: 'Save Images', exact: true }),
     ).toBeVisible();
     await chooseCollection(chooser, 'Inspiration');
     await chooser.locator('.candidate-list').getByRole('checkbox').check();
@@ -677,7 +677,7 @@ test('capture delivery preserves one receipt through HTTP faults and browser res
     const bookmarkPage = await bookmarkOpened;
     await expect(
       bookmarkPage.getByRole('heading', {
-        name: 'Save this page',
+        name: 'Save This Page',
         exact: true,
       }),
     ).toBeVisible();
@@ -828,7 +828,7 @@ test('capture delivery preserves one receipt through HTTP faults and browser res
     const menuImagePage = await menuImageOpened;
     await expect(
       menuImagePage.getByRole('heading', {
-        name: 'Save images',
+        name: 'Save Images',
         exact: true,
       }),
     ).toBeVisible();
@@ -881,7 +881,7 @@ test('capture delivery preserves one receipt through HTTP faults and browser res
     const menuPage = await menuPageOpened;
     await expect(
       menuPage.getByRole('heading', {
-        name: 'Save this page',
+        name: 'Save This Page',
         exact: true,
       }),
     ).toBeVisible();
@@ -938,7 +938,7 @@ test('capture delivery preserves one receipt through HTTP faults and browser res
     const visibleOpened = context.waitForEvent('page');
     await popup.evaluate(() => {
       [...document.querySelectorAll('button')]
-        .find((button) => button.textContent?.includes('What you can see'))!
+        .find((button) => button.textContent?.includes('What You Can See'))!
         .click();
     });
     const visibleShot = await visibleOpened;
@@ -976,7 +976,7 @@ test('capture delivery preserves one receipt through HTTP faults and browser res
     const areaOpened = context.waitForEvent('page');
     await popup.evaluate(() => {
       [...document.querySelectorAll('button')]
-        .find((button) => button.textContent?.includes('Select an area'))!
+        .find((button) => button.textContent?.includes('Select an Area'))!
         .click();
     });
     await expect(content.locator('[id^="frameleaf-area-"]')).toHaveCount(1);
@@ -1016,7 +1016,7 @@ test('capture delivery preserves one receipt through HTTP faults and browser res
     const discardedOpened = context.waitForEvent('page');
     await popup.evaluate(() => {
       [...document.querySelectorAll('button')]
-        .find((button) => button.textContent?.includes('What you can see'))!
+        .find((button) => button.textContent?.includes('What You Can See'))!
         .click();
     });
     const discarded = await discardedOpened;

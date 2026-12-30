@@ -200,7 +200,7 @@ test('packaged connection UI pins requests, restricts key storage and clears rev
     expect(discovered).toMatchObject({ ok: true });
     const collection = await collectionOpened;
     await expect(
-      collection.getByRole('heading', { name: 'Save images', exact: true }),
+      collection.getByRole('heading', { name: 'Save Images', exact: true }),
     ).toBeVisible();
     await expect(
       collection.getByText('Synthetic collection page', { exact: true }),
@@ -256,6 +256,7 @@ test('packaged connection UI pins requests, restricts key storage and clears rev
     await expect(
       collection.getByRole('button', { name: /^Save to Choose/ }),
     ).toHaveCount(0);
+    await collection.getByText('Tags and Note').click();
     await collection
       .getByLabel('Note', { exact: true })
       .fill('Synthetic reference');

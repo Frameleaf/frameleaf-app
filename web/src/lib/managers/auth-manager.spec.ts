@@ -144,7 +144,7 @@ describe('authManager.refreshPreferences', () => {
     const emit = vi.spyOn(eventManager, 'emit');
     sdkMock.getMyPreferences.mockResolvedValue(preferences(false));
 
-    await authManager.refreshPreferences();
+    await expect(authManager.refreshPreferences()).resolves.toBe(true);
 
     expect(authManager.preferences.memories.enabled).toBe(false);
     expect(emit).toHaveBeenCalledWith('UserPreferencesRemoteUpdate');
@@ -153,7 +153,7 @@ describe('authManager.refreshPreferences', () => {
   it('keeps what the session has when the read fails', async () => {
     sdkMock.getMyPreferences.mockRejectedValue(new Error('offline'));
 
-    await authManager.refreshPreferences();
+    await expect(authManager.refreshPreferences()).resolves.toBe(false);
 
     expect(authManager.preferences.memories.enabled).toBe(true);
   });

@@ -6242,6 +6242,8 @@ export type LockedPinResponse = {
 export type LookResponse = {
   design: LookDesign;
   layouts: LookLayoutsResponse;
+  /** Whether the note about the new look is done with. Choosing a design answers it; new accounts never get it */
+  noteSeen?: boolean;
   /** The workspaces this account has opened */
   used: LookWorkspace[];
   view: LookView;

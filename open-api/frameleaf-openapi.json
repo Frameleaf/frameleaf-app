@@ -151466,6 +151466,10 @@
           "layouts": {
             "$ref": "#/components/schemas/LookLayoutsResponse"
           },
+          "noteSeen": {
+            "description": "Whether the note about the new look is done with. Choosing a design answers it; new accounts never get it",
+            "type": "boolean"
+          },
           "used": {
             "description": "The workspaces this account has opened",
             "items": {

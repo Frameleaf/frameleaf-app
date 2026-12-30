@@ -724,6 +724,19 @@ button.fl2-al-twist {
     max-width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
+
+    /* Each as wide as its words: a touch screen's 48px floor let them shrink under one another. */
+    > * {
+      flex: none;
+      padding-inline: var(--fl-space-3);
+    }
+  }
+  /* Room for one long word beside the menu. */
+  .fl2-al-line {
+    gap: 0;
+  }
+  .fl2-al-line > a {
+    gap: var(--fl-space-1h);
   }
   .fl2-al-bar > .fl2-al-tools {
     flex: 1 1 100%;

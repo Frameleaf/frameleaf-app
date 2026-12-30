@@ -43,7 +43,7 @@
 </script>
 
 <div class="sheet-body" hidden={!showWaiting}>
-  <h2>Waiting items</h2>
+  <h2>Waiting Items</h2>
   <QueuePanel bind:unfinished={waiting} />
 </div>
 <div class="sheet-body center" hidden={showWaiting}>

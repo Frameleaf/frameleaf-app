@@ -4,6 +4,7 @@
   import AppCard from '$lib/components/frameleaf/AppCard.svelte';
   import GetCloudHost from '$lib/components/frameleaf/cloud/GetCloudHost.svelte';
   import DragDropUploadOverlay from '$lib/components/frameleaf/DragDropUploadOverlay.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { provideUserShell } from '$lib/components/layouts/user-shell.svelte';
   import UserShell from '$lib/components/layouts/UserShell.svelte';
   import { arrivedFromSetup, offerNextSteps } from '$lib/components/timeline/next-steps.svelte';
@@ -81,6 +82,11 @@
   </UserShell>
 </div>
 <DragDropUploadOverlay />
+{#if look.noteDue && !isShareRoute && !viewerOpen}
+  {#await import('$lib/components/frameleaf/look2/NewLookNote.svelte') then module}
+    <module.default />
+  {/await}
+{/if}
 <AppCard />
 <GetCloudHost />
 
