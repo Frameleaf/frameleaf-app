@@ -364,10 +364,13 @@ export class SearchService extends BaseService {
 
     if (dto.albumIds && dto.albumIds.length > 0) {
       await this.requireAccess({ auth, ids: dto.albumIds, permission: Permission.AlbumRead });
+      if (auth.desktopOfflineGrant) {
+        scopedUserIds = [auth.user.id];
+      }
     } else if (auth.sharedLink) {
       throw new BadRequestException('Shared link access is only allowed in combination with an albumIds filter');
     } else {
-      scopedUserIds = this.getUserIdsToSearch(auth);
+      scopedUserIds = auth.desktopOfflineGrant ? [auth.user.id] : this.getUserIdsToSearch(auth);
     }
 
     const currentPage = dto.page ?? 1;
@@ -377,11 +380,12 @@ export class SearchService extends BaseService {
       checksum: parsedChecksum,
       ...getPrivacyQueryOptions(auth, suppressedOnly),
       visibility: visibilityGuard,
-      lockedOwnerId: getLockedOwnerId(auth),
+      lockedOwnerId: auth.desktopOfflineGrant ? undefined : getLockedOwnerId(auth),
       hideLockedMotion: true,
       userIds: scopedUserIds,
       viewingUserId: auth.user.id,
       sharedLink: Boolean(auth.sharedLink),
+      ...(auth.desktopOfflineGrant && { withSpaceContent: false }),
       orderDirection: dto.order ?? AssetOrder.Desc,
     };
 
@@ -1515,6 +1519,9 @@ export class SearchService extends BaseService {
     if (auth.sharedLink && subtreeIds.length > 0) {
       throw new BadRequestException('Shared links do not grant descendant albums');
     }
+    if (auth.desktopOfflineGrant && subtreeIds.length > 0) {
+      throw new BadRequestException('Offline grants do not grant descendant albums');
+    }
     const fullyConfined = isFullyAlbumConfined(filter);
     // a shared link visitor does not have a universe, so there every branch must be confined
     if (auth.sharedLink && !fullyConfined) {
@@ -1527,7 +1534,7 @@ export class SearchService extends BaseService {
     if (albumIds.length > 0) {
       await this.requireAccess({ auth, ids: albumIds, permission: Permission.AlbumRead });
     }
-    const userIds = this.getUserIdsToSearch(auth);
+    const userIds = auth.desktopOfflineGrant ? [auth.user.id] : this.getUserIdsToSearch(auth);
 
     return {
       filter: effectiveFilter,
@@ -1536,6 +1543,7 @@ export class SearchService extends BaseService {
         lockedOwnerId: auth.desktopOfflineGrant ? '' : auth.user.id,
         viewingUserId: auth.user.id,
         ...(auth.sharedLink && { sharedLink: true }),
+        ...(auth.desktopOfflineGrant && { ownerOnly: true }),
         // live-photo motion parts of Locked stills: only the still's owner, when elevated (FL-34)
         lockedMotion: getLockedVisibilityOptions(auth),
       },

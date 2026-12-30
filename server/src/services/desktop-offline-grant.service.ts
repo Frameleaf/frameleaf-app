@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
@@ -9,8 +9,9 @@ import { DESKTOP_OFFLINE_GRANT_PREFIX, isDesktopOfflineGrantToken } from 'src/ut
 import { stableServerId } from 'src/utils/frameleaf-server-identity.js';
 
 const GRANT_LIFETIME_MS = 12 * 60 * 60 * 1000;
-const MAX_GRANTS = 1024;
-const MAX_GRANTS_PER_SESSION = 8;
+export const MAX_OFFLINE_GRANTS = 1024;
+export const MAX_OFFLINE_GRANTS_PER_USER = 16;
+export const MAX_OFFLINE_GRANTS_PER_SESSION = 8;
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -59,10 +60,7 @@ export class DesktopOfflineGrantService {
       throw new UnauthorizedException('Invalid user token');
     }
 
-    this.prune(now, sessionId);
-    if (this.grants.size >= MAX_GRANTS) {
-      throw new ConflictException('Too many offline grants');
-    }
+    this.prune(now, sessionId, ownerId);
 
     const token = `${DESKTOP_OFFLINE_GRANT_PREFIX}${randomBytes(32).toString('base64url')}`;
     const expiresAt = now + GRANT_LIFETIME_MS;
@@ -125,20 +123,62 @@ export class DesktopOfflineGrantService {
     }
   }
 
-  private prune(now: number, sessionId: string): void {
+  @OnEvent({ name: 'UserTrash' })
+  onUserTrash({ id }: ArgOf<'UserTrash'>): void {
+    this.evictUser(id);
+  }
+
+  @OnEvent({ name: 'UserDelete' })
+  onUserDelete({ id }: ArgOf<'UserDelete'>): void {
+    this.evictUser(id);
+  }
+
+  private evictUser(ownerId: string): void {
+    for (const [key, grant] of this.grants) {
+      if (grant.ownerId === ownerId) {
+        this.grants.delete(key);
+      }
+    }
+  }
+
+  private prune(now: number, sessionId: string, ownerId: string): void {
     const sessionKeys: string[] = [];
+    const userKeys: string[] = [];
     for (const [key, grant] of this.grants) {
       if (grant.expiresAt <= now) {
         this.grants.delete(key);
-      } else if (grant.sessionId === sessionId) {
+        continue;
+      }
+      if (grant.sessionId === sessionId) {
         sessionKeys.push(key);
       }
+      if (grant.ownerId === ownerId) {
+        userKeys.push(key);
+      }
     }
-    while (sessionKeys.length >= MAX_GRANTS_PER_SESSION) {
+    while (sessionKeys.length >= MAX_OFFLINE_GRANTS_PER_SESSION) {
       const oldest = sessionKeys.shift();
       if (oldest) {
         this.grants.delete(oldest);
+        const userIndex = userKeys.indexOf(oldest);
+        if (userIndex !== -1) {
+          userKeys.splice(userIndex, 1);
+        }
       }
+    }
+    while (userKeys.length >= MAX_OFFLINE_GRANTS_PER_USER) {
+      const oldest = userKeys.shift();
+      if (oldest) {
+        this.grants.delete(oldest);
+      }
+    }
+    // Bound total memory without letting any user's grants block another user (evict oldest globally).
+    while (this.grants.size >= MAX_OFFLINE_GRANTS) {
+      const oldest = this.grants.keys().next().value;
+      if (!oldest) {
+        break;
+      }
+      this.grants.delete(oldest);
     }
   }
 }

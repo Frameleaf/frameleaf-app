@@ -777,6 +777,7 @@ export class AlbumRepository {
       take?: number;
       excludeIds?: string[];
       excludeLocked?: boolean;
+      kind?: AlbumKind;
       libraryScope?: LibraryViewScope;
       /** Only shared spaces and albums somebody else owns. */
       sharedOnly?: boolean;
@@ -794,6 +795,7 @@ export class AlbumRepository {
       )
       .$if(Boolean(options.name), (qb) => qb.where('album.albumName', '=', options.name!))
       .$if(options.excludeLocked === true, (qb) => qb.where('album.isLocked', '=', false))
+      .$if(Boolean(options.kind), (qb) => qb.where('album.kind', '=', options.kind!))
       .$if(Boolean(options.search), (qb) =>
         qb.where(sql<boolean>`strpos(lower("album"."albumName"), lower(${options.search})) > 0`),
       )

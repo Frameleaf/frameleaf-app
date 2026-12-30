@@ -3,7 +3,7 @@ import { ExpressionBuilder, Kysely, NotNull, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { HiddenContentFilter, HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
-import { AlbumUserRole, AssetVisibility } from 'src/enum.js';
+import { AlbumKind, AlbumUserRole, AssetVisibility } from 'src/enum.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { DB } from 'src/schema/index.js';
 import { linkAlbumIds, linkIncludesSubAlbums } from 'src/utils/album-subtree.js';
@@ -163,7 +163,7 @@ class AlbumAccess extends ScopedAccess {
     return toIdSet(rows, 'id');
   }
 
-  /** FL-2038: non-elevatable desktop offline grants may only read owned, unlocked albums. */
+  /** FL-2038: non-elevatable desktop offline grants may only read owned, unlocked standard albums. */
   @ChunkedSet({ paramIndex: 1 })
   async checkUnlockedOwnerAccess(userId: string, albumIds: Set<string>) {
     if (albumIds.size === 0) {
@@ -181,6 +181,7 @@ class AlbumAccess extends ScopedAccess {
       )
       .where('album.deletedAt', 'is', null)
       .where('album.isLocked', '=', false)
+      .where('album.kind', '=', AlbumKind.Album)
       .execute();
     return toIdSet(rows, 'id');
   }
