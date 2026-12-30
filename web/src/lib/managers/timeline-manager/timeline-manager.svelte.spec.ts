@@ -1493,9 +1493,7 @@ describe('TimelineManager suite', () => {
         fileCreatedAt: fromISODateTimeUTCToObject('2027-01-01T01:56:00.000Z'),
       });
 
-      sdkMock.getTimeBuckets.mockResolvedValue([
-        { timeBucket: '2026-12-01', count: 1, page: 0, days: [{ day: 29, count: 1 }] },
-      ]);
+      sdkMock.getTimeBuckets.mockResolvedValue([{ timeBucket: '2026-12-01', count: 1 }]);
       sdkMock.getTimeBucket.mockResolvedValue(toResponseDto(dec29Evening));
 
       await manager.updateOptions({
@@ -1507,17 +1505,20 @@ describe('TimelineManager suite', () => {
         expect.objectContaining({ dateType: TimeBucketDateType.Added, timeZone: 'America/Edmonton' }),
       );
 
-      await manager.months[0].load();
+      await manager.updateViewport({ width: 1200, height: 1000 });
+      await vi.waitFor(() => expect(manager.months[0].isLoaded).toBe(true));
       expect(sdkMock.getTimeBucket).toHaveBeenCalledWith(
         expect.objectContaining({ timeBucket: '2026-12-01T00:00:00.000Z', timeZone: 'America/Edmonton' }),
         expect.anything(),
       );
-      expect(manager.months[0].yearMonth).toEqual({ year: 2026, month: 12 });
+      expect(manager.months[0].yearMonth).toMatchObject({ year: 2026, month: 12 });
       expect(manager.months[0].timelineDays.map((day) => day.day)).toEqual([29]);
 
       // Live arrival on the last evening of December (Jan 1 UTC) must still land in Dec 2026, day 31.
       manager.upsertAssets([dec31Evening]);
-      expect(manager.months.map((month) => month.yearMonth)).toEqual([{ year: 2026, month: 12 }]);
+      expect(manager.months.map(({ yearMonth: { year, month } }) => ({ year, month }))).toEqual([
+        { year: 2026, month: 12 },
+      ]);
       expect(manager.months[0].timelineDays.map((day) => day.day)).toEqual([31, 29]);
     });
   });
