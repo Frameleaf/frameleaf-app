@@ -105,6 +105,7 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
   // Library care
   'integrity-checks': named('frameleaf_care_fc_checks_title', 'frameleaf_care_fc_when_problem_title'),
   'found-files': named('frameleaf_found_auto_put_back_name'),
+  'same-photo': named('frameleaf_same_photo_title'),
   repair: named('frameleaf_care_fix_list_title'),
   files: [{ name: 'frameleaf_files_pledge' }, { name: 'frameleaf_files_auto_phones_name', server: true }],
   'couldnt-process': named('frameleaf_processing_failure_files'),

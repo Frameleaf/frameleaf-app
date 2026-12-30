@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "bbda226cb2f87b164ef80b1fc3ac603a3f7adcc6",
+  "sourceCommit": "00f8c5c4e4a7bd25c7cb2e79643a7e5debea2dca",
   "sourceHashes": {
     "src/enum.ts": "a9c942f06c19624abe16bbfd2bd569403bcfae58030cdd8778b4beeb0414d61d",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -8,7 +8,7 @@
     "src/schema/enums.ts": "ff31c21517fdf8f86856d8522dfe3e702d59fe14991c3e387fafd696dc6c9d22",
     "src/schema/frameleaf-feature-schema.ts": "614f74e6db916dafd546950598de1d4e064a434b5e30982539a216890902652c",
     "src/schema/functions.ts": "c596ea6cec28ef7d74400ed6ae1687927ef73d3c841cfab9bed73c92fdad736e",
-    "src/schema/index.ts": "1468dd00430f61fc666a2f1e47c9a181f12f32d35db9f4d7af5dfe69cb43a783",
+    "src/schema/index.ts": "99db8d136a7e8dce740ea5565f526f29a35fbc3d82c7a5ef6b3b512588dc9a5c",
     "src/schema/shared-services-schema.ts": "080b0c250c7045cfc4ab07f7e044bb8f41efe5b739663c95cea14162f3b4a8a4",
     "src/schema/tables/account-event.table.ts": "324ace449bf4c8cb73632c4f0d246cd230168de709be94b9fcb61f997c5348e0",
     "src/schema/tables/account-request.table.ts": "e9d501d74377b81b215b2d0023919056e771e1e7940e4e99f1ba221e2f3e2772",
@@ -72,7 +72,7 @@
     "src/schema/tables/asset-reaction.table.ts": "e327e8909fe8c831d1b1b3359d304ac822a06f5dc4639fae50b8c784f60cf6f2",
     "src/schema/tables/asset-restoration.table.ts": "46e87861f5610b0354eeb3739e2aad4264e2dd764e527a248668b859194a456f",
     "src/schema/tables/asset-scan-crop.table.ts": "56a8ce0d91351d4c4be2c47ac037740fc51d7cc14c5384f5a64b26bb71aa1f9c",
-    "src/schema/tables/asset-source.table.ts": "652ca62bbc28a7e92d2c8abf71d45d2b5a82a7f7a5af132fcece22011e862c45",
+    "src/schema/tables/asset-source.table.ts": "83cfd32db3b030a483c9766c3b671442bc83f43364381e7d550e3e40eb7f3c1e",
     "src/schema/tables/asset-upload-resource.table.ts": "74a352d564053c96c4502d8fc77e1d5c0870ef0c662033235be65f52d07e426a",
     "src/schema/tables/asset-upload-skip-exception.table.ts": "dae4baaf4a0f6ac7f124240ef00abab7a627e9fa0c70c796ce1fdb31be77f9c3",
     "src/schema/tables/asset-video-fingerprint.table.ts": "6eb73330cc4a52680d49b055a42ee7c8a9987dce91cb6b4a0310aa3040ccbec1",
@@ -108,7 +108,7 @@
     "src/schema/tables/eagle-import.table.ts": "83ff2d9755ea335e9d36caef5ffb8df9e46af9bbdbf90cdc5f18215d3c0a19a5",
     "src/schema/tables/face-folder-exclusion.table.ts": "792685a6d1f1614dc933038ecb1fbd741f469b7119f37a48ffaf34590b741d1e",
     "src/schema/tables/face-search.table.ts": "9a9d483fb2e265d84d18fa9d23af3d68c0f1b641640ba376e7f3151de2dbd1cb",
-    "src/schema/tables/found-file.table.ts": "f328e186b72e034e8cb1557a63a287d052b016ed4042a07ee90e83f506109c86",
+    "src/schema/tables/found-file.table.ts": "c1ad0d095afaaaebb23c4af4ac2198f8bafc1e504aca184ab008b45eb4f4c07d",
     "src/schema/tables/frame-device.table.ts": "f3efb7574f2131d4d5408d501bbf7878a1ac2e322efeba61fad940b5bb4b45f1",
     "src/schema/tables/geodata-community.table.ts": "e48b065ddf22bba1c3d43938ea17ae7bf14b3d1ec248d780f773e59b9175d29f",
     "src/schema/tables/geodata-place-name.table.ts": "1dbb2bc077223df0fdd403af6d9e322d95faae185bc954b92ff3bc0235d8b16c",
@@ -180,6 +180,7 @@
     "src/schema/tables/push-device.table.ts": "9c7645fff74d2c590a6304c6894dcbb6ed2c0b740bc81e5ac5f7939cccfa3d1a",
     "src/schema/tables/render-worker.table.ts": "4692e94f2c240c98be411a39bd95f2a426e276bf031febb18c2d2868a746e1ec",
     "src/schema/tables/safety-proof.table.ts": "6868c5aa5d958c80dd83733a178060f20fec396511bceac6abd75685427a7da4",
+    "src/schema/tables/same-photo-decision.table.ts": "bf4ef4785e1ea1730de32d28858108e07ba30d48c95762a0ef3925ec382aab94",
     "src/schema/tables/session-sign-in.table.ts": "fa0e294c4f6d3c8a2b2d5cc8aacbfb558e3e30da603e5b4c8ecad24c2eb4dc12",
     "src/schema/tables/session.table.ts": "f1778eb7ac8448c38c6e72d6c26352a7328acb7069ce683d856208d34afbcdfa",
     "src/schema/tables/shared-link-activity.table.ts": "f9dc3c558295dda3dc5544b2745dfbacd04292a345a3924eb462a323c253851c",
@@ -248,6 +249,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "3ece4e228c64d7d72eb6c7064e632ed44612353d0deec93fbb181f30374c77c3",
-  "rawMetadataSha256": "0c22a98c8c23f063aacfa0f3e90d050b37fcfdd265d09157389378180279793a"
+  "dumpSha256": "44de00ff80800c19b9691d55c6f72744392c816ff015f36f3cd6be71148f1a9a",
+  "rawMetadataSha256": "58cbec727d84f694fed1b708f9f7b58b915bc01cd7b5e5d268baffea9b7ae631"
 }

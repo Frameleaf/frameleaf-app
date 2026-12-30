@@ -42405,208 +42405,6 @@
       "synchronize": true
     },
     {
-      "name": "found_file",
-      "columns": [
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "id",
-          "tableName": "found_file",
-          "nullable": false,
-          "isArray": false,
-          "default": "uuidv7()",
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "path",
-          "tableName": "found_file",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "bigint",
-          "primary": false,
-          "name": "sizeInBytes",
-          "tableName": "found_file",
-          "nullable": false,
-          "isArray": false,
-          "numericPrecision": 64,
-          "numericScale": 0,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "modifiedAt",
-          "tableName": "found_file",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "bytea",
-          "primary": false,
-          "name": "sha1",
-          "tableName": "found_file",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "bytea",
-          "primary": false,
-          "name": "sha256",
-          "tableName": "found_file",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "outcome",
-          "tableName": "found_file",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "reason",
-          "tableName": "found_file",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "ownerId",
-          "tableName": "found_file",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "assetId",
-          "tableName": "found_file",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "previousPath",
-          "tableName": "found_file",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "jsonb",
-          "primary": false,
-          "name": "steps",
-          "tableName": "found_file",
-          "nullable": false,
-          "isArray": false,
-          "default": "'[]'::jsonb",
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "sortedAt",
-          "tableName": "found_file",
-          "nullable": false,
-          "isArray": false,
-          "default": "now()",
-          "synchronize": true
-        }
-      ],
-      "indexes": [
-        {
-          "name": "found_file_outcome_idx",
-          "definition": "CREATE INDEX found_file_outcome_idx ON public.found_file USING btree (outcome, \"sortedAt\", id)",
-          "tableName": "found_file",
-          "columnNames": [
-            "outcome",
-            "sortedAt",
-            "id"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "found_file_owner_idx",
-          "definition": "CREATE INDEX found_file_owner_idx ON public.found_file USING btree (\"ownerId\", outcome)",
-          "tableName": "found_file",
-          "columnNames": [
-            "ownerId",
-            "outcome"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "found_file_sha1_idx",
-          "definition": "CREATE INDEX found_file_sha1_idx ON public.found_file USING btree (sha1) WHERE (sha1 IS NOT NULL)",
-          "tableName": "found_file",
-          "columnNames": [
-            "sha1"
-          ],
-          "using": "btree",
-          "where": "(sha1 IS NOT NULL)",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "found_file_sha256_idx",
-          "definition": "CREATE INDEX found_file_sha256_idx ON public.found_file USING btree (sha256) WHERE (sha256 IS NOT NULL)",
-          "tableName": "found_file",
-          "columnNames": [
-            "sha256"
-          ],
-          "using": "btree",
-          "where": "(sha256 IS NOT NULL)",
-          "unique": false,
-          "synchronize": true
-        }
-      ],
-      "triggers": [],
-      "constraints": [
-        {
-          "type": "primary-key",
-          "name": "found_file_pkey",
-          "definition": "PRIMARY KEY (id)",
-          "tableName": "found_file",
-          "columnNames": [
-            "id"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "unique",
-          "name": "found_file_path_uq",
-          "definition": "UNIQUE (path)",
-          "tableName": "found_file",
-          "columnNames": [
-            "path"
-          ],
-          "synchronize": true
-        }
-      ],
-      "synchronize": true
-    },
-    {
       "name": "photography_contact",
       "columns": [
         {
@@ -53784,24 +53582,6 @@
           "synchronize": true
         },
         {
-          "type": "text",
-          "primary": false,
-          "name": "playlistId",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "playlistTitle",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
           "type": "double precision",
           "primary": false,
           "name": "duration",
@@ -53838,28 +53618,6 @@
           "nullable": false,
           "isArray": false,
           "default": "'[]'::jsonb",
-          "synchronize": true
-        },
-        {
-          "type": "integer",
-          "primary": false,
-          "name": "playlistIndex",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "numericPrecision": 32,
-          "numericScale": 0,
-          "synchronize": true
-        },
-        {
-          "type": "integer",
-          "primary": false,
-          "name": "playlistCount",
-          "tableName": "asset_source",
-          "nullable": true,
-          "isArray": false,
-          "numericPrecision": 32,
-          "numericScale": 0,
           "synchronize": true
         },
         {
@@ -68251,6 +68009,527 @@
           ],
           "onUpdate": "CASCADE",
           "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "same_photo_decision",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "id",
+          "tableName": "same_photo_decision",
+          "nullable": false,
+          "isArray": false,
+          "default": "uuidv7()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "ownerId",
+          "tableName": "same_photo_decision",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetId",
+          "tableName": "same_photo_decision",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "foundFileId",
+          "tableName": "same_photo_decision",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "decision",
+          "tableName": "same_photo_decision",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "batchId",
+          "tableName": "same_photo_decision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "previousPath",
+          "tableName": "same_photo_decision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "bytea",
+          "primary": false,
+          "name": "previousChecksum",
+          "tableName": "same_photo_decision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "previousChecksumAlgorithm",
+          "tableName": "same_photo_decision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "previousOutcome",
+          "tableName": "same_photo_decision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "previousReason",
+          "tableName": "same_photo_decision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "mergedAssetId",
+          "tableName": "same_photo_decision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "decidedAt",
+          "tableName": "same_photo_decision",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "undoneAt",
+          "tableName": "same_photo_decision",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "same_photo_decision_batch_idx",
+          "definition": "CREATE INDEX same_photo_decision_batch_idx ON public.same_photo_decision USING btree (\"batchId\") WHERE ((\"batchId\" IS NOT NULL) AND (\"undoneAt\" IS NULL))",
+          "tableName": "same_photo_decision",
+          "columnNames": [
+            "batchId"
+          ],
+          "using": "btree",
+          "where": "((\"batchId\" IS NOT NULL) AND (\"undoneAt\" IS NULL))",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "same_photo_decision_owner_active_idx",
+          "definition": "CREATE INDEX same_photo_decision_owner_active_idx ON public.same_photo_decision USING btree (\"ownerId\", \"decidedAt\") WHERE (\"undoneAt\" IS NULL)",
+          "tableName": "same_photo_decision",
+          "columnNames": [
+            "ownerId",
+            "decidedAt"
+          ],
+          "using": "btree",
+          "where": "(\"undoneAt\" IS NULL)",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "same_photo_decision_pair_active_uq",
+          "definition": "CREATE UNIQUE INDEX same_photo_decision_pair_active_uq ON public.same_photo_decision USING btree (\"assetId\", \"foundFileId\") WHERE (\"undoneAt\" IS NULL)",
+          "tableName": "same_photo_decision",
+          "columnNames": [
+            "assetId",
+            "foundFileId"
+          ],
+          "using": "btree",
+          "where": "(\"undoneAt\" IS NULL)",
+          "unique": true,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "same_photo_decision_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "same_photo_decision",
+          "columnNames": [
+            "id"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "same_photo_decision_ownerId_fkey",
+          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "same_photo_decision",
+          "columnNames": [
+            "ownerId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "same_photo_decision_assetId_fkey",
+          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "same_photo_decision",
+          "columnNames": [
+            "assetId"
+          ],
+          "referenceTableName": "asset",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "same_photo_decision_foundFileId_fkey",
+          "definition": "FOREIGN KEY (\"foundFileId\") REFERENCES found_file(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "same_photo_decision",
+          "columnNames": [
+            "foundFileId"
+          ],
+          "referenceTableName": "found_file",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "found_file",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "id",
+          "tableName": "found_file",
+          "nullable": false,
+          "isArray": false,
+          "default": "uuidv7()",
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "path",
+          "tableName": "found_file",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "bigint",
+          "primary": false,
+          "name": "sizeInBytes",
+          "tableName": "found_file",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 64,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "modifiedAt",
+          "tableName": "found_file",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "bytea",
+          "primary": false,
+          "name": "sha1",
+          "tableName": "found_file",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "bytea",
+          "primary": false,
+          "name": "sha256",
+          "tableName": "found_file",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "outcome",
+          "tableName": "found_file",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "reason",
+          "tableName": "found_file",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "ownerId",
+          "tableName": "found_file",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetId",
+          "tableName": "found_file",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "previousPath",
+          "tableName": "found_file",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "jsonb",
+          "primary": false,
+          "name": "steps",
+          "tableName": "found_file",
+          "nullable": false,
+          "isArray": false,
+          "default": "'[]'::jsonb",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "sortedAt",
+          "tableName": "found_file",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "dateTimeOriginal",
+          "tableName": "found_file",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "cameraMake",
+          "tableName": "found_file",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "cameraModel",
+          "tableName": "found_file",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "exifImageWidth",
+          "tableName": "found_file",
+          "nullable": true,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "exifImageHeight",
+          "tableName": "found_file",
+          "nullable": true,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "normalizedName",
+          "tableName": "found_file",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "found_file_outcome_idx",
+          "definition": "CREATE INDEX found_file_outcome_idx ON public.found_file USING btree (outcome, \"sortedAt\", id)",
+          "tableName": "found_file",
+          "columnNames": [
+            "outcome",
+            "sortedAt",
+            "id"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "found_file_sha1_idx",
+          "definition": "CREATE INDEX found_file_sha1_idx ON public.found_file USING btree (sha1) WHERE (sha1 IS NOT NULL)",
+          "tableName": "found_file",
+          "columnNames": [
+            "sha1"
+          ],
+          "using": "btree",
+          "where": "(sha1 IS NOT NULL)",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "found_file_owner_idx",
+          "definition": "CREATE INDEX found_file_owner_idx ON public.found_file USING btree (\"ownerId\", outcome)",
+          "tableName": "found_file",
+          "columnNames": [
+            "ownerId",
+            "outcome"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "found_file_owner_norm_name_idx",
+          "definition": "CREATE INDEX found_file_owner_norm_name_idx ON public.found_file USING btree (\"ownerId\", \"normalizedName\") WHERE ((\"ownerId\" IS NOT NULL) AND (\"normalizedName\" IS NOT NULL))",
+          "tableName": "found_file",
+          "columnNames": [
+            "ownerId",
+            "normalizedName"
+          ],
+          "using": "btree",
+          "where": "((\"ownerId\" IS NOT NULL) AND (\"normalizedName\" IS NOT NULL))",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "found_file_owner_capture_idx",
+          "definition": "CREATE INDEX found_file_owner_capture_idx ON public.found_file USING btree (\"ownerId\", \"dateTimeOriginal\") WHERE ((\"ownerId\" IS NOT NULL) AND (\"dateTimeOriginal\" IS NOT NULL))",
+          "tableName": "found_file",
+          "columnNames": [
+            "ownerId",
+            "dateTimeOriginal"
+          ],
+          "using": "btree",
+          "where": "((\"ownerId\" IS NOT NULL) AND (\"dateTimeOriginal\" IS NOT NULL))",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "found_file_sha256_idx",
+          "definition": "CREATE INDEX found_file_sha256_idx ON public.found_file USING btree (sha256) WHERE (sha256 IS NOT NULL)",
+          "tableName": "found_file",
+          "columnNames": [
+            "sha256"
+          ],
+          "using": "btree",
+          "where": "(sha256 IS NOT NULL)",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "found_file_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "found_file",
+          "columnNames": [
+            "id"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "unique",
+          "name": "found_file_path_uq",
+          "definition": "UNIQUE (path)",
+          "tableName": "found_file",
+          "columnNames": [
+            "path"
+          ],
           "synchronize": true
         }
       ],

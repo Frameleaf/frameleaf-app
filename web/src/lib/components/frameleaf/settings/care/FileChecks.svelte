@@ -82,6 +82,7 @@
     FoundFileOutcome,
     getFoundFiles,
     getFoundFilesSummary,
+    getSamePhotoSummary,
     IntegrityCheckOneResult,
     getIntegrityCheckRuns,
     getIntegrityFindingAssets,
@@ -230,6 +231,8 @@
   /** FL-1533: what became of the files that were in nobody's library, and a few of the photos. */
   let foundFiles = $state<FoundFilesSummaryResponseDto>();
   let foundStrip = $state<FoundFileResponseDto[]>([]);
+  /** FL-2467: how many of the signed-in person's missing photos have candidate matches on the drive. */
+  let sameWaiting = $state(0);
   let loaded = $state(false);
   let running = $state(false);
 
@@ -246,7 +249,7 @@
   let loadRun = 0;
   const load = async () => {
     const run = ++loadRun;
-    const [counts, times, lists, findings, sorted, photos] = await Promise.all([
+    const [counts, times, lists, findings, sorted, photos, same] = await Promise.all([
       getIntegrityReportSummary().catch(() => undefined),
       getIntegrityCheckRuns().catch(() => undefined),
       Promise.all(
@@ -255,6 +258,7 @@
       quietly(getIntegrityOverview),
       quietly(getFoundFilesSummary),
       quietly(() => getFoundFiles({ outcome: FoundFileOutcome.Added, size: FOUND_STRIP })),
+      quietly(getSamePhotoSummary),
     ]);
     if (run !== loadRun) {
       return;
@@ -262,6 +266,7 @@
     // A read that failed keeps what was known: no counts would make the page say every file is fine.
     foundFiles = sorted ?? foundFiles;
     foundStrip = photos ? photos.items.filter((file) => foundPicture(file)) : foundStrip;
+    sameWaiting = same?.total ?? sameWaiting;
     summary = counts ?? summary;
     runs = times ?? runs;
     overview = findings ?? overview;
@@ -711,11 +716,20 @@
               detail={$t('frameleaf_care_fc_kinds_originals_detail')}
               tone="warn"
               status={$t('frameleaf_care_fc_kinds_originals_status')}
+              note={sameWaiting > 0
+                ? $t('frameleaf_same_photo_may_be_here', { values: { count: sameWaiting } })
+                : undefined}
             >
               {#snippet action()}
-                <Button variant="primary" onclick={() => openTool(IntegrityFindingKind.Missing)}>
-                  {$t('frameleaf_care_fc_find_again', { values: { count: missing } })}
-                </Button>
+                {#if sameWaiting > 0}
+                  <Button variant="primary" onclick={() => goto(commandCenterUrl('care', 'same-photo'))}>
+                    {$t('frameleaf_same_photo_compare_them')}
+                  </Button>
+                {:else}
+                  <Button variant="primary" onclick={() => openTool(IntegrityFindingKind.Missing)}>
+                    {$t('frameleaf_care_fc_find_again', { values: { count: missing } })}
+                  </Button>
+                {/if}
               {/snippet}
             </Item>
           {/if}
@@ -791,7 +805,15 @@
           <p class="hint raw">{$t('frameleaf_care_fc_raw_to_match', { values: { count: rawToMatch } })}</p>
         {/if}
         <div class="actions">
-          <Button variant="primary" onclick={() => openTool(IntegrityFindingKind.Missing)}>
+          {#if sameWaiting > 0}
+            <Button variant="primary" onclick={() => goto(commandCenterUrl('care', 'same-photo'))}>
+              {$t('frameleaf_same_photo_compare_them')}
+            </Button>
+          {/if}
+          <Button
+            variant={sameWaiting > 0 ? undefined : 'primary'}
+            onclick={() => openTool(IntegrityFindingKind.Missing)}
+          >
             {$t('frameleaf_care_fc_find_again', { values: { count: allMissing } })}
           </Button>
           <Button onclick={() => goto(restoreUrl('missing'))}>{$t('frameleaf_care_fc_restore')}</Button>

@@ -9,6 +9,7 @@ import {
   mdiFileAlertOutline,
   mdiFileClockOutline,
   mdiImageMultipleOutline,
+  mdiImageSearchOutline,
   mdiImport,
   mdiMapMarkerOutline,
   mdiMessageImageOutline,
@@ -91,6 +92,13 @@ export const personalSections = ($t: MessageFormatter, options: { oauth: boolean
     title: $t('frameleaf_backup_keeps_title'),
     subtitle: $t('frameleaf_backup_keeps_subtitle'),
     icon: mdiCloudOutline,
+  },
+  // FL-2467: Library care → Same Photo?, for every account's own missing photos and found files.
+  {
+    key: 'same-photo',
+    title: $t('frameleaf_same_photo_title'),
+    subtitle: $t('frameleaf_cc_section_same_photo_description'),
+    icon: mdiImageSearchOutline,
   },
   // Library care → Things to fix, for every account (FL-2053): a member sees their own findings; the
   // suggestion switches on it are server settings, shown to administrators only.

@@ -36,7 +36,13 @@
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl } from '$lib/utils';
-  import { AssetMediaSize, FileProblemTab, getFileProblems, type FileProblemRowDto } from '@frameleaf/sdk';
+  import {
+    AssetMediaSize,
+    FileProblemTab,
+    getFileProblems,
+    getSamePhotoSummary,
+    type FileProblemRowDto,
+  } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAutoFix,
@@ -44,6 +50,7 @@
     mdiCheckCircleOutline,
     mdiChevronRight,
     mdiImageOffOutline,
+    mdiImageSearchOutline,
     mdiLockOutline,
     mdiMagnify,
     mdiShieldAlertOutline,
@@ -83,6 +90,8 @@
   /** The problem whose What happened sheet is open, and its row when it was opened from the list. */
   let openId = $state<string | null>(null);
   let opened = $state<FileProblemRowDto>();
+  /** FL-2467: how many of the signed-in person's missing photos have candidate matches on the drive. */
+  let sameWaiting = $state(0);
 
   /** Each tab's first page, so their counts are known and switching tabs waits for nothing. */
   const load = async () => {
@@ -103,6 +112,16 @@
 
   onMount(() => {
     void load();
+    void (async () => {
+      try {
+        const sum = await getSamePhotoSummary();
+        if (sum) {
+          sameWaiting = sum.total;
+        }
+      } catch {
+        // optional banner: page works without it
+      }
+    })();
   });
 
   const showMore = async () => {
@@ -292,6 +311,21 @@
     body={loaded && !failed ? hero.body : undefined}
     label={$t('frameleaf_cc_section_files')}
   />
+
+  {#if sameWaiting > 0}
+    <Notice
+      tone="info"
+      icon={mdiImageSearchOutline}
+      title={$t('frameleaf_same_photo_entry_notice_title', { values: { count: sameWaiting } })}
+    >
+      {$t('frameleaf_same_photo_entry_notice_body')}
+      {#snippet action()}
+        <Button variant="primary" onclick={() => goto(commandCenterUrl('care', 'same-photo'))}>
+          {$t('frameleaf_same_photo_compare_them')}
+        </Button>
+      {/snippet}
+    </Notice>
+  {/if}
 
   <!-- The tabs sit at the end of the heading, as mocked, and wrap inside their track on a phone. -->
   <div class="tabbed">

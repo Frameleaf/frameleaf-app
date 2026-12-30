@@ -26,6 +26,16 @@ export type FoundFileStep = { step: string; at: string; outcome?: string; facts?
 @Index({ name: 'found_file_owner_idx', columns: ['ownerId', 'outcome'] })
 @Index({ name: 'found_file_sha1_idx', columns: ['sha1'], where: '(sha1 IS NOT NULL)' })
 @Index({ name: 'found_file_sha256_idx', columns: ['sha256'], where: '(sha256 IS NOT NULL)' })
+@Index({
+  name: 'found_file_owner_capture_idx',
+  columns: ['ownerId', 'dateTimeOriginal'],
+  where: '"ownerId" IS NOT NULL AND "dateTimeOriginal" IS NOT NULL',
+})
+@Index({
+  name: 'found_file_owner_norm_name_idx',
+  columns: ['ownerId', 'normalizedName'],
+  where: '"ownerId" IS NOT NULL AND "normalizedName" IS NOT NULL',
+})
 export class FoundFileTable {
   @PrimaryGeneratedUuidV7Column()
   id!: Generated<string>;
@@ -70,4 +80,23 @@ export class FoundFileTable {
 
   @Column({ type: 'timestamp with time zone', default: () => 'now()' })
   sortedAt!: Generated<Timestamp>;
+
+  /** FL-2467: lightweight EXIF/name metadata for Same Photo? equijoin matching. */
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  dateTimeOriginal!: Timestamp | null;
+
+  @Column({ type: 'text', nullable: true })
+  cameraMake!: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  cameraModel!: string | null;
+
+  @Column({ type: 'integer', nullable: true })
+  exifImageWidth!: number | null;
+
+  @Column({ type: 'integer', nullable: true })
+  exifImageHeight!: number | null;
+
+  @Column({ type: 'text', nullable: true })
+  normalizedName!: string | null;
 }

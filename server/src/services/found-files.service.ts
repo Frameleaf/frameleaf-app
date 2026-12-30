@@ -816,6 +816,11 @@ export class FoundFilesService {
       steps: [...file.steps, { step: 'undone', at: now(), facts: { was: file.outcome } }],
     };
     if (file.outcome === 'back' && file.assetId && file.previousPath) {
+      if (await this.foundFileRepository.hasActiveSamePhotoConfirmation?.(file.id)) {
+        throw new BadRequestException(
+          'Undo this match from Same Photo? so the photo’s prior checksum and decision are restored together',
+        );
+      }
       const asset = await this.assetRepository.getById(file.assetId);
       if (asset?.isLocked) {
         // FL-721: its file may be sealed by now, and is its owner's to decide about

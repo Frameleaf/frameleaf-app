@@ -130,6 +130,7 @@ export const SETTINGS_AREAS: readonly SettingsAreaDefinition[] = Object.freeze([
     // FL-1470: Tidy up, every account's own photos, opened from the landing; its review page stays out of the navigation.
     // FL-940: Nothing lost, every account's own originals and where each one is now.
     personal: [
+      'same-photo',
       'repair',
       'files',
       'couldnt-process',
@@ -142,6 +143,7 @@ export const SETTINGS_AREAS: readonly SettingsAreaDefinition[] = Object.freeze([
     order: [
       'integrity-checks',
       'found-files',
+      'same-photo',
       'repair',
       'files',
       'couldnt-process',
@@ -321,7 +323,7 @@ export const isScreenArea = (area: SettingsAreaId) => SCREEN_AREAS.includes(area
  */
 export const NAV_HIDDEN_SECTIONS: Partial<Record<SettingsAreaId, readonly string[]>> = Object.freeze({
   processing: ['hardware'],
-  care: ['location-scan', 'couldnt-process', 'dates', 'tidy-up-review', 'found-files'],
+  care: ['location-scan', 'couldnt-process', 'dates', 'tidy-up-review', 'found-files', 'same-photo'],
   // FL-1016: a cloud drive's page is opened for one drive, from the Import page.
   backup: ['cloud-drive', 'flickr', 'chat-export'],
   // FL-2032: opened from the Overview and from Updates.
@@ -380,6 +382,7 @@ export const PAGE_DESCRIPTIONS: Readonly<Record<string, Translations>> = Object.
   repair: 'frameleaf_page_repair_description',
   files: 'frameleaf_page_files_description',
   'found-files': 'frameleaf_page_found_files_description',
+  'same-photo': 'frameleaf_page_same_photo_description',
   'couldnt-process': 'frameleaf_page_couldnt_process_description',
   dates: 'frameleaf_page_date_doctor_description',
   'tidy-up': 'frameleaf_page_tidy_up_description',
@@ -813,6 +816,7 @@ const DIRECTORY_GROUPS: Partial<Record<SettingsAreaId, Record<string, DirectoryG
   care: {
     'integrity-checks': 'health',
     'found-files': 'health',
+    'same-photo': 'repairs',
     repair: 'repairs',
     files: 'repairs',
     'couldnt-process': 'repairs',

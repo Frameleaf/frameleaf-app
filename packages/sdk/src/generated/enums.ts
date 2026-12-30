@@ -5995,6 +5995,26 @@ export enum StudioExportRemoteReason {
   Delete = "delete",
 }
 
+/** What the person answered: confirmed (same photo) or rejected (not the same) */
+export enum SamePhotoDecisionKind {
+  Confirmed = "confirmed",
+  Rejected = "rejected",
+}
+
+/** Match confidence tier: strong, likely, or possible */
+export enum SamePhotoGroup {
+  Strong = "strong",
+  Likely = "likely",
+  Possible = "possible",
+}
+
+/** Why an already-added photo cannot be confirmed as the missing photo */
+export enum SamePhotoBlockedReason {
+  Edited = "edited",
+  Favorited = "favorited",
+  InAlbum = "in-album",
+}
+
 export enum SearchOrderField {
   FileCreatedAt = "fileCreatedAt",
   LocalDateTime = "localDateTime",

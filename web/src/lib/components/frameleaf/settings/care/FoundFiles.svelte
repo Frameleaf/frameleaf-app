@@ -47,11 +47,12 @@
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
-  import { downloadUrl } from '$lib/utils';
+  import { downloadUrl, getAssetMediaUrl } from '$lib/utils';
   import { getByteUnitString } from '$lib/utils/byte-units';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
     addFoundFileToLibrary,
+    AssetMediaSize,
     deleteLeftoverFoundFiles,
     deleteSpareFoundFiles,
     FoundFileDecision,
@@ -61,6 +62,7 @@
     getFoundFilesSummary,
     getIntegrityOverview,
     getLeftoverFoundFiles,
+    getSamePhotoSummary,
     IntegrityReport,
     isHttpError,
     resolveFoundFiles,
@@ -70,6 +72,7 @@
     type FoundFileLeftoverResponseDto,
     type FoundFileResponseDto,
     type FoundFilesSummaryResponseDto,
+    type SamePhotoSummaryResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
@@ -135,6 +138,8 @@
   let asking = $state(false);
   let removingLeftovers = $state(false);
   let removedLeftovers = $state(false);
+  /** FL-2467: Same Photo? summary for the signed-in administrator and anonymized count of others. */
+  let sameSummary = $state<SamePhotoSummaryResponseDto>();
   /** FL-1579: the file an Undo left alone, offered again by the line that says it was undone. */
   let offer = $state<{ id: string; name: string; message: string } | null>(null);
 
@@ -200,6 +205,16 @@
     getIntegrityOverview()
       .then((overview) => (sorting = overview.running.some(({ type }) => type === IntegrityReport.UntrackedFile)))
       .catch(() => {});
+    void (async () => {
+      try {
+        const sum = await getSamePhotoSummary();
+        if (sum) {
+          sameSummary = sum;
+        }
+      } catch {
+        // optional Same Photo? group: page works without it
+      }
+    })();
   });
 
   const nameOf = (id: string | null) => users.find((user) => user.id === id)?.name;
@@ -666,10 +681,63 @@
           <InlineError compact message={$t('frameleaf_state_load_failed_body')} onRetry={retry} {retrying} />
         </div>
       {:else if tab === 'needs'}
-        {#if !summary || summary.groups.length === 0}
+        {@const sameTotal = sameSummary?.total ?? 0}
+        {@const sameOthers = sameSummary?.otherPeople}
+        {#if !summary || (summary.groups.length === 0 && sameTotal === 0 && !(sameOthers && sameOthers.pairCount > 0))}
           <div class="empty"><EmptyRow title={$t('frameleaf_found_empty_needs')} /></div>
         {:else}
           <ul class="groups">
+            {#if sameTotal > 0 || (sameOthers && sameOthers.pairCount > 0)}
+              <li class="group">
+                <span class="group-icon"><Icon icon={mdiImageSearchOutline} size="20" aria-hidden /></span>
+                <div class="group-main">
+                  <strong>
+                    {sameTotal > 0
+                      ? $t('frameleaf_same_photo_found_group_title', { values: { count: sameTotal } })
+                      : $t('frameleaf_same_photo_title')}
+                  </strong>
+                  <span>
+                    {sameTotal > 0
+                      ? $t('frameleaf_same_photo_found_group_detail', {
+                          values: { strong: sameSummary?.strong ?? 0 },
+                        })
+                      : $t('frameleaf_same_photo_others_description')}
+                  </span>
+                  {#if sameSummary && sameSummary.previewAssetIds.length > 0}
+                    <div class="strip" aria-hidden="true">
+                      {#each sameSummary.previewAssetIds as assetId (assetId)}
+                        <img
+                          src={getAssetMediaUrl({ id: assetId, size: AssetMediaSize.Thumbnail })}
+                          alt=""
+                          loading="lazy"
+                          onerror={hideBroken}
+                        />
+                      {/each}
+                      {#if sameTotal > sameSummary.previewAssetIds.length}
+                        <span>+{sameTotal - sameSummary.previewAssetIds.length}</span>
+                      {/if}
+                    </div>
+                  {/if}
+                  {#if sameTotal > 0}
+                    <div class="choices">
+                      <Button variant="primary" onclick={() => goto(commandCenterUrl('care', 'same-photo'))}>
+                        {$t('frameleaf_same_photo_compare_them')}
+                      </Button>
+                    </div>
+                  {/if}
+                  {#if sameOthers && sameOthers.pairCount > 0}
+                    <span class="same-others-note">
+                      <Icon icon={mdiLockOutline} size="16" aria-hidden />
+                      <span>
+                        {$t('frameleaf_same_photo_found_others_note', {
+                          values: { people: sameOthers.peopleCount, count: sameOthers.pairCount },
+                        })}
+                      </span>
+                    </span>
+                  {/if}
+                </div>
+              </li>
+            {/if}
             {#each summary.groups as group (groupKey(group))}
               {@const key = groupKey(group)}
               {@const words = groupWords(group)}
@@ -1045,6 +1113,18 @@
     margin: 0;
     padding: 0 0 var(--fl-space-4);
     list-style: none;
+  }
+  .same-others-note {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--fl-space-2);
+    margin-top: var(--fl-space-2);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+  }
+  .same-others-note :global(svg) {
+    flex: none;
+    margin-top: var(--fl-space-half);
   }
   .group {
     display: grid;

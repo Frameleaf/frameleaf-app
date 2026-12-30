@@ -187,6 +187,7 @@ const EXPECTED_ORIGINAL_TRANSFER_ROUTES = new Set([
   'GET media-health/files/:id/kept-file',
   'GET memories/exports/:id/download',
   'GET preservation/packages/:id/download',
+  'GET same-photo/files/:id/file',
   'GET studio/bundles/exports/:id/download',
   'GET studio/exports/:id/download',
   'GET studio/exports/:id/subtitle',
