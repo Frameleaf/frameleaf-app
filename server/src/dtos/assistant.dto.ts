@@ -88,7 +88,11 @@ const AssistantRequestSchema = z
 
 const AssistantCloudConsentSchema = z
   .object({
-    priceUsd: z.number().min(0).describe('Price per Cloud assistant turn in USD, charged from the AI Wallet'),
+    priceUsd: z
+      .number()
+      .min(0)
+      .meta({ format: 'double' })
+      .describe('Price per Cloud assistant turn in USD, charged from the AI Wallet'),
   })
   .meta({ id: 'AssistantCloudConsentDto' });
 
@@ -108,6 +112,7 @@ const AssistantAskResponseSchema = z
     cloudCostUsd: z
       .number()
       .min(0)
+      .meta({ format: 'double' })
       .optional()
       .describe('FL-2048: present when Frameleaf Cloud planned the answer; price per turn in USD from the AI Wallet'),
     cloudConsent: AssistantCloudConsentSchema.optional().describe(

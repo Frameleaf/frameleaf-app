@@ -113557,6 +113557,7 @@
           },
           "cloudCostUsd": {
             "description": "FL-2048: present when Frameleaf Cloud planned the answer; price per turn in USD from the AI Wallet",
+            "format": "double",
             "minimum": 0,
             "type": "number"
           },
@@ -113615,6 +113616,7 @@
         "properties": {
           "priceUsd": {
             "description": "Price per Cloud assistant turn in USD, charged from the AI Wallet",
+            "format": "double",
             "minimum": 0,
             "type": "number"
           }
