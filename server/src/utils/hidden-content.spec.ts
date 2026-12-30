@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import {
   type HiddenContentFilter,
@@ -13,6 +13,7 @@ import {
   hasHiddenContentFilter,
   hasSuppressionPreferences,
   isSuppressedWhileLocked,
+  markHiddenByRules,
   requireSuppressedOnlyAccess,
 } from 'src/utils/hidden-content.js';
 
@@ -194,6 +195,35 @@ describe('hidden content utils', () => {
       expect(getHiddenContentQueryOptions({ ...elevated, sharedLink: { id: 'link' } } as unknown as AuthDto)).toEqual(
         {},
       );
+    });
+  });
+
+  describe('markHiddenByRules (FL-2513)', () => {
+    const unlocked = { user, session: { hasElevatedPermission: true }, suppressedContent: hiddenContent };
+    const items = () => [
+      { id: 'mine', ownerId: user.id, hiddenByRules: undefined as boolean | undefined },
+      { id: 'plain', ownerId: user.id, hiddenByRules: undefined as boolean | undefined },
+      { id: 'theirs', ownerId: 'user-2', hiddenByRules: undefined as boolean | undefined },
+    ];
+    const lookUp = () => vi.fn().mockResolvedValue(new Set(['mine', 'theirs']));
+
+    it("marks the viewer's own matches for an unlocked session, never anybody else's", async () => {
+      const [assets, ask] = [items(), lookUp()];
+      await markHiddenByRules(unlocked as AuthDto, assets, ask);
+      expect(assets.map(({ hiddenByRules }) => hiddenByRules)).toEqual([true, undefined, undefined]);
+      expect(ask).toHaveBeenCalledWith(['mine', 'plain'], everyOwnersRules);
+    });
+
+    it.each([
+      ['a session without the PIN', { ...unlocked, session: { hasElevatedPermission: false } }],
+      ['an API key', { user, suppressedContent: hiddenContent, apiKey: { id: 'key' } }],
+      ['a shared link', { ...unlocked, sharedLink: { id: 'link' } }],
+      ['somebody without rules', { ...unlocked, suppressedContent: undefined }],
+    ])('says nothing to %s', async (_, auth) => {
+      const [assets, ask] = [items(), lookUp()];
+      await markHiddenByRules(auth as unknown as AuthDto, assets, ask);
+      expect(assets.some(({ hiddenByRules }) => hiddenByRules)).toBe(false);
+      expect(ask).not.toHaveBeenCalled();
     });
   });
 

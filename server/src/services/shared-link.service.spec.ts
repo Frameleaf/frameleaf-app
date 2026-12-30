@@ -18,6 +18,7 @@ import {
 import { AuthService } from 'src/services/auth.service.js';
 import { SharedLinkService as SharedLinkSvc } from 'src/services/shared-link.service.js';
 import { checkAccess } from 'src/utils/access.js';
+import { everyOwnersRules } from 'src/utils/hidden-content.js';
 import * as albumFactoryMod from 'test/factories/album.factory.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { SessionFactory } from 'test/factories/session.factory.js';
@@ -1129,7 +1130,7 @@ function suiteBlock_1() {
 
       await expect(
         sut.create(elevatedAdmin, { type: SharedLinkType.Individual, assetIds: [locked.id] }),
-      ).rejects.toBeInstanceOf(BadRequestException);
+      ).rejects.toMatchObject({ status: 400, response: { code: 'locked_not_shared' } });
 
       expect(mocks.access.asset.checkOwnerAccess).toHaveBeenCalledWith(
         elevatedAdmin.user.id,
@@ -1165,6 +1166,39 @@ function suiteBlock_1() {
       await sut.create(authStub.admin, { type: SharedLinkType.Individual, assetIds: [asset.id] });
 
       expect(mocks.asset.getLockedAssetIds).not.toHaveBeenCalled();
+    });
+
+    it("refuses a photo its owner's Locked rules hide, which the link would not show (FL-2513)", async () => {
+      const asset = AssetFactory.create();
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
+      mocks.asset.getLockedAssetIds.mockResolvedValue(new Set());
+      mocks.asset.getHiddenContentAssetIds.mockResolvedValue(new Set([asset.id]));
+
+      await expect(
+        sut.create(elevatedAdmin, { type: SharedLinkType.Individual, assetIds: [asset.id] }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(mocks.asset.getHiddenContentAssetIds).toHaveBeenCalledWith([asset.id], everyOwnersRules);
+      expect(mocks.sharedLink.create).not.toHaveBeenCalled();
+    });
+
+    it('adds the other photos to a link and says no to one a Locked rule hides (FL-2513)', async () => {
+      const asset = AssetFactory.create();
+      const sharedLink = SharedLinkFactory.from()
+        .asset(asset, (builder) => builder.exif())
+        .build();
+      const [hidden, plain] = [AssetFactory.create(), AssetFactory.create()];
+      mocks.sharedLink.get.mockResolvedValue(getForSharedLink(sharedLink));
+      mocks.sharedLink.addAssets.mockResolvedValue([{ assetId: plain.id }]);
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([hidden.id, plain.id]));
+      mocks.asset.getLockedAssetIds.mockResolvedValue(new Set());
+      mocks.asset.getHiddenContentAssetIds.mockResolvedValue(new Set([hidden.id]));
+
+      await expect(sut.addAssets(elevatedAdmin, sharedLink.id, { assetIds: [hidden.id, plain.id] })).resolves.toEqual([
+        { assetId: hidden.id, success: false, error: AssetIdErrorReason.NO_PERMISSION },
+        { assetId: plain.id, success: true },
+      ]);
+      expect(mocks.sharedLink.addAssets).toHaveBeenCalledWith(sharedLink.id, [plain.id]);
     });
 
     it('marks Locked media as not permitted when an elevated session adds it to a link', async () => {

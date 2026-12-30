@@ -2551,37 +2551,28 @@ export class AlbumService extends BaseService {
       album.albumThumbnailAssetId && isOwnerOf(album) ? [album.albumThumbnailAssetId] : [],
     );
 
-    const [ownerHiddenIds, sharedCovers] = await Promise.all([
+    const ownerHiddenIds =
       checkOwnerHidden && ownerThumbIds.length > 0
-        ? this.assetRepository.getHiddenContentAssetIds(ownerThumbIds, options).then((set) => set ?? new Set<string>())
-        : Promise.resolve(new Set<string>()),
-      this.albumRepository.getSharedViewerCovers(
-        albums.flatMap((album) =>
-          album.albumThumbnailAssetId && !isOwnerOf(album)
-            ? [{ albumId: album.id, coverId: album.albumThumbnailAssetId }]
-            : [],
-        ),
-        sharedViewerCoverScope(auth),
-        options,
-      ),
-    ]);
-
-    return albums.map((album) => {
+        ? ((await this.assetRepository.getHiddenContentAssetIds(ownerThumbIds, options)) ?? new Set<string>())
+        : new Set<string>();
+    /** The owner sees the album's own cover, unless it is Locked or hidden while this session has no PIN. */
+    const showsOwnCover = (coverId: string) => {
+      const lockedOwner = lockedOwners.get(coverId);
+      return lockedOwner === undefined
+        ? !ownerHiddenIds.has(coverId)
+        : elevatedOwnerId === auth.user.id && lockedOwner === auth.user.id;
+    };
+    // FL-2513: whoever may not see the cover, the owner without the PIN included, gets the best photo they may see.
+    const replaced = albums.flatMap((album) => {
       const coverId = album.albumThumbnailAssetId;
-      if (!coverId) {
-        return album;
-      }
-      if (isOwnerOf(album)) {
-        const lockedOwner = lockedOwners.get(coverId);
-        if (lockedOwner !== undefined) {
-          return elevatedOwnerId === auth.user.id && lockedOwner === auth.user.id
-            ? album
-            : { ...album, albumThumbnailAssetId: null };
-        }
-        return ownerHiddenIds.has(coverId) ? { ...album, albumThumbnailAssetId: null } : album;
-      }
-      return { ...album, albumThumbnailAssetId: sharedCovers.get(album.id) ?? null };
+      return coverId && !(isOwnerOf(album) && showsOwnCover(coverId)) ? [{ albumId: album.id, coverId }] : [];
     });
+    const covers = await this.albumRepository.getSharedViewerCovers(replaced, sharedViewerCoverScope(auth), options);
+    const replacedIds = new Set(replaced.map(({ albumId }) => albumId));
+
+    return albums.map((album) =>
+      replacedIds.has(album.id) ? { ...album, albumThumbnailAssetId: covers.get(album.id) ?? null } : album,
+    );
   }
 
   private async filterFolderChildCovers<T extends { albumId: string; coverAssetId: string | null }>(
@@ -2595,6 +2586,7 @@ export class AlbumService extends BaseService {
     }
     const lockedOwners = (await this.assetRepository.getLockedAssetOwners(coverIds)) ?? new Map<string, string>();
     const options = this.nsfwOptions(auth);
+    let shown = (_coverId: string) => false;
     if (isOwner) {
       const elevatedOwnerId = getLockedOwnerId(auth);
       const checkHidden =
@@ -2605,26 +2597,25 @@ export class AlbumService extends BaseService {
       const hiddenIds = checkHidden
         ? ((await this.assetRepository.getHiddenContentAssetIds(coverIds, options)) ?? new Set<string>())
         : new Set<string>();
-      return children.map((child) => {
-        const coverId = child.coverAssetId;
-        if (!coverId) {
-          return child;
-        }
+      shown = (coverId) => {
         const lockedOwner = lockedOwners.get(coverId);
-        if (lockedOwner !== undefined) {
-          return elevatedOwnerId === auth.user.id && lockedOwner === auth.user.id
-            ? child
-            : { ...child, coverAssetId: null };
-        }
-        return hiddenIds.has(coverId) ? { ...child, coverAssetId: null } : child;
-      });
+        return lockedOwner === undefined
+          ? !hiddenIds.has(coverId)
+          : elevatedOwnerId === auth.user.id && lockedOwner === auth.user.id;
+      };
     }
     const sharedCovers = await this.albumRepository.getSharedViewerCovers(
-      children.flatMap(({ albumId, coverAssetId }) => (coverAssetId ? [{ albumId, coverId: coverAssetId }] : [])),
+      children.flatMap(({ albumId, coverAssetId }) =>
+        coverAssetId && !shown(coverAssetId) ? [{ albumId, coverId: coverAssetId }] : [],
+      ),
       sharedViewerCoverScope(auth),
       options,
     );
-    return children.map((child) => ({ ...child, coverAssetId: sharedCovers.get(child.albumId) ?? null }));
+    return children.map((child) =>
+      child.coverAssetId && shown(child.coverAssetId)
+        ? child
+        : { ...child, coverAssetId: sharedCovers.get(child.albumId) ?? null },
+    );
   }
 
   async findOrFail(id: string, auth: AuthDto, options: AlbumInfoOptions) {

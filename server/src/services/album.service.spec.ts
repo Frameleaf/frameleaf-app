@@ -333,6 +333,8 @@ function runOuterServiceSuite() {
         },
       ]);
 
+      // nothing else in the album may be shown in its place
+      mocks.album.getSharedViewerCovers.mockResolvedValue(new Map([[album.id, null]]));
       const result = await sut.getAll(auth, {});
 
       expect(result[0].albumThumbnailAssetId).toBeNull();
@@ -2117,7 +2119,10 @@ function runOuterServiceSuite() {
         ],
       ]);
     }
-    it('shows a Locked cover only when unlocked and substitutes another cover for shared viewers', runCase_179);
+    it(
+      'shows a Locked cover only when unlocked and substitutes another cover otherwise and for shared viewers',
+      runCase_179,
+    );
     async function runCase_179() {
       const deps = mocks;
       const lockedCoverId = newUuid();
@@ -2138,9 +2143,9 @@ function runOuterServiceSuite() {
       // Unlocked owner sees the locked cover
       const unlockedView = await sut.get(elevated(owner), album.id);
       expect(unlockedView.albumThumbnailAssetId).toBe(lockedCoverId);
-      // Locked owner sees no cover thumbnail until unlocked
+      // Until unlocked, the owner sees the best photo that is not Locked in its place (FL-2513)
       const lockedView = await sut.get(AuthFactory.create(owner), album.id);
-      expect(lockedView.albumThumbnailAssetId).toBeNull();
+      expect(lockedView.albumThumbnailAssetId).toBe(safeCoverId);
       // Shared member (even with their own PIN unlocked) gets the safe substitute cover in their view only
       const sharedView = await sut.get(elevated(member), album.id);
       expect(sharedView.albumThumbnailAssetId).toBe(safeCoverId);
@@ -3381,7 +3386,7 @@ function runOuterServiceSuite() {
       const app = { ...authStub.admin, oauthApp: { id: 'app' } } as never;
       await expect(sut.getFolders(app, albumId)).resolves.toMatchObject({ albums: [] });
     }
-    it('hides Locked child folder covers from non-elevated owners and substitutes for shared members', runCase_164);
+    it('substitutes a Locked child folder cover for an owner without the PIN and for shared members', runCase_164);
     async function runCase_164() {
       const deps = mocks;
       const saved = link();
@@ -3398,9 +3403,9 @@ function runOuterServiceSuite() {
       }
       deps.asset.getLockedAssetOwners.mockResolvedValue(new Map([[lockedCoverId, authStub.admin.user.id]]));
       deps.album.getSharedViewerCovers.mockResolvedValue(new Map([[childAlbumId, safeCoverId]]));
-      // Non-elevated owner receives null
+      // Without the PIN the owner gets the safe substitute too (FL-2513)
       const lockedOwnerResult = await sut.getFolders(authStub.admin, albumId);
-      expect(lockedOwnerResult.albums[0].coverAssetId).toBeNull();
+      expect(lockedOwnerResult.albums[0].coverAssetId).toBe(safeCoverId);
       // Elevated owner sees their own locked cover
       const unlockedOwnerResult = await sut.getFolders(
         { ...authStub.admin, session: { ...authStub.admin.session!, hasElevatedPermission: true } },
@@ -4635,8 +4640,10 @@ function runOuterServiceSuite() {
       deps.album.getMetadataForIds.mockResolvedValue([]);
       deps.smartAlbum.getSmartBackedAlbumKinds.mockResolvedValue(new Map());
       deps.asset.getHiddenContentAssetIds.mockResolvedValue(new Set([thumbnailAssetId]));
+      const visibleAssetId = newUuid();
+      deps.album.getSharedViewerCovers.mockResolvedValue(new Map([[album.id, visibleAssetId]]));
       const tree = await sut.getTree(auth);
-      expect(tree.albums[0].albumThumbnailAssetId).toBeNull();
+      expect(tree.albums[0].albumThumbnailAssetId).toBe(visibleAssetId);
       expect(deps.album.getMetadataForIds).toHaveBeenCalledWith([album.id], {
         excludeNsfw: true,
         othersRulesViewerId: owner.id,

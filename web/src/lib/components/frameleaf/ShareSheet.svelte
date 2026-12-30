@@ -6,6 +6,7 @@
   import Skeleton from './Skeleton.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { isChildAccount } from '$lib/frameleaf/child-account';
   import { canSendCopies, sendCopiesWithFeedback, sendCopyPermitted } from '$lib/frameleaf/send-copy';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
   import {
@@ -66,6 +67,7 @@
     open = $bindable(false),
     assetIds,
     assets,
+    leftOut = 0,
     onClosed,
     onlyPreview,
   }: {
@@ -73,6 +75,8 @@
     assetIds: string[];
     /** The same items with their kind, for the count line and the shortcuts. */
     assets?: ShareItem[];
+    /** Locked items the caller kept back, which the sheet says under the count. */
+    leftOut?: number;
     /** Called once the sheet has closed. */
     onClosed?: () => void;
     /**
@@ -95,7 +99,9 @@
     !assets || assets.every((asset) => !asset.ownerId || asset.ownerId === authManager.user.id),
   );
   let mode = $state<'people' | 'link'>('people');
-  const peopleMode = $derived(ownItems && mode === 'people');
+  const peopleMode = $derived(ownItems && (mode === 'people' || isChildAccount()));
+  /** Never for a child account, also not for somebody else's memory, where a link is all others are offered. */
+  const linkMode = $derived(!peopleMode && !isChildAccount());
   let people = $state<UserResponseDto[]>([]);
   let recipients = $state<Set<string>>(new Set());
   let partialRecipients = $state<Set<string>>(new Set());
@@ -374,7 +380,11 @@
     <AssetCollage ids={assetIds} class="ss-collage" />
     <span>{countLine}</span>
   </div>
-  {#if ownItems && !linkCreated}
+  {#if leftOut > 0}
+    <p class="ss-link-copy">{$t('frameleaf_preservation_verify_locked_excluded', { values: { count: leftOut } })}</p>
+  {/if}
+  <!-- A child account can't make public links, so there is nothing to choose between. -->
+  {#if ownItems && !linkCreated && !isChildAccount()}
     <div
       class="ss-options"
       role="radiogroup"
@@ -457,7 +467,7 @@
     {:else}
       <p class="ss-link-copy">{$t('frameleaf_sharing.no_other_people')}</p>
     {/if}
-  {:else}
+  {:else if linkMode}
     {#if !ownItems && !linkCreated}
       <p class="ss-link-copy">{$t('frameleaf_sharing.link_option_description')}</p>
     {/if}
@@ -507,7 +517,7 @@
         >
           {primaryLabel}
         </button>
-      {:else}
+      {:else if linkMode}
         <button type="submit" form={linkFormId} class="button primary" disabled={linkSaving}>
           <Icon icon={mdiLinkVariant} size={ICON_SIZE.lg} aria-hidden={true} />
           {$t('frameleaf_sharing.create_public_link')}

@@ -3,6 +3,7 @@ import { modalManager, toastManager } from '@frameleaf/ui';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { setSharedLink } from '$lib/utils';
 import { downloadAssetFile } from '$lib/utils/asset-utils';
@@ -113,7 +114,7 @@ it.each([
   expect(screen.queryByText('frameleaf_editor_export_sdr_jpeg')).not.toBeInTheDocument();
 });
 
-// FL-1066 (approved mock FL-857): a print of this photo, never of a video, a trashed or Locked item.
+// FL-1066 (approved mock FL-857): a print of this photo, never of a video or a trashed item, and of a Locked one only for its owner after the PIN.
 it('orders prints of the photo from the menu', async () => {
   const asset = assetFactory.build({ ownerId: 'owner', type: AssetTypeEnum.Image });
   render(ViewerMoreMenu, { asset, preAction: vi.fn(), onAction: vi.fn() });
@@ -132,6 +133,23 @@ it.each([{ type: AssetTypeEnum.Video }, { isTrashed: true }, { visibility: Asset
     expect(screen.queryByRole('menuitem', { name: 'frameleaf_prints_order_prints' })).not.toBeInTheDocument();
   },
 );
+
+it.each([
+  { ownerId: 'owner', offered: true },
+  { ownerId: 'somebody-else', offered: false },
+])('orders prints of a Locked photo after the PIN for its owner alone: %j', ({ ownerId, offered }) => {
+  sessionAccess.isElevated = true;
+  try {
+    render(ViewerMoreMenu, {
+      asset: assetFactory.build({ ownerId, type: AssetTypeEnum.Image, visibility: AssetVisibility.Locked }),
+      preAction: vi.fn(),
+      onAction: vi.fn(),
+    });
+    expect(!!screen.queryByRole('menuitem', { name: 'frameleaf_prints_order_prints' })).toBe(offered);
+  } finally {
+    sessionAccess.isElevated = false;
+  }
+});
 
 it('offers no prints on a server without them (FL-754)', () => {
   features.value.prints = false;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isChildAccount } from '$lib/frameleaf/child-account';
   import { rovingFocus } from '$lib/frameleaf/roving-focus';
   import ConfirmDialog from '$lib/components/frameleaf/ConfirmDialog.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -380,6 +381,9 @@
     }
   };
 
+  /** A child account can't make public links: no Links tab, unless the album has links from before. */
+  const hasLinksTab = $derived(isOwner && (!isChildAccount() || links.length > 0));
+
   const ofThisAlbum = (link: SharedLinkResponseDto) => link.album?.id === album.id;
   const onSharedLinkCreate = (link: SharedLinkResponseDto) => {
     if (!ofThisAlbum(link) || links.some(({ id }) => id === link.id)) {
@@ -487,7 +491,7 @@
     <Button variant="primary" onclick={() => (open = false)}>{$t('done')}</Button>
   {/snippet}
   <div class="share">
-    {#if isOwner}
+    {#if hasLinksTab}
       <div
         class="tabs"
         role="tablist"
@@ -519,10 +523,10 @@
     <div
       class="panel"
       id="album-share-panel"
-      role={isOwner ? 'tabpanel' : undefined}
-      aria-labelledby={isOwner ? `album-share-tab-${tab}` : undefined}
+      role={hasLinksTab ? 'tabpanel' : undefined}
+      aria-labelledby={hasLinksTab ? `album-share-tab-${tab}` : undefined}
     >
-      {#if isOwner && tab === 'people'}
+      {#if isOwner && (tab === 'people' || !hasLinksTab)}
         <section aria-label={$t('invite_people')}>
           {#if loading}
             <!-- The people list at its final size, so the dialog does not jump when it arrives. -->
@@ -634,7 +638,7 @@
         </section>
       {/if}
 
-      {#if !isOwner || tab === 'people'}
+      {#if !hasLinksTab || tab === 'people'}
         {#if household?.loaded}
           <HouseholdSharePicker share={household} />
         {/if}
@@ -740,7 +744,7 @@
         </section>
       {/if}
 
-      {#if isOwner && tab === 'links'}
+      {#if hasLinksTab && tab === 'links'}
         <section aria-label={$t('shared_links')}>
           <h3>{$t('shared_links')}</h3>
           <p class="hint">{$t('frameleaf_album_links_description')}</p>
@@ -786,10 +790,12 @@
             </ul>
           {/if}
           <div class="links">
-            <button type="button" class="fl-control" onclick={() => (linkFormOpen = true)}>
-              <span aria-hidden="true"><Icon icon={mdiLinkVariant} size={ICON_SIZE.lg} /></span>
-              {links.length > 0 ? $t('frameleaf_album_links_create_another') : $t('create_link')}
-            </button>
+            {#if !isChildAccount()}
+              <button type="button" class="fl-control" onclick={() => (linkFormOpen = true)}>
+                <span aria-hidden="true"><Icon icon={mdiLinkVariant} size={ICON_SIZE.lg} /></span>
+                {links.length > 0 ? $t('frameleaf_album_links_create_another') : $t('create_link')}
+              </button>
+            {/if}
             {#if links.length > 0}
               <a class="manage fl-control" href={Route.sharedLinks()}>{$t('frameleaf_album_links_all')}</a>
             {/if}

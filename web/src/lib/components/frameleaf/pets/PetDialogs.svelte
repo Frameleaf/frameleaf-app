@@ -69,6 +69,7 @@
   <MergePetsDialog
     pet={source}
     candidates={page.pets}
+    into={page.dialog.into?.id}
     bind:open={page.dialogOpen}
     onMerge={async (target) => {
       const { dialog } = page;

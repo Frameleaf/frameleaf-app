@@ -68,6 +68,7 @@ describe(BestPhotosService.name, () => {
       configRepository as never,
       systemMetadataRepository as never,
       { tryLock: vitest.fn() } as never,
+      { getHiddenContentAssetIds: vitest.fn() } as never,
     );
   });
 

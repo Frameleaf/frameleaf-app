@@ -787,6 +787,13 @@ export const settingValue = ($t: MessageFormatter, kind: SettingKind, path: stri
   if (path.endsWith('.cronExpression') && value) {
     return $t('frameleaf_words_schedule_custom');
   }
+  // A list of things, such as saved searches, is said by their names, or by how many there are (FL-2513).
+  if (Array.isArray(value) && value.some((item) => typeof item === 'object' && item !== null)) {
+    const names = value.map((item: { name?: unknown } | null) => item?.name);
+    return names.every((name) => typeof name === 'string' && name)
+      ? names.join(', ')
+      : $t('items_count', { values: { count: value.length } });
+  }
   const shown = reviewValue(kind === 'server' ? path : '', value);
   switch (shown.kind) {
     case 'secret': {

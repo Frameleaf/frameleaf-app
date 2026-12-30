@@ -10,6 +10,7 @@
    * The server does not record when a password last changed, so the password row says whether one
    * is set rather than when (the prototype's "Changed 3 months ago").
    */
+  import { isChildAccount } from '$lib/frameleaf/child-account';
   import { formatDate } from '$lib/frameleaf/date-format';
   import { goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -140,7 +141,7 @@
   const either = (items: string[]) => new Intl.ListFormat($locale, { type: 'disjunction' }).format(items);
 
   const hero = $derived.by(() => {
-    if (link && link.available && !link.linked) {
+    if (link && link.available && !link.linked && !isChildAccount()) {
       return {
         tone: 'warn' as const,
         title: $t('frameleaf_how_hero_away'),

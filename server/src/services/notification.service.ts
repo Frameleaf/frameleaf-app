@@ -398,7 +398,12 @@ export class NotificationService extends BaseService {
       }
       const stack = error instanceof Error ? error.stack : undefined;
       this.logger.error(`Failed to validate SMTP configuration: ${error}`, stack);
-      throw new Error('Invalid SMTP configuration', { cause: error });
+      throw new Error(
+        'The mail server did not accept these settings. Check the address, port, username and password.',
+        {
+          cause: error,
+        },
+      );
     }
   }
 

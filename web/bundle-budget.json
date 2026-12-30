@@ -27,7 +27,7 @@
     "/(user)/people/family-tree": 676469,
     "/(user)/people/manage": 689849,
     "/(user)/pets": 694221,
-    "/(user)/pets/[petId=id]/[[photos=photos]]/[[assetId=id]]": 958132,
+    "/(user)/pets/[petId=id]/[[photos=photos]]/[[assetId=id]]": 977409,
     "/(user)/photography": 798025,
     "/(user)/photography/develop": 727627,
     "/(user)/photos/[[assetId=id]]": 961505,
@@ -1058,6 +1058,17 @@
       "routes": {
         "messages/clients": 566,
         "messages/prints": 1183
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 19277,
+      "date": "2026-12-30",
+      "raised": 1,
+      "reason": "FL-2513: the viewer's More menu names its entries in the 2.0 way and asks whether a photo may reach other people, and this page had no room left",
+      "removed": 0,
+      "routes": {
+        "/(user)/pets/[petId=id]/[[photos=photos]]/[[assetId=id]]": 19277
       }
     },
     {

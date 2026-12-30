@@ -14,13 +14,15 @@
     asset: AssetResponseDto;
     onAction: OnAction;
     preAction: PreAction;
+    /** Menu label override passed by the viewer's More menu. */
+    text?: string;
   };
 
-  const { asset, onAction, preAction }: ArchiveActionProps = $props();
+  const { asset, onAction, preAction, text }: ArchiveActionProps = $props();
 
   const archived = $derived(asset.isArchived);
   const icon = $derived(archived ? mdiArchiveArrowUpOutline : mdiArchiveArrowDownOutline);
-  const label = $derived(archived ? $t('unarchive') : $t('to_archive'));
+  const label = $derived(text ?? (archived ? $t('unarchive') : $t('to_archive')));
 
   async function runArchiveToggle() {
     const selectedAsset = asset;

@@ -138,6 +138,7 @@ export const toTimelineAsset = (input: AssetResponseDto | TimelineAsset): Timeli
     fileCreatedAt: fromISODateTimeUTCToObject(input.fileCreatedAt),
     isFavorite: input.isFavorite,
     visibility: input.visibility,
+    ...(input.hiddenByRules && { hiddenByRules: true }),
     isTrashed: input.isTrashed,
     isVideo: input.type === AssetTypeEnum.Video,
     isImage: input.type === AssetTypeEnum.Image,

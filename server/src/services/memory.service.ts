@@ -60,6 +60,7 @@ import {
   type HiddenContentQueryOptions,
   getHiddenContentQueryOptions,
   isSuppressedWhileLocked,
+  markHiddenByRules,
 } from 'src/utils/hidden-content.js';
 import {
   LockedKeyUnavailableError,
@@ -2312,7 +2313,18 @@ export class MemoryService extends BaseService {
       nonEmpty.map((item) => item.id),
     );
 
-    return nonEmpty.map((item) => this.mapMemory(item, auth, curationMap.get(item.id), { slim: dto.slim }));
+    const memories = nonEmpty.map((item) => this.mapMemory(item, auth, curationMap.get(item.id), { slim: dto.slim }));
+    await this.markHiddenByRules(auth, memories);
+    return memories;
+  }
+
+  /** FL-2513: which of a memory's photos a link or a share may not carry (`hiddenByRules`). */
+  private markHiddenByRules(auth: AuthDto, memories: MemoryResponseDto[]) {
+    return markHiddenByRules(
+      auth,
+      memories.flatMap(({ assets }) => assets),
+      (ids, options) => this.assetRepository.getHiddenContentAssetIds(ids, options),
+    );
   }
 
   async statistics(auth: AuthDto, dto: MemorySearchDto) {
@@ -2402,7 +2414,9 @@ export class MemoryService extends BaseService {
       throw new NotFoundException('Memory not found');
     }
     const curationMap = await this.memoryRepository.getCurations(auth.user.id, [id]);
-    return this.mapMemory(resolved, auth, curationMap.get(id));
+    const memory = this.mapMemory(resolved, auth, curationMap.get(id));
+    await this.markHiddenByRules(auth, [memory]);
+    return memory;
   }
 
   /** FL-2488: the places a memory went through, in order. Only the items `get` shows this session count. */

@@ -16,6 +16,7 @@
     readDiscoveryQuery,
   } from '$lib/components/discovery/query';
   import { fromSavedSearch } from '$lib/frameleaf/search-palette';
+  import { earlierLinks } from '$lib/frameleaf/earlier-links.svelte';
   import { eagleImportUi, eaglePercent } from '$lib/frameleaf/eagle/eagle-import-status.svelte';
   import { t as words } from '$lib/frameleaf/boards-words';
   import { boards2 } from '$lib/frameleaf/boards2.svelte';
@@ -270,6 +271,7 @@
   onMount(() => {
     if (authManager.authenticated) {
       void feedUnseen.refresh();
+      void earlierLinks.load();
     }
   });
   onDestroy(

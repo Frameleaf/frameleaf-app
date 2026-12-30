@@ -79,6 +79,35 @@ export const getOthersRulesQueryOptions = (auth: AuthDto): Pick<HiddenContentQue
 /** FL-446: every owner's Locked-rule matches are hidden, the viewer's own included. */
 export const everyOwnersRules: Pick<HiddenContentQueryOptions, 'othersRulesViewerId'> = { othersRulesViewerId: null };
 
+/** The `code` of a refusal to share something Locked or hidden by a Locked rule, so an app can say why in its own words. */
+export const LOCKED_NOT_SHARED = 'locked_not_shared';
+
+/**
+ * FL-2513: an unlocked session shows its owner's rule matches (people, pets and tags marked Locked) like any
+ * other photo, although no link, share or cast may carry them. Only such a session is told which they are; never
+ * an API key, a shared link or a session that has not entered the PIN.
+ */
+export const showsOwnRuleMatches = (auth: AuthDto): boolean =>
+  !auth.sharedLink && !!auth.session?.hasElevatedPermission && hasHiddenContentFilter(auth.suppressedContent);
+
+/** Marks the viewer's own items that their Locked rules hide from everyone else (`hiddenByRules`). */
+export const markHiddenByRules = async (
+  auth: AuthDto,
+  assets: { id: string; ownerId?: string; hiddenByRules?: boolean }[],
+  getHiddenContentAssetIds: (ids: string[], options: HiddenContentQueryOptions) => Promise<Set<string>>,
+): Promise<void> => {
+  const own = showsOwnRuleMatches(auth) ? assets.filter(({ ownerId }) => ownerId === auth.user.id) : [];
+  if (own.length === 0) {
+    return;
+  }
+  const hidden = await getHiddenContentAssetIds([...new Set(own.map(({ id }) => id))], everyOwnersRules);
+  for (const asset of own) {
+    if (hidden.has(asset.id)) {
+      asset.hiddenByRules = true;
+    }
+  }
+};
+
 export const getHiddenContentQueryOptions = (auth: AuthDto): HiddenContentQueryOptions => {
   if (auth.hiddenContent) {
     return { hiddenContent: auth.hiddenContent };

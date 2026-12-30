@@ -283,7 +283,8 @@
   gap: var(--fl-space-3);
   padding-block-end: var(--fl-space-3);
 
-  > *:not(#fl2) {
+  /* a dialog keeps the margin that centres it in the window */
+  > *:not(#fl2, dialog) {
     margin-block: 0;
   }
 }
