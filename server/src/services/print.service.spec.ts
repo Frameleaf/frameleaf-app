@@ -6,22 +6,29 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthSession } from 'src/database.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { PrintStock } from 'src/dtos/print.dto.js';
+import { StorageCore } from 'src/cores/storage.core.js';
 import { JobName, JobStatus, MlAdmissionRefusal } from 'src/enum.js';
 import { type PrintAssetFacts, type PrintOrderRow, PrintRepository } from 'src/repositories/print.repository.js';
 import { type CloudPrintQuoteRequest, PrintUploadHttpError } from 'src/services/print-cloud.service.js';
 import { PrintService, mapPrintOrder } from 'src/services/print.service.js';
 import { FrameleafEnvironment } from 'src/utils/environment-values.js';
 import { FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
+import { isLockedPath, makeWorkDir } from 'src/utils/locked-read.js';
 import { envData, mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { AutoMocked, ServiceMocks, automock, newTestService } from 'test/utils.js';
+
+vi.mock('src/utils/locked-read.js', async (original) => {
+  const actual = await original<typeof import('src/utils/locked-read.js')>();
+  return { ...actual, isLockedPath: vi.fn(actual.isLockedPath), makeWorkDir: vi.fn(actual.makeWorkDir) };
+});
 
 const ME = '5b1c0d2e-0000-4000-8000-000000000001';
 const PARTNER = '5b1c0d2e-0000-4000-8000-000000000002';
@@ -788,6 +795,140 @@ describe(PrintService.name, () => {
       await expect(
         sut.updateProject(auth, ORDER, { revision: 1, title: 'Summer', book: project.book! }),
       ).rejects.toMatchObject({ response: { code: 'revision' } });
+    });
+  });
+
+  describe('a draft with Locked photos (FL-2513)', () => {
+    const LOCKED = '5b1c0d2e-0000-4000-8000-0000000000a2';
+    const unlocked = { ...auth, session: { id: 'session', hasElevatedPermission: true } as AuthSession };
+    const spread = (id: string, photoIds: string[], caption: string) => ({ id, layout: 'one-one', photoIds, caption });
+    const book = {
+      sizeId: '28x21',
+      cover: 'hard',
+      pages: 24,
+      coverId: LOCKED,
+      title: 'Our secret trip',
+      spreads: [spread('s1', [PHOTO, LOCKED], 'By the lake'), spread('s2', [PHOTO], 'At home')],
+    };
+    const stored = (overrides: object = {}) =>
+      ({
+        id: ORDER,
+        ownerId: ME,
+        kind: 'book',
+        productId: '28x21',
+        title: 'Our secret trip',
+        source: { kind: 'album', id: KEY, name: 'Our secret trip', left: 7 },
+        pages: book,
+        revision: 3,
+        trashedAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        ...overrides,
+      }) as never;
+    const save = { revision: 3, title: 'Our secret trip', book: { ...book, coverId: null, spreads: [] } } as never;
+
+    beforeEach(() => {
+      prints.getProject.mockResolvedValue(stored());
+      prints.getProjects.mockResolvedValue([stored()]);
+      prints.isAlbumLocked.mockResolvedValue(false);
+      prints.updateProject.mockResolvedValue(stored({ revision: 4 }));
+      prints.getAssetFacts.mockImplementation((ids) =>
+        Promise.resolve(
+          [facts(), facts({ id: LOCKED, locked: true, width: 300, height: 200, title: 'IMG_secret' })].filter(
+            ({ id }) => ids.includes(id),
+          ),
+        ),
+      );
+      prints.getHiddenFromSession.mockImplementation((ids, options) =>
+        Promise.resolve(new Set(ids.filter((id) => id === LOCKED && options.revealLockedOwnerId !== ME))),
+      );
+    });
+
+    it('is shown without them until the PIN is entered, and says nothing of them', async () => {
+      const [listed] = (await sut.getProjects(auth, {} as never)).projects;
+      for (const shown of [listed, await sut.getProject(auth, ORDER)]) {
+        expect(JSON.stringify(shown)).not.toMatch(new RegExp(`${LOCKED}|IMG_secret|By the lake`));
+        expect(shown).toMatchObject({ title: 'Our secret trip', left: 0, warnings: [{ id: 'few' }], revision: 0 });
+        expect(shown.book).toMatchObject({ coverId: null, spreads: [{ photoIds: [PHOTO] }, { caption: 'At home' }] });
+      }
+      await expect(sut.getProject(unlocked, ORDER)).resolves.toMatchObject({ book, revision: 3, left: 7 });
+    });
+
+    it('does not name the Locked album or the memory it was made from', async () => {
+      prints.isAlbumLocked.mockResolvedValue(true);
+      expect(JSON.stringify(await sut.getProject(auth, ORDER))).not.toContain('secret');
+      prints.isAlbumLocked.mockResolvedValue(false);
+      prints.getProject.mockResolvedValue(stored({ source: { kind: 'memory', id: KEY, name: 'Our secret trip' } }));
+      expect(JSON.stringify(await sut.getProject(auth, ORDER))).not.toContain('secret');
+    });
+
+    it('is not saved without the PIN, which would take them out of the book', async () => {
+      await expect(sut.updateProject(auth, ORDER, save)).rejects.toMatchObject({ status: 401 });
+      expect(prints.updateProject).not.toHaveBeenCalled();
+      await sut.updateProject(unlocked, ORDER, save);
+      expect(prints.updateProject).toHaveBeenCalled();
+    });
+
+    it('still opens and saves when the hidden photo is somebody else’s, and names no file of theirs', async () => {
+      prints.getAssetFacts.mockResolvedValue([
+        facts(),
+        facts({ id: LOCKED, ownerId: PARTNER, locked: true, width: 300, height: 200, title: 'IMG_secret' }),
+      ]);
+      const shown = await sut.getProject(auth, ORDER);
+      expect(shown).toMatchObject({ book, revision: 3, warnings: [{ id: 'few' }] });
+      await sut.updateProject(auth, ORDER, save);
+      expect(prints.updateProject).toHaveBeenCalled();
+    });
+
+    it.each([false, true])(
+      'keeps no preview; made from an encrypted file (%s) it is made in memory',
+      async (sealed) => {
+        const root = await mkdtemp(join(tmpdir(), 'print-preview-'));
+        vi.stubEnv('FRAMELEAF_LOCKED_TMP', root);
+        vi.stubEnv('FRAMELEAF_LOCKED_TMP_ALLOW_DISK', 'true');
+        vi.mocked(isLockedPath).mockResolvedValueOnce(false).mockResolvedValueOnce(sealed);
+        vi.spyOn(sut as any, 'picture').mockReturnValue((use: (file: string) => unknown) =>
+          use(join(root, 'photo.jpg')),
+        );
+        await sharp({ create: { width: 90, height: 60, channels: 3, background: 'red' } }).toFile(
+          join(root, 'photo.jpg'),
+        );
+        prints.getPrintSource.mockImplementation((id) => Promise.resolve({ path: `/photos/${id}`, revisionId: null }));
+        try {
+          const file = await sut.renderProject(unlocked, ORDER);
+          expect(makeWorkDir).toHaveBeenLastCalledWith('print-preview', sealed);
+          expect(file.path.startsWith(root)).toBe(sealed);
+          await expect(access(file.path)).resolves.toBeUndefined();
+          await file.release!();
+          await expect(access(dirname(file.path))).rejects.toThrow();
+        } finally {
+          vi.unstubAllEnvs();
+          vi.mocked(isLockedPath).mockReset();
+          await rm(root, { recursive: true, force: true });
+        }
+      },
+    );
+
+    it('removes the previews an earlier version kept, and nothing else', async () => {
+      const root = await mkdtemp(join(tmpdir(), 'print-kept-'));
+      const base = vi.spyOn(StorageCore, 'getBaseFolder').mockReturnValue(root);
+      const [preview, order] = ['projects', ORDER].map((folder) => join(root, ME, 'prints', folder, '1.pdf'));
+      try {
+        for (const file of [preview, order]) {
+          await mkdir(dirname(file), { recursive: true });
+          await writeFile(file, 'pdf');
+        }
+        // the mount check keeps a file of its own beside the users' folders
+        await writeFile(join(root, '.frameleaf'), '');
+        prints.getPreparingOrderIds.mockResolvedValue([]);
+        await sut.onBootstrap();
+        await expect(access(preview)).rejects.toThrow();
+        await expect(access(order)).resolves.toBeUndefined();
+        expect(mocks.logger.warn).not.toHaveBeenCalled();
+      } finally {
+        base.mockRestore();
+        await rm(root, { recursive: true, force: true });
+      }
     });
   });
 

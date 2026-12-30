@@ -10,6 +10,7 @@
   import PrintsPhotoPicker from '$lib/components/frameleaf/prints/PrintsPhotoPicker.svelte';
   import PrintsSaveConflict from '$lib/components/frameleaf/prints/PrintsSaveConflict.svelte';
   import { printsApi, type CalendarDocument, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
+  import { openDraft } from '$lib/frameleaf/prints/draft';
   import { swapMonthPhoto } from '$lib/frameleaf/prints/editors';
   import { guardUnsavedDraft } from '$lib/frameleaf/prints/leave-guard';
   import type { PrintPhoto } from '$lib/frameleaf/prints/photos';
@@ -88,12 +89,12 @@
     loading = true;
     failed = false;
     try {
-      const next = await printsApi.project(projectId);
+      const next = await openDraft(projectId);
       autosave?.dispose();
       autosave = new ProjectAutosave({
         revision: next.revision,
         save: (body) => printsApi.saveProject(projectId, body),
-        load: () => printsApi.project(projectId),
+        load: () => openDraft(projectId),
         onSaved: (saved) => (project = saved),
         onStatus: (value) => (status = value),
       });

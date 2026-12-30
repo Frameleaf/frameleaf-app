@@ -543,7 +543,9 @@ export const PrintProjectResponseSchema = z
     source: z.object({ kind: z.string(), id: Id.nullable(), name: z.string() }).describe('Where it started'),
     book: BookDocumentSchema.nullable(),
     calendar: CalendarDocumentSchema.nullable(),
-    revision: z.int(),
+    revision: z
+      .int()
+      .describe('0 while Locked photos are left out because the PIN was not entered; such a draft cannot be saved'),
     price: Cents,
     currency: z.string(),
     left: z.int().describe('Photos from the source that did not fit'),

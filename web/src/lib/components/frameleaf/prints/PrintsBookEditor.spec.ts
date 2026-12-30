@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
+import { goto } from '$app/navigation';
 import PrintsBookEditor from '$lib/components/frameleaf/prints/PrintsBookEditor.svelte';
 import { PrintError, printsApi, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
 import { bookShape } from '$lib/frameleaf/prints/editors';
@@ -9,6 +10,7 @@ vi.mock('$lib/frameleaf/prints/api', async (original) => ({
   ...(await original<typeof import('$lib/frameleaf/prints/api')>()),
   printsApi: { project: vi.fn(), saveProject: vi.fn(), quote: vi.fn() },
 }));
+vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/prints?view=book&project=b1') } }));
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
 // The library helpers are not needed here (and pull in the whole asset layer).
 vi.mock('$lib/utils', () => ({ getAssetMediaUrl: () => '' }));
@@ -94,6 +96,15 @@ beforeEach(() => {
 });
 
 describe('PrintsBookEditor', () => {
+  it('asks for the PIN before a book without its Locked photos can be edited (FL-2513)', async () => {
+    vi.mocked(printsApi.project).mockResolvedValue(project(0));
+    render(PrintsBookEditor, props());
+    await waitFor(() =>
+      expect(goto).toHaveBeenCalledWith('/auth/pin-prompt?continue=%2Fprints%3Fview%3Dbook%26project%3Db1'),
+    );
+    expect(screen.queryByText('Here’s your book')).not.toBeInTheDocument();
+  });
+
   it('shows the laid-out book with its blank pages and the price', async () => {
     render(PrintsBookEditor, props());
     expect(await screen.findByText('Here’s your book')).toBeInTheDocument();

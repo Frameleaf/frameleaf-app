@@ -89,9 +89,16 @@ it('still knows a Locked rule hides the photo after a live update that does not 
     invisible: false,
   });
   await waitFor(() => expect(view.getByTestId('viewed')).toHaveTextContent('hidden by rules'));
+  vi.mocked(getAssetInfo).mockRejectedValueOnce(new Error('offline'));
   socketListeners.get('on_asset_update')!({ ...rest, originalFileName: 'renamed.jpg' });
   await waitFor(() => expect(view.getByTestId('viewed')).toHaveTextContent('renamed.jpg'));
   expect(view.getByTestId('viewed')).toHaveTextContent('hidden by rules');
+
+  // read again, the photo itself says that no rule hides it any more
+  vi.mocked(getAssetInfo).mockResolvedValueOnce({ ...rest, originalFileName: 'shown.jpg' });
+  socketListeners.get('on_asset_update')!({ ...rest, originalFileName: 'shown.jpg' });
+  await waitFor(() => expect(view.getByTestId('viewed')).toHaveTextContent('shown.jpg'));
+  expect(view.getByTestId('viewed')).not.toHaveTextContent('hidden by rules');
 });
 
 it.each(['none', 'unmount', 'session', 'viewer'])('undo delete respects %s ownership changes', async (retire) => {

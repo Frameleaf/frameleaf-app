@@ -106,7 +106,8 @@
   /** The selection at the chosen product, size and finish: which photos can't be printed, which look soft. */
   const selectionQuote = new QuoteRequest();
   $effect(() => {
-    if (priceable.length === 0 || !product || !size) {
+    // asked with none left too, which clears the last prices
+    if (!photos || !product || !size) {
       return;
     }
     selectionQuote.ask({

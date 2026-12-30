@@ -337,10 +337,9 @@ export class SearchService extends BaseService {
       data: mapAsset(asset, { auth }),
     }));
 
-    await this.localizeAssetPlaces(
-      auth,
-      [...cityEntries, ...recentEntries].map((entry) => entry.data),
-    );
+    const shown = [...cityEntries, ...recentEntries].map((entry) => entry.data);
+    await markHiddenByRules(auth, shown, (ids, query) => this.assetRepository.getHiddenContentAssetIds(ids, query));
+    await this.localizeAssetPlaces(auth, shown);
 
     return [
       { fieldName: citySection.fieldName, items: cityEntries },
@@ -1179,10 +1178,7 @@ export class SearchService extends BaseService {
   async getAssetsByCity(auth: AuthDto): Promise<AssetResponseDto[]> {
     const scopedUserIds = this.getUserIdsToSearch(auth);
     const grouped = await this.searchRepository.getAssetsByCity(scopedUserIds, getHiddenContentQueryOptions(auth));
-    return this.localizeAssetPlaces(
-      auth,
-      grouped.map((asset) => mapAsset(asset)),
-    );
+    return this.mapItems(auth, grouped, {});
   }
 
   async getCityAssetCounts(auth: AuthDto): Promise<SearchCityCountResponseDto[]> {

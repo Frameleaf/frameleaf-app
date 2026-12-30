@@ -24668,6 +24668,7 @@ export type PrintProjectResponseDto = {
   price: number;
   /** The book or calendar size */
   productId: string;
+  /** 0 while Locked photos are left out because the PIN was not entered; such a draft cannot be saved */
   revision: number;
   /** Where it started */
   source: {
