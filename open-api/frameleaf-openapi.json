@@ -96905,62 +96905,6 @@
         },
         "type": "object"
       },
-      "AdminConfigFacesDto": {
-        "properties": {
-          "import": {
-            "description": "Import",
-            "type": "boolean"
-          },
-          "write": {
-            "description": "Save people’s names in XMP sidecars",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "import"
-        ],
-        "type": "object"
-      },
-      "AdminConfigFacialRecognitionDto": {
-        "properties": {
-          "enabled": {
-            "description": "Whether the task is enabled",
-            "type": "boolean"
-          },
-          "maxDistance": {
-            "description": "Maximum distance threshold for face recognition",
-            "format": "double",
-            "maximum": 2,
-            "minimum": 0.1,
-            "type": "number"
-          },
-          "minFaces": {
-            "description": "Minimum number of faces required for recognition",
-            "maximum": 9007199254740991,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "minScore": {
-            "description": "Minimum confidence score for face detection",
-            "format": "double",
-            "maximum": 1,
-            "minimum": 0.1,
-            "type": "number"
-          },
-          "modelName": {
-            "description": "Name of the model to use",
-            "type": "string"
-          }
-        },
-        "required": [
-          "enabled",
-          "maxDistance",
-          "minFaces",
-          "minScore",
-          "modelName"
-        ],
-        "type": "object"
-      },
       "AdminConfigFFmpegDto": {
         "properties": {
           "accel": {
@@ -97122,6 +97066,62 @@
           "enabled",
           "resolutions",
           "videoCodecs"
+        ],
+        "type": "object"
+      },
+      "AdminConfigFacesDto": {
+        "properties": {
+          "import": {
+            "description": "Import",
+            "type": "boolean"
+          },
+          "write": {
+            "description": "Save people’s names in XMP sidecars",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "import"
+        ],
+        "type": "object"
+      },
+      "AdminConfigFacialRecognitionDto": {
+        "properties": {
+          "enabled": {
+            "description": "Whether the task is enabled",
+            "type": "boolean"
+          },
+          "maxDistance": {
+            "description": "Maximum distance threshold for face recognition",
+            "format": "double",
+            "maximum": 2,
+            "minimum": 0.1,
+            "type": "number"
+          },
+          "minFaces": {
+            "description": "Minimum number of faces required for recognition",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minScore": {
+            "description": "Minimum confidence score for face detection",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0.1,
+            "type": "number"
+          },
+          "modelName": {
+            "description": "Name of the model to use",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "maxDistance",
+          "minFaces",
+          "minScore",
+          "modelName"
         ],
         "type": "object"
       },
@@ -100465,6 +100465,33 @@
         ],
         "type": "object"
       },
+      "AlbumFolderSourceDto": {
+        "properties": {
+          "folderPath": {
+            "description": "The folder on the server the album shows",
+            "type": "string"
+          },
+          "libraryId": {
+            "description": "External library ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folderPath",
+          "libraryId"
+        ],
+        "type": "object"
+      },
+      "AlbumFolderVersions": {
+        "description": "The same photo in more than one folder. one: the version from the folder first in `prefer` stands in front, the others behind it; each: every file shows",
+        "enum": [
+          "one",
+          "each"
+        ],
+        "type": "string"
+      },
       "AlbumFoldersLibraryUndoDto": {
         "properties": {
           "choices": {
@@ -100487,25 +100514,6 @@
         "required": [
           "choices",
           "subfolders"
-        ],
-        "type": "object"
-      },
-      "AlbumFolderSourceDto": {
-        "properties": {
-          "folderPath": {
-            "description": "The folder on the server the album shows",
-            "type": "string"
-          },
-          "libraryId": {
-            "description": "External library ID",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "folderPath",
-          "libraryId"
         ],
         "type": "object"
       },
@@ -100677,14 +100685,6 @@
         ],
         "type": "object"
       },
-      "AlbumFolderVersions": {
-        "description": "The same photo in more than one folder. one: the version from the folder first in `prefer` stands in front, the others behind it; each: every file shows",
-        "enum": [
-          "one",
-          "each"
-        ],
-        "type": "string"
-      },
       "AlbumGroupResponseDto": {
         "properties": {
           "color": {
@@ -100837,6 +100837,65 @@
         ],
         "type": "string"
       },
+      "AlbumLostDateSuggestionDto": {
+        "properties": {
+          "assetId": {
+            "description": "The photo",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "between": {
+            "description": "The photos an exact date came from",
+            "nullable": true,
+            "properties": {
+              "after": {
+                "description": "File name of the photo after it",
+                "type": "string"
+              },
+              "before": {
+                "description": "File name of the photo before it",
+                "type": "string"
+              }
+            },
+            "required": [
+              "before",
+              "after"
+            ],
+            "type": "object"
+          },
+          "dateTimeOriginal": {
+            "description": "The date offered: local time with offset",
+            "type": "string"
+          },
+          "day": {
+            "description": "The local day offered (YYYY-MM-DD)",
+            "type": "string"
+          },
+          "fileName": {
+            "description": "Its file name",
+            "type": "string"
+          },
+          "precision": {
+            "description": "exact (from the numbered photos on either side) or around (the middle of the album). May grow",
+            "type": "string"
+          },
+          "shownDay": {
+            "description": "The local day it shows now (YYYY-MM-DD)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "between",
+          "dateTimeOriginal",
+          "day",
+          "fileName",
+          "precision",
+          "shownDay"
+        ],
+        "type": "object"
+      },
       "AlbumLostDatesHealDto": {
         "properties": {
           "albums": {
@@ -100941,65 +101000,6 @@
           "reason",
           "suggestions",
           "to"
-        ],
-        "type": "object"
-      },
-      "AlbumLostDateSuggestionDto": {
-        "properties": {
-          "assetId": {
-            "description": "The photo",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "type": "string"
-          },
-          "between": {
-            "description": "The photos an exact date came from",
-            "nullable": true,
-            "properties": {
-              "after": {
-                "description": "File name of the photo after it",
-                "type": "string"
-              },
-              "before": {
-                "description": "File name of the photo before it",
-                "type": "string"
-              }
-            },
-            "required": [
-              "before",
-              "after"
-            ],
-            "type": "object"
-          },
-          "dateTimeOriginal": {
-            "description": "The date offered: local time with offset",
-            "type": "string"
-          },
-          "day": {
-            "description": "The local day offered (YYYY-MM-DD)",
-            "type": "string"
-          },
-          "fileName": {
-            "description": "Its file name",
-            "type": "string"
-          },
-          "precision": {
-            "description": "exact (from the numbered photos on either side) or around (the middle of the album). May grow",
-            "type": "string"
-          },
-          "shownDay": {
-            "description": "The local day it shows now (YYYY-MM-DD)",
-            "type": "string"
-          }
-        },
-        "required": [
-          "assetId",
-          "between",
-          "dateTimeOriginal",
-          "day",
-          "fileName",
-          "precision",
-          "shownDay"
         ],
         "type": "object"
       },
@@ -101616,48 +101616,6 @@
         ],
         "type": "object"
       },
-      "AlbumsAddAssetsDto": {
-        "properties": {
-          "albumIds": {
-            "description": "Album IDs",
-            "items": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "assetIds": {
-            "description": "Asset IDs",
-            "items": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "albumIds",
-          "assetIds"
-        ],
-        "type": "object"
-      },
-      "AlbumsAddAssetsResponseDto": {
-        "properties": {
-          "error": {
-            "$ref": "#/components/schemas/BulkIdErrorReason"
-          },
-          "success": {
-            "description": "Operation success",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "success"
-        ],
-        "type": "object"
-      },
       "AlbumSourceDto": {
         "properties": {
           "deviceKey": {
@@ -101765,6 +101723,38 @@
         ],
         "type": "string"
       },
+      "AlbumSourceResolveDto": {
+        "properties": {
+          "sources": {
+            "description": "The phone albums or folders to resolve",
+            "items": {
+              "$ref": "#/components/schemas/AlbumSourceDto"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "type": "object"
+      },
+      "AlbumSourceResolveResponseDto": {
+        "properties": {
+          "links": {
+            "description": "One link per requested source, in request order",
+            "items": {
+              "$ref": "#/components/schemas/AlbumSourceResolvedDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "links"
+        ],
+        "type": "object"
+      },
       "AlbumSourceResolvedDto": {
         "properties": {
           "albumId": {
@@ -101824,38 +101814,6 @@
           "outcome",
           "sourceId",
           "updatedAt"
-        ],
-        "type": "object"
-      },
-      "AlbumSourceResolveDto": {
-        "properties": {
-          "sources": {
-            "description": "The phone albums or folders to resolve",
-            "items": {
-              "$ref": "#/components/schemas/AlbumSourceDto"
-            },
-            "maxItems": 500,
-            "minItems": 1,
-            "type": "array"
-          }
-        },
-        "required": [
-          "sources"
-        ],
-        "type": "object"
-      },
-      "AlbumSourceResolveResponseDto": {
-        "properties": {
-          "links": {
-            "description": "One link per requested source, in request order",
-            "items": {
-              "$ref": "#/components/schemas/AlbumSourceResolvedDto"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "links"
         ],
         "type": "object"
       },
@@ -101939,42 +101897,6 @@
           "renamed",
           "sourceId",
           "updatedAt"
-        ],
-        "type": "object"
-      },
-      "AlbumsResponse": {
-        "properties": {
-          "cleanupBannerDismissed": {
-            "description": "The Magic Albums cleanup banner has been dismissed",
-            "type": "boolean"
-          },
-          "defaultAssetOrder": {
-            "$ref": "#/components/schemas/AssetOrder"
-          },
-          "pinned": {
-            "description": "FL-1836: albums pinned to the sidebar, in the order last saved",
-            "items": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "pinnedCustomOrder": {
-            "description": "FL-1836: pinned albums keep the saved order; false lists them A to Z",
-            "type": "boolean"
-          },
-          "showPartnerAlbums": {
-            "description": "Whether albums a partner shared appear in the album list",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "cleanupBannerDismissed",
-          "defaultAssetOrder",
-          "pinned",
-          "pinnedCustomOrder",
-          "showPartnerAlbums"
         ],
         "type": "object"
       },
@@ -102211,37 +102133,6 @@
           "tripEnd",
           "tripStart"
         ],
-        "type": "object"
-      },
-      "AlbumsUpdate": {
-        "description": "Album preferences",
-        "properties": {
-          "cleanupBannerDismissed": {
-            "description": "The Magic Albums cleanup banner has been dismissed",
-            "type": "boolean"
-          },
-          "defaultAssetOrder": {
-            "$ref": "#/components/schemas/AssetOrder"
-          },
-          "pinned": {
-            "description": "FL-1836: albums pinned to the sidebar, in the order last saved",
-            "items": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-              "type": "string"
-            },
-            "maxItems": 50,
-            "type": "array"
-          },
-          "pinnedCustomOrder": {
-            "description": "FL-1836: pinned albums keep the saved order; false lists them A to Z",
-            "type": "boolean"
-          },
-          "showPartnerAlbums": {
-            "description": "Whether albums a partner shared appear in the album list",
-            "type": "boolean"
-          }
-        },
         "type": "object"
       },
       "AlbumTextCardCreateDto": {
@@ -102602,6 +102493,115 @@
         "properties": {
           "libraryScope": {
             "$ref": "#/components/schemas/LibraryViewScope"
+          }
+        },
+        "type": "object"
+      },
+      "AlbumsAddAssetsDto": {
+        "properties": {
+          "albumIds": {
+            "description": "Album IDs",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "assetIds": {
+            "description": "Asset IDs",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "albumIds",
+          "assetIds"
+        ],
+        "type": "object"
+      },
+      "AlbumsAddAssetsResponseDto": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/BulkIdErrorReason"
+          },
+          "success": {
+            "description": "Operation success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "AlbumsResponse": {
+        "properties": {
+          "cleanupBannerDismissed": {
+            "description": "The Magic Albums cleanup banner has been dismissed",
+            "type": "boolean"
+          },
+          "defaultAssetOrder": {
+            "$ref": "#/components/schemas/AssetOrder"
+          },
+          "pinned": {
+            "description": "FL-1836: albums pinned to the sidebar, in the order last saved",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pinnedCustomOrder": {
+            "description": "FL-1836: pinned albums keep the saved order; false lists them A to Z",
+            "type": "boolean"
+          },
+          "showPartnerAlbums": {
+            "description": "Whether albums a partner shared appear in the album list",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cleanupBannerDismissed",
+          "defaultAssetOrder",
+          "pinned",
+          "pinnedCustomOrder",
+          "showPartnerAlbums"
+        ],
+        "type": "object"
+      },
+      "AlbumsUpdate": {
+        "description": "Album preferences",
+        "properties": {
+          "cleanupBannerDismissed": {
+            "description": "The Magic Albums cleanup banner has been dismissed",
+            "type": "boolean"
+          },
+          "defaultAssetOrder": {
+            "$ref": "#/components/schemas/AssetOrder"
+          },
+          "pinned": {
+            "description": "FL-1836: albums pinned to the sidebar, in the order last saved",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "pinnedCustomOrder": {
+            "description": "FL-1836: pinned albums keep the saved order; false lists them A to Z",
+            "type": "boolean"
+          },
+          "showPartnerAlbums": {
+            "description": "Whether albums a partner shared appear in the album list",
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -106337,6 +106337,38 @@
         ],
         "type": "string"
       },
+      "AssetAnnotationStyle": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "description": "Text colour as #RRGGBB",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "fontAssetId": {
+            "description": "A font item in Boards to draw the text in",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "size": {
+            "description": "Text size as a multiple of the standard size (1 when left out)",
+            "format": "double",
+            "maximum": 8,
+            "minimum": 0.25,
+            "type": "number"
+          },
+          "variation": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "Variable-font axis values by tag, for example {\"wght\": 650}",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "AssetAnnotationsDto": {
         "properties": {
           "canEdit": {
@@ -106375,38 +106407,6 @@
           "updatedAt",
           "version"
         ],
-        "type": "object"
-      },
-      "AssetAnnotationStyle": {
-        "additionalProperties": false,
-        "properties": {
-          "color": {
-            "description": "Text colour as #RRGGBB",
-            "pattern": "^#[0-9a-fA-F]{6}$",
-            "type": "string"
-          },
-          "fontAssetId": {
-            "description": "A font item in Boards to draw the text in",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "size": {
-            "description": "Text size as a multiple of the standard size (1 when left out)",
-            "format": "double",
-            "maximum": 8,
-            "minimum": 0.25,
-            "type": "number"
-          },
-          "variation": {
-            "additionalProperties": {
-              "format": "double",
-              "type": "number"
-            },
-            "description": "Variable-font axis values by tag, for example {\"wght\": 650}",
-            "type": "object"
-          }
-        },
         "type": "object"
       },
       "AssetAnnotationsUpdateDto": {
@@ -111067,20 +111067,6 @@
         ],
         "type": "object"
       },
-      "AssetReactionsResponseDto": {
-        "properties": {
-          "reactions": {
-            "items": {
-              "$ref": "#/components/schemas/AssetReactionResponseDto"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "reactions"
-        ],
-        "type": "object"
-      },
       "AssetReactionUpsertDto": {
         "properties": {
           "albumId": {
@@ -111096,6 +111082,20 @@
         },
         "required": [
           "emoji"
+        ],
+        "type": "object"
+      },
+      "AssetReactionsResponseDto": {
+        "properties": {
+          "reactions": {
+            "items": {
+              "$ref": "#/components/schemas/AssetReactionResponseDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "reactions"
         ],
         "type": "object"
       },
@@ -117647,6 +117647,15 @@
         ],
         "type": "object"
       },
+      "CQMode": {
+        "description": "CQ mode",
+        "enum": [
+          "auto",
+          "cqp",
+          "icq"
+        ],
+        "type": "string"
+      },
       "CalendarHeatmapDto": {
         "properties": {
           "from": {
@@ -121062,6 +121071,13 @@
         ],
         "type": "object"
       },
+      "CloudBackupManifestStatus": {
+        "enum": [
+          "complete",
+          "degraded"
+        ],
+        "type": "string"
+      },
       "CloudBackupManifestsResponseDto": {
         "properties": {
           "manifests": {
@@ -121076,13 +121092,6 @@
           "manifests"
         ],
         "type": "object"
-      },
-      "CloudBackupManifestStatus": {
-        "enum": [
-          "complete",
-          "degraded"
-        ],
-        "type": "string"
       },
       "CloudBackupOwnerSetupEntitlement": {
         "description": "not-applicable: not Frameleaf-managed storage; pending: not linked to Frameleaf Cloud, or the plan does not include cloud backup; seen: linked and not refused for the plan",
@@ -122082,6 +122091,29 @@
         ],
         "type": "object"
       },
+      "CloudCreationSettingsDto": {
+        "properties": {
+          "hint": {
+            "type": "string"
+          },
+          "lengthSeconds": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/CloudCreateMovement"
+          },
+          "strength": {
+            "format": "double",
+            "type": "number"
+          },
+          "style": {
+            "$ref": "#/components/schemas/CloudCreateStyle"
+          }
+        },
+        "type": "object"
+      },
       "CloudCreationsDto": {
         "properties": {
           "available": {
@@ -122135,29 +122167,6 @@
           "reason",
           "recent"
         ],
-        "type": "object"
-      },
-      "CloudCreationSettingsDto": {
-        "properties": {
-          "hint": {
-            "type": "string"
-          },
-          "lengthSeconds": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "movement": {
-            "$ref": "#/components/schemas/CloudCreateMovement"
-          },
-          "strength": {
-            "format": "double",
-            "type": "number"
-          },
-          "style": {
-            "$ref": "#/components/schemas/CloudCreateStyle"
-          }
-        },
         "type": "object"
       },
       "CloudHeartbeatField": {
@@ -123209,38 +123218,6 @@
         ],
         "type": "object"
       },
-      "CloudMlJobPermissionDto": {
-        "properties": {
-          "canConfirm": {
-            "description": "Whether this person may confirm the job; administrators always may",
-            "type": "boolean"
-          },
-          "monthlyCapUsd": {
-            "description": "This person's monthly Frameleaf Cloud limit, USD, or null when none applies",
-            "format": "double",
-            "nullable": true,
-            "type": "number"
-          },
-          "reason": {
-            "description": "not-allowed (an administrator has not allowed this person) or monthly-cap, when they may not",
-            "nullable": true,
-            "type": "string"
-          },
-          "spentThisMonthUsd": {
-            "description": "Settled this month plus the holds of their running jobs, USD, or null when no limit applies",
-            "format": "double",
-            "nullable": true,
-            "type": "number"
-          }
-        },
-        "required": [
-          "canConfirm",
-          "monthlyCapUsd",
-          "reason",
-          "spentThisMonthUsd"
-        ],
-        "type": "object"
-      },
       "CloudMlJobPerResultDto": {
         "properties": {
           "items": {
@@ -123303,6 +123280,38 @@
           "p90Usd",
           "quantity",
           "unit"
+        ],
+        "type": "object"
+      },
+      "CloudMlJobPermissionDto": {
+        "properties": {
+          "canConfirm": {
+            "description": "Whether this person may confirm the job; administrators always may",
+            "type": "boolean"
+          },
+          "monthlyCapUsd": {
+            "description": "This person's monthly Frameleaf Cloud limit, USD, or null when none applies",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "reason": {
+            "description": "not-allowed (an administrator has not allowed this person) or monthly-cap, when they may not",
+            "nullable": true,
+            "type": "string"
+          },
+          "spentThisMonthUsd": {
+            "description": "Settled this month plus the holds of their running jobs, USD, or null when no limit applies",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          }
+        },
+        "required": [
+          "canConfirm",
+          "monthlyCapUsd",
+          "reason",
+          "spentThisMonthUsd"
         ],
         "type": "object"
       },
@@ -123653,21 +123662,6 @@
         ],
         "type": "object"
       },
-      "CloudMlModelChoicesResponseDto": {
-        "properties": {
-          "choices": {
-            "description": "Every model group, in a fixed order",
-            "items": {
-              "$ref": "#/components/schemas/CloudMlModelChoiceDto"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "choices"
-        ],
-        "type": "object"
-      },
       "CloudMlModelChoiceUpdateDto": {
         "properties": {
           "modelId": {
@@ -123680,6 +123674,21 @@
         },
         "required": [
           "modelId"
+        ],
+        "type": "object"
+      },
+      "CloudMlModelChoicesResponseDto": {
+        "properties": {
+          "choices": {
+            "description": "Every model group, in a fixed order",
+            "items": {
+              "$ref": "#/components/schemas/CloudMlModelChoiceDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
         ],
         "type": "object"
       },
@@ -124650,19 +124659,19 @@
         ],
         "type": "object"
       },
-      "Colorspace": {
-        "description": "Colorspace",
-        "enum": [
-          "srgb",
-          "p3"
-        ],
-        "type": "string"
-      },
       "ColorTolerance": {
         "enum": [
           "tight",
           "normal",
           "broad"
+        ],
+        "type": "string"
+      },
+      "Colorspace": {
+        "description": "Colorspace",
+        "enum": [
+          "srgb",
+          "p3"
         ],
         "type": "string"
       },
@@ -124910,6 +124919,14 @@
         ],
         "type": "object"
       },
+      "ConnectAlbumWorkspace": {
+        "enum": [
+          "photo",
+          "design",
+          "both"
+        ],
+        "type": "string"
+      },
       "ConnectAlbumsDto": {
         "properties": {
           "items": {
@@ -124923,14 +124940,6 @@
           "items"
         ],
         "type": "object"
-      },
-      "ConnectAlbumWorkspace": {
-        "enum": [
-          "photo",
-          "design",
-          "both"
-        ],
-        "type": "string"
       },
       "ConnectAsset": {
         "properties": {
@@ -125008,6 +125017,13 @@
         ],
         "type": "object"
       },
+      "ConnectAssetType": {
+        "enum": [
+          "IMAGE",
+          "VIDEO"
+        ],
+        "type": "string"
+      },
       "ConnectAssetsDto": {
         "properties": {
           "items": {
@@ -125039,13 +125055,6 @@
           "total"
         ],
         "type": "object"
-      },
-      "ConnectAssetType": {
-        "enum": [
-          "IMAGE",
-          "VIDEO"
-        ],
-        "type": "string"
       },
       "ConnectCapabilitiesDto": {
         "properties": {
@@ -125901,15 +125910,6 @@
           "userId"
         ],
         "type": "object"
-      },
-      "CQMode": {
-        "description": "CQ mode",
-        "enum": [
-          "auto",
-          "cqp",
-          "icq"
-        ],
-        "type": "string"
       },
       "CreateAlbumDto": {
         "properties": {
@@ -134781,23 +134781,6 @@
         ],
         "type": "object"
       },
-      "FoldersResponse": {
-        "properties": {
-          "enabled": {
-            "description": "Whether folders are enabled",
-            "type": "boolean"
-          },
-          "sidebarWeb": {
-            "description": "Whether folders appear in web sidebar",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "enabled",
-          "sidebarWeb"
-        ],
-        "type": "object"
-      },
       "FolderSummaryResponseDto": {
         "properties": {
           "count": {
@@ -134849,6 +134832,23 @@
           "path",
           "size",
           "startDate"
+        ],
+        "type": "object"
+      },
+      "FoldersResponse": {
+        "properties": {
+          "enabled": {
+            "description": "Whether folders are enabled",
+            "type": "boolean"
+          },
+          "sidebarWeb": {
+            "description": "Whether folders appear in web sidebar",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "sidebarWeb"
         ],
         "type": "object"
       },
@@ -135200,6 +135200,30 @@
         ],
         "type": "object"
       },
+      "FoundFileStepDto": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "facts": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "step": {
+            "description": "What was done: found, read, back, added, spare, undone, again, …",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "step"
+        ],
+        "type": "object"
+      },
       "FoundFilesArchiveDto": {
         "properties": {
           "folder": {
@@ -135404,30 +135428,6 @@
           "spare",
           "spareSizeInBytes",
           "tidied"
-        ],
-        "type": "object"
-      },
-      "FoundFileStepDto": {
-        "properties": {
-          "at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "facts": {
-            "additionalProperties": {},
-            "type": "object"
-          },
-          "outcome": {
-            "type": "string"
-          },
-          "step": {
-            "description": "What was done: found, read, back, added, spare, undone, again, …",
-            "type": "string"
-          }
-        },
-        "required": [
-          "at",
-          "step"
         ],
         "type": "object"
       },
@@ -135655,6 +135655,378 @@
           "takenAt",
           "width"
         ],
+        "type": "object"
+      },
+      "FrameNightMode": {
+        "description": "`off`: the screen sleeps with a faint clock; `dim`: much darker",
+        "enum": [
+          "off",
+          "dim"
+        ],
+        "type": "string"
+      },
+      "FramePairClaimDto": {
+        "properties": {
+          "code": {
+            "description": "The code the frame shows",
+            "maxLength": 32,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "Left out, the frame is called \"Frame\" until it is renamed",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/FrameSourcesDto",
+            "description": "What this frame shows; left out, the household mix"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "FramePairOfferResponseDto": {
+        "properties": {
+          "code": {
+            "description": "Six characters to type, or scan, on the frame",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the code stops working",
+            "format": "date-time",
+            "type": "string"
+          },
+          "offerId": {
+            "description": "Poll `frames/pair/offer/{offerId}` to learn when the frame entered the code",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "expiresAt",
+          "offerId"
+        ],
+        "type": "object"
+      },
+      "FramePairOfferStatusDto": {
+        "properties": {
+          "device": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FrameDeviceDto"
+              }
+            ],
+            "description": "The paired frame, once `status` is `paired`",
+            "nullable": true
+          },
+          "status": {
+            "description": "`pending` until the frame entered the code, then `paired`; `expired` once it ran out",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "status"
+        ],
+        "type": "object"
+      },
+      "FramePairPollDto": {
+        "properties": {
+          "pollId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "pollId"
+        ],
+        "type": "object"
+      },
+      "FramePairPollResponseDto": {
+        "properties": {
+          "paired": {
+            "description": "False while nobody has entered the code yet",
+            "type": "boolean"
+          },
+          "token": {
+            "description": "The frame token, given once: send it as `x-frameleaf-frame-token`. Null while not paired",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "paired",
+          "token"
+        ],
+        "type": "object"
+      },
+      "FramePairRedeemDto": {
+        "properties": {
+          "code": {
+            "description": "The code Settings shows",
+            "maxLength": 32,
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "description": "What the frame is, as Settings lists it: free text such as `tablet`, `androidtv` or `browser`",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "name": {
+            "description": "Left out, the frame is called \"Frame\" until it is renamed",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "FramePairRedeemResponseDto": {
+        "properties": {
+          "token": {
+            "description": "The frame token: send it as `x-frameleaf-frame-token`",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "FramePairStartDto": {
+        "properties": {
+          "kind": {
+            "description": "What the frame is, as Settings lists it: free text such as `tablet`, `androidtv` or `browser`",
+            "maxLength": 40,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FramePairStartResponseDto": {
+        "properties": {
+          "code": {
+            "description": "Six characters the frame shows; an adult types them into Settings",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the code stops working",
+            "format": "date-time",
+            "type": "string"
+          },
+          "pollId": {
+            "description": "What the frame sends to `pair/poll`; keep it on the frame",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "expiresAt",
+          "pollId"
+        ],
+        "type": "object"
+      },
+      "FrameSettingsDto": {
+        "properties": {
+          "look": {
+            "$ref": "#/components/schemas/FrameSettingsLookDto"
+          },
+          "skips": {
+            "$ref": "#/components/schemas/FrameSettingsSkipsDto"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/FrameSettingsSourcesDto"
+          }
+        },
+        "required": [
+          "look",
+          "skips",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "FrameSettingsLookDto": {
+        "properties": {
+          "captions": {
+            "description": "The place and the year under the photo",
+            "type": "boolean"
+          },
+          "clock": {
+            "$ref": "#/components/schemas/FrameClockStyle"
+          },
+          "depthMotion": {
+            "description": "Gentle depth motion, where the device does not ask for reduced motion",
+            "type": "boolean"
+          },
+          "intervalSeconds": {
+            "description": "Seconds between photos: one of 15, 30, 60, 300, 900, 3600, 86400",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "night": {
+            "$ref": "#/components/schemas/FrameSettingsNightDto",
+            "description": "Night hours, by each frame’s own clock"
+          },
+          "twoUp": {
+            "description": "Two upright photos side by side on a wide screen",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "captions",
+          "clock",
+          "depthMotion",
+          "intervalSeconds",
+          "night",
+          "twoUp"
+        ],
+        "type": "object"
+      },
+      "FrameSettingsNightDto": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "from": {
+            "description": "A time of day, `HH:MM` on a 24-hour clock",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/FrameNightMode"
+          },
+          "until": {
+            "description": "A time of day, `HH:MM` on a 24-hour clock",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "from",
+          "mode",
+          "until"
+        ],
+        "type": "object"
+      },
+      "FrameSettingsSkipsDto": {
+        "properties": {
+          "archived": {
+            "description": "Leave out archived photos",
+            "type": "boolean"
+          },
+          "blurryAndNearCopies": {
+            "description": "Leave out blurry photos and near-copies",
+            "type": "boolean"
+          },
+          "sharedWithYou": {
+            "description": "Leave out photos someone else shared with the viewer",
+            "type": "boolean"
+          },
+          "unnamedPeople": {
+            "description": "Leave out photos of people who have no name",
+            "type": "boolean"
+          },
+          "videos": {
+            "description": "Leave out videos",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "archived",
+          "blurryAndNearCopies",
+          "sharedWithYou",
+          "unnamedPeople",
+          "videos"
+        ],
+        "type": "object"
+      },
+      "FrameSettingsSourcesDto": {
+        "properties": {
+          "albumIds": {
+            "description": "Albums whose every photo can show",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "highlights": {
+            "description": "The best recent photos of the library",
+            "type": "boolean"
+          },
+          "memories": {
+            "description": "On this day in past years, trips and other memories",
+            "type": "boolean"
+          },
+          "personIds": {
+            "description": "People to show more of",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          }
+        },
+        "required": [
+          "albumIds",
+          "highlights",
+          "memories",
+          "personIds"
+        ],
+        "type": "object"
+      },
+      "FrameSourcesDto": {
+        "properties": {
+          "albumIds": {
+            "default": [],
+            "description": "Albums",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "highlights": {
+            "default": true,
+            "description": "The whole library, best first",
+            "type": "boolean"
+          },
+          "memories": {
+            "default": true,
+            "description": "Photos in memories",
+            "type": "boolean"
+          },
+          "personIds": {
+            "default": [],
+            "description": "People",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "FrameleafAccountLinkResponseDto": {
@@ -136559,378 +136931,6 @@
           "relay"
         ],
         "type": "string"
-      },
-      "FrameNightMode": {
-        "description": "`off`: the screen sleeps with a faint clock; `dim`: much darker",
-        "enum": [
-          "off",
-          "dim"
-        ],
-        "type": "string"
-      },
-      "FramePairClaimDto": {
-        "properties": {
-          "code": {
-            "description": "The code the frame shows",
-            "maxLength": 32,
-            "minLength": 1,
-            "type": "string"
-          },
-          "name": {
-            "description": "Left out, the frame is called \"Frame\" until it is renamed",
-            "maxLength": 40,
-            "minLength": 1,
-            "type": "string"
-          },
-          "sources": {
-            "$ref": "#/components/schemas/FrameSourcesDto",
-            "description": "What this frame shows; left out, the household mix"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "FramePairOfferResponseDto": {
-        "properties": {
-          "code": {
-            "description": "Six characters to type, or scan, on the frame",
-            "type": "string"
-          },
-          "expiresAt": {
-            "description": "When the code stops working",
-            "format": "date-time",
-            "type": "string"
-          },
-          "offerId": {
-            "description": "Poll `frames/pair/offer/{offerId}` to learn when the frame entered the code",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "expiresAt",
-          "offerId"
-        ],
-        "type": "object"
-      },
-      "FramePairOfferStatusDto": {
-        "properties": {
-          "device": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/FrameDeviceDto"
-              }
-            ],
-            "description": "The paired frame, once `status` is `paired`",
-            "nullable": true
-          },
-          "status": {
-            "description": "`pending` until the frame entered the code, then `paired`; `expired` once it ran out",
-            "type": "string"
-          }
-        },
-        "required": [
-          "device",
-          "status"
-        ],
-        "type": "object"
-      },
-      "FramePairPollDto": {
-        "properties": {
-          "pollId": {
-            "maxLength": 128,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "pollId"
-        ],
-        "type": "object"
-      },
-      "FramePairPollResponseDto": {
-        "properties": {
-          "paired": {
-            "description": "False while nobody has entered the code yet",
-            "type": "boolean"
-          },
-          "token": {
-            "description": "The frame token, given once: send it as `x-frameleaf-frame-token`. Null while not paired",
-            "nullable": true,
-            "type": "string"
-          }
-        },
-        "required": [
-          "paired",
-          "token"
-        ],
-        "type": "object"
-      },
-      "FramePairRedeemDto": {
-        "properties": {
-          "code": {
-            "description": "The code Settings shows",
-            "maxLength": 32,
-            "minLength": 1,
-            "type": "string"
-          },
-          "kind": {
-            "description": "What the frame is, as Settings lists it: free text such as `tablet`, `androidtv` or `browser`",
-            "maxLength": 40,
-            "type": "string"
-          },
-          "name": {
-            "description": "Left out, the frame is called \"Frame\" until it is renamed",
-            "maxLength": 40,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "FramePairRedeemResponseDto": {
-        "properties": {
-          "token": {
-            "description": "The frame token: send it as `x-frameleaf-frame-token`",
-            "type": "string"
-          }
-        },
-        "required": [
-          "token"
-        ],
-        "type": "object"
-      },
-      "FramePairStartDto": {
-        "properties": {
-          "kind": {
-            "description": "What the frame is, as Settings lists it: free text such as `tablet`, `androidtv` or `browser`",
-            "maxLength": 40,
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "FramePairStartResponseDto": {
-        "properties": {
-          "code": {
-            "description": "Six characters the frame shows; an adult types them into Settings",
-            "type": "string"
-          },
-          "expiresAt": {
-            "description": "When the code stops working",
-            "format": "date-time",
-            "type": "string"
-          },
-          "pollId": {
-            "description": "What the frame sends to `pair/poll`; keep it on the frame",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "expiresAt",
-          "pollId"
-        ],
-        "type": "object"
-      },
-      "FrameSettingsDto": {
-        "properties": {
-          "look": {
-            "$ref": "#/components/schemas/FrameSettingsLookDto"
-          },
-          "skips": {
-            "$ref": "#/components/schemas/FrameSettingsSkipsDto"
-          },
-          "sources": {
-            "$ref": "#/components/schemas/FrameSettingsSourcesDto"
-          }
-        },
-        "required": [
-          "look",
-          "skips",
-          "sources"
-        ],
-        "type": "object"
-      },
-      "FrameSettingsLookDto": {
-        "properties": {
-          "captions": {
-            "description": "The place and the year under the photo",
-            "type": "boolean"
-          },
-          "clock": {
-            "$ref": "#/components/schemas/FrameClockStyle"
-          },
-          "depthMotion": {
-            "description": "Gentle depth motion, where the device does not ask for reduced motion",
-            "type": "boolean"
-          },
-          "intervalSeconds": {
-            "description": "Seconds between photos: one of 15, 30, 60, 300, 900, 3600, 86400",
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "night": {
-            "$ref": "#/components/schemas/FrameSettingsNightDto",
-            "description": "Night hours, by each frame’s own clock"
-          },
-          "twoUp": {
-            "description": "Two upright photos side by side on a wide screen",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "captions",
-          "clock",
-          "depthMotion",
-          "intervalSeconds",
-          "night",
-          "twoUp"
-        ],
-        "type": "object"
-      },
-      "FrameSettingsNightDto": {
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "from": {
-            "description": "A time of day, `HH:MM` on a 24-hour clock",
-            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-            "type": "string"
-          },
-          "mode": {
-            "$ref": "#/components/schemas/FrameNightMode"
-          },
-          "until": {
-            "description": "A time of day, `HH:MM` on a 24-hour clock",
-            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "enabled",
-          "from",
-          "mode",
-          "until"
-        ],
-        "type": "object"
-      },
-      "FrameSettingsSkipsDto": {
-        "properties": {
-          "archived": {
-            "description": "Leave out archived photos",
-            "type": "boolean"
-          },
-          "blurryAndNearCopies": {
-            "description": "Leave out blurry photos and near-copies",
-            "type": "boolean"
-          },
-          "sharedWithYou": {
-            "description": "Leave out photos someone else shared with the viewer",
-            "type": "boolean"
-          },
-          "unnamedPeople": {
-            "description": "Leave out photos of people who have no name",
-            "type": "boolean"
-          },
-          "videos": {
-            "description": "Leave out videos",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "archived",
-          "blurryAndNearCopies",
-          "sharedWithYou",
-          "unnamedPeople",
-          "videos"
-        ],
-        "type": "object"
-      },
-      "FrameSettingsSourcesDto": {
-        "properties": {
-          "albumIds": {
-            "description": "Albums whose every photo can show",
-            "items": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-              "type": "string"
-            },
-            "maxItems": 50,
-            "type": "array"
-          },
-          "highlights": {
-            "description": "The best recent photos of the library",
-            "type": "boolean"
-          },
-          "memories": {
-            "description": "On this day in past years, trips and other memories",
-            "type": "boolean"
-          },
-          "personIds": {
-            "description": "People to show more of",
-            "items": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-              "type": "string"
-            },
-            "maxItems": 50,
-            "type": "array"
-          }
-        },
-        "required": [
-          "albumIds",
-          "highlights",
-          "memories",
-          "personIds"
-        ],
-        "type": "object"
-      },
-      "FrameSourcesDto": {
-        "properties": {
-          "albumIds": {
-            "default": [],
-            "description": "Albums",
-            "items": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-              "type": "string"
-            },
-            "maxItems": 50,
-            "type": "array"
-          },
-          "highlights": {
-            "default": true,
-            "description": "The whole library, best first",
-            "type": "boolean"
-          },
-          "memories": {
-            "default": true,
-            "description": "Photos in memories",
-            "type": "boolean"
-          },
-          "personIds": {
-            "default": [],
-            "description": "People",
-            "items": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-              "type": "string"
-            },
-            "maxItems": 50,
-            "type": "array"
-          }
-        },
-        "type": "object"
       },
       "GalleryPrintOrderCreateDto": {
         "additionalProperties": false,
@@ -140522,6 +140522,21 @@
         ],
         "type": "object"
       },
+      "ICloudClaimRenewResponseDto": {
+        "description": "Only the claims still held; a missing one expired or was taken over",
+        "properties": {
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/ICloudClaimRenewedDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "claims"
+        ],
+        "type": "object"
+      },
       "ICloudClaimRenewedDto": {
         "properties": {
           "claimId": {
@@ -140537,21 +140552,6 @@
         "required": [
           "claimId",
           "expiresAt"
-        ],
-        "type": "object"
-      },
-      "ICloudClaimRenewResponseDto": {
-        "description": "Only the claims still held; a missing one expired or was taken over",
-        "properties": {
-          "claims": {
-            "items": {
-              "$ref": "#/components/schemas/ICloudClaimRenewedDto"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "claims"
         ],
         "type": "object"
       },
@@ -140987,24 +140987,6 @@
         ],
         "type": "object"
       },
-      "ICloudConnectionsResponseDto": {
-        "properties": {
-          "connections": {
-            "items": {
-              "$ref": "#/components/schemas/ICloudConnectionResponseDto"
-            },
-            "type": "array"
-          },
-          "enabled": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "connections",
-          "enabled"
-        ],
-        "type": "object"
-      },
       "ICloudConnectionUpdateDto": {
         "additionalProperties": false,
         "properties": {
@@ -141143,6 +141125,24 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "ICloudConnectionsResponseDto": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ICloudConnectionResponseDto"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connections",
+          "enabled"
+        ],
         "type": "object"
       },
       "ICloudControlAction": {
@@ -142374,6 +142374,15 @@
         ],
         "type": "object"
       },
+      "ICloudQueueItemStatus": {
+        "enum": [
+          "failed",
+          "unsupported",
+          "retry",
+          "pending"
+        ],
+        "type": "string"
+      },
       "ICloudQueueItemsQueryDto": {
         "additionalProperties": false,
         "properties": {
@@ -142477,15 +142486,6 @@
           "total"
         ],
         "type": "object"
-      },
-      "ICloudQueueItemStatus": {
-        "enum": [
-          "failed",
-          "unsupported",
-          "retry",
-          "pending"
-        ],
-        "type": "string"
       },
       "ICloudQuietHoursMode": {
         "enum": [
@@ -143052,6 +143052,38 @@
         ],
         "type": "object"
       },
+      "IdFilter": {
+        "properties": {
+          "eq": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "ne": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "IdFilterNullable": {
+        "properties": {
+          "eq": {
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "ne": {
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "IdenticalFilesChangeDto": {
         "properties": {
           "createdAt": {
@@ -143455,38 +143487,6 @@
           "immich-import"
         ],
         "type": "string"
-      },
-      "IdFilter": {
-        "properties": {
-          "eq": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "type": "string"
-          },
-          "ne": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "IdFilterNullable": {
-        "properties": {
-          "eq": {
-            "format": "uuid",
-            "nullable": true,
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "type": "string"
-          },
-          "ne": {
-            "format": "uuid",
-            "nullable": true,
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "type": "string"
-          }
-        },
-        "type": "object"
       },
       "IdsFilter": {
         "properties": {
@@ -144014,21 +144014,6 @@
         ],
         "type": "object"
       },
-      "ImportConnectionProvidersResponseDto": {
-        "properties": {
-          "providers": {
-            "description": "The kinds of source this server can connect to",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "providers"
-        ],
-        "type": "object"
-      },
       "ImportConnectionProviderStatisticsDto": {
         "properties": {
           "connections": {
@@ -144050,6 +144035,21 @@
           "connections",
           "dailyCheck",
           "provider"
+        ],
+        "type": "object"
+      },
+      "ImportConnectionProvidersResponseDto": {
+        "properties": {
+          "providers": {
+            "description": "The kinds of source this server can connect to",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "providers"
         ],
         "type": "object"
       },
@@ -150982,6 +150982,18 @@
         ],
         "type": "object"
       },
+      "LogLevel": {
+        "description": "Log level",
+        "enum": [
+          "verbose",
+          "debug",
+          "log",
+          "warn",
+          "error",
+          "fatal"
+        ],
+        "type": "string"
+      },
       "LoginCredentialDto": {
         "properties": {
           "capabilities": {
@@ -151146,18 +151158,6 @@
         ],
         "type": "object"
       },
-      "LogLevel": {
-        "description": "Log level",
-        "enum": [
-          "verbose",
-          "debug",
-          "log",
-          "warn",
-          "error",
-          "fatal"
-        ],
-        "type": "string"
-      },
       "LogoutResponseDto": {
         "properties": {
           "redirectUri": {
@@ -151261,34 +151261,6 @@
         ],
         "type": "object"
       },
-      "LookLayoutsResponse": {
-        "description": "How each view of Frameleaf 2.0 is arranged",
-        "properties": {
-          "advanced": {
-            "$ref": "#/components/schemas/LookLayoutResponse"
-          },
-          "everyday": {
-            "$ref": "#/components/schemas/LookLayoutResponse"
-          }
-        },
-        "required": [
-          "advanced",
-          "everyday"
-        ],
-        "type": "object"
-      },
-      "LookLayoutsUpdate": {
-        "description": "How each view of Frameleaf 2.0 is arranged",
-        "properties": {
-          "advanced": {
-            "$ref": "#/components/schemas/LookLayoutUpdate"
-          },
-          "everyday": {
-            "$ref": "#/components/schemas/LookLayoutUpdate"
-          }
-        },
-        "type": "object"
-      },
       "LookLayoutUpdate": {
         "properties": {
           "albumsCount": {
@@ -151324,6 +151296,34 @@
             "maximum": 1000,
             "minimum": -1,
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "LookLayoutsResponse": {
+        "description": "How each view of Frameleaf 2.0 is arranged",
+        "properties": {
+          "advanced": {
+            "$ref": "#/components/schemas/LookLayoutResponse"
+          },
+          "everyday": {
+            "$ref": "#/components/schemas/LookLayoutResponse"
+          }
+        },
+        "required": [
+          "advanced",
+          "everyday"
+        ],
+        "type": "object"
+      },
+      "LookLayoutsUpdate": {
+        "description": "How each view of Frameleaf 2.0 is arranged",
+        "properties": {
+          "advanced": {
+            "$ref": "#/components/schemas/LookLayoutUpdate"
+          },
+          "everyday": {
+            "$ref": "#/components/schemas/LookLayoutUpdate"
           }
         },
         "type": "object"
@@ -154221,6 +154221,14 @@
         ],
         "type": "object"
       },
+      "MediaCreatorItemSort": {
+        "enum": [
+          "newest",
+          "oldest",
+          "longest"
+        ],
+        "type": "string"
+      },
       "MediaCreatorItemsDto": {
         "properties": {
           "hasNextPage": {
@@ -154245,14 +154253,6 @@
           "page"
         ],
         "type": "object"
-      },
-      "MediaCreatorItemSort": {
-        "enum": [
-          "newest",
-          "oldest",
-          "longest"
-        ],
-        "type": "string"
       },
       "MediaCreatorListDto": {
         "properties": {
@@ -154563,7 +154563,8 @@
         ],
         "type": "string"
       },
-      "MediaDownloadsPausedDto": {
+      "MediaDownloadsPauseDto": {
+        "additionalProperties": false,
         "properties": {
           "paused": {
             "type": "boolean"
@@ -154574,8 +154575,7 @@
         ],
         "type": "object"
       },
-      "MediaDownloadsPauseDto": {
-        "additionalProperties": false,
+      "MediaDownloadsPausedDto": {
         "properties": {
           "paused": {
             "type": "boolean"
@@ -161145,20 +161145,6 @@
         ],
         "type": "object"
       },
-      "MlWorkloadRoutesResponseDto": {
-        "properties": {
-          "routes": {
-            "items": {
-              "$ref": "#/components/schemas/MlWorkloadRouteDto"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "routes"
-        ],
-        "type": "object"
-      },
       "MlWorkloadRouteUpdateDto": {
         "properties": {
           "destinationId": {
@@ -161171,6 +161157,20 @@
         },
         "required": [
           "destinationId"
+        ],
+        "type": "object"
+      },
+      "MlWorkloadRoutesResponseDto": {
+        "properties": {
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/MlWorkloadRouteDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "routes"
         ],
         "type": "object"
       },
@@ -162246,6 +162246,27 @@
         ],
         "type": "string"
       },
+      "OnThisDayDto": {
+        "properties": {
+          "places": {
+            "description": "Cities the items the viewer can see were taken in, the one with the most items first",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "year": {
+            "description": "Year for on this day memory",
+            "maximum": 9999,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year"
+        ],
+        "type": "object"
+      },
       "OnboardingDto": {
         "properties": {
           "isOnboarded": {
@@ -162267,27 +162288,6 @@
         },
         "required": [
           "isOnboarded"
-        ],
-        "type": "object"
-      },
-      "OnThisDayDto": {
-        "properties": {
-          "places": {
-            "description": "Cities the items the viewer can see were taken in, the one with the most items first",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "year": {
-            "description": "Year for on this day memory",
-            "maximum": 9999,
-            "minimum": 1000,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "year"
         ],
         "type": "object"
       },
@@ -164709,32 +164709,6 @@
         ],
         "type": "object"
       },
-      "PersonMergedCountDto": {
-        "properties": {
-          "count": {
-            "description": "People merged into this person that still stand",
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "needsCheck": {
-            "description": "More were merged in than the limit, and the owner has not said they are all this person",
-            "type": "boolean"
-          },
-          "personId": {
-            "description": "Person ID",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "count",
-          "needsCheck",
-          "personId"
-        ],
-        "type": "object"
-      },
       "PersonMergeSuggestionDto": {
         "properties": {
           "distance": {
@@ -164867,6 +164841,32 @@
           "personId",
           "suggestionId",
           "verdict"
+        ],
+        "type": "object"
+      },
+      "PersonMergedCountDto": {
+        "properties": {
+          "count": {
+            "description": "People merged into this person that still stand",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "needsCheck": {
+            "description": "More were merged in than the limit, and the owner has not said they are all this person",
+            "type": "boolean"
+          },
+          "personId": {
+            "description": "Person ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "needsCheck",
+          "personId"
         ],
         "type": "object"
       },
@@ -166561,18 +166561,6 @@
         ],
         "type": "string"
       },
-      "PetsResponse": {
-        "properties": {
-          "sidebarWeb": {
-            "description": "Whether pets appear in web sidebar",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "sidebarWeb"
-        ],
-        "type": "object"
-      },
       "PetStoryDto": {
         "properties": {
           "assetCount": {
@@ -166624,15 +166612,6 @@
         ],
         "type": "object"
       },
-      "PetsUpdate": {
-        "properties": {
-          "sidebarWeb": {
-            "description": "Whether pets appear in web sidebar",
-            "type": "boolean"
-          }
-        },
-        "type": "object"
-      },
       "PetUpdateDto": {
         "properties": {
           "birthDate": {
@@ -166667,6 +166646,27 @@
         },
         "type": "object"
       },
+      "PetsResponse": {
+        "properties": {
+          "sidebarWeb": {
+            "description": "Whether pets appear in web sidebar",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sidebarWeb"
+        ],
+        "type": "object"
+      },
+      "PetsUpdate": {
+        "properties": {
+          "sidebarWeb": {
+            "description": "Whether pets appear in web sidebar",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "PhoneModelFileName": {
         "description": "File of a search model for phones",
         "enum": [
@@ -166676,6 +166676,748 @@
           "model.data"
         ],
         "type": "string"
+      },
+      "PhotoSourceCatalog": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "description": "The catalog app, as the desktop names it, for example \"lightroom-classic\"",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "catalogId": {
+            "description": "The desktop's stable identifier for the catalog",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "The catalog's name, shown to the person",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "catalogId",
+          "name"
+        ],
+        "type": "object"
+      },
+      "PhotoSourceCatalogField": {
+        "enum": [
+          "rating",
+          "description",
+          "tags",
+          "albums"
+        ],
+        "type": "string"
+      },
+      "PhotoSourceCatalogFlag": {
+        "description": "Pick or reject flag; null when the item has neither",
+        "enum": [
+          "pick",
+          "reject",
+          null
+        ],
+        "nullable": true,
+        "type": "string"
+      },
+      "PhotoSourceCatalogItemResult": {
+        "properties": {
+          "applied": {
+            "description": "Fields written for this item",
+            "items": {
+              "$ref": "#/components/schemas/PhotoSourceCatalogField"
+            },
+            "type": "array"
+          },
+          "itemId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "keptEdits": {
+            "description": "Fields left alone because the person's own change wins",
+            "items": {
+              "$ref": "#/components/schemas/PhotoSourceCatalogField"
+            },
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PhotoSourceCatalogItemStatus"
+          }
+        },
+        "required": [
+          "applied",
+          "itemId",
+          "keptEdits",
+          "status"
+        ],
+        "type": "object"
+      },
+      "PhotoSourceCatalogItemStatus": {
+        "enum": [
+          "applied",
+          "unchanged",
+          "keptEdits",
+          "notReady",
+          "notFound"
+        ],
+        "type": "string"
+      },
+      "PhotoSourceCatalogMetadataDto": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Up to 500 catalog entries",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "caption": {
+                  "description": "Caption",
+                  "maxLength": 10000,
+                  "type": "string"
+                },
+                "collections": {
+                  "description": "Collections (albums) the item is in",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "description": "The catalog's own id for the collection, so its album is found again after either is renamed",
+                        "maxLength": 255,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "name": {
+                        "description": "The collection name",
+                        "maxLength": 255,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "path": {
+                        "description": "The collection sets the collection sits in, outermost first",
+                        "items": {
+                          "maxLength": 255,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "maxItems": 16,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "name"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                "colorLabel": {
+                  "description": "Colour label name, for example \"Red\"",
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "flag": {
+                  "$ref": "#/components/schemas/PhotoSourceCatalogFlag"
+                },
+                "itemId": {
+                  "description": "The source item (as planned for a copy run) the catalog entry describes",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "type": "string"
+                },
+                "keywords": {
+                  "description": "Keywords; a hierarchy is separated by \"|\", for example \"Places|France|Paris\"",
+                  "items": {
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 500,
+                  "type": "array"
+                },
+                "rating": {
+                  "description": "Star rating, 0 (unrated) to 5",
+                  "maximum": 5,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "title": {
+                  "description": "Title",
+                  "maxLength": 2000,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "itemId"
+              ],
+              "type": "object"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "PhotoSourceCatalogMetadataResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoSourceCatalogItemResult"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/PhotoSourceCatalogSummary"
+          }
+        },
+        "required": [
+          "items",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "PhotoSourceCatalogSummary": {
+        "properties": {
+          "applied": {
+            "description": "Items where at least one field was written",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "keptEdits": {
+            "description": "Items left as they are because the person changed a field in Frameleaf since the last read-in",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "notFound": {
+            "description": "Items unknown to this source, or whose photo is gone or not available to change",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "notReady": {
+            "description": "Items whose copy is not verified yet; send them again after verification",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "unchanged": {
+            "description": "Items already as the catalog says",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "applied",
+          "keptEdits",
+          "notFound",
+          "notReady",
+          "unchanged"
+        ],
+        "type": "object"
+      },
+      "PhotoSourceCopyMode": {
+        "enum": [
+          "copy"
+        ],
+        "type": "string"
+      },
+      "PhotoSourceCreateDto": {
+        "additionalProperties": false,
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/PhotoSourceCatalog",
+            "description": "The photo catalog this source reads, when it reads one"
+          },
+          "deviceId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PhotoSourceKind"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PhotoSourceCopyMode"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "scopeFingerprint": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deviceId",
+          "id",
+          "kind",
+          "mode",
+          "name",
+          "scopeFingerprint"
+        ],
+        "type": "object"
+      },
+      "PhotoSourceItemDto": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "maximum": 2147483648,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "resourceKey": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "id",
+          "resourceKey",
+          "sha256",
+          "version"
+        ],
+        "type": "object"
+      },
+      "PhotoSourceItemResponseDto": {
+        "properties": {
+          "bytes": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "resourceKey": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "runId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PhotoSourceItemState"
+          },
+          "verifiedAt": {
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "id",
+          "resourceKey",
+          "runId",
+          "sha256",
+          "state",
+          "verifiedAt",
+          "version"
+        ],
+        "type": "object"
+      },
+      "PhotoSourceItemState": {
+        "enum": [
+          "planned",
+          "verified"
+        ],
+        "type": "string"
+      },
+      "PhotoSourceKind": {
+        "enum": [
+          "folder"
+        ],
+        "type": "string"
+      },
+      "PhotoSourceReceiptDto": {
+        "properties": {
+          "assetId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "bytes": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "itemId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "ownerId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "runId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "serverId": {
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "sourceId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/PhotoSourceStorage"
+          },
+          "uploadResourceId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "verifiedAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "bytes",
+          "itemId",
+          "ownerId",
+          "runId",
+          "serverId",
+          "sha256",
+          "sourceId",
+          "storage",
+          "uploadResourceId",
+          "verifiedAt"
+        ],
+        "type": "object"
+      },
+      "PhotoSourceResponseDto": {
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/PhotoSourceCatalog",
+            "description": "The photo catalog this source reads, when it reads one"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+            "type": "string"
+          },
+          "deviceId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PhotoSourceKind"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PhotoSourceCopyMode"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revokedAt": {
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+            "type": "string"
+          },
+          "scopeFingerprint": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "deviceId",
+          "id",
+          "kind",
+          "mode",
+          "name",
+          "revokedAt",
+          "scopeFingerprint"
+        ],
+        "type": "object"
+      },
+      "PhotoSourceRunDto": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "maxBytes": {
+            "maximum": 2199023255552,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "maxBytes",
+          "maxItems"
+        ],
+        "type": "object"
+      },
+      "PhotoSourceRunResponseDto": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "inventoryComplete": {
+            "type": "boolean"
+          },
+          "maxBytes": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "maxItems": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "sourceId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PhotoSourceRunState"
+          }
+        },
+        "required": [
+          "createdAt",
+          "id",
+          "inventoryComplete",
+          "maxBytes",
+          "maxItems",
+          "sourceId",
+          "state"
+        ],
+        "type": "object"
+      },
+      "PhotoSourceRunState": {
+        "enum": [
+          "open",
+          "paused",
+          "cancelled",
+          "complete"
+        ],
+        "type": "string"
+      },
+      "PhotoSourceRunStateDto": {
+        "additionalProperties": false,
+        "properties": {
+          "inventoryComplete": {
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PhotoSourceRunState"
+          }
+        },
+        "required": [
+          "inventoryComplete",
+          "state"
+        ],
+        "type": "object"
+      },
+      "PhotoSourceSnapshotDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "properties": {
+                "bytes": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "id": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "type": "string"
+                },
+                "resourceKey": {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                "state": {
+                  "$ref": "#/components/schemas/PhotoSourceItemState"
+                },
+                "verifiedAt": {
+                  "format": "date-time",
+                  "nullable": true,
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                  "type": "string"
+                },
+                "version": {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "resourceKey",
+                "version",
+                "bytes",
+                "state",
+                "verifiedAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "run": {
+            "properties": {
+              "createdAt": {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "inventoryComplete": {
+                "type": "boolean"
+              },
+              "maxBytes": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "maxItems": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "sourceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "state": {
+                "$ref": "#/components/schemas/PhotoSourceRunState"
+              }
+            },
+            "required": [
+              "id",
+              "sourceId",
+              "maxBytes",
+              "maxItems",
+              "state",
+              "inventoryComplete",
+              "createdAt"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "run"
+        ],
+        "type": "object"
+      },
+      "PhotoSourceStorage": {
+        "enum": [
+          "managed"
+        ],
+        "type": "string"
+      },
+      "PhotoSourceVerifyDto": {
+        "additionalProperties": false,
+        "properties": {
+          "uploadResourceId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uploadResourceId"
+        ],
+        "type": "object"
       },
       "PhotographyApprovalDto": {
         "additionalProperties": false,
@@ -168998,13 +169740,6 @@
         ],
         "type": "string"
       },
-      "PhotographyContractSignatureType": {
-        "enum": [
-          "typed",
-          "drawn"
-        ],
-        "type": "string"
-      },
       "PhotographyContractSignDto": {
         "properties": {
           "consent": {
@@ -169040,6 +169775,13 @@
           "signatureType"
         ],
         "type": "object"
+      },
+      "PhotographyContractSignatureType": {
+        "enum": [
+          "typed",
+          "drawn"
+        ],
+        "type": "string"
       },
       "PhotographyContractStatus": {
         "enum": [
@@ -175098,6 +175840,27 @@
         ],
         "type": "object"
       },
+      "PhotographyPayStatusDto": {
+        "properties": {
+          "amount": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PhotographyPaymentStatus"
+          }
+        },
+        "required": [
+          "amount",
+          "currency",
+          "status"
+        ],
+        "type": "object"
+      },
       "PhotographyPaymentDto": {
         "additionalProperties": false,
         "properties": {
@@ -175397,27 +176160,6 @@
           "refunded"
         ],
         "type": "string"
-      },
-      "PhotographyPayStatusDto": {
-        "properties": {
-          "amount": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "currency": {
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/PhotographyPaymentStatus"
-          }
-        },
-        "required": [
-          "amount",
-          "currency",
-          "status"
-        ],
-        "type": "object"
       },
       "PhotographyPhotoEyesDto": {
         "properties": {
@@ -176591,29 +177333,6 @@
         ],
         "type": "object"
       },
-      "PhotographyPublicationDto": {
-        "additionalProperties": false,
-        "properties": {
-          "expectedRevision": {
-            "format": "uuid",
-            "nullable": true,
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "scope": {
-            "enum": [
-              "all-eligible",
-              "selected"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "expectedRevision",
-          "scope"
-        ],
-        "type": "object"
-      },
       "PhotographyPublicBookingTypeListDto": {
         "properties": {
           "types": {
@@ -177275,6 +177994,29 @@
           "testimonials",
           "title",
           "trustedBy"
+        ],
+        "type": "object"
+      },
+      "PhotographyPublicationDto": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "all-eligible",
+              "selected"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "scope"
         ],
         "type": "object"
       },
@@ -184212,748 +184954,6 @@
         ],
         "type": "object"
       },
-      "PhotoSourceCatalog": {
-        "additionalProperties": false,
-        "properties": {
-          "app": {
-            "description": "The catalog app, as the desktop names it, for example \"lightroom-classic\"",
-            "maxLength": 64,
-            "minLength": 1,
-            "type": "string"
-          },
-          "catalogId": {
-            "description": "The desktop's stable identifier for the catalog",
-            "maxLength": 256,
-            "minLength": 1,
-            "type": "string"
-          },
-          "name": {
-            "description": "The catalog's name, shown to the person",
-            "maxLength": 256,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "app",
-          "catalogId",
-          "name"
-        ],
-        "type": "object"
-      },
-      "PhotoSourceCatalogField": {
-        "enum": [
-          "rating",
-          "description",
-          "tags",
-          "albums"
-        ],
-        "type": "string"
-      },
-      "PhotoSourceCatalogFlag": {
-        "description": "Pick or reject flag; null when the item has neither",
-        "enum": [
-          "pick",
-          "reject",
-          null
-        ],
-        "nullable": true,
-        "type": "string"
-      },
-      "PhotoSourceCatalogItemResult": {
-        "properties": {
-          "applied": {
-            "description": "Fields written for this item",
-            "items": {
-              "$ref": "#/components/schemas/PhotoSourceCatalogField"
-            },
-            "type": "array"
-          },
-          "itemId": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "keptEdits": {
-            "description": "Fields left alone because the person's own change wins",
-            "items": {
-              "$ref": "#/components/schemas/PhotoSourceCatalogField"
-            },
-            "type": "array"
-          },
-          "status": {
-            "$ref": "#/components/schemas/PhotoSourceCatalogItemStatus"
-          }
-        },
-        "required": [
-          "applied",
-          "itemId",
-          "keptEdits",
-          "status"
-        ],
-        "type": "object"
-      },
-      "PhotoSourceCatalogItemStatus": {
-        "enum": [
-          "applied",
-          "unchanged",
-          "keptEdits",
-          "notReady",
-          "notFound"
-        ],
-        "type": "string"
-      },
-      "PhotoSourceCatalogMetadataDto": {
-        "additionalProperties": false,
-        "properties": {
-          "items": {
-            "description": "Up to 500 catalog entries",
-            "items": {
-              "additionalProperties": false,
-              "properties": {
-                "caption": {
-                  "description": "Caption",
-                  "maxLength": 10000,
-                  "type": "string"
-                },
-                "collections": {
-                  "description": "Collections (albums) the item is in",
-                  "items": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "id": {
-                        "description": "The catalog's own id for the collection, so its album is found again after either is renamed",
-                        "maxLength": 255,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "name": {
-                        "description": "The collection name",
-                        "maxLength": 255,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "path": {
-                        "description": "The collection sets the collection sits in, outermost first",
-                        "items": {
-                          "maxLength": 255,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "maxItems": 16,
-                        "type": "array"
-                      }
-                    },
-                    "required": [
-                      "path",
-                      "name"
-                    ],
-                    "type": "object"
-                  },
-                  "maxItems": 200,
-                  "type": "array"
-                },
-                "colorLabel": {
-                  "description": "Colour label name, for example \"Red\"",
-                  "maxLength": 64,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "flag": {
-                  "$ref": "#/components/schemas/PhotoSourceCatalogFlag"
-                },
-                "itemId": {
-                  "description": "The source item (as planned for a copy run) the catalog entry describes",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                  "type": "string"
-                },
-                "keywords": {
-                  "description": "Keywords; a hierarchy is separated by \"|\", for example \"Places|France|Paris\"",
-                  "items": {
-                    "maxLength": 1024,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "maxItems": 500,
-                  "type": "array"
-                },
-                "rating": {
-                  "description": "Star rating, 0 (unrated) to 5",
-                  "maximum": 5,
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                "title": {
-                  "description": "Title",
-                  "maxLength": 2000,
-                  "type": "string"
-                }
-              },
-              "required": [
-                "itemId"
-              ],
-              "type": "object"
-            },
-            "maxItems": 500,
-            "minItems": 1,
-            "type": "array"
-          }
-        },
-        "required": [
-          "items"
-        ],
-        "type": "object"
-      },
-      "PhotoSourceCatalogMetadataResponseDto": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/PhotoSourceCatalogItemResult"
-            },
-            "type": "array"
-          },
-          "summary": {
-            "$ref": "#/components/schemas/PhotoSourceCatalogSummary"
-          }
-        },
-        "required": [
-          "items",
-          "summary"
-        ],
-        "type": "object"
-      },
-      "PhotoSourceCatalogSummary": {
-        "properties": {
-          "applied": {
-            "description": "Items where at least one field was written",
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "keptEdits": {
-            "description": "Items left as they are because the person changed a field in Frameleaf since the last read-in",
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "notFound": {
-            "description": "Items unknown to this source, or whose photo is gone or not available to change",
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "notReady": {
-            "description": "Items whose copy is not verified yet; send them again after verification",
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "unchanged": {
-            "description": "Items already as the catalog says",
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "applied",
-          "keptEdits",
-          "notFound",
-          "notReady",
-          "unchanged"
-        ],
-        "type": "object"
-      },
-      "PhotoSourceCopyMode": {
-        "enum": [
-          "copy"
-        ],
-        "type": "string"
-      },
-      "PhotoSourceCreateDto": {
-        "additionalProperties": false,
-        "properties": {
-          "catalog": {
-            "$ref": "#/components/schemas/PhotoSourceCatalog",
-            "description": "The photo catalog this source reads, when it reads one"
-          },
-          "deviceId": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/PhotoSourceKind"
-          },
-          "mode": {
-            "$ref": "#/components/schemas/PhotoSourceCopyMode"
-          },
-          "name": {
-            "maxLength": 128,
-            "minLength": 1,
-            "type": "string"
-          },
-          "scopeFingerprint": {
-            "pattern": "^[a-f0-9]{64}$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "deviceId",
-          "id",
-          "kind",
-          "mode",
-          "name",
-          "scopeFingerprint"
-        ],
-        "type": "object"
-      },
-      "PhotoSourceItemDto": {
-        "additionalProperties": false,
-        "properties": {
-          "bytes": {
-            "maximum": 2147483648,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "id": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "resourceKey": {
-            "pattern": "^[a-f0-9]{64}$",
-            "type": "string"
-          },
-          "sha256": {
-            "pattern": "^[a-f0-9]{64}$",
-            "type": "string"
-          },
-          "version": {
-            "pattern": "^[a-f0-9]{64}$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "bytes",
-          "id",
-          "resourceKey",
-          "sha256",
-          "version"
-        ],
-        "type": "object"
-      },
-      "PhotoSourceItemResponseDto": {
-        "properties": {
-          "bytes": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "id": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "resourceKey": {
-            "pattern": "^[a-f0-9]{64}$",
-            "type": "string"
-          },
-          "runId": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "sha256": {
-            "pattern": "^[a-f0-9]{64}$",
-            "type": "string"
-          },
-          "state": {
-            "$ref": "#/components/schemas/PhotoSourceItemState"
-          },
-          "verifiedAt": {
-            "format": "date-time",
-            "nullable": true,
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-            "type": "string"
-          },
-          "version": {
-            "pattern": "^[a-f0-9]{64}$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "bytes",
-          "id",
-          "resourceKey",
-          "runId",
-          "sha256",
-          "state",
-          "verifiedAt",
-          "version"
-        ],
-        "type": "object"
-      },
-      "PhotoSourceItemState": {
-        "enum": [
-          "planned",
-          "verified"
-        ],
-        "type": "string"
-      },
-      "PhotoSourceKind": {
-        "enum": [
-          "folder"
-        ],
-        "type": "string"
-      },
-      "PhotoSourceReceiptDto": {
-        "properties": {
-          "assetId": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "bytes": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "itemId": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "ownerId": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "runId": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "serverId": {
-            "type": "string"
-          },
-          "sha256": {
-            "pattern": "^[a-f0-9]{64}$",
-            "type": "string"
-          },
-          "sourceId": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "storage": {
-            "$ref": "#/components/schemas/PhotoSourceStorage"
-          },
-          "uploadResourceId": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "verifiedAt": {
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "assetId",
-          "bytes",
-          "itemId",
-          "ownerId",
-          "runId",
-          "serverId",
-          "sha256",
-          "sourceId",
-          "storage",
-          "uploadResourceId",
-          "verifiedAt"
-        ],
-        "type": "object"
-      },
-      "PhotoSourceResponseDto": {
-        "properties": {
-          "catalog": {
-            "$ref": "#/components/schemas/PhotoSourceCatalog",
-            "description": "The photo catalog this source reads, when it reads one"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-            "type": "string"
-          },
-          "deviceId": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/PhotoSourceKind"
-          },
-          "mode": {
-            "$ref": "#/components/schemas/PhotoSourceCopyMode"
-          },
-          "name": {
-            "type": "string"
-          },
-          "revokedAt": {
-            "format": "date-time",
-            "nullable": true,
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-            "type": "string"
-          },
-          "scopeFingerprint": {
-            "pattern": "^[a-f0-9]{64}$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "createdAt",
-          "deviceId",
-          "id",
-          "kind",
-          "mode",
-          "name",
-          "revokedAt",
-          "scopeFingerprint"
-        ],
-        "type": "object"
-      },
-      "PhotoSourceRunDto": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "maxBytes": {
-            "maximum": 2199023255552,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "maxItems": {
-            "maximum": 100000,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "maxBytes",
-          "maxItems"
-        ],
-        "type": "object"
-      },
-      "PhotoSourceRunResponseDto": {
-        "properties": {
-          "createdAt": {
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "inventoryComplete": {
-            "type": "boolean"
-          },
-          "maxBytes": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "maxItems": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "sourceId": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "state": {
-            "$ref": "#/components/schemas/PhotoSourceRunState"
-          }
-        },
-        "required": [
-          "createdAt",
-          "id",
-          "inventoryComplete",
-          "maxBytes",
-          "maxItems",
-          "sourceId",
-          "state"
-        ],
-        "type": "object"
-      },
-      "PhotoSourceRunState": {
-        "enum": [
-          "open",
-          "paused",
-          "cancelled",
-          "complete"
-        ],
-        "type": "string"
-      },
-      "PhotoSourceRunStateDto": {
-        "additionalProperties": false,
-        "properties": {
-          "inventoryComplete": {
-            "type": "boolean"
-          },
-          "state": {
-            "$ref": "#/components/schemas/PhotoSourceRunState"
-          }
-        },
-        "required": [
-          "inventoryComplete",
-          "state"
-        ],
-        "type": "object"
-      },
-      "PhotoSourceSnapshotDto": {
-        "properties": {
-          "items": {
-            "items": {
-              "properties": {
-                "bytes": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer"
-                },
-                "id": {
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                  "type": "string"
-                },
-                "resourceKey": {
-                  "pattern": "^[a-f0-9]{64}$",
-                  "type": "string"
-                },
-                "state": {
-                  "$ref": "#/components/schemas/PhotoSourceItemState"
-                },
-                "verifiedAt": {
-                  "format": "date-time",
-                  "nullable": true,
-                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-                  "type": "string"
-                },
-                "version": {
-                  "pattern": "^[a-f0-9]{64}$",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "resourceKey",
-                "version",
-                "bytes",
-                "state",
-                "verifiedAt"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "nextCursor": {
-            "format": "uuid",
-            "nullable": true,
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "run": {
-            "properties": {
-              "createdAt": {
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-                "type": "string"
-              },
-              "id": {
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                "type": "string"
-              },
-              "inventoryComplete": {
-                "type": "boolean"
-              },
-              "maxBytes": {
-                "maximum": 9007199254740991,
-                "minimum": -9007199254740991,
-                "type": "integer"
-              },
-              "maxItems": {
-                "maximum": 9007199254740991,
-                "minimum": -9007199254740991,
-                "type": "integer"
-              },
-              "sourceId": {
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                "type": "string"
-              },
-              "state": {
-                "$ref": "#/components/schemas/PhotoSourceRunState"
-              }
-            },
-            "required": [
-              "id",
-              "sourceId",
-              "maxBytes",
-              "maxItems",
-              "state",
-              "inventoryComplete",
-              "createdAt"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "items",
-          "nextCursor",
-          "run"
-        ],
-        "type": "object"
-      },
-      "PhotoSourceStorage": {
-        "enum": [
-          "managed"
-        ],
-        "type": "string"
-      },
-      "PhotoSourceVerifyDto": {
-        "additionalProperties": false,
-        "properties": {
-          "uploadResourceId": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "uploadResourceId"
-        ],
-        "type": "object"
-      },
       "PhysicalDeduplicationApplyDto": {
         "properties": {
           "alreadyApplied": {
@@ -186820,6 +186820,17 @@
         ],
         "type": "object"
       },
+      "PreservationItemState": {
+        "description": "`pending`, `copied`, `failed` or `skipped` for an export; `listed` for an item read from a package",
+        "enum": [
+          "pending",
+          "copied",
+          "failed",
+          "skipped",
+          "listed"
+        ],
+        "type": "string"
+      },
       "PreservationItemsQueryDto": {
         "properties": {
           "skip": {
@@ -186860,17 +186871,6 @@
           "total"
         ],
         "type": "object"
-      },
-      "PreservationItemState": {
-        "description": "`pending`, `copied`, `failed` or `skipped` for an export; `listed` for an item read from a package",
-        "enum": [
-          "pending",
-          "copied",
-          "failed",
-          "skipped",
-          "listed"
-        ],
-        "type": "string"
       },
       "PreservationManifestSummaryDto": {
         "properties": {
@@ -187532,6 +187532,18 @@
         ],
         "type": "string"
       },
+      "PreservationRestoreItemState": {
+        "enum": [
+          "pending",
+          "ready",
+          "failed",
+          "creating",
+          "restored",
+          "matched",
+          "skipped"
+        ],
+        "type": "string"
+      },
       "PreservationRestoreItemsQueryDto": {
         "properties": {
           "filter": {
@@ -187569,18 +187581,6 @@
           "total"
         ],
         "type": "object"
-      },
-      "PreservationRestoreItemState": {
-        "enum": [
-          "pending",
-          "ready",
-          "failed",
-          "creating",
-          "restored",
-          "matched",
-          "skipped"
-        ],
-        "type": "string"
       },
       "PreservationRestoreMatch": {
         "enum": [
@@ -192025,113 +192025,6 @@
         ],
         "type": "object"
       },
-      "QueuesResponseLegacyDto": {
-        "properties": {
-          "backgroundTask": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "backupDatabase": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "duplicateDetection": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "editor": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "faceDetection": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "facialRecognition": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "imageDescription": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "imageEnrichment": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "integrityCheck": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "library": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "mediaHealth": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "metadataExtraction": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "migration": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "notifications": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "nsfwDetection": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "ocr": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "petRecognition": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "search": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "sidecar": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "smartSearch": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "storageTemplateMigration": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "thumbnailGeneration": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "videoConversion": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "videoDuplicateDetection": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          },
-          "workflow": {
-            "$ref": "#/components/schemas/QueueResponseLegacyDto"
-          }
-        },
-        "required": [
-          "backgroundTask",
-          "backupDatabase",
-          "duplicateDetection",
-          "editor",
-          "faceDetection",
-          "facialRecognition",
-          "imageDescription",
-          "imageEnrichment",
-          "integrityCheck",
-          "library",
-          "mediaHealth",
-          "metadataExtraction",
-          "migration",
-          "notifications",
-          "nsfwDetection",
-          "ocr",
-          "petRecognition",
-          "search",
-          "sidecar",
-          "smartSearch",
-          "storageTemplateMigration",
-          "thumbnailGeneration",
-          "videoConversion",
-          "videoDuplicateDetection",
-          "workflow"
-        ],
-        "type": "object"
-      },
       "QueueStatisticsDto": {
         "properties": {
           "active": {
@@ -192272,6 +192165,113 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "QueuesResponseLegacyDto": {
+        "properties": {
+          "backgroundTask": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "backupDatabase": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "duplicateDetection": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "editor": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "faceDetection": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "facialRecognition": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "imageDescription": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "imageEnrichment": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "integrityCheck": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "library": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "mediaHealth": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "metadataExtraction": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "migration": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "notifications": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "nsfwDetection": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "ocr": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "petRecognition": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "search": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "sidecar": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "smartSearch": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "storageTemplateMigration": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "thumbnailGeneration": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "videoConversion": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "videoDuplicateDetection": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
+          "workflow": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          }
+        },
+        "required": [
+          "backgroundTask",
+          "backupDatabase",
+          "duplicateDetection",
+          "editor",
+          "faceDetection",
+          "facialRecognition",
+          "imageDescription",
+          "imageEnrichment",
+          "integrityCheck",
+          "library",
+          "mediaHealth",
+          "metadataExtraction",
+          "migration",
+          "notifications",
+          "nsfwDetection",
+          "ocr",
+          "petRecognition",
+          "search",
+          "sidecar",
+          "smartSearch",
+          "storageTemplateMigration",
+          "thumbnailGeneration",
+          "videoConversion",
+          "videoDuplicateDetection",
+          "workflow"
+        ],
         "type": "object"
       },
       "RandomSearchDto": {
@@ -195648,24 +195648,6 @@
         ],
         "type": "object"
       },
-      "RenderWorkerLimitsResponseDto": {
-        "properties": {
-          "instance": {
-            "$ref": "#/components/schemas/RenderWorkerLimitDto"
-          },
-          "users": {
-            "items": {
-              "$ref": "#/components/schemas/RenderWorkerLimitDto"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "instance",
-          "users"
-        ],
-        "type": "object"
-      },
       "RenderWorkerLimitUpdateDto": {
         "properties": {
           "maxConcurrentOperations": {
@@ -195695,6 +195677,24 @@
           "maxConcurrentOperations",
           "maxOutputBytes",
           "maxWallClockMs"
+        ],
+        "type": "object"
+      },
+      "RenderWorkerLimitsResponseDto": {
+        "properties": {
+          "instance": {
+            "$ref": "#/components/schemas/RenderWorkerLimitDto"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/RenderWorkerLimitDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "instance",
+          "users"
         ],
         "type": "object"
       },
@@ -201592,36 +201592,6 @@
         },
         "type": "object"
       },
-      "SharedLinksResponse": {
-        "properties": {
-          "defaultExpiryDays": {
-            "description": "Days a new shared link lasts when created with the default expiry; null uses the server's default (none: never expires)",
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "nullable": true,
-            "type": "integer",
-            "x-frameleaf-history": [
-              {
-                "version": "v3",
-                "state": "Added"
-              }
-            ]
-          },
-          "enabled": {
-            "description": "Whether shared links are enabled",
-            "type": "boolean"
-          },
-          "sidebarWeb": {
-            "description": "Whether shared links appear in web sidebar",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "enabled",
-          "sidebarWeb"
-        ],
-        "type": "object"
-      },
       "SharedLinkStatsResponseDto": {
         "description": "Shared link view and download totals",
         "properties": {
@@ -201735,32 +201705,6 @@
         ],
         "type": "object"
       },
-      "SharedLinksUpdate": {
-        "properties": {
-          "defaultExpiryDays": {
-            "description": "Days a new shared link lasts when created with the default expiry; null uses the server's default (none: never expires)",
-            "maximum": 3650,
-            "minimum": 1,
-            "nullable": true,
-            "type": "integer",
-            "x-frameleaf-history": [
-              {
-                "version": "v3",
-                "state": "Added"
-              }
-            ]
-          },
-          "enabled": {
-            "description": "Whether shared links are enabled",
-            "type": "boolean"
-          },
-          "sidebarWeb": {
-            "description": "Whether shared links appear in web sidebar",
-            "type": "boolean"
-          }
-        },
-        "type": "object"
-      },
       "SharedLinkType": {
         "description": "Shared link type",
         "enum": [
@@ -201800,6 +201744,62 @@
           "type",
           "uploaderName"
         ],
+        "type": "object"
+      },
+      "SharedLinksResponse": {
+        "properties": {
+          "defaultExpiryDays": {
+            "description": "Days a new shared link lasts when created with the default expiry; null uses the server's default (none: never expires)",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer",
+            "x-frameleaf-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
+          "enabled": {
+            "description": "Whether shared links are enabled",
+            "type": "boolean"
+          },
+          "sidebarWeb": {
+            "description": "Whether shared links appear in web sidebar",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "sidebarWeb"
+        ],
+        "type": "object"
+      },
+      "SharedLinksUpdate": {
+        "properties": {
+          "defaultExpiryDays": {
+            "description": "Days a new shared link lasts when created with the default expiry; null uses the server's default (none: never expires)",
+            "maximum": 3650,
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer",
+            "x-frameleaf-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
+          "enabled": {
+            "description": "Whether shared links are enabled",
+            "type": "boolean"
+          },
+          "sidebarWeb": {
+            "description": "Whether shared links appear in web sidebar",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "SharedSpaceActivityResponseDto": {
@@ -202035,21 +202035,6 @@
         ],
         "type": "object"
       },
-      "SharedSpaceChangesResponseDto": {
-        "properties": {
-          "changes": {
-            "description": "Newest first",
-            "items": {
-              "$ref": "#/components/schemas/SharedSpaceChangeResponseDto"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "changes"
-        ],
-        "type": "object"
-      },
       "SharedSpaceChangeValueDto": {
         "properties": {
           "dateTimeOriginal": {
@@ -202083,6 +202068,21 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "SharedSpaceChangesResponseDto": {
+        "properties": {
+          "changes": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/SharedSpaceChangeResponseDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
         "type": "object"
       },
       "SharedSpaceCommentCreateDto": {
@@ -202195,6 +202195,20 @@
         ],
         "type": "object"
       },
+      "SharedSpaceCommentUpdateDto": {
+        "properties": {
+          "comment": {
+            "description": "The text. Mention a member with @{userId}; every mention must name a current member.",
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "comment"
+        ],
+        "type": "object"
+      },
       "SharedSpaceCommentsResponseDto": {
         "properties": {
           "comments": {
@@ -202207,20 +202221,6 @@
         },
         "required": [
           "comments"
-        ],
-        "type": "object"
-      },
-      "SharedSpaceCommentUpdateDto": {
-        "properties": {
-          "comment": {
-            "description": "The text. Mention a member with @{userId}; every mention must name a current member.",
-            "maxLength": 4000,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "comment"
         ],
         "type": "object"
       },
@@ -210635,6 +210635,43 @@
         ],
         "type": "string"
       },
+      "StudioProjectResourceUseDto": {
+        "properties": {
+          "allowed": {
+            "description": "Whether it may run on this server",
+            "type": "boolean"
+          },
+          "detail": {
+            "description": "Why not, when it may not",
+            "nullable": true,
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StudioProjectResourceKind"
+          },
+          "license": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "description": "As written in the graph",
+            "type": "string"
+          },
+          "rightsId": {
+            "description": "The rights row it resolves to",
+            "type": "string"
+          }
+        },
+        "required": [
+          "allowed",
+          "detail",
+          "kind",
+          "license",
+          "name",
+          "rightsId"
+        ],
+        "type": "object"
+      },
       "StudioProjectResourcesDto": {
         "properties": {
           "checkedAt": {
@@ -210722,43 +210759,6 @@
           "pqSources",
           "refusedCount",
           "unsupportedSources"
-        ],
-        "type": "object"
-      },
-      "StudioProjectResourceUseDto": {
-        "properties": {
-          "allowed": {
-            "description": "Whether it may run on this server",
-            "type": "boolean"
-          },
-          "detail": {
-            "description": "Why not, when it may not",
-            "nullable": true,
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/StudioProjectResourceKind"
-          },
-          "license": {
-            "nullable": true,
-            "type": "string"
-          },
-          "name": {
-            "description": "As written in the graph",
-            "type": "string"
-          },
-          "rightsId": {
-            "description": "The rights row it resolves to",
-            "type": "string"
-          }
-        },
-        "required": [
-          "allowed",
-          "detail",
-          "kind",
-          "license",
-          "name",
-          "rightsId"
         ],
         "type": "object"
       },
@@ -215357,34 +215357,6 @@
         ],
         "type": "object"
       },
-      "SyncPinnedCollectionsV1": {
-        "properties": {
-          "pins": {
-            "description": "Complete replacement snapshot in user order, including unavailable pins",
-            "items": {
-              "$ref": "#/components/schemas/PinnedCollection"
-            },
-            "type": "array"
-          },
-          "revision": {
-            "format": "uuid",
-            "nullable": true,
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "type": "string"
-          },
-          "userId": {
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "pins",
-          "revision",
-          "userId"
-        ],
-        "type": "object"
-      },
       "SyncPinnedCollectionV1": {
         "description": "Current authorized pin hydration at its complete-list position. Unavailable pins retain their V1 snapshot placeholder but have no event hydration.",
         "properties": {
@@ -215453,6 +215425,34 @@
           "targetId",
           "title",
           "unavailable"
+        ],
+        "type": "object"
+      },
+      "SyncPinnedCollectionsV1": {
+        "properties": {
+          "pins": {
+            "description": "Complete replacement snapshot in user order, including unavailable pins",
+            "items": {
+              "$ref": "#/components/schemas/PinnedCollection"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pins",
+          "revision",
+          "userId"
         ],
         "type": "object"
       },
@@ -216352,23 +216352,6 @@
         },
         "type": "object"
       },
-      "TagsResponse": {
-        "properties": {
-          "enabled": {
-            "description": "Whether tags are enabled",
-            "type": "boolean"
-          },
-          "sidebarWeb": {
-            "description": "Whether tags appear in web sidebar",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "enabled",
-          "sidebarWeb"
-        ],
-        "type": "object"
-      },
       "TagStatisticsResponseDto": {
         "properties": {
           "count": {
@@ -216419,19 +216402,6 @@
         ],
         "type": "object"
       },
-      "TagsUpdate": {
-        "properties": {
-          "enabled": {
-            "description": "Whether tags are enabled",
-            "type": "boolean"
-          },
-          "sidebarWeb": {
-            "description": "Whether tags appear in web sidebar",
-            "type": "boolean"
-          }
-        },
-        "type": "object"
-      },
       "TagUpdateDto": {
         "properties": {
           "color": {
@@ -216468,6 +216438,36 @@
         "required": [
           "tags"
         ],
+        "type": "object"
+      },
+      "TagsResponse": {
+        "properties": {
+          "enabled": {
+            "description": "Whether tags are enabled",
+            "type": "boolean"
+          },
+          "sidebarWeb": {
+            "description": "Whether tags appear in web sidebar",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "sidebarWeb"
+        ],
+        "type": "object"
+      },
+      "TagsUpdate": {
+        "properties": {
+          "enabled": {
+            "description": "Whether tags are enabled",
+            "type": "boolean"
+          },
+          "sidebarWeb": {
+            "description": "Whether tags appear in web sidebar",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "TakeoutAction": {
@@ -216892,6 +216892,19 @@
         ],
         "type": "object"
       },
+      "TakeoutItemState": {
+        "description": "What happened to one photo or video",
+        "enum": [
+          "ready",
+          "review",
+          "importing",
+          "imported",
+          "matched",
+          "skipped",
+          "failed"
+        ],
+        "type": "string"
+      },
       "TakeoutItemsResponseDto": {
         "properties": {
           "hiddenLocked": {
@@ -216917,19 +216930,6 @@
           "total"
         ],
         "type": "object"
-      },
-      "TakeoutItemState": {
-        "description": "What happened to one photo or video",
-        "enum": [
-          "ready",
-          "review",
-          "importing",
-          "imported",
-          "matched",
-          "skipped",
-          "failed"
-        ],
-        "type": "string"
       },
       "TakeoutMetadataDto": {
         "properties": {
@@ -217194,6 +217194,17 @@
         ],
         "type": "object"
       },
+      "TakeoutPairState": {
+        "description": "A possible Live Photo pair and the owner’s decision",
+        "enum": [
+          "suggested",
+          "approved",
+          "skipped",
+          "linked",
+          "failed"
+        ],
+        "type": "string"
+      },
       "TakeoutPairsResponseDto": {
         "properties": {
           "pairs": {
@@ -217213,17 +217224,6 @@
           "total"
         ],
         "type": "object"
-      },
-      "TakeoutPairState": {
-        "description": "A possible Live Photo pair and the owner’s decision",
-        "enum": [
-          "suggested",
-          "approved",
-          "skipped",
-          "linked",
-          "failed"
-        ],
-        "type": "string"
       },
       "TakeoutPhase": {
         "description": "The step the import has reached",
@@ -219976,6 +219976,16 @@
         ],
         "type": "object"
       },
+      "TrashItemSort": {
+        "description": "Trash order: going soonest, most recently deleted, largest original, or file name",
+        "enum": [
+          "soonest",
+          "recent",
+          "size",
+          "name"
+        ],
+        "type": "string"
+      },
       "TrashItemsDto": {
         "properties": {
           "bookmarks": {
@@ -220014,16 +220024,6 @@
           }
         },
         "type": "object"
-      },
-      "TrashItemSort": {
-        "description": "Trash order: going soonest, most recently deleted, largest original, or file name",
-        "enum": [
-          "soonest",
-          "recent",
-          "size",
-          "name"
-        ],
-        "type": "string"
       },
       "TrashItemsResponseDto": {
         "properties": {
@@ -220658,42 +220658,6 @@
         ],
         "type": "object"
       },
-      "UpgradeCheckedDto": {
-        "properties": {
-          "folders": {
-            "description": "The external libraries whose folders were looked at",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "newestAt": {
-            "description": "When the newest photo or video was added",
-            "format": "date-time",
-            "nullable": true,
-            "type": "string"
-          },
-          "photos": {
-            "description": "Photos now",
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "videos": {
-            "description": "Videos now",
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "folders",
-          "newestAt",
-          "photos",
-          "videos"
-        ],
-        "type": "object"
-      },
       "UpgradeCheckFindingDto": {
         "properties": {
           "after": {
@@ -220902,6 +220866,42 @@
           "reason",
           "state",
           "toVersion"
+        ],
+        "type": "object"
+      },
+      "UpgradeCheckedDto": {
+        "properties": {
+          "folders": {
+            "description": "The external libraries whose folders were looked at",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "newestAt": {
+            "description": "When the newest photo or video was added",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "photos": {
+            "description": "Photos now",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "videos": {
+            "description": "Videos now",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "folders",
+          "newestAt",
+          "photos",
+          "videos"
         ],
         "type": "object"
       },
@@ -221763,25 +221763,6 @@
         ],
         "type": "object"
       },
-      "UserConfigFacialRecognitionDto": {
-        "properties": {
-          "enabled": {
-            "description": "Whether the task is enabled",
-            "type": "boolean"
-          },
-          "minFaces": {
-            "description": "Minimum number of faces required for recognition",
-            "maximum": 9007199254740991,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "enabled",
-          "minFaces"
-        ],
-        "type": "object"
-      },
       "UserConfigFFmpegDto": {
         "properties": {
           "realtime": {
@@ -221818,6 +221799,25 @@
           "enabled",
           "resolutions",
           "videoCodecs"
+        ],
+        "type": "object"
+      },
+      "UserConfigFacialRecognitionDto": {
+        "properties": {
+          "enabled": {
+            "description": "Whether the task is enabled",
+            "type": "boolean"
+          },
+          "minFaces": {
+            "description": "Minimum number of faces required for recognition",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "minFaces"
         ],
         "type": "object"
       },
@@ -224220,6 +224220,32 @@
         ],
         "type": "string"
       },
+      "VideoMomentUpdateDto": {
+        "properties": {
+          "caption": {
+            "maxLength": 500,
+            "nullable": true,
+            "type": "string"
+          },
+          "endMs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "nullable": true,
+            "type": "integer"
+          },
+          "timestampMs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "transcript": {
+            "maxLength": 20000,
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "VideoMomentsResponseDto": {
         "properties": {
           "assetId": {
@@ -224306,32 +224332,6 @@
           "staleReason",
           "state"
         ],
-        "type": "object"
-      },
-      "VideoMomentUpdateDto": {
-        "properties": {
-          "caption": {
-            "maxLength": 500,
-            "nullable": true,
-            "type": "string"
-          },
-          "endMs": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "nullable": true,
-            "type": "integer"
-          },
-          "timestampMs": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "transcript": {
-            "maxLength": 20000,
-            "nullable": true,
-            "type": "string"
-          }
-        },
         "type": "object"
       },
       "VideoPersonDto": {
@@ -224565,6 +224565,20 @@
         ],
         "type": "object"
       },
+      "WildlifeAssetUpdateDto": {
+        "properties": {
+          "name": {
+            "description": "A name from the list, or null: it isn’t wildlife, remove the name",
+            "minLength": 1,
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "WildlifeAssetsPageDto": {
         "properties": {
           "assetIds": {
@@ -224615,20 +224629,6 @@
             "type": "integer"
           }
         },
-        "type": "object"
-      },
-      "WildlifeAssetUpdateDto": {
-        "properties": {
-          "name": {
-            "description": "A name from the list, or null: it isn’t wildlife, remove the name",
-            "minLength": 1,
-            "nullable": true,
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ],
         "type": "object"
       },
       "WildlifeCountDto": {

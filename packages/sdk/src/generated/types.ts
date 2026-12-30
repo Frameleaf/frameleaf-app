@@ -33649,13 +33649,6 @@ export type SyncPinnedCollectionDeleteV1 = {
   pinId: string;
 };
 
-export type SyncPinnedCollectionsV1 = {
-  /** Complete replacement snapshot in user order, including unavailable pins */
-  pins: PinnedCollection[];
-  revision: string | null;
-  userId: string;
-};
-
 /** Current authorized pin hydration at its complete-list position. Unavailable pins retain their V1 snapshot placeholder but have no event hydration. */
 export type SyncPinnedCollectionV1 = {
   /** Current access-filtered item count; null when unavailable */
@@ -33671,6 +33664,13 @@ export type SyncPinnedCollectionV1 = {
   /** Current access-filtered title; null when unavailable */
   title: string | null;
   unavailable: false;
+};
+
+export type SyncPinnedCollectionsV1 = {
+  /** Complete replacement snapshot in user order, including unavailable pins */
+  pins: PinnedCollection[];
+  revision: string | null;
+  userId: string;
 };
 
 export type SyncResetV1 = { [key: string]: any };
