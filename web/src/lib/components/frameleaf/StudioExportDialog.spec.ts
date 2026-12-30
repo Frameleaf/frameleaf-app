@@ -351,7 +351,6 @@ describe('Studio export dialog', () => {
       if (color === StudioExportColor.Preserve) {
         await fireEvent.click(screen.getByLabelText('frameleaf_studio_export_mastering_preserve'));
       }
-      expect(exportButton()).toBeDisabled();
       const max = screen.getByLabelText('frameleaf_studio_export_mastering_max');
       const min = screen.getByLabelText('frameleaf_studio_export_mastering_min');
       expect(max).toHaveValue(null);
@@ -366,9 +365,11 @@ describe('Studio export dialog', () => {
       ]) {
         await fireEvent.input(max, { target: { value: high } });
         await fireEvent.input(min, { target: { value: low } });
-        expect(exportButton()).toBeDisabled();
         await fireEvent.click(exportButton());
         expect(onExport).not.toHaveBeenCalled();
+        // FL-2511: the button goes to what is wrong instead of being off without a word.
+        expect([max, min]).toContain(document.activeElement);
+        expect(document.activeElement).toHaveAttribute('aria-invalid', 'true');
       }
       await fireEvent.input(max, { target: { value: '4000' } });
       await fireEvent.input(min, { target: { value: '0.005' } });
@@ -391,8 +392,13 @@ describe('Studio export dialog', () => {
       await fireEvent.change(screen.getByLabelText('frameleaf_studio_export_color'), {
         target: { value: StudioExportColor.Hdr10 },
       });
-      expect(screen.getByLabelText('frameleaf_studio_export_mastering_max')).toHaveValue(null);
-      expect(exportButton()).toBeDisabled();
+      const again = screen.getByLabelText('frameleaf_studio_export_mastering_max');
+      expect(again).toHaveValue(null);
+      expect(again).toHaveAttribute('aria-invalid', 'false');
+      const sent = onExport.mock.calls.length;
+      await fireEvent.click(exportButton());
+      expect(onExport).toHaveBeenCalledTimes(sent);
+      expect(again).toHaveFocus();
     },
   );
 
@@ -547,12 +553,17 @@ describe('Studio export dialog', () => {
     const end = screen.getByLabelText('frameleaf_studio_export_range_end');
     await fireEvent.input(start, { target: { value: '4' } });
     await fireEvent.input(end, { target: { value: '4' } });
-    expect(exportButton()).toBeDisabled();
+    await fireEvent.click(exportButton());
+    expect(onExport).not.toHaveBeenCalled();
+    expect(end).toHaveFocus();
+    expect(end).toHaveAccessibleDescription('frameleaf_studio_export_range_invalid');
     await fireEvent.input(end, { target: { value: '12' } });
     await fireEvent.click(exportButton());
     expect(onExport).toHaveBeenLastCalledWith(expect.objectContaining({ range: { inPoint: 4, outPoint: 12 } }));
     await fireEvent.input(start, { target: { value: '4.5' } });
-    expect(exportButton()).toBeDisabled();
+    await fireEvent.click(exportButton());
+    expect(onExport).toHaveBeenCalledTimes(1);
+    expect(start).toHaveFocus();
     await fireEvent.change(screen.getByLabelText('frameleaf_studio_export_range'), { target: { value: 'all' } });
     await fireEvent.click(exportButton());
     expect(onExport.mock.calls.at(-1)![0]).not.toHaveProperty('range');
@@ -626,7 +637,7 @@ describe('Studio export dialog', () => {
     );
   });
 
-  it('opens on what the bundled CPU worker can render and never offers Main10 for an SDR project (FL-674)', async () => {
+  it('opens on what the bundled CPU worker can render and offers Main10 for an SDR project only as HDR10 (FL-674, FL-2511)', async () => {
     const onExport = vi.fn();
     // The bundled worker: a software renderer admitted with 7 GiB, 10-bit only as HDR masters.
     const bundled = evidence({ gpuMemoryBytes: 7 * 1024 ** 3 });
@@ -642,13 +653,13 @@ describe('Studio export dialog', () => {
     const main10 = within(format)
       .getAllByRole('option')
       .find((item) => (item as HTMLOptionElement).value === StudioExportFormat.Mp4HevcMain10) as HTMLOptionElement;
-    expect(main10).toBeDisabled();
-    expect(main10.title).toBe('frameleaf_studio_render_refusal_sdr_source');
-    expect(screen.getByRole('radio', { name: 'frameleaf_studio_export_preset_best' })).toBeDisabled();
-    // The reason is visible text too, not only an option title.
+    expect(main10).toBeEnabled();
+    expect(screen.getByRole('radio', { name: 'frameleaf_studio_export_preset_best' })).toBeEnabled();
+    // What no combination makes keeps a reason, as visible text too.
     const note = screen.getByTestId('studio-export-unavailable');
     expect(note).toHaveTextContent('frameleaf_studio_export_unavailable_title');
-    expect(note).toHaveTextContent('frameleaf_studio_render_refusal_sdr_source');
+    expect(note).toHaveTextContent('frameleaf_studio_render_refusal_codec_unavailable');
+    expect(note).not.toHaveTextContent('frameleaf_studio_render_refusal_sdr_source');
 
     await fireEvent.click(exportButton());
     expect(onExport).toHaveBeenCalledWith(
@@ -656,19 +667,198 @@ describe('Studio export dialog', () => {
     );
   });
 
-  it('explains a film that mixes HLG and PQ in its own words (FL-1120)', () => {
-    const bundled = evidence({ gpuMemoryBytes: 7 * 1024 ** 3 });
-    const { sdrTenBit: _, ...candidate } = bundled.candidates![0];
-    render(StudioExportDialog, {
-      open: true,
-      sequenceName: 'Lake trip',
-      mixedHdr: true,
-      renderEvidence: [{ ...bundled, candidates: [candidate] }],
-      onExport: vi.fn(),
+  describe('no choice is a dead end on a worker without a graphics card (FL-2511)', () => {
+    /** What the server publishes for the bundled worker of the test server (24 formats, HDR as HEVC only). */
+    const cpu = (gibibytes = 8, overrides = {}) => {
+      const row = evidence({ gpuMemoryBytes: gibibytes * 1024 ** 3 });
+      const { sdrTenBit: _, ...candidate } = row.candidates![0];
+      const every = Object.values(StudioExportFormat).filter(
+        (format) => ![StudioExportFormat.HdrJpeg, StudioExportFormat.HdrHeic].includes(format),
+      );
+      return [
+        {
+          ...row,
+          candidates: [
+            { ...candidate, outputFormats: every, hdrOutputFormats: [StudioExportFormat.Mp4HevcMain10], ...overrides },
+          ],
+        },
+      ];
+    };
+    const HD = { width: 1920, height: 1080 };
+    const show = (props: object = {}) => {
+      const onExport = vi.fn();
+      const view = render(StudioExportDialog, {
+        open: true,
+        sequenceName: 'Lake trip',
+        projectSize: HD,
+        renderEvidence: cpu(),
+        onExport,
+        ...props,
+      });
+      return { onExport, ...view };
+    };
+    const field = (name: string) => screen.getByLabelText<HTMLSelectElement>(`frameleaf_studio_export_${name}`);
+    const pick = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
+    const option = (name: string, value: string) => [...field(name).options].find((item) => item.value === value)!;
+    const preset = (name: string) => screen.getByRole('radio', { name: `frameleaf_studio_export_preset_${name}` });
+    const fillIn = async () => {
+      await fireEvent.input(field('mastering_max'), { target: { value: '1000' } });
+      await fireEvent.input(field('mastering_min'), { target: { value: '0.005' } });
+    };
+    const hdr10 = {
+      format: StudioExportFormat.Mp4HevcMain10,
+      color: StudioExportColor.Hdr10,
+      resolution: StudioExportResolution.$1080P,
+      mastering: { primaries: 'bt2020', maxNits: 1000, minNits: 0.005 },
+    };
+
+    it.each([
+      ['standard colour', {}],
+      ['mixed', { mixedHdr: true }],
+    ])('reaches HDR10 with the format first in a film that is %s', async (_, props) => {
+      const { onExport } = show(props);
+      expect(field('format')).toHaveValue(StudioExportFormat.Mp4H264);
+      expect(option('format', StudioExportFormat.Mp4HevcMain10)).toBeEnabled();
+      await pick('format', StudioExportFormat.Mp4HevcMain10);
+      expect(field('color')).toHaveValue(StudioExportColor.Hdr10);
+      expect(screen.getByTestId('studio-export-adjusted')).toBeInTheDocument();
+      await fillIn();
+      await fireEvent.click(exportButton());
+      expect(onExport).toHaveBeenCalledWith(expect.objectContaining(hdr10));
+      // And back: a format that goes with standard colour is still one choice away.
+      await pick('format', StudioExportFormat.MovProres422);
+      expect(field('format')).toHaveValue(StudioExportFormat.MovProres422);
+      expect(field('color')).toHaveValue(StudioExportColor.Preserve);
     });
-    expect(screen.getByTestId('studio-export-unavailable')).toHaveTextContent(
-      'frameleaf_studio_render_refusal_mixed_hdr',
-    );
+
+    it('reaches HDR10 with the colour first, also from a smaller size, and leaves it again', async () => {
+      const { onExport } = show();
+      await pick('resolution', StudioExportResolution.$720P);
+      await pick('color', StudioExportColor.Hdr10);
+      expect(field('format')).toHaveValue(StudioExportFormat.Mp4HevcMain10);
+      expect(field('resolution')).toHaveValue(StudioExportResolution.$1080P);
+      await fillIn();
+      await fireEvent.click(exportButton());
+      expect(onExport).toHaveBeenCalledWith(expect.objectContaining(hdr10));
+      await pick('color', StudioExportColor.Preserve);
+      expect(field('format')).toHaveValue(StudioExportFormat.Mp4H264);
+      expect(exportButton()).toBeEnabled();
+    });
+
+    it('starts Best quality as HDR10, and keeps Archive off for a format this worker never makes', async () => {
+      const { onExport } = show();
+      expect(preset('best')).toBeEnabled();
+      await fireEvent.click(preset('best'));
+      expect(preset('best')).toBeChecked();
+      await fillIn();
+      await fireEvent.click(exportButton());
+      expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ ...hdr10, quality: StudioExportQuality.High }));
+      expect(preset('archive')).toBeDisabled();
+      // ProRes 422 HQ needs ten bits, which this worker writes in HDR only, and HDR only as HEVC.
+      expect(option('format', StudioExportFormat.Prores422Hq)).toBeDisabled();
+      expect(option('format', StudioExportFormat.Prores422Hq).title).toBe(
+        'frameleaf_studio_render_refusal_codec_unavailable',
+      );
+    });
+
+    it('starts Archive as HDR10 on a worker that writes ProRes in HDR', async () => {
+      show({ renderEvidence: cpu(8, { hdrOutputFormats: undefined }) });
+      await fireEvent.click(preset('archive'));
+      expect(field('format')).toHaveValue(StudioExportFormat.Prores422Hq);
+      expect(field('color')).toHaveValue(StudioExportColor.Hdr10);
+    });
+
+    it('makes HDR at the project size only, and says why the smaller ones are off', async () => {
+      show();
+      expect(option('resolution', StudioExportResolution.$720P)).toBeEnabled();
+      expect(screen.queryByTestId('studio-export-hdr-size')).toBeNull();
+      await pick('color', StudioExportColor.Hdr10);
+      expect(option('resolution', StudioExportResolution.$720P)).toBeDisabled();
+      expect(screen.getByTestId('studio-export-hdr-size')).toBeInTheDocument();
+      // Chosen anyway: the reason beside the button, and nothing is sent.
+      await pick('resolution', StudioExportResolution.$720P);
+      expect(exportButton()).toBeDisabled();
+    });
+
+    it('keeps an HDR film HDR at its own size, or makes it HDR10, in the one format there is', async () => {
+      show({ hdrPicture: true });
+      expect(field('format')).toHaveValue(StudioExportFormat.Mp4HevcMain10);
+      expect(field('resolution')).toHaveValue(StudioExportResolution.$1080P);
+      expect(option('resolution', StudioExportResolution.$720P)).toBeDisabled();
+      expect(option('format', StudioExportFormat.Mp4H264)).toBeDisabled();
+      expect(exportButton()).toBeEnabled();
+      await pick('color', StudioExportColor.Hdr10);
+      expect(field('format')).toHaveValue(StudioExportFormat.Mp4HevcMain10);
+    });
+
+    it('names the memory when the project itself is too large for HDR here', () => {
+      show({ projectSize: { width: 3840, height: 2160 }, renderEvidence: cpu(4) });
+      expect(option('color', StudioExportColor.Hdr10)).toBeDisabled();
+      expect(option('format', StudioExportFormat.Mp4HevcMain10)).toBeDisabled();
+      expect(option('format', StudioExportFormat.Mp4HevcMain10).title).toBe(
+        'frameleaf_studio_render_refusal_hdr_memory',
+      );
+      expect(exportButton()).toBeEnabled();
+    });
+
+    it('goes to a photo or sound alone from HDR10 and back without a dead end', async () => {
+      show();
+      await pick('color', StudioExportColor.Hdr10);
+      for (const value of [StudioExportFormat.SdrJpeg, StudioExportFormat.AudioMp3]) {
+        expect(option('format', value)).toBeEnabled();
+        await pick('format', value);
+        expect(field('color')).toHaveValue(StudioExportColor.Preserve);
+        expect(exportButton()).toBeEnabled();
+      }
+      await pick('format', StudioExportFormat.Mp4HevcMain10);
+      expect(field('color')).toHaveValue(StudioExportColor.Hdr10);
+      expect(field('resolution')).toHaveValue(StudioExportResolution.$1080P);
+    });
+
+    it('explains Dolby Vision, which no worker makes', () => {
+      show();
+      expect(option('color', StudioExportColor.DolbyVision)).toBeDisabled();
+      expect(screen.getByTestId('studio-export-unavailable')).toHaveTextContent('frameleaf_studio_export_dolby_note');
+    });
+
+    it('asks for the two brightness numbers only once Export is pressed, one field at a time', async () => {
+      const { onExport } = show();
+      await pick('color', StudioExportColor.Hdr10);
+      expect(screen.queryByText('frameleaf_studio_export_mastering_missing')).toBeNull();
+      expect(screen.getByText('frameleaf_studio_export_mastering_usual')).toBeInTheDocument();
+      await fireEvent.click(exportButton());
+      expect(field('mastering_max')).toHaveFocus();
+      expect(field('mastering_max')).toHaveAccessibleDescription(/mastering_missing/);
+      expect(field('mastering_min')).toHaveAttribute('aria-invalid', 'true');
+      await fireEvent.input(field('mastering_max'), { target: { value: '1000' } });
+      expect(field('mastering_max')).toHaveAttribute('aria-invalid', 'false');
+      await fireEvent.click(exportButton());
+      expect(field('mastering_min')).toHaveFocus();
+      expect(onExport).not.toHaveBeenCalled();
+    });
+
+    it('says that HDR takes long without a graphics card, and only then', async () => {
+      const slow = () => screen.queryByTestId('studio-export-slow-hdr');
+      const onProcessor = cpu(8, { softwareRenderer: true });
+      const { rerender } = show({ renderEvidence: onProcessor });
+      expect(slow()).toBeNull();
+      await pick('color', StudioExportColor.Hdr10);
+      expect(slow()).toHaveTextContent('frameleaf_studio_export_slow_hdr');
+      expect(exportButton()).toBeEnabled();
+      // A computer with a graphics card takes it as well.
+      const both = [{ ...onProcessor[0], candidates: [...onProcessor[0].candidates, ...cpu()[0].candidates] }];
+      await rerender({ renderEvidence: both });
+      expect(slow()).toBeNull();
+      await rerender({ renderEvidence: onProcessor });
+      await pick('format', StudioExportFormat.AudioMp3);
+      expect(slow()).toBeNull();
+    });
+
+    it('keeps the buttons outside the part that scrolls', () => {
+      show();
+      expect(exportButton().closest('footer')).not.toBeNull();
+      expect(field('format').closest('form, div')!.contains(exportButton())).toBe(false);
+    });
   });
 
   it('keeps Main10 when every placed video is HDR on the bundled worker, where it is an HDR master (FL-674)', () => {
@@ -831,7 +1021,8 @@ describe('Studio export dialog', () => {
     await fireEvent.change(screen.getByLabelText('frameleaf_studio_export_color'), {
       target: { value: StudioExportColor.DolbyVision },
     });
-    expect(screen.getByText('frameleaf_studio_export_dolby_note')).toBeInTheDocument();
+    expect(screen.getByText('frameleaf_studio_export_dolby_note').closest('footer')).not.toBeNull();
+    expect(exportButton()).toBeDisabled();
   });
 
   describe('Smooth motion after export (FL-162, FL-159)', () => {

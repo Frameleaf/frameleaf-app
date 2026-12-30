@@ -411,6 +411,10 @@ const StudioRenderCandidateSchema = z
       .boolean()
       .optional()
       .describe('This session renders vertical and square exports of its SDR video formats (FL-563)'),
+    softwareRenderer: z
+      .boolean()
+      .optional()
+      .describe('This session draws on the processor, without a graphics card, so HDR takes long (FL-2511)'),
     limitedDrawing: z
       .boolean()
       .optional()
@@ -423,6 +427,13 @@ const StudioRenderCandidateSchema = z
       .optional()
       .describe(
         'This session writes its 10-bit video formats for an SDR picture; without it they are HDR masters only (FL-674)',
+      ),
+    hdrOutputFormats: z
+      .array(StudioExportSettingsDto.schema.shape.format)
+      .refine(unique, 'Each format is listed once')
+      .optional()
+      .describe(
+        'Video formats this session writes with an HDR picture; absent when it did not say which, and then `hdr10` applies to every format (FL-2511)',
       ),
     maxBitDepth: z.int(),
     hdr10: z.boolean(),

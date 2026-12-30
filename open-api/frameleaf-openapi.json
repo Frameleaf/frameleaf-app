@@ -211226,6 +211226,13 @@
           "hdr10": {
             "type": "boolean"
           },
+          "hdrOutputFormats": {
+            "description": "Video formats this session writes with an HDR picture; absent when it did not say which, and then `hdr10` applies to every format (FL-2511)",
+            "items": {
+              "$ref": "#/components/schemas/StudioExportFormat"
+            },
+            "type": "array"
+          },
           "landscapeReframe": {
             "description": "This session renders true 16:9 landscape delivery crops",
             "type": "boolean"
@@ -211260,6 +211267,10 @@
               "$ref": "#/components/schemas/StudioExportFormat"
             },
             "type": "array"
+          },
+          "softwareRenderer": {
+            "description": "This session draws on the processor, without a graphics card, so HDR takes long (FL-2511)",
+            "type": "boolean"
           }
         },
         "required": [

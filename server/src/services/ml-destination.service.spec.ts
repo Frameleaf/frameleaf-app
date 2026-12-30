@@ -1365,6 +1365,8 @@ describe(MlDestinationService.name, () => {
         mocks.renderWorker.getLastAdmission.mockResolvedValue(admission);
         const { studio } = await sut.getCapabilities();
         expect(studio.render[0].candidates![0].limitedDrawing).toBe(limited);
+        // And, whatever its age, that it has no graphics card: HDR takes long there.
+        expect(studio.render[0].candidates![0].softwareRenderer).toBe(admission.softwareRenderer || undefined);
       });
 
       const studioOf = async (...sessions: AuthenticatedRenderWorker[]) => {
@@ -1656,6 +1658,21 @@ describe(MlDestinationService.name, () => {
         ]);
         mocks.renderWorker.getSessionCapabilities.mockResolvedValue(sdrTenBit);
         expect((await sut.getCapabilities()).studio.render[0].candidates?.[0]).toMatchObject({ sdrTenBit: true });
+      });
+
+      it('names the formats a session writes in HDR, when it says which (FL-2511)', async () => {
+        const candidateOf = async (formats: string[]) => {
+          const evidence = { codecs: ['libx265', 'prores_ks'], formats: ['mp4', 'mov', ...formats] };
+          mocks.renderWorker.listLiveSessions.mockResolvedValue([
+            liveSession({ destination: MediaOperationDestination.Local }, evidence),
+          ]);
+          mocks.renderWorker.getSessionCapabilities.mockResolvedValue(evidence);
+          return (await sut.getCapabilities()).studio.render[0].candidates![0];
+        };
+        const named = await candidateOf(['mp4-hevc-main10+pq', 'mp4-hevc-main10+hlg']);
+        expect(named.outputFormats).toContain('prores-422-hq');
+        expect(named.hdrOutputFormats).toEqual(['mp4-hevc-main10']);
+        expect(await candidateOf([])).not.toHaveProperty('hdrOutputFormats');
       });
 
       it('publishes export candidates only for live, unrevoked, fresh StudioExport scopes', async () => {
