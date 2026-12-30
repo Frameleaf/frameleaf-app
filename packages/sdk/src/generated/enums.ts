@@ -1933,6 +1933,10 @@ export enum LibraryItemKind {
   Bookmark = "bookmark",
 }
 
+export enum LibraryAssetItemKind {
+  Asset = "asset",
+}
+
 export enum DynamicRange {
   Unknown = "unknown",
   Sdr = "sdr",
@@ -1967,10 +1971,6 @@ export enum LocationInsightRelation {
 export enum PartnerLockedEncryptionReason {
   NotReady = "not-ready",
   OwnerPassphrase = "owner-passphrase",
-}
-
-export enum LibraryAssetItemKind {
-  Asset = "asset",
 }
 
 export enum LibraryBookmarkItemKind {

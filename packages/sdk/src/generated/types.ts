@@ -7969,11 +7969,11 @@ export type LibraryItemsResponseDto = {
 };
 
 export type LibraryItemDto = {
-  asset: AssetResponseDto | SanitizedAssetResponseDto;
   kind: LibraryAssetItemKind;
+  asset: AssetResponseDto | SanitizedAssetResponseDto;
 } | {
-  bookmark: BookmarkResponseDto;
   kind: LibraryBookmarkItemKind;
+  bookmark: BookmarkResponseDto;
 };
 
 export type AssetResponseDto = {
@@ -8052,6 +8052,8 @@ export type AssetResponseDto = {
   owner?: UserResponseDto;
   /** Owner user ID */
   ownerId: string;
+  /** True for your own Locked copy of a partner's item: it cannot be printed or added to a book or calendar. Only told to a session that has entered the PIN */
+  partnerLocked?: boolean;
   people?: PersonResponseDto[];
   /** Whether a video has a playback copy; omitted for photos and when file evidence was not loaded */
   playbackCopy?: boolean;
@@ -9992,22 +9994,14 @@ export type AssetDevelopRevisionResponseDto = {
 };
 
 export type AssetDevelopRecipeDto = {
-  blacks?: number;
-  brilliance?: number;
-  clarity?: number;
-  cleanup?: ({
-    [key: string]: any;
-  })[];
-  contrast?: number;
-  crop?: AssetDevelopCrop;
-  dehaze?: number;
-  exposure?: number;
-  flipHorizontal?: boolean;
-  flipVertical?: boolean;
-  grain?: number;
-  highlights?: number;
   /** Preserved external XMP settings and approximated colour controls */
   imported?: {
+    lightroom?: {
+      [key: string]: any;
+    };
+    darktable?: {
+      [key: string]: any;
+    };
     checksum?: string;
     curve?: ({
       /** Input */
@@ -10015,42 +10009,50 @@ export type AssetDevelopRecipeDto = {
       /** Output */
       y: number;
     })[];
-    darktable?: {
-      [key: string]: any;
-    };
     hsl?: ({
       /** Hue adjustment */
       hue?: number;
-      /** Luminance adjustment */
-      luminance?: number;
       /** Saturation adjustment */
       saturation?: number;
+      /** Luminance adjustment */
+      luminance?: number;
     })[];
-    lightroom?: {
-      [key: string]: any;
-    };
   };
+  version: Version;
+  exposure?: number;
+  contrast?: number;
+  brilliance?: number;
+  highlights?: number;
+  shadows?: number;
+  whites?: number;
+  blacks?: number;
+  temperature?: number;
+  tint?: number;
+  vibrance?: number;
+  saturation?: number;
+  clarity?: number;
+  dehaze?: number;
+  vignette?: number;
+  grain?: number;
+  sharpen?: number;
+  noiseReduction?: number;
+  crop?: AssetDevelopCrop;
+  straighten?: number;
+  rotation?: number;
+  flipHorizontal?: boolean;
+  flipVertical?: boolean;
+  /** Keystone correction, applied after the quarter turns and flips and before straightening */
+  perspective?: AssetDevelopPerspective;
   /** Live and Motion Photos: the frame of the motion clip the still is rendered from */
   keyFrame?: AssetDevelopKeyFrame;
+  preset?: AssetDevelopPreset;
+  presetStrength?: number;
   masks?: ({
     [key: string]: any;
   })[];
-  noiseReduction?: number;
-  /** Keystone correction, applied after the quarter turns and flips and before straightening */
-  perspective?: AssetDevelopPerspective;
-  preset?: AssetDevelopPreset;
-  presetStrength?: number;
-  rotation?: number;
-  saturation?: number;
-  shadows?: number;
-  sharpen?: number;
-  straighten?: number;
-  temperature?: number;
-  tint?: number;
-  version: Version;
-  vibrance?: number;
-  vignette?: number;
-  whites?: number;
+  cleanup?: ({
+    [key: string]: any;
+  })[];
   [key: string]: any;
 } | {
   version: number;
@@ -10069,16 +10071,16 @@ export type AssetDevelopCrop = {
   [key: string]: any;
 };
 
-export type AssetDevelopKeyFrame = {
-  /** Offset into the motion clip, in milliseconds, of the frame the still is rendered from */
-  timeMs: number;
-};
-
 export type AssetDevelopPerspective = {
   /** Positive widens the right side of the picture, negative the left side */
   horizontal?: number;
   /** Positive widens the top of the picture (verticals converging upwards), negative the bottom */
   vertical?: number;
+};
+
+export type AssetDevelopKeyFrame = {
+  /** Offset into the motion clip, in milliseconds, of the frame the still is rendered from */
+  timeMs: number;
 };
 
 export type AssetDevelopSaveDto = {
@@ -11973,6 +11975,8 @@ export type BestPhotoAssetResponseDto = {
   owner?: UserResponseDto;
   /** Owner user ID */
   ownerId: string;
+  /** True for your own Locked copy of a partner's item: it cannot be printed or added to a book or calendar. Only told to a session that has entered the PIN */
+  partnerLocked?: boolean;
   people?: PersonResponseDto[];
   /** Whether a video has a playback copy; omitted for photos and when file evidence was not loaded */
   playbackCopy?: boolean;
@@ -15829,16 +15833,16 @@ export type ICloudCoverageConnectionDto = {
 export type ICloudEditBaselineDto = {
   expectedGeneration: number;
   holder: {
-    id: string;
     kind: ICloudEditDeviceHolderKind;
-  } | {
     id: string;
+  } | {
     kind: ICloudEditSyncHolderKind;
+    id: string;
   };
   /** Explicit local original-primary policy transition, separate from administrative baseline acceptance; binds the current immutable publication and explicit retention choice */
   intent?: {
-    expectedPublicationId: string;
     kind: ICloudEditOriginalRevertKind;
+    expectedPublicationId: string;
     retention: ICloudEditRetentionPolicy;
   };
   nativeVersion: string;
