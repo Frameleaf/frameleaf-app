@@ -49,7 +49,109 @@ describe('LookStore (FL-2480)', () => {
     );
   });
 
-  it('starts in the classic look', () => {
+  it('starts in Everyday 2.0 where nothing was chosen, also when signed out', () => {
+    signedIn = false;
+    const page = document.createElement('html');
+    const store = new LookStore();
+    store.apply(page);
+    expect({ ...page.dataset }).toEqual({ look: '2', view: 'everyday' });
+    expect(localStorage.getItem(LOOK_KEY)).toBe('v2 everyday');
+  });
+
+  it('does not take the copy every browser held before 2.0 for a choice', () => {
+    signedIn = false;
+    localStorage.setItem(LOOK_KEY, 'classic everyday');
+    expect(new LookStore().isV2).toBe(true);
+  });
+
+  it('keeps the classic look that was chosen on the signed-out pages of this browser', async () => {
+    preferences = account({ design: LookDesign.V2 });
+    const store = new LookStore();
+    await store.set({ design: LookDesign.Classic });
+    store.apply(document.createElement('html'));
+    signedIn = false;
+    expect(localStorage.getItem(LOOK_KEY)).toBe('original everyday');
+    expect(new LookStore().isV2).toBe(false);
+  });
+
+  describe('the note about the new look (FL-2499)', () => {
+    beforeEach(() => {
+      preferences = account({ design: LookDesign.V2, noteSeen: false });
+    });
+
+    it('is due once for the account, whichever browser it is answered in', async () => {
+      const store = new LookStore();
+      expect(store.noteDue).toBe(true);
+      sdkMock.updateMyPreferences.mockResolvedValueOnce(account({ design: LookDesign.V2, noteSeen: true }));
+      await store.set({ design: LookDesign.V2 });
+      expect(store.noteDue).toBe(false);
+      expect(new LookStore().noteDue).toBe(false);
+    });
+
+    it('stays away after an answer that could not be saved, and comes back on the next visit', async () => {
+      sdkMock.updateMyPreferences.mockRejectedValueOnce(new Error('offline'));
+      const store = new LookStore();
+      await store.set({ design: LookDesign.V2 });
+      expect(store.noteDue).toBe(false);
+      expect(new LookStore().noteDue).toBe(true);
+    });
+
+    it('marks a note that was only closed as seen while it is still due', async () => {
+      sdkMock.getMyPreferences.mockResolvedValueOnce(preferences);
+      await new LookStore().dismissNote();
+      expect(sdkMock.updateMyPreferences).toHaveBeenCalledExactlyOnceWith({
+        userPreferencesUpdateDto: { look: { design: LookDesign.V2 }, expectedRevision: preferences.revision },
+      });
+    });
+
+    it('leaves a choice alone that was made elsewhere just before it was marked', async () => {
+      const store = new LookStore();
+      sdkMock.getMyPreferences
+        .mockResolvedValueOnce(preferences)
+        .mockResolvedValueOnce(account({ design: LookDesign.Classic, noteSeen: true }));
+      sdkMock.updateMyPreferences.mockRejectedValueOnce(new Error('409'));
+      await store.dismissNote();
+      expect(sdkMock.updateMyPreferences).toHaveBeenCalledOnce();
+      expect(store.isV2).toBe(false);
+      expect(store.noteDue).toBe(false);
+    });
+
+    it('follows the classic look chosen elsewhere meanwhile, and saves nothing', async () => {
+      const store = new LookStore();
+      sdkMock.getMyPreferences.mockResolvedValueOnce(account({ design: LookDesign.Classic, noteSeen: true }));
+      await store.dismissNote();
+      expect(sdkMock.updateMyPreferences).not.toHaveBeenCalled();
+      expect(store.isV2).toBe(false);
+      expect(store.noteDue).toBe(false);
+    });
+
+    it('saves nothing when the account cannot be read again', async () => {
+      const store = new LookStore();
+      sdkMock.getMyPreferences.mockRejectedValueOnce(new Error('offline'));
+      await store.dismissNote();
+      expect(sdkMock.updateMyPreferences).not.toHaveBeenCalled();
+      expect(store.noteDue).toBe(true);
+    });
+
+    it('is never due signed out, on a shared link, in the classic look, or once seen', () => {
+      const store = new LookStore();
+      signedIn = false;
+      expect(store.noteDue).toBe(false);
+      signedIn = true;
+      vi.spyOn(authManager, 'isSharedLink', 'get').mockReturnValue(true);
+      expect(store.noteDue).toBe(false);
+      vi.spyOn(authManager, 'isSharedLink', 'get').mockReturnValue(false);
+      preferences = account({ noteSeen: false });
+      expect(store.noteDue).toBe(false);
+      preferences = account({ design: LookDesign.V2, noteSeen: true });
+      expect(store.noteDue).toBe(false);
+      // a server from before the note
+      preferences = account({ design: LookDesign.V2 });
+      expect(store.noteDue).toBe(false);
+    });
+  });
+
+  it('wears the classic look for an account that chose it', () => {
     const store = new LookStore();
     const page = document.createElement('html');
     store.apply(page);

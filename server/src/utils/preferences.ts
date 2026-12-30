@@ -203,10 +203,11 @@ const buildDefaultPreferences = (): FrameleafUserPreferences => ({
     sectionOrder: [...SIDEBAR_SECTIONS],
   },
   look: {
-    design: 'classic',
+    design: 'v2',
     view: 'everyday',
     used: [],
     layouts: { everyday: null, advanced: null },
+    noteSeen: false,
   },
   topNav: {
     boards: true,
@@ -313,6 +314,10 @@ export const getPreferences = (metadata: UserMetadataItem[]): FrameleafUserPrefe
   if (get(stored, 'sidebar') !== undefined && get(stored, 'sidebar.libraryCare') === undefined) {
     resolved.sidebar.libraryCare = true;
   }
+  // Someone who chose a look before 2.0 became the default needs no note about it. An administrator's choice says so itself.
+  if (get(stored, 'look.design') !== undefined && get(stored, 'look.noteSeen') === undefined) {
+    resolved.look.noteSeen = true;
+  }
   if (resolved.clients.enabled && get(stored, 'topNav.clients') === undefined) {
     resolved.topNav.clients = true;
   }
@@ -363,6 +368,9 @@ export const getPreferencesPartial = (newPreferences: UserPreferences): DeepPart
   }
   if (partial.sidebar) {
     partial.sidebar.libraryCare = newPreferences.sidebar.libraryCare;
+  }
+  if (partial.look?.design) {
+    partial.look.noteSeen = newPreferences.look.noteSeen;
   }
   if (partial.clients?.enabled === true) {
     partial.topNav = { ...partial.topNav, clients: newPreferences.topNav.clients };
@@ -473,6 +481,9 @@ export const mergePreferences = (
   const previousSkipDeleted = { ...preferences.backup.skipDeleted };
   for (const path of getKeysDeep(sanitized)) {
     set(preferences, path, get(sanitized, path));
+  }
+  if (sanitized.look?.design && editor === 'user') {
+    preferences.look.noteSeen = true;
   }
   for (const view of LOOK_VIEWS) {
     if (sanitized.look?.layouts?.[view]) {

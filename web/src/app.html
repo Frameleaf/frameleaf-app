@@ -1,5 +1,5 @@
 <!doctype html>
-<html class="dark" lang="en">
+<html class="dark" lang="en" data-look="2" data-view="everyday">
   <head>
     <!-- CLD-004: withhold the referrer on /link until the page strips any one-time license code from the URL. -->
     <script>
@@ -30,12 +30,14 @@
       (() => {
         try {
           const [design, view] = (localStorage.getItem('frameleaf-look') ?? '').split(' ');
-          if (design === 'v2') {
-            document.documentElement.dataset.look = '2';
-            document.documentElement.dataset.view = view === 'advanced' ? 'advanced' : 'everyday';
+          if (design === 'original') {
+            delete document.documentElement.dataset.look;
+            delete document.documentElement.dataset.view;
+          } else if (view === 'advanced') {
+            document.documentElement.dataset.view = view;
           }
         } catch {
-          // Storage blocked: the classic look.
+          // Storage blocked: Frameleaf 2.0, Everyday.
         }
       })();
     </script>
@@ -53,14 +55,12 @@
           document.documentElement.dataset.font = 'system';
           return;
         }
-        if (document.documentElement.dataset.look === '2') {
-          return;
-        }
+        const look2 = document.documentElement.dataset.look === '2';
         const preload = document.createElement('link');
         preload.rel = 'preload';
         preload.as = 'font';
-        preload.type = 'font/ttf';
-        preload.href = '%app.font%';
+        preload.type = look2 ? 'font/woff2' : 'font/ttf';
+        preload.href = look2 ? '%app.font2%' : '%app.font%';
         preload.crossOrigin = 'anonymous';
         document.head.append(preload);
       })();

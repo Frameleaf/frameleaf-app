@@ -174,24 +174,26 @@ class AuthManager {
 
   /**
    * FL-146 (FL-77): re-reads account preferences after a remote administrator change.
-   * Preserves local preferences if the fetch fails.
+   * Preserves local preferences if the fetch fails, and answers whether they are fresh.
    */
-  async refreshPreferences(): Promise<void> {
+  async refreshPreferences(): Promise<boolean> {
     if (!this.authenticated) {
-      return;
+      return false;
     }
 
     const isCurrent = this.captureSession();
     try {
       const preferences = await getMyPreferences();
       if (!isCurrent()) {
-        return;
+        return false;
       }
 
       this.setPreferences(preferences);
       eventManager.emit('UserPreferencesRemoteUpdate');
+      return true;
     } catch {
       // Retain existing preferences on transient network error.
+      return false;
     }
   }
 
