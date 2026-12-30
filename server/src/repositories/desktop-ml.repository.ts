@@ -1093,15 +1093,15 @@ export class DesktopMlRepository implements OnModuleDestroy {
   async attemptTaskInfo(
     grant: Pick<DesktopWorkerGrant, 'deviceId'>,
     attemptId: string,
-  ): Promise<{ taskId: string; modelKey: string } | undefined> {
+  ): Promise<{ taskId: string; modelKey: string; createdAt: Date } | undefined> {
     const row = await this.db
       .selectFrom('desktop_ml_attempt as attempt')
       .innerJoin('desktop_ml_task as task', 'task.id', 'attempt.taskId')
-      .select(['attempt.taskId', 'task.modelKey'])
+      .select(['attempt.taskId', 'task.modelKey', 'attempt.createdAt'])
       .where('attempt.id', '=', attemptId)
       .where('attempt.deviceId', '=', grant.deviceId)
       .executeTakeFirst();
-    return row ? { taskId: row.taskId, modelKey: row.modelKey } : undefined;
+    return row ? { taskId: row.taskId, modelKey: row.modelKey, createdAt: row.createdAt } : undefined;
   }
 
   /**

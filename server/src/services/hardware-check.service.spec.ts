@@ -704,6 +704,17 @@ describe(HardwareCheckService.name, () => {
         household: true,
         withdrawn: [],
         proGpuPack: { available: true, installed: true, backend: 'mps', version: '23', error: null },
+        qualifiedWorkloads: ['clip:ViT-B-16-SigLIP-384__webli'],
+        workloadRates: {
+          clip: {
+            perHour: 18_000,
+            durationMs: 200,
+            samples: 2,
+            source: 'jobs',
+            modelKey: 'clip:ViT-B-16-SigLIP-384__webli',
+            updatedAt: '2026-12-16T18:00:00.000Z',
+          },
+        },
         hardwareProfile: {
           schemaVersion: 1,
           platform: 'macos',
@@ -745,6 +756,12 @@ describe(HardwareCheckService.name, () => {
         backends: ['metal'],
         hardwareEncoders: ['h264_videotoolbox', 'hevc_videotoolbox'],
         proGpuPack: { available: true, installed: true, backend: 'mps', version: '23', error: null },
+        qualifiedWorkloads: [
+          expect.objectContaining({
+            workload: 'clip',
+            perHour: 18_000,
+          }),
+        ],
       }),
     ]);
   });

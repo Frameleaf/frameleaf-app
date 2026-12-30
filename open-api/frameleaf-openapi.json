@@ -137922,6 +137922,11 @@
           "backend": {
             "$ref": "#/components/schemas/HardwareBackend"
           },
+          "cpuModel": {
+            "description": "Processor model name on this host, or null when unknown",
+            "nullable": true,
+            "type": "string"
+          },
           "driver": {
             "description": "Driver and runtime, or what the driver reported instead",
             "nullable": true,
@@ -137934,6 +137939,12 @@
             "description": "The GPU is an integrated one sharing the computer's memory; null when not known",
             "nullable": true,
             "type": "boolean"
+          },
+          "memoryGb": {
+            "description": "Total system memory on this host in GiB, or null when unknown",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
           },
           "model": {
             "nullable": true,
@@ -225543,6 +225554,12 @@
             "description": "Name of the account signed in on it",
             "type": "string"
           },
+          "perHour": {
+            "description": "Measured first-scan items per hour on this computer, or null before any measurement",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
           "platform": {
             "$ref": "#/components/schemas/DesktopPlatform"
           },
@@ -225587,6 +225604,13 @@
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
+          },
+          "qualifiedWorkloads": {
+            "description": "Qualified workloads and their measured per-hour rates on this computer",
+            "items": {
+              "$ref": "#/components/schemas/WorkerDesktopWorkloadRateDto"
+            },
+            "type": "array"
           },
           "ready": {
             "description": "Online now (seen within the last few minutes) with a current qualification, so it can take AI work now",
@@ -225696,6 +225720,35 @@
         "required": [
           "fileName",
           "progress"
+        ],
+        "type": "object"
+      },
+      "WorkerDesktopWorkloadRateDto": {
+        "properties": {
+          "modelName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "perHour": {
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "source": {
+            "enum": [
+              "qualification",
+              "jobs"
+            ],
+            "type": "string"
+          },
+          "workload": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "modelName",
+          "perHour",
+          "workload"
         ],
         "type": "object"
       },

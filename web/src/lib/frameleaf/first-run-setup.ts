@@ -645,6 +645,7 @@ export type SetupDesktop = {
   name: string;
   lastSeenAt: string | null;
   hardwareProfile?: { gpus?: { name: string }[] } | null;
+  perHour?: number | null;
 };
 
 /** How recently a Desktop must have checked in to count as signed in now (the server's own window). */
@@ -678,17 +679,35 @@ export const SCAN_SAMPLE_ITEMS = 10_000;
 
 /**
  * The first scan with and without Frameleaf Desktop: this server at the tier its hardware is
- * recommended, and a computer with a GPU on the best models.
+ * recommended, and a computer with a GPU on the best models. Marks each side as measured only when
+ * backed by a real timing on that machine rather than the rough-guide fallback.
  */
 export const scanComparison = (
   flow: SetupFlow,
-  { items, serverPerHour, serverTier }: { items: number; serverPerHour: number; serverTier: ModelTier },
+  {
+    items,
+    serverPerHour,
+    serverTier,
+    serverMeasured = false,
+    desktopPerHour = null,
+  }: {
+    items: number;
+    serverPerHour: number;
+    serverTier: ModelTier;
+    serverMeasured?: boolean;
+    desktopPerHour?: number | null;
+  },
 ) => {
   const count = flow === 'existing' ? items : SCAN_SAMPLE_ITEMS;
+  const hasDesktopRate = typeof desktopPerHour === 'number' && Number.isFinite(desktopPerHour) && desktopPerHour > 0;
   return {
     items: count,
-    server: { tier: serverTier, hours: reindexHours(count, serverTier, serverPerHour) },
-    desktop: { tier: 'best' as ModelTier, hours: reindexHours(count, 'best', DESKTOP_ITEMS_PER_HOUR) },
+    server: { tier: serverTier, hours: reindexHours(count, serverTier, serverPerHour), measured: serverMeasured },
+    desktop: {
+      tier: 'best' as ModelTier,
+      hours: reindexHours(count, 'best', hasDesktopRate ? desktopPerHour : DESKTOP_ITEMS_PER_HOUR),
+      measured: hasDesktopRate,
+    },
   };
 };
 
@@ -936,6 +955,51 @@ export const frameleafAccountForm = (
 });
 
 // ----------------------------------------------------------- estimates
+
+/**
+ * Measured search embedding time (ms) on this server: prefers the full benchmark median, falling
+ * back to the single embedding timed during the hardware check. Null when neither ran.
+ */
+export const serverEmbeddingMs = (
+  check:
+    | {
+        benchmark?: { embeddingMs?: number | null } | null;
+        ml?: { test?: { kind?: string; ok?: boolean; value?: number | null } | null } | null;
+      }
+    | null
+    | undefined,
+): number | null => {
+  const bench = check?.benchmark?.embeddingMs;
+  if (typeof bench === 'number' && Number.isFinite(bench) && bench > 0) {
+    return bench;
+  }
+  const test = check?.ml?.test;
+  if (
+    test?.kind === 'embedding' &&
+    test.ok &&
+    typeof test.value === 'number' &&
+    Number.isFinite(test.value) &&
+    test.value > 0
+  ) {
+    return test.value;
+  }
+  return null;
+};
+
+/**
+ * This server's processor name and system memory (e.g. "Intel Celeron J4125 · 8 GB"), or empty
+ * when the hardware check reported neither.
+ */
+export const serverHardwareSummary = (
+  server: { cpuModel?: string | null; memoryGb?: number | null } | null | undefined,
+): string => {
+  const cpu = server?.cpuModel?.trim() || '';
+  const memGb =
+    typeof server?.memoryGb === 'number' && Number.isFinite(server.memoryGb) && server.memoryGb > 0
+      ? `${Number.isSafeInteger(server.memoryGb) ? server.memoryGb : Math.round(server.memoryGb * 10) / 10} GB`
+      : '';
+  return [cpu, memGb].filter(Boolean).join(' · ');
+};
 
 /** Items an hour this hardware indexes at the recommended tier. */
 export const itemsPerHour = (gpu: boolean, embeddingMs?: number | null) =>

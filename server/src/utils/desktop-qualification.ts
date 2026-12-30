@@ -157,6 +157,7 @@ export class DesktopQualificationReceipt {
     readonly manifestSha256: string,
     readonly modelKey: string,
     readonly profileSha256: string,
+    readonly durationMs: number | null = null,
   ) {
     Object.freeze(this);
   }
@@ -242,6 +243,12 @@ export class DesktopQualificationReceipt {
       (provider === 'MIGraphXExecutionProvider' && !facts.rocmDevices?.length)
     )
       throw invalid();
+    const durationMs =
+      report.warmMilliseconds > 0
+        ? report.warmMilliseconds
+        : report.coldMilliseconds > 0
+          ? report.coldMilliseconds
+          : null;
     return new DesktopQualificationReceipt(
       sha(canonicalJson(report)),
       report.runtimeFingerprint,
@@ -249,6 +256,7 @@ export class DesktopQualificationReceipt {
       runtime.manifestSha256,
       profile.modelKey,
       sha(canonicalJson(profile)),
+      durationMs,
     );
   }
 
@@ -281,6 +289,7 @@ export class DesktopQualificationReceipt {
     )
       throw invalid();
     assertRuntimeFacts(report, profile, runtime);
+    const durationMs = second > 0 ? second : first > 0 ? first : null;
     return new DesktopQualificationReceipt(
       sha(canonicalJson(report)),
       report.runtimeFingerprint,
@@ -288,6 +297,7 @@ export class DesktopQualificationReceipt {
       runtime.manifestSha256,
       profile.modelKey,
       sha(canonicalJson(profile)),
+      durationMs,
     );
   }
 }

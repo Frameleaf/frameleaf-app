@@ -181,6 +181,21 @@ export class WorkerInventoryService {
         ...(desktop.proGpuPack !== undefined ? { proGpuPack: desktop.proGpuPack } : {}),
         ...(desktop.linkedRenderWorkerId !== undefined ? { linkedRenderWorkerId: desktop.linkedRenderWorkerId } : {}),
         ...(desktop.protocolVersion !== undefined ? { protocolVersion: desktop.protocolVersion } : {}),
+        ...(desktop.perHour !== undefined ? { perHour: desktop.perHour } : {}),
+        ...(desktop.qualifiedWorkloads !== undefined
+          ? {
+              qualifiedWorkloads: desktop.qualifiedWorkloads.map((entry) => {
+                const [workload, remainder] = entry.includes(':') ? entry.split(':', 2) : [entry, ''];
+                const rate = desktop.workloadRates?.[workload];
+                return {
+                  workload,
+                  modelName: remainder || null,
+                  perHour: rate?.perHour ?? null,
+                  ...(rate ? { source: rate.source } : {}),
+                };
+              }),
+            }
+          : {}),
       })),
       libraryRoutes: Object.values(MlWorkload)
         .filter((workload) => LIBRARY_ML_WORKLOADS.includes(workload))
