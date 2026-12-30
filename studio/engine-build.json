@@ -1244,7 +1244,12 @@
       "path": "patches/0269-fade-beside-silent-clip.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "8f1344e738d02f8293bd7d70c5dfd0b39a540b71686151aae343e09d1213c820"
+    },
+    {
+      "path": "patches/0270-title-and-edge-transitions.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "037e4bb41955a16f19fef1fa3ddc1d03fd5cf7c8389d4005edae0f5fe8de08c8"
     }
   ],
-  "sourceSha256": "0c228ee199ff348d620d1ed2ecde2382d9e760f299cbafa6dbabb3971ed0196c"
+  "sourceSha256": "70e516292ff5ddda8eafed83bce98a319abf4643bab59a06bca662d649fe5bff"
 }
