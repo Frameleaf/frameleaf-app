@@ -959,7 +959,7 @@ it('epoch 45 appends efe40ba972 full-matrix profiles plus ProGpu object-removal 
   const catalogue = loadDesktopV3ModelCatalogue();
   expect(catalogue.epoch).toBe(46);
   expect(catalogue.profiles).toHaveLength(1415);
-  const appended = catalogue.profiles.slice(1057);
+  const appended = catalogue.profiles.slice(1057, 1396);
   expect(appended).toHaveLength(339);
   const source = 'efe40ba9722bc39d1bb79ebc7764197e60c8e5cf';
   for (const profile of appended) {
