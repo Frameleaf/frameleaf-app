@@ -58,7 +58,7 @@ export const openNotification = async (entry: NotificationDto) => {
       }
       const destination = payload.assetId
         ? Route.viewSharedSpaceAsset({ spaceId: payload.albumId, assetId: payload.assetId })
-        : `${Route.viewSharedSpace({ id: payload.albumId })}?panel=activity`;
+        : `${Route.viewSharedSpace({ id: payload.albumId })}?panel=comments`;
       await goto(destination);
       break;
     }

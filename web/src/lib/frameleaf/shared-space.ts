@@ -191,6 +191,36 @@ export const newSinceFilter = (
   return new Set(info.assetIds);
 };
 
+/** One place of a space: the items taken there, newest first as the map lists them. */
+export interface SpacePlace {
+  /** The city; with its state and country too when the space has another city of that name. */
+  name: string;
+  assetIds: string[];
+}
+
+/** The places in a space's map markers, the one with most items first; items without a named city are on the map only. */
+export const spacePlaces = (
+  markers: { id: string; city: string | null; state: string | null; country: string | null }[],
+): SpacePlace[] => {
+  const places = new Map<string, { city: string; full: string; assetIds: string[] }>();
+  for (const { id, city, state, country } of markers) {
+    if (!city) {
+      continue;
+    }
+    const key = JSON.stringify([city, state, country]);
+    const place = places.get(key) ?? { city, full: [city, state, country].filter(Boolean).join(', '), assetIds: [] };
+    place.assetIds.push(id);
+    places.set(key, place);
+  }
+  const all = [...places.values()];
+  return all
+    .map(({ city, full, assetIds }) => ({
+      name: all.some((other) => other.city === city && other.assetIds !== assetIds) ? full : city,
+      assetIds,
+    }))
+    .sort((a, b) => b.assetIds.length - a.assetIds.length);
+};
+
 /** True when the banner is showing fewer ids than it counted. */
 export const newSinceIsPartial = (info: Pick<SharedSpaceNewResponseDto, 'assetCount' | 'assetIds'>): boolean =>
   info.assetIds.length < info.assetCount;

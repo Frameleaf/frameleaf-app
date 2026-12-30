@@ -5,6 +5,7 @@
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import PersonPhoto from '$lib/components/frameleaf/PersonPhoto.svelte';
   import RecipientGroupsDialog from '$lib/components/frameleaf/RecipientGroupsDialog.svelte';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Status from '$lib/components/frameleaf/Status.svelte';
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import SupporterTag from '$lib/components/frameleaf/SupporterTag.svelte';
@@ -571,7 +572,7 @@
   {/if}
 
   <!-- FL-829: each member's own choice, so it is shown to everyone in the space, the owner included. -->
-  <h3 class="settings-heading">{$t('frameleaf_spaces_just_for_you')}</h3>
+  <h3 class="settings-heading">{$headingName($t('frameleaf_spaces_just_for_you'))}</h3>
   <div class="editor-rights">
     <span class="editor-rights-text">
       <strong>{$t('frameleaf_spaces_show_in_memories')}</strong>

@@ -6,6 +6,10 @@
   import { delay } from '$lib/utils/asset-utils';
   import { handleError } from '$lib/utils/handle-error';
   import { getAlbumMapMarkers, type AlbumResponseDto, type MapMarkerResponseDto } from '@frameleaf/sdk';
+  import { spacePlaces, type SpacePlace } from '$lib/frameleaf/shared-space';
+  import { getAssetMediaUrl } from '$lib/utils';
+  import { Icon } from '@frameleaf/ui';
+  import { mdiMapMarkerOutline } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -28,11 +32,14 @@
     space: AlbumResponseDto;
     /** Open an item from a pin. The space page owns navigation. */
     onSelect?: (assetIds: string[]) => void;
+    /** 2.0: each place as a picture above the map; choosing one shows its photos. */
+    onPlace?: (place: SpacePlace) => void;
   }
 
-  let { space, onSelect }: Props = $props();
+  let { space, onSelect, onPlace }: Props = $props();
 
   let markers = $state<MapMarkerResponseDto[]>([]);
+  const places = $derived(onPlace ? spacePlaces(markers) : []);
   let loading = $state(true);
   let cancelable: AbortController | undefined;
 
@@ -61,6 +68,19 @@
   {:else if markers.length === 0}
     <EmptyRow title={$t('frameleaf_spaces_places_empty')} />
   {:else}
+    {#if places.length > 0}
+      <ul class="places">
+        {#each places as place (place.assetIds[0])}
+          <li>
+            <button type="button" onclick={() => onPlace?.(place)}>
+              <img src={getAssetMediaUrl({ id: place.assetIds[0] })} alt="" loading="lazy" draggable="false" />
+              <strong><Icon icon={mdiMapMarkerOutline} size="16" aria-hidden />{place.name}</strong>
+              <small>{$t('frameleaf_albums_items', { values: { count: place.assetIds.length } })}</small>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
     <div class="canvas">
       {#await import('$lib/components/shared-components/map/Map.svelte')}
         {#await delay(timeToLoadTheMap) then}

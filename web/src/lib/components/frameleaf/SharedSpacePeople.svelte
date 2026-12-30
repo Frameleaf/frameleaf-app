@@ -1,5 +1,6 @@
 <script lang="ts">
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Status from '$lib/components/frameleaf/Status.svelte';
   import { defaultSpacePersonName, spacePersonCandidates } from '$lib/frameleaf/shared-space';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -50,10 +51,12 @@
     candidates: PersonResponseDto[];
     /** FL-794: the owner, or an editor while the owner allows it, names and corrects people for everyone. */
     canEditDetails?: boolean;
+    /** The changes made to details are listed here in the classic look; 2.0 lists them on Activity. */
+    showChanges?: boolean;
     onChanged: () => Promise<void> | void;
   }
 
-  let { space, linked, candidates, canEditDetails = false, onChanged }: Props = $props();
+  let { space, linked, candidates, canEditDetails = false, showChanges = true, onChanged }: Props = $props();
 
   const offered = $derived(spacePersonCandidates(candidates));
 
@@ -129,7 +132,7 @@
 </script>
 
 <section class="space-people" aria-labelledby="frameleaf-space-people">
-  <h2 id="frameleaf-space-people">{$t('frameleaf_spaces_people')}</h2>
+  <h2 id="frameleaf-space-people">{$headingName($t('frameleaf_spaces_people'))}</h2>
   <p class="hint">{$t('frameleaf_spaces_people_hint')}</p>
 
   {#if linked.length === 0}
@@ -194,17 +197,19 @@
     </ul>
   {/if}
 
-  <!-- loaded on demand, so the space page stays within its bundle budget -->
-  {#await import('$lib/components/frameleaf/SharedSpaceChanges.svelte') then { default: SharedSpaceChanges }}
-    <SharedSpaceChanges
-      spaceId={space.id}
-      title={$t('frameleaf_space_changes_space', { values: { space: space.albumName } })}
-      version={changesVersion}
-      onUndone={() => onChanged()}
-    />
-  {/await}
+  {#if showChanges}
+    <!-- loaded on demand, so the space page stays within its bundle budget -->
+    {#await import('$lib/components/frameleaf/SharedSpaceChanges.svelte') then { default: SharedSpaceChanges }}
+      <SharedSpaceChanges
+        spaceId={space.id}
+        title={$t('frameleaf_space_changes_space', { values: { space: space.albumName } })}
+        version={changesVersion}
+        onUndone={() => onChanged()}
+      />
+    {/await}
+  {/if}
 
-  <h3>{$t('frameleaf_spaces_people_seen')}</h3>
+  <h3>{$headingName($t('frameleaf_spaces_people_seen'))}</h3>
   <p class="hint">{$t('frameleaf_spaces_people_seen_hint')}</p>
 
   {#if offered.length === 0}

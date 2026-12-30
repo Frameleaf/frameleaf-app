@@ -1,7 +1,8 @@
 import { AssetOrder } from '@frameleaf/sdk';
 import { describe, expect, it, vi } from 'vitest';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { SPACE_TIMELINE_PAGE } from '$lib/frameleaf/shared-space';
-import { SpacePhotoSet, type SpacePageFetcher } from '$lib/frameleaf/space-photos.svelte';
+import { fetchPlace, SpacePhotoSet, type SpacePageFetcher } from '$lib/frameleaf/space-photos.svelte';
 import { assetFactory } from '@test-data/factories/asset-factory';
 
 const page = (ids: string[], nextPage: string | null) => ({
@@ -107,5 +108,47 @@ describe('SpacePhotoSet', () => {
     expect(photos.indexOf('c')).toBe(1);
     expect(photos.indexOf('b')).toBe(-1);
     expect(photos.indexOf(undefined)).toBe(-1);
+  });
+});
+
+describe('fetchPlace', () => {
+  const markersOf = (ids: string[]) =>
+    ids.map((id) => ({ id, city: 'Banff', state: null, country: null, lat: 1, lon: 1 }));
+
+  it('leaves out what was taken out of the space since the places were read', async () => {
+    sdkMock.getAssetsInfo.mockReset();
+    sdkMock.getAssetsInfo.mockImplementation(({ assetInfoBatchDto: { ids } }) =>
+      Promise.resolve({ assets: ids.map((id) => assetFactory.build({ id })) }),
+    );
+    sdkMock.getAlbumMapMarkers.mockResolvedValueOnce(markersOf(['b', 'c']));
+    const photos = new SpacePhotoSet({ spaceId: 'space-1', fetch: fetchPlace(['a', 'b']) });
+
+    await photos.load(1);
+    expect(sdkMock.getAlbumMapMarkers).toHaveBeenCalledWith({ id: 'space-1' });
+    expect(photos.assets.map(({ id }) => id)).toEqual(['b']);
+
+    sdkMock.getAssetsInfo.mockClear();
+    sdkMock.getAlbumMapMarkers.mockResolvedValueOnce([]);
+    await photos.reload();
+    expect(photos.assets).toEqual([]);
+    expect(photos.exhausted).toBe(true);
+    expect(sdkMock.getAssetsInfo).not.toHaveBeenCalled();
+  });
+
+  it('reads a large place 200 at a time and stops at its last item', async () => {
+    sdkMock.getAssetsInfo.mockImplementation(({ assetInfoBatchDto: { ids } }) =>
+      Promise.resolve({ assets: ids.map((id) => assetFactory.build({ id })) }),
+    );
+    const ids = Array.from({ length: 250 }, (_, index) => `item-${index}`);
+    sdkMock.getAlbumMapMarkers.mockResolvedValue(markersOf(ids));
+    const photos = new SpacePhotoSet({ spaceId: 'space-1', fetch: fetchPlace(ids) });
+
+    await photos.load(1);
+    expect(photos.assets).toHaveLength(200);
+    await photos.loadMore();
+    expect(photos.assets).toHaveLength(250);
+    expect(photos.exhausted).toBe(true);
+    await photos.loadMore();
+    expect(sdkMock.getAssetsInfo).toHaveBeenCalledTimes(2);
   });
 });

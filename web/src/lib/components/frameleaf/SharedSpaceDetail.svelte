@@ -21,14 +21,16 @@
   import SharedSpaceMembers from '$lib/components/frameleaf/SharedSpaceMembers.svelte';
   import SharedSpaceNewSince from '$lib/components/frameleaf/SharedSpaceNewSince.svelte';
   import SharedSpacePeople from '$lib/components/frameleaf/SharedSpacePeople.svelte';
+  import SpaceTabs from '$lib/components/frameleaf/look2/SpaceTabs.svelte';
   import SharedLinkForm from '$lib/components/frameleaf/SharedLinkForm.svelte';
   import SharedSpaceTimeline from '$lib/components/frameleaf/SharedSpaceTimeline.svelte';
   import { deleteAlbumsWithUndo } from '$lib/frameleaf/album-delete.svelte';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { look } from '$lib/frameleaf/look.svelte';
   import SpaceMediaComments from '$lib/components/frameleaf/SpaceMediaComments.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
   import { spaceDetails } from '$lib/frameleaf/space-details.svelte';
-  import { SpacePhotoSet } from '$lib/frameleaf/space-photos.svelte';
+  import { fetchPlace, SpacePhotoSet } from '$lib/frameleaf/space-photos.svelte';
   import { shouldPageForViewer, spaceAssetHref, spaceViewerList } from '$lib/frameleaf/space-viewer';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -40,9 +42,9 @@
     newSinceFilter,
     panelFromSearch,
     spaceOwner,
-    LOOK2_SPACE_PANELS,
     SPACE_PANELS,
     type SpacePanel,
+    type SpacePlace,
   } from '$lib/frameleaf/shared-space';
   import { addToAlbumTarget } from '$lib/frameleaf/add-to-album-target.svelte';
   import {
@@ -66,6 +68,7 @@
   import { handleError } from '$lib/utils/handle-error';
   import {
     AlbumKind,
+    AssetOrder,
     getAllSharedLinks,
     getHouseholdShares,
     getSharedSpaceHouseholds,
@@ -85,6 +88,7 @@
     mdiAccountClockOutline,
     mdiAccountMultipleOutline,
     mdiAccountPlusOutline,
+    mdiArrowLeft,
     mdiChevronRight,
     mdiCommentTextOutline,
     mdiDeleteOutline,
@@ -95,6 +99,7 @@
     mdiImageMultipleOutline,
     mdiLinkVariant,
     mdiLogoutVariant,
+    mdiMapMarkerOutline,
     mdiMapOutline,
     mdiPencilOutline,
     mdiPlayCircleOutline,
@@ -256,7 +261,7 @@
     people: $t('frameleaf_spaces_panel_people'),
     places: $t('frameleaf_spaces_panel_places'),
     // Owner, 2026-10-16: "Comments", so it is never taken for the app's own Activity.
-    activity: $t(look.isV2 ? 'activity' : 'frameleaf_spaces_panel_comments'),
+    activity: $t('frameleaf_spaces_panel_comments'),
     comments: $t('frameleaf_spaces_panel_comments'),
     members: $t('frameleaf_spaces_panel_members'),
   });
@@ -264,7 +269,7 @@
   let activityFeed = $derived<SharedSpaceActivityResponseDto | null>(activity);
   // The Comments segment carries how much has happened since this member last marked the space seen.
   const panelOptions = $derived(
-    (look.isV2 ? LOOK2_SPACE_PANELS : SPACE_PANELS).map((value) => ({
+    SPACE_PANELS.map((value) => ({
       value,
       label: panelLabels[value],
       hint: value === 'activity' ? activityUnreadHint(activityFeed) : undefined,
@@ -277,6 +282,9 @@
   // the old panel in the address for a reload to open.
   const choosePanel = (next: string) => {
     chosenPanel = panelFromSearch(new URLSearchParams({ panel: next }));
+    if (panel !== 'timeline') {
+      shownPlace = undefined;
+    }
     const current = new URL(globalThis.location?.href ?? page.url.href);
     const url = new URL(current);
     if (panel === 'timeline') {
@@ -296,7 +304,6 @@
   // the loader runs again.
   let newInfo = $derived<SharedSpaceNewResponseDto | null>(newSince);
   let showingNew = $state(false);
-  const timelineFilter = $derived(newSinceFilter(newInfo, showingNew));
 
   /* ------------------------------------------------------------------ */
   /* The space's photos and its own viewer                              */
@@ -305,12 +312,32 @@
   // space object, so a refresh after a membership change keeps what is already loaded.
   const spaceId = $derived(space.id);
   const spaceOrder = $derived(space.order);
-  const photos = $derived(
+  /** 2.0's Places: the photos of one place, shown on the Photos tab until "Show everything". */
+  let shownPlace = $derived.by<SpacePlace | undefined>(() => void spaceId);
+  const timelineFilter = $derived(newSinceFilter(newInfo, showingNew));
+  const showPlace = (place: SpacePlace) => {
+    showingNew = false;
+    shownPlace = place;
+    choosePanel('timeline');
+  };
+  const spacePhotos = $derived(
     new SpacePhotoSet({
       spaceId,
       order: spaceOrder,
       onError: (error) => handleError(error, $t('frameleaf_spaces_error_timeline')),
     }),
+  );
+
+  /** What the grid, the viewer and the slideshow walk: one place's photos while it is chosen, else the whole space. */
+  const photos = $derived(
+    shownPlace
+      ? new SpacePhotoSet({
+          spaceId,
+          fetch: fetchPlace(spaceOrder === AssetOrder.Asc ? [...shownPlace.assetIds].reverse() : shownPlace.assetIds),
+          whole: spacePhotos,
+          onError: (error) => handleError(error, $t('frameleaf_spaces_error_timeline')),
+        })
+      : spacePhotos,
   );
 
   const viewingId = $derived(assetViewerManager.isViewing ? assetViewerManager.asset?.id : undefined);
@@ -372,6 +399,7 @@
           return;
         }
         assetViewerManager.showAssetViewer(false);
+        shownPlace = undefined;
         photos.remove(photos.assets.map(({ id }) => id));
         toastManager.primary($t('frameleaf_album_access_removed', { values: { name: space.albumName } }));
         void goto(Route.sharing());
@@ -463,6 +491,11 @@
 
   /** "Select from library": the Library picks, its selection bar adds straight to this space (as on an album). */
   const addFromLibrary = () => addToAlbumTarget.pick({ id: space.id, name });
+  /** Its dialog belongs to the Photos tab, so from another one that opens first. */
+  const addMatching = () => {
+    choosePanel('timeline');
+    addMatchingOpen = true;
+  };
   const upload = async () => {
     try {
       await openFileUploadDialog({ albumId: space.id });
@@ -529,9 +562,129 @@
 </script>
 
 <section class="space fl2-shared-space" aria-label={name}>
+  {#if look.isV2}
+    {@render look2Head()}
+  {:else}
+    {@render classicHead()}
+  {/if}
+
+  <Status message={status} {busy} />
+
+  <div class="panels-row">
+    {#if look.isV2}
+      <SpaceTabs {panel} unread={activityUnreadHint(activityFeed)} onChoose={choosePanel} />
+    {:else}
+      <div class="panels">
+        <SegmentedControl
+          label={$t('frameleaf_spaces_panels')}
+          options={panelOptions}
+          value={panel}
+          onChange={choosePanel}
+        />
+      </div>
+    {/if}
+    {#if contributor && panel === 'timeline' && look.isV2 && !compact}
+      <Menu label={$t('add_photos')} align="end">
+        {#snippet trigger()}
+          <span class="trigger-content"><Icon icon={mdiPlus} size="18" />{$t('add_photos')}</span>
+        {/snippet}
+        {@render addItems()}
+        {@render matchingItem()}
+      </Menu>
+    {:else if contributor && panel === 'timeline' && !look.isV2}
+      <!-- SHARING-P5: "Add everything matching" waits behind a button, so the tab opens on its photos. -->
+      <button type="button" class="action fl-control" aria-haspopup="dialog" onclick={() => (addMatchingOpen = true)}>
+        <Icon icon={mdiPlaylistPlus} size="18" />
+        <span>{$t('frameleaf_spaces_add_matching_open')}</span>
+      </button>
+    {/if}
+  </div>
+
+  <!-- Moving to another space starts every panel afresh, so nothing loaded for one space shows in the next. -->
+  {#key space.id}
+    <div class="panel" data-panel={panel}>
+      {#if panel === 'timeline'}
+        {#if shownPlace}
+          <p class="fl2-sp-only">
+            <Icon icon={mdiMapMarkerOutline} size="18" aria-hidden />{shownPlace.name}
+            <button type="button" class="fl-control" onclick={() => (shownPlace = undefined)}>
+              {$t('frameleaf_spaces_new_show_all')}
+            </button>
+          </p>
+        {:else}
+          <SharedSpaceNewSince
+            {space}
+            info={newInfo}
+            showing={showingNew}
+            onToggle={(next) => (showingNew = next)}
+            onMarked={(next) => (newInfo = next)}
+          />
+        {/if}
+        {#if contributor}
+          <SharedSpaceAddMatching {space} {albums} bind:open={addMatchingOpen} />
+        {/if}
+        <SharedSpaceTimeline
+          {space}
+          {photos}
+          filter={timelineFilter}
+          place={shownPlace?.name}
+          isViewer={!contributor}
+          onOpen={(asset) => void openAsset(asset.id)}
+          onChanged={onRefresh}
+        />
+      {:else if panel === 'albums'}
+        <SharedSpaceAlbums {space} albums={linkedAlbums} library={albums} showEmpty onChanged={onRefresh} />
+      {:else if panel === 'people'}
+        <SharedSpacePeople
+          {space}
+          linked={people.linked}
+          candidates={people.candidates}
+          {canEditDetails}
+          showChanges={!look.isV2}
+          onChanged={onRefresh}
+        />
+      {:else if panel === 'places'}
+        <SharedSpaceMap {space} onSelect={openFirst} onPlace={look.isV2 ? showPlace : undefined} />
+      {:else if panel === 'comments'}
+        <SpaceMediaComments spaceId={space.id} canComment={space.isActivityEnabled} />
+      {:else if panel === 'activity'}
+        {#if look.isV2}
+          <!-- 2.0 keeps the changes people can undo with the rest of the activity, not on People. -->
+          {#await import('$lib/components/frameleaf/SharedSpaceChanges.svelte') then { default: SharedSpaceChanges }}
+            <SharedSpaceChanges
+              spaceId={space.id}
+              title={$headingName($t('frameleaf_library_page_history'))}
+              onUndone={() => void onRefresh()}
+            />
+          {/await}
+        {/if}
+        <SharedSpaceActivity
+          title={look.isV2 ? $t('activity') : undefined}
+          {space}
+          {members}
+          feed={activityFeed}
+          onClose={() => choosePanel('timeline')}
+          onOpenAsset={(assetId) => void openAsset(assetId)}
+          onMarked={(next) => (activityFeed = next)}
+        />
+      {:else}
+        <SharedSpaceMembers
+          {space}
+          {members}
+          {editorsCanEditDetails}
+          {includeInMemories}
+          {sync}
+          onChanged={onRefresh}
+        />
+      {/if}
+    </div>
+  {/key}
+</section>
+
+{#snippet classicHead()}
   <header class="head" aria-label={$t('frameleaf_album_kind_space')}>
     <nav class="crumbs" aria-label={$t('frameleaf_album_breadcrumb')}>
-      <a href={Route.sharing()}>{$t(look.isV2 ? 'frameleaf_look_name_all_shared' : 'frameleaf_shared_spaces')}</a>
+      <a href={Route.sharing()}>{$t('frameleaf_shared_spaces')}</a>
       <span aria-hidden="true"><Icon icon={mdiChevronRight} size="16" /></span>
       <span aria-current="page">{name}</span>
     </nav>
@@ -570,14 +723,7 @@
 
       <div class="text">
         <div class="title-row">
-          <AlbumInlineEdit
-            as="h1"
-            label={$t('frameleaf_album_edit_title')}
-            value={space.albumName}
-            editable={contributor}
-            placeholder={$t('unnamed_album')}
-            onSave={(albumName) => save({ albumName }, $t('frameleaf_album_title_saved'))}
-          />
+          {@render title()}
           <span class="badge-pill">{$t('frameleaf_album_kind_space')}</span>
           {#if received}
             <span class="badge-pill origin">
@@ -590,71 +736,11 @@
           {/if}
         </div>
 
-        <AlbumInlineEdit
-          as="p"
-          label={$t('frameleaf_album_edit_description')}
-          value={space.description}
-          editable={contributor}
-          multiline
-          placeholder={contributor ? $t('frameleaf_album_add_description') : ''}
-          onSave={(description) => save({ description }, $t('frameleaf_album_description_saved'))}
-        />
+        {@render description()}
 
         <div class="summary">
-          {#if contents.albums > 0}
-            <span>{$t('frameleaf_albums_count', { values: { count: contents.albums } })}</span>
-            <span class="dot" aria-hidden="true"></span>
-          {/if}
-          {#if contents.albums === 0 || contents.items > 0}
-            <span>{$t('frameleaf_albums_items', { values: { count: contents.items } })}</span>
-            <span class="dot" aria-hidden="true"></span>
-          {/if}
-          {#if others.length > 0}
-            <button
-              type="button"
-              class="members"
-              aria-label={$t('frameleaf_spaces_manage_members', { values: { count: others.length } })}
-              onclick={() => choosePanel('members')}
-            >
-              <AlbumAvatarStack users={others} />
-              <span>{$t('frameleaf_album_shared_with_count', { values: { count: others.length } })}</span>
-            </button>
-          {:else if pendingCount > 0}
-            <!-- Nobody has joined yet, but the space is shared: an invitation is waiting. -->
-            <button
-              type="button"
-              class="members"
-              aria-label={$t('frameleaf_spaces_invited_manage', { values: { count: pendingCount } })}
-              onclick={() => choosePanel('members')}
-            >
-              <span aria-hidden="true"><Icon icon={mdiAccountClockOutline} size="16" /></span>
-              <span>{$t('frameleaf_spaces_invited_count', { values: { count: pendingCount } })}</span>
-            </button>
-          {:else if remoteMembers > 0}
-            <button type="button" class="members" onclick={() => choosePanel('members')}>
-              <span aria-hidden="true"><Icon icon={mdiHomeGroup} size="16" /></span>
-              <span>{$t('frameleaf_album_shared_with_count', { values: { count: remoteMembers } })}</span>
-            </button>
-          {:else if owner && !received}
-            <button type="button" class="members" onclick={() => choosePanel('members')}>
-              <span aria-hidden="true"><Icon icon={mdiAccountPlusOutline} size="16" /></span>
-              <span>{$t('frameleaf_album_private_share_it')}</span>
-            </button>
-          {:else if !received}
-            <span>{$t('frameleaf_album_private')}</span>
-          {/if}
-          {#if received}
-            <!-- A received space is not "private": it says whose it was. The dot before the first part is the one above. -->
-            {#if received.ownerName}
-              {#if others.length > 0 || pendingCount > 0 || remoteMembers > 0}<span class="dot" aria-hidden="true"
-                ></span>{/if}
-              <span>{$t('frameleaf_households_shared_by', { values: { name: received.ownerName } })}</span>
-            {/if}
-            {#if received.ownerName || others.length > 0 || pendingCount > 0 || remoteMembers > 0}
-              <span class="dot" aria-hidden="true"></span>
-            {/if}
-            <span>{$t('frameleaf_households_own_copies')}</span>
-          {/if}
+          {@render counts()}
+          {@render sharedWith()}
         </div>
         {#if received}
           <HouseholdSpaceStatus share={received} />
@@ -670,14 +756,7 @@
             {#snippet trigger()}
               <span class="trigger-content"><Icon icon={mdiPlus} size="18" />{$t('add_photos')}</span>
             {/snippet}
-            <MenuItem onSelect={() => void addFromLibrary()}>
-              <Icon icon={mdiImageMultipleOutline} size="18" />
-              {$t('frameleaf_album_select_from_library')}
-            </MenuItem>
-            <MenuItem onSelect={() => void upload()}>
-              <Icon icon={mdiUpload} size="18" />
-              {$t('frameleaf_album_upload_from_computer')}
-            </MenuItem>
+            {@render addItems()}
           </Menu>
         </div>
       {/if}
@@ -727,9 +806,9 @@
         <button
           type="button"
           class="action fl-control"
-          aria-pressed={panel === (look.isV2 ? 'comments' : 'activity')}
+          aria-pressed={panel === 'activity'}
           aria-label={$t('frameleaf_spaces_activity_button', { values: { count: activityCount } })}
-          onclick={() => choosePanel(look.isV2 ? 'comments' : 'activity')}
+          onclick={() => choosePanel('activity')}
         >
           <Icon icon={mdiCommentTextOutline} size="18" />
           <span>{$t('frameleaf_album_comments_title')}</span>
@@ -746,28 +825,13 @@
           <span class="trigger-content"><Icon icon={mdiDotsHorizontal} size="18" /></span>
         {/snippet}
         {#if compact}
-          {#if hasLinks}
-            <MenuItem onSelect={openLinks}>
-              <Icon icon={mdiLinkVariant} size="18" />
-              {$t('frameleaf_spaces_links')}
-            </MenuItem>
-          {/if}
+          {@render linksItem()}
           <MenuItem disabled={empty} onSelect={() => choosePanel('places')}>
             <Icon icon={mdiMapOutline} size="18" />
             {$t('map')}
           </MenuItem>
-          <MenuItem disabled={empty} onSelect={() => void startSlideshow()}>
-            <Icon icon={mdiPlayCircleOutline} size="18" />
-            {$t('slideshow')}
-          </MenuItem>
-          <MenuItem disabled={empty} onSelect={() => handleDownloadAlbum(space)}>
-            <Icon icon={mdiDownloadOutline} size="18" />
-            {$t('download')}
-          </MenuItem>
-          <MenuItem
-            checked={panel === (look.isV2 ? 'comments' : 'activity')}
-            onSelect={() => choosePanel(look.isV2 ? 'comments' : 'activity')}
-          >
+          {@render playItems()}
+          <MenuItem checked={panel === 'activity'} onSelect={() => choosePanel('activity')}>
             <Icon icon={mdiCommentTextOutline} size="18" />
             {activityCount > 0
               ? $t('frameleaf_album_activity_menu', { values: { count: activityCount } })
@@ -779,111 +843,205 @@
           <Icon icon={mdiFolderOpenOutline} size="18" />
           {$t('frameleaf_spaces_open_photos')}
         </MenuItem>
-        {#if contributor}
-          <MenuItem onSelect={() => (editOpen = true)}>
-            <Icon icon={mdiPencilOutline} size="18" />
-            {$t('frameleaf_album_edit_details')}
-          </MenuItem>
-        {/if}
-        <div class="menu-separator" role="separator"></div>
-        {#if owner}
-          <MenuItem disabled={busy} onSelect={() => (deleteOpen = true)}>
-            <span class="danger-item">
-              <Icon icon={mdiDeleteOutline} size="18" />
-              {$t('frameleaf_spaces_delete')}
-            </span>
-          </MenuItem>
-        {:else}
-          <MenuItem disabled={busy} onSelect={() => (leaveOpen = true)}>
-            <span class="danger-item">
-              <Icon icon={mdiLogoutVariant} size="18" />
-              {$t('frameleaf_spaces_leave')}
-            </span>
-          </MenuItem>
-        {/if}
+        {@render spaceItems()}
       </Menu>
     </div>
   </header>
+{/snippet}
 
-  <Status message={status} {busy} />
-
-  <div class="panels-row">
-    <div class="panels">
-      <SegmentedControl
-        label={$t('frameleaf_spaces_panels')}
-        options={panelOptions}
-        value={panel}
-        onChange={choosePanel}
-      />
-    </div>
-    {#if contributor && panel === 'timeline'}
-      <!-- SHARING-P5: "Add everything matching" waits behind a button, so the tab opens on its photos. -->
-      <button type="button" class="action fl-control" aria-haspopup="dialog" onclick={() => (addMatchingOpen = true)}>
-        <Icon icon={mdiPlaylistPlus} size="18" />
-        <span>{$t('frameleaf_spaces_add_matching_open')}</span>
-      </button>
-    {/if}
-  </div>
-
-  <!-- Moving to another space starts every panel afresh, so nothing loaded for one space shows in the next. -->
-  {#key space.id}
-    <div class="panel" data-panel={panel}>
-      {#if panel === 'timeline'}
-        <SharedSpaceNewSince
-          {space}
-          info={newInfo}
-          showing={showingNew}
-          onToggle={(next) => (showingNew = next)}
-          onMarked={(next) => (newInfo = next)}
-        />
-        {#if contributor}
-          <SharedSpaceAddMatching {space} {albums} bind:open={addMatchingOpen} />
+{#snippet look2Head()}
+  <!-- FL-2499: a way back, the name, one quiet line and one button; the rest is in "…" or on a tab. -->
+  <header class="fl2-sp-head" aria-label={$t('frameleaf_album_kind_space')}>
+    <div class="text">
+      <a class="fl2-back" href={Route.sharing()}>
+        <Icon icon={mdiArrowLeft} size="18" aria-hidden />{$t('frameleaf_look_name_all_shared')}
+      </a>
+      <div class="title-row">{@render title()}</div>
+      <div class="summary">
+        {@render counts()}
+        {@render sharedWith()}
+        {#if !owner && ownerUser}
+          <span class="dot" aria-hidden="true"></span>
+          <span>{$t('frameleaf_spaces_owned_by', { values: { name: ownerUser.name } })}</span>
         {/if}
-        <SharedSpaceTimeline
-          {space}
-          {photos}
-          filter={timelineFilter}
-          isViewer={!contributor}
-          onOpen={(asset) => void openAsset(asset.id)}
-          onChanged={onRefresh}
-        />
-      {:else if panel === 'albums'}
-        <SharedSpaceAlbums {space} albums={linkedAlbums} library={albums} showEmpty onChanged={onRefresh} />
-      {:else if panel === 'people'}
-        <SharedSpacePeople
-          {space}
-          linked={people.linked}
-          candidates={people.candidates}
-          {canEditDetails}
-          onChanged={onRefresh}
-        />
-      {:else if panel === 'places'}
-        <SharedSpaceMap {space} onSelect={openFirst} />
-      {:else if panel === 'comments'}
-        <SpaceMediaComments spaceId={space.id} canComment={space.isActivityEnabled} />
-      {:else if panel === 'activity'}
-        <SharedSpaceActivity
-          title={look.isV2 ? $t('activity') : undefined}
-          {space}
-          {members}
-          feed={activityFeed}
-          onClose={() => choosePanel('timeline')}
-          onOpenAsset={(assetId) => void openAsset(assetId)}
-          onMarked={(next) => (activityFeed = next)}
-        />
-      {:else}
-        <SharedSpaceMembers
-          {space}
-          {members}
-          {editorsCanEditDetails}
-          {includeInMemories}
-          {sync}
-          onChanged={onRefresh}
-        />
-      {/if}
+        {#if received}
+          <span class="dot" aria-hidden="true"></span>
+          <span>{$t('frameleaf_households_from', { values: { name: received.householdName } })}</span>
+        {/if}
+      </div>
+      {#if space.description}{@render description()}{/if}
+      {#if received}<HouseholdSpaceStatus share={received} />{/if}
     </div>
-  {/key}
-</section>
+    <div class="actions" role="toolbar" aria-label={$t('frameleaf_album_actions', { values: { kind: name } })}>
+      <a class="fl2-sp-open" href={Route.viewAlbum({ id: space.id })}>
+        <Icon icon={mdiImageMultipleOutline} size="18" aria-hidden />{$t('frameleaf_spaces_open_photos_short')}
+      </a>
+      <Menu label={$t('frameleaf_album_more_actions')} align="end">
+        {#snippet trigger()}
+          <span class="trigger-content"><Icon icon={mdiDotsHorizontal} size="18" /></span>
+        {/snippet}
+        {#if contributor}
+          {@render addItems()}
+          {@render matchingItem()}
+          <div class="menu-separator" role="separator"></div>
+        {/if}
+        {@render linksItem()}
+        {@render playItems()}
+        {#if contributor}<div class="menu-separator" role="separator"></div>{/if}
+        {@render spaceItems()}
+      </Menu>
+    </div>
+  </header>
+{/snippet}
+
+{#snippet title()}
+  <AlbumInlineEdit
+    as="h1"
+    label={$t('frameleaf_album_edit_title')}
+    value={space.albumName}
+    editable={contributor}
+    placeholder={$t('unnamed_album')}
+    onSave={(albumName) => save({ albumName }, $t('frameleaf_album_title_saved'))}
+  />
+{/snippet}
+
+{#snippet description()}
+  <AlbumInlineEdit
+    as="p"
+    label={$t('frameleaf_album_edit_description')}
+    value={space.description}
+    editable={contributor}
+    multiline
+    placeholder={contributor ? $t('frameleaf_album_add_description') : ''}
+    onSave={(description) => save({ description }, $t('frameleaf_album_description_saved'))}
+  />
+{/snippet}
+
+{#snippet counts()}
+  {#if contents.albums > 0}
+    <span>{$t('frameleaf_albums_count', { values: { count: contents.albums } })}</span>
+    <span class="dot" aria-hidden="true"></span>
+  {/if}
+  {#if contents.albums === 0 || contents.items > 0}
+    <span>{$t('frameleaf_albums_items', { values: { count: contents.items } })}</span>
+    <span class="dot" aria-hidden="true"></span>
+  {/if}
+{/snippet}
+
+{#snippet sharedWith()}
+  {#if others.length > 0}
+    <button
+      type="button"
+      class="members"
+      aria-label={look.isV2 ? undefined : $t('frameleaf_spaces_manage_members', { values: { count: others.length } })}
+      onclick={() => choosePanel('members')}
+    >
+      {#if look.isV2}
+        <span>{$t('frameleaf_viewer_sharing_members', { values: { count: space.albumUsers.length } })}</span>
+      {:else}
+        <AlbumAvatarStack users={others} />
+        <span>{$t('frameleaf_album_shared_with_count', { values: { count: others.length } })}</span>
+      {/if}
+    </button>
+  {:else if pendingCount > 0}
+    <!-- Nobody has joined yet, but the space is shared: an invitation is waiting. -->
+    <button
+      type="button"
+      class="members"
+      aria-label={$t('frameleaf_spaces_invited_manage', { values: { count: pendingCount } })}
+      onclick={() => choosePanel('members')}
+    >
+      <span aria-hidden="true"><Icon icon={mdiAccountClockOutline} size="16" /></span>
+      <span>{$t('frameleaf_spaces_invited_count', { values: { count: pendingCount } })}</span>
+    </button>
+  {:else if remoteMembers > 0}
+    <button type="button" class="members" onclick={() => choosePanel('members')}>
+      <span aria-hidden="true"><Icon icon={mdiHomeGroup} size="16" /></span>
+      <span>{$t('frameleaf_album_shared_with_count', { values: { count: remoteMembers } })}</span>
+    </button>
+  {:else if owner && !received}
+    <button type="button" class="members" onclick={() => choosePanel('members')}>
+      <span aria-hidden="true"><Icon icon={mdiAccountPlusOutline} size="16" /></span>
+      <span>{$t('frameleaf_album_private_share_it')}</span>
+    </button>
+  {:else if !received}
+    <span>{$t('frameleaf_album_private')}</span>
+  {/if}
+  {#if received}
+    <!-- A received space is not "private": it says whose it was. The dot before the first part is the one above. -->
+    {#if received.ownerName}
+      {#if others.length > 0 || pendingCount > 0 || remoteMembers > 0}<span class="dot" aria-hidden="true"></span>{/if}
+      <span>{$t('frameleaf_households_shared_by', { values: { name: received.ownerName } })}</span>
+    {/if}
+    {#if received.ownerName || others.length > 0 || pendingCount > 0 || remoteMembers > 0}
+      <span class="dot" aria-hidden="true"></span>
+    {/if}
+    <span>{$t('frameleaf_households_own_copies')}</span>
+  {/if}
+{/snippet}
+
+{#snippet addItems()}
+  <MenuItem onSelect={() => void addFromLibrary()}>
+    <Icon icon={mdiImageMultipleOutline} size="18" />
+    {$t('frameleaf_album_select_from_library')}
+  </MenuItem>
+  <MenuItem onSelect={() => void upload()}>
+    <Icon icon={mdiUpload} size="18" />
+    {$t('frameleaf_album_upload_from_computer')}
+  </MenuItem>
+{/snippet}
+
+{#snippet matchingItem()}
+  <MenuItem onSelect={addMatching}>
+    <Icon icon={mdiPlaylistPlus} size="18" />
+    {$t('frameleaf_spaces_add_matching_open')}
+  </MenuItem>
+{/snippet}
+
+{#snippet linksItem()}
+  {#if hasLinks}
+    <MenuItem onSelect={openLinks}>
+      <Icon icon={mdiLinkVariant} size="18" />
+      {$t('frameleaf_spaces_links')}
+    </MenuItem>
+  {/if}
+{/snippet}
+
+{#snippet playItems()}
+  <MenuItem disabled={empty} onSelect={() => void startSlideshow()}>
+    <Icon icon={mdiPlayCircleOutline} size="18" />
+    {$t('slideshow')}
+  </MenuItem>
+  <MenuItem disabled={empty} onSelect={() => handleDownloadAlbum(space)}>
+    <Icon icon={mdiDownloadOutline} size="18" />
+    {$t('download')}
+  </MenuItem>
+{/snippet}
+
+{#snippet spaceItems()}
+  {#if contributor}
+    <MenuItem onSelect={() => (editOpen = true)}>
+      <Icon icon={mdiPencilOutline} size="18" />
+      {$t('frameleaf_album_edit_details')}
+    </MenuItem>
+  {/if}
+  <div class="menu-separator" role="separator"></div>
+  {#if owner}
+    <MenuItem disabled={busy} onSelect={() => (deleteOpen = true)}>
+      <span class="danger-item">
+        <Icon icon={mdiDeleteOutline} size="18" />
+        {$t('frameleaf_spaces_delete')}
+      </span>
+    </MenuItem>
+  {:else}
+    <MenuItem disabled={busy} onSelect={() => (leaveOpen = true)}>
+      <span class="danger-item">
+        <Icon icon={mdiLogoutVariant} size="18" />
+        {$t('frameleaf_spaces_leave')}
+      </span>
+    </MenuItem>
+  {/if}
+{/snippet}
 
 <AlbumCreateDialog
   bind:open={editOpen}
