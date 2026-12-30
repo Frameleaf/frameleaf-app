@@ -32,6 +32,7 @@
     type BoardsAnnotationsState,
   } from '$lib/frameleaf/boards-annotations-store.svelte';
   import { formatDateTime } from '$lib/frameleaf/date-format';
+  import { formatBytes } from '$lib/frameleaf/format-bytes';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { onDestroy, untrack } from 'svelte';
   import { getExifRating } from '$lib/frameleaf/rating';
@@ -157,6 +158,12 @@
     }
   };
   let detail = $state<AssetResponseDto | null>(null);
+  let hasTransparency = $state(false);
+  const boardsSizeLabel = (item: AssetResponseDto) => {
+    const dims = dimensionsLabel(item);
+    const bytes = item.exifInfo?.fileSizeInByte ? formatBytes(item.exifInfo.fileSizeInByte) : null;
+    return [dims, bytes].filter(Boolean).join(' · ') || null;
+  };
   let rating = $state<number | null>(null);
   let ratingBusy = $state(false);
   let generation = $state(0);
@@ -387,7 +394,13 @@
     {/if}
   {:else if !fontMode}
     <section class="part" class:first={!annotations}>
-      <AssetPalette assetId={item.id} canRetry={isOwner} onChoose={onChooseColor} limit={5} />
+      <AssetPalette
+        assetId={item.id}
+        canRetry={isOwner}
+        onChoose={onChooseColor}
+        onLoaded={(palette) => (hasTransparency = !!palette?.hasTransparency)}
+        limit={5}
+      />
     </section>
   {/if}
   {#if canRate}
@@ -441,9 +454,13 @@
         <dt>{$t('frameleaf_info_pages')}</dt>
         <dd>{item.imageEncoding.pages}</dd>
       {/if}
-      {#if dimensionsLabel(item)}
-        <dt>{$t('resolution')}</dt>
-        <dd>{dimensionsLabel(item)}</dd>
+      {#if boardsSizeLabel(item)}
+        <dt>{$t('size')}</dt>
+        <dd>{boardsSizeLabel(item)}</dd>
+      {/if}
+      {#if hasTransparency}
+        <dt>{$t('frameleaf_boards_background')}</dt>
+        <dd>{$t('frameleaf_boards_background_transparent')}</dd>
       {/if}
       {#if duration}
         <dt>{$t('duration')}</dt>

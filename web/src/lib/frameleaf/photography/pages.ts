@@ -24,9 +24,19 @@ type Page = { id: string; name: Translations; icon: string; lead?: Translations 
 
 /** The pages about the business rather than one shoot, in the classic sidebar's order. */
 export const studioPages = [
-  { id: 'contracts', name: 'frameleaf_clients_contract_title', icon: mdiFileDocumentOutline },
-  { id: 'invoices', name: 'frameleaf_clients_invoice_title', icon: mdiReceiptTextOutline },
-  { id: 'campaigns', name: 'campaign_title', icon: mdiEmailOutline },
+  {
+    id: 'contracts',
+    name: 'frameleaf_clients_contract_title',
+    icon: mdiFileDocumentOutline,
+    lead: 'frameleaf_clients_contract_lead',
+  },
+  {
+    id: 'invoices',
+    name: 'frameleaf_clients_invoice_title',
+    icon: mdiReceiptTextOutline,
+    lead: 'frameleaf_clients_invoice_lead',
+  },
+  { id: 'campaigns', name: 'campaign_title', icon: mdiEmailOutline, lead: 'campaign_lead' },
   {
     id: 'inquiries',
     name: 'frameleaf_studio_site_inquiries',
@@ -39,8 +49,18 @@ export const studioPages = [
     icon: mdiCalendarOutline,
     lead: 'frameleaf_clients_bookings_lead',
   },
-  { id: 'payment-links', name: 'frameleaf_clients_payment_links', icon: mdiLinkVariant },
-  { id: 'payments', name: 'frameleaf_clients_payments', icon: mdiCreditCardOutline },
+  {
+    id: 'payment-links',
+    name: 'frameleaf_clients_payment_links',
+    icon: mdiLinkVariant,
+    lead: 'frameleaf_clients_payment_links_lead',
+  },
+  {
+    id: 'payments',
+    name: 'frameleaf_clients_payments',
+    icon: mdiCreditCardOutline,
+    lead: 'frameleaf_clients_payments_lead',
+  },
   {
     id: 'print-store',
     name: 'frameleaf_clients_print_store_title',
@@ -66,7 +86,7 @@ export const studioPages = [
     icon: mdiCloudUploadOutline,
     lead: 'frameleaf_photography_publishing_lead',
   },
-  { id: 'settings', name: 'settings', icon: mdiTune },
+  { id: 'settings', name: 'settings', icon: mdiTune, lead: 'frameleaf_clients_settings_lead' },
 ] as const satisfies Page[];
 
 /** The pages of one shoot after its photographs, in working order. Their names are PhotographyStatus's. */

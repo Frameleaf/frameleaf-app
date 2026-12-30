@@ -271,6 +271,11 @@
 
 {#snippet spaceChanges()}
   {#if spaceDetails.spaceId}
+    {#if !spaceDetails.canEditDetails}
+      <p class="fl-space-viewer-line">
+        {$t('frameleaf_spaces_viewer_line', { values: { space: spaceDetails.spaceName } })}
+      </p>
+    {/if}
     {#await import('$lib/components/frameleaf/SharedSpaceChanges.svelte') then { default: SharedSpaceChanges }}
       <SharedSpaceChanges
         spaceId={spaceDetails.spaceId}
@@ -662,5 +667,11 @@
     border-bottom: 1px solid var(--fl-viewer-border, rgb(255 255 255 / 8%));
     color: var(--fl-viewer-muted);
     font-size: var(--fl-font-small);
+  }
+  .fl-space-viewer-line {
+    margin: 0 0 var(--fl-space-3);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    line-height: 1.5;
   }
 </style>
