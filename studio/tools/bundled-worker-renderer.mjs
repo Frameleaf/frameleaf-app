@@ -147,6 +147,8 @@ export async function createEngineRenderer({
   ffprobe = 'ffprobe',
   ffmpeg = 'ffmpeg',
   log = () => {},
+  // Far longer than any one picture or the closing of a film takes; the engine reports each picture.
+  stallMs = 60 * 60_000,
   signal,
 } = {}) {
   signal?.throwIfAborted();
@@ -162,7 +164,8 @@ export async function createEngineRenderer({
   const { createHarnessServer } = await import(pathToFileURL(path.join(engineDir, 'headless/server.mjs')).href);
   const { chromeLaunchArgs } = await import(pathToFileURL(path.join(engineDir, 'headless/lib/cli.mjs')).href);
   const { renderJob } = await import(pathToFileURL(path.join(engineDir, 'headless/lib/render-core.mjs')).href);
-  let launchArgs = chromeLaunchArgs();
+  const hardwareArgs = chromeLaunchArgs();
+  let launchArgs = hardwareArgs;
   if (native && launchArgs.some((arg) => /^--(?:no-sandbox|disable-[^=]*sandbox)(?:=|$)/.test(arg))) {
     throw new Error('Native Studio requires Chromium sandboxing');
   }
@@ -172,7 +175,7 @@ export async function createEngineRenderer({
     browserGuard || chromiumPath || (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
 
   /** Open a browser on a harness that serves exactly `files` (media id -> path). */
-  const open = async (files, signal) => {
+  const open = async (files, signal, args = launchArgs) => {
     signal?.throwIfAborted();
     // The harness has no credentials of its own and anything on this loopback can reach it, so a
     // file is served only under a random name that exists for this session, never its asset id.
@@ -190,7 +193,7 @@ export async function createEngineRenderer({
       signal?.throwIfAborted();
       browser = await chromium.launch({
         headless: true,
-        args: launchArgs,
+        args,
         ...(executablePath && { executablePath }),
         ...(native && { chromiumSandbox: true }),
         env: {
@@ -256,13 +259,16 @@ export async function createEngineRenderer({
       const fonts = native ? await loadAdmissionFonts(admissionFontDir, signal) : [];
       await writeFile(tone, toneWav());
       const files = new Map([['tone', tone]]);
-      session = await open(files, signal);
+      // From the graphics card each time: one bad check must not leave it unused until a restart.
+      let args = hardwareArgs;
+      session = await open(files, signal, args);
       if (!session.drawsEffects && !process.env.FREECUT_CHROME_ARGS_REPLACE) {
         log('WebGPU pictures come back empty here; drawing on the processor instead');
         await session.close();
-        launchArgs = softwareLaunchArgs(launchArgs);
-        session = await open(files, signal);
+        args = softwareLaunchArgs(hardwareArgs);
+        session = await open(files, signal, args);
       }
+      launchArgs = args;
       await registerClaimFonts(session.page, fonts);
       signal?.throwIfAborted();
       const fps = 30;
@@ -429,10 +435,18 @@ export async function createEngineRenderer({
       signal?.throwIfAborted();
       requireGraphFonts(project, fonts);
       const session = await open(files, signal);
+      let movedAt = Date.now();
+      let stalled = false;
+      const watch = setInterval(() => {
+        if (Date.now() - movedAt < stallMs) return;
+        stalled = true;
+        void session.page.close().catch(() => {});
+      }, Math.min(stallMs, 60_000));
       try {
         await registerClaimFonts(session.page, fonts);
         signal?.throwIfAborted();
         await session.page.exposeBinding('__freecutProgress', (_source, progress) => {
+          movedAt = Date.now();
           const value = Number(progress?.progress);
           if (Number.isFinite(value))
             onProgress?.(Math.max(0, Math.min(1, value / 100)), {
@@ -460,7 +474,8 @@ export async function createEngineRenderer({
           {
             onWarn: () => {},
             softwareGpu: !session.drawsEffects,
-            downloadTimeoutMs: 6 * 60 * 60_000,
+            // No limit on a film that moves: the lease and the server's own limit end one that must stop.
+            downloadTimeoutMs: 0,
           },
         );
         if (summary.ok === false)
@@ -492,6 +507,7 @@ export async function createEngineRenderer({
         }
       } catch (error) {
         if (signal?.aborted) throw signal.reason;
+        if (stalled) throw new Error('The Studio engine stopped making progress');
         if (error?.code === 'HARDWARE_GPU_REQUIRED') {
           throw new BundledRefusal('effects_need_gpu', EFFECTS_NEED_GPU);
         }
@@ -500,6 +516,7 @@ export async function createEngineRenderer({
           throw new BundledRefusal('missing_media', 'A clip reads media this export was not granted.');
         throw error;
       } finally {
+        clearInterval(watch);
         await session.close();
       }
     },

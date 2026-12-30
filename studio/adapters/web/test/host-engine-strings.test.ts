@@ -174,6 +174,17 @@ describe('FL-450 host-translated engine messages', () => {
     expect(read()).toBe(before)
   })
 
+  it('FL-2511: English comes back after a language the editor lacks', async () => {
+    await changeAppLanguage('en')
+    const [name, [key]] = Object.entries(ADVANCED_STRINGS)[0]!
+    const was = i18n.getResource('en', 'translation', key!)
+    applyHostEngineStrings(i18n, { [name]: 'Dansk' } as never)
+    expect(i18n.getResource('en', 'translation', key!)).toBe('Dansk')
+    applyHostEngineStrings(i18n, { [name]: 'Svenska' } as never)
+    applyHostEngineStrings(i18n, {} as never)
+    expect(i18n.getResource('en', 'translation', key!)).toBe(was)
+  })
+
   it('FL-2496: a text the page changed meanwhile stays when the classic look is back', async () => {
     await changeAppLanguage('en')
     const key = 'timeline.track.lockedTrackRefused'

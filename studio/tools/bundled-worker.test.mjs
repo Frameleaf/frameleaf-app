@@ -1144,7 +1144,7 @@ describe('bundled worker executor', () => {
     }
   });
 
-  it('FL-2511 hands the engine a readable copy of a video Chromium cannot decode, and refuses a broken one', { skip: process.platform === 'win32' }, async () => {
+  it('FL-2511 hands the engine a readable copy of a video Chromium cannot decode, and leaves a broken one for it to name', { skip: process.platform === 'win32' }, async () => {
     for (const kind of ['renders', 'reads', 'broken']) {
       const claim = claimOf();
       const server = await fakeServer(claim);
@@ -1159,13 +1159,9 @@ describe('bundled worker executor', () => {
       };
       try {
         const result = await run(claim, server, renderer, { probe, ffmpeg });
-        if (kind === 'broken') {
-          assert.equal(result.code, 'unsupported_resource');
-          assert.equal(renderer.renders.length, 0);
-        } else {
-          assert.equal(result.status, 'completed');
-          assert.equal([...renderer.renders[0].files.values()][0].endsWith('-h264.mov'), kind === 'renders');
-        }
+        // The film may not show the broken one; the engine refuses it by name if it does.
+        assert.equal(result.status, 'completed');
+        assert.equal([...renderer.renders[0].files.values()][0].endsWith('-h264.mov'), kind === 'renders');
       } finally {
         await server.close();
       }
@@ -1539,6 +1535,70 @@ describe('renderer', () => {
     );
     return dir;
   };
+
+  it('FL-2511 asks for the graphics card again at every check', async () => {
+    const engineDir = await fakeEngine();
+    const key = `frameleaf-browser-${randomUUID()}`;
+    const launches = (globalThis[key] = []);
+    try {
+      await writeFile(
+        path.join(engineDir, 'node_modules/playwright/index.js'),
+        `module.exports.chromium = { launch: async ({ args }) => {
+          globalThis[${JSON.stringify(key)}].push(args.includes('--use-angle=swiftshader') ? 'processor' : 'card');
+          const page = { route: async () => {}, goto: async () => {}, waitForFunction: async () => {}, evaluate: async () => false };
+          return { newPage: async () => page, close: async () => {} };
+        } };`,
+      );
+      await writeFile(
+        path.join(engineDir, 'headless/lib/render-core.mjs'),
+        "export const renderJob = async () => { throw new Error('enough'); };",
+      );
+      const renderer = await createEngineRenderer({ engineDir, chromiumPath: '/bin/true', ffmpeg: '/usr/bin/true' });
+      await renderer.conformance().catch(() => {});
+      await renderer.conformance().catch(() => {});
+      assert.deepEqual(launches, ['card', 'processor', 'card', 'processor']);
+    } finally {
+      delete globalThis[key];
+      await rm(engineDir, { recursive: true, force: true });
+    }
+  });
+
+  it('FL-2511 gives a film as long as it moves, and ends one that stands still', async () => {
+    const engineDir = await fakeEngine();
+    const key = `frameleaf-browser-${randomUUID()}`;
+    const seen = (globalThis[key] = {});
+    try {
+      await writeFile(
+        path.join(engineDir, 'node_modules/playwright/index.js'),
+        `module.exports.chromium = { launch: async () => {
+          let end; const gone = new Promise((_, reject) => { end = reject; }); gone.catch(() => {});
+          const page = { route: async () => {}, goto: async () => {}, waitForFunction: async () => {}, evaluate: async () => true,
+            exposeBinding: async (_name, moved) => { page.moved = () => moved({}, { progress: 1 }); }, gone,
+            close: async () => end(new Error('page closed')) };
+          return { newPage: async () => page, close: async () => {} };
+        } };`,
+      );
+      await writeFile(
+        path.join(engineDir, 'headless/lib/render-core.mjs'),
+        `export const renderJob = async (page, _job, options) => {
+          const seen = globalThis[${JSON.stringify(key)}];
+          seen.limit = options.downloadTimeoutMs;
+          for (seen.moves = 0; seen.moves < 10; seen.moves++) {
+            page.moved();
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          return page.gone;
+        };`,
+      );
+      const renderer = await createEngineRenderer({ engineDir, chromiumPath: '/bin/true', stallMs: 400 });
+      const job = { project: {}, files: new Map(), settings: {}, bounds: {}, outputPath: '/tmp/never' };
+      await assert.rejects(renderer.render(job), /stopped making progress/);
+      assert.deepEqual(seen, { limit: 0, moves: 10 });
+    } finally {
+      delete globalThis[key];
+      await rm(engineDir, { recursive: true, force: true });
+    }
+  });
 
   it('joins one browser close before ending stopped conformance', { skip: process.platform === 'win32' }, async () => {
     const engineDir = await fakeEngine();

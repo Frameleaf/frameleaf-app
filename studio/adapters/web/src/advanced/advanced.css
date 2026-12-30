@@ -5,7 +5,7 @@
 @import '../../../../../web/src/lib/frameleaf/look2.css';
 
 body:has(.fl-pro) {
-  font-family: 'Instrument Sans', Inter, system-ui, sans-serif;
+  font-family: 'Instrument Sans', 'Frameleaf Inter', system-ui, sans-serif;
   font-variant-ligatures: no-contextual;
 }
 .fl-pro {

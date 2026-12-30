@@ -1,0 +1,119 @@
+diff --git a/src/headless/main.ts b/src/headless/main.ts
+--- a/src/headless/main.ts
++++ b/src/headless/main.ts
+@@ -60,7 +60,7 @@
+ } from '@/features/export/deps/timeline-compositions'
+ import { editProject } from './edit'
+ import { seedMediaLibrary } from './seed-media'
+-import { assertReadableVideos } from './readable-videos'
++import { assertReadableVideos, shownItems } from './readable-videos'
+ import { renderCompositionSignalFrame } from './signal-frame'
+ import {
+   buildMediaMetadataMap,
+@@ -458,14 +458,6 @@
+   const metadata = (project as { metadata?: { fonts?: unknown } } | null | undefined)?.metadata
+   return metadata?.fonts
+ }
+-
+-const everyItem = (
+-  tracks: readonly TimelineTrack[],
+-  compositions: readonly { items: TimelineItem[] }[],
+-): TimelineItem[] => [
+-  ...tracks.flatMap((track) => track.items),
+-  ...compositions.flatMap((composition) => composition.items),
+-]
+ 
+ function registerMediaUrls(media: HeadlessMediaSource[] | undefined): void {
+   if (!media?.length) return
+@@ -700,7 +692,7 @@
+   composition.tracks = await resolveMediaUrls(composition.tracks, { useProxy: false })
+ 
+   if (input.strict && settings.mode !== 'audio') {
+-    await assertReadableVideos(everyItem(composition.tracks, compositions), input.media)
++    await assertReadableVideos(shownItems(composition.tracks, compositions), input.media)
+   }
+ 
+   // Silent-failure guard: items with audio present but zero audible segments in
+@@ -1109,7 +1101,9 @@
+   await assertGpuForComposition(composition, view.compositions)
+   composition.tracks = await resolveMediaUrls(composition.tracks, { useProxy: false })
+   if (input.strict) {
+-    await assertReadableVideos(everyItem(composition.tracks, view.compositions), input.media)
++    // Every frame of a film comes here, so a clip counts from the frame that shows it.
++    const shown = shownItems(composition.tracks, view.compositions, frame)
++    await assertReadableVideos(shown, input.media)
+   }
+   input.signal?.throwIfAborted()
+   const signal = await renderCompositionSignalFrame(
+diff --git a/src/headless/readable-videos.test.ts b/src/headless/readable-videos.test.ts
+--- a/src/headless/readable-videos.test.ts
++++ b/src/headless/readable-videos.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it, vi } from 'vite-plus/test'
+ import type { TimelineItem } from '@/types/timeline'
+-import { assertReadableVideos } from './readable-videos'
++import { assertReadableVideos, shownItems } from './readable-videos'
+ 
+ const opened = vi.hoisted(() => [] as string[])
+ vi.mock('@/features/export/utils/canvas-video-extractor', () => ({
+@@ -17,6 +17,25 @@
+ const clip = (type: string, mediaId: string) => ({ type, mediaId }) as unknown as TimelineItem
+ 
+ describe('FL-2511 videos the browser cannot read', () => {
++  it('looks only at what the film shows', () => {
++    const at = (id: string, from: number, more = {}) => ({
++      ...clip('video', id),
++      id,
++      from,
++      durationInFrames: 10,
++      ...more,
++    })
++    const compound = at('k', 10, { type: 'composition', compositionId: 'used' })
++    const tracks = [{ id: 'v', items: [at('a', 0), compound] }] as never
++    const compositions = [
++      { id: 'used', items: [at('in', 0)], tracks: [] },
++      { id: 'unused', items: [at('out', 0)], tracks: [] },
++    ] as never
++    const ids = (frame?: number) => shownItems(tracks, compositions, frame).map((item) => item.id)
++    expect(ids()).toEqual(['a', 'k', 'in'])
++    expect(ids(5)).toEqual(['a'])
++    expect(ids(10)).toEqual(['k', 'in'])
++  })
+   it('refuses them, opens each file once, and leaves other clips alone', async () => {
+     const media = [
+       { mediaId: 'good', url: 'h264' },
+diff --git a/src/headless/readable-videos.ts b/src/headless/readable-videos.ts
+--- a/src/headless/readable-videos.ts
++++ b/src/headless/readable-videos.ts
+@@ -1,6 +1,30 @@
+-import type { TimelineItem } from '@/types/timeline'
++import {
++  collectReachableCompositionIdsFromTracks,
++  type SubComposition,
++} from '@/features/export/deps/timeline-compositions'
++import type { TimelineItem, TimelineTrack } from '@/types/timeline'
+ import { VideoFrameExtractor } from '@/features/export/utils/canvas-video-extractor'
+ 
++/** What the film (or one frame of it) draws from: its own items and those of the compounds it uses. */
++export function shownItems(
++  tracks: readonly TimelineTrack[],
++  compositions: readonly SubComposition[],
++  frame?: number,
++): TimelineItem[] {
++  const shown = tracks.map((track) => ({
++    ...track,
++    items: track.items.filter(
++      (item) =>
++        frame === undefined || (frame >= item.from && frame < item.from + item.durationInFrames),
++    ),
++  }))
++  const byId = Object.fromEntries(compositions.map((composition) => [composition.id, composition]))
++  return [
++    ...shown.flatMap((track) => track.items),
++    ...collectReachableCompositionIdsFromTracks(shown, byId).flatMap((id) => byId[id]!.items),
++  ]
++}
++
+ /** Asked once per file: the page of one render draws many frames from it. */
+ const readable = new Map<string, Promise<boolean>>()
+ 

@@ -126,7 +126,7 @@ Frameleaf is distributed under AGPL-3.0 (see `/licenses/LICENSE.txt`). The compo
 
 ## Fonts (Studio titles)
 
-google/fonts @ 23e54b51ddffbc7713c583748e3bd86f62b1fa4a (licence directory and METADATA.pb designer per family), retrieved 2026-09-25; loaded from Google Fonts when a title uses them; not bundled, except the seven title families marked bundled, whose files ship with the server from the named @fontsource package, as WOFF2 and decompressed to TrueType with no other change, and are served to the native apps.
+google/fonts @ 23e54b51ddffbc7713c583748e3bd86f62b1fa4a (licence directory and METADATA.pb designer per family), retrieved 2026-09-25; not loaded from Google Fonts; the seven title families marked bundled ship with the server from the named @fontsource package, as WOFF2 and decompressed to TrueType with no other change, and are served to the editor, the render worker and the native apps.
 
 - Roboto — Christian Robertson, ParaType, Font Bureau. OFL-1.1. https://github.com/google/fonts/blob/23e54b51ddffbc7713c583748e3bd86f62b1fa4a/ofl/roboto/OFL.txt
 - Open Sans — Steve Matteson. OFL-1.1. https://github.com/google/fonts/blob/23e54b51ddffbc7713c583748e3bd86f62b1fa4a/ofl/opensans/OFL.txt

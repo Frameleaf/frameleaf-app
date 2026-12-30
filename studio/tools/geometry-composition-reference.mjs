@@ -186,7 +186,11 @@ export function compositionSourcesFor(sourceSha256) {
     // clip.delete of the published protocol keeps its rule, no composition or raster producer.
     sourceSha256 === '7e6c7884fd75f96836cbe0c25b84d0ed8f04b18ae4368db92ede1871184ad6e4' ||
     // an HDR frame opens its media first, as every other export does, no composition or raster producer.
-    sourceSha256 === 'fbbd7ac875241260406f25fcd889f44474c9c961a4cb1d2bf9e13e653f54eb22'
+    sourceSha256 === 'fbbd7ac875241260406f25fcd889f44474c9c961a4cb1d2bf9e13e653f54eb22' ||
+    // only a video the film shows can stop it, no composition or raster producer.
+    sourceSha256 === '58b3995d5ee5546c321cf90660d9c89608e65a610690942dcd251873e699f410' ||
+    // the strict entry's tests have a decoder, no composition or raster producer.
+    sourceSha256 === '7d05ffeb04b44a77117e9b2ee60c8ef94dd0df7f73739b95bfb29213b84ebd21'
   )
     return {
       ...COMPOSITION_SOURCES,

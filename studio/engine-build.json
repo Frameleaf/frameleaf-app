@@ -1199,7 +1199,17 @@
       "path": "patches/0260-hdr-frame-preload.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "a7513544a68d445f35450b7885f390ec3328c7e842d2479090cbd21ee09f1eb9"
+    },
+    {
+      "path": "patches/0261-only-shown-videos.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "6b38543fe5debf501f4b3d72bab7c3f4bf88539ded22374e805ea4a68e00b11f"
+    },
+    {
+      "path": "patches/0262-readable-video-in-node.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "88b7adc21417c95588f5bca2251a88e4d3ed172824ab21e2098276324ea624e8"
     }
   ],
-  "sourceSha256": "fbbd7ac875241260406f25fcd889f44474c9c961a4cb1d2bf9e13e653f54eb22"
+  "sourceSha256": "7d05ffeb04b44a77117e9b2ee60c8ef94dd0df7f73739b95bfb29213b84ebd21"
 }

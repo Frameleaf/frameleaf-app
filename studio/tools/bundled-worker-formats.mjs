@@ -391,8 +391,8 @@ export const formatMismatch = (format, probed, expect = {}) => {
   return null;
 };
 
-/** Run ffmpeg, killing it on abort or after `timeoutMs`. */
-export async function runFfmpeg(args, { ffmpeg = 'ffmpeg', signal, timeoutMs = 6 * 60 * 60_000 } = {}) {
+/** Run ffmpeg, killing it on abort (the lease ends one that must stop) or after `timeoutMs`, if given. */
+export async function runFfmpeg(args, { ffmpeg = 'ffmpeg', signal, timeoutMs = 0 } = {}) {
   await execFileClosed(ffmpeg, args, {
     signal,
     timeout: timeoutMs,
@@ -402,28 +402,38 @@ export async function runFfmpeg(args, { ffmpeg = 'ffmpeg', signal, timeoutMs = 6
 
 /** What the engine reads in every Chromium: its own decoders, and the ProRes one it brings. */
 const ENGINE_VIDEO_CODECS = new Set(['h264', 'vp8', 'vp9', 'av1', 'prores']);
+/** And the containers it opens (Mediabunny's `ALL_FORMATS`), as ffprobe names them. AVI is not one. */
+const ENGINE_CONTAINERS = /^(mov|mp4|matroska|webm|mpegts)(,|$)/;
+/** Sound a QuickTime file can carry as it is. The rest becomes PCM there, which loses nothing. */
+const MOV_AUDIO = /^(aac|mp3|ac3|eac3|alac|pcm_\w+)$/;
 
 /**
  * FL-2511: the video itself, or a copy in H.264 when Chromium cannot decode it (HEVC, which phones record;
- * MPEG-4; Motion JPEG). The engine draws such a clip as black and says nothing. Every picture keeps its
- * time, its depth and its colours; the sound is copied.
+ * MPEG-4; Motion JPEG) or the engine cannot open its container. The engine draws such a clip as black and says nothing. Every picture keeps its
+ * time, its depth and its colours; the sound is copied,
+ * or kept as PCM.
  */
 export async function readableVideo(file, { probe = (path, options) => probeMedia(path, 'ffprobe', options), decodesHevc = false, ffmpeg, signal } = {}) {
-  const { streams } = await probe(file, { signal }).catch((error) => {
+  const { streams, format } = await probe(file, { signal }).catch((error) => {
     if (signal?.aborted) throw error;
     // Nothing to convert from; the engine refuses it by name (`UNREADABLE_MEDIA`).
     return { streams: [] };
   });
   const video = streams.find((stream) => stream.codec_type === 'video');
-  if (!video || ENGINE_VIDEO_CODECS.has(video.codec_name) || (decodesHevc && video.codec_name === 'hevc')) return file;
+  if (!video) return file;
+  const decodes = ENGINE_VIDEO_CODECS.has(video.codec_name) || (decodesHevc && video.codec_name === 'hevc');
+  if (decodes && ENGINE_CONTAINERS.test(format?.format_name ?? 'mov')) return file;
+  const pcm = streams
+    .filter((stream) => stream.codec_type === 'audio')
+    .flatMap((stream, index) => (MOV_AUDIO.test(stream.codec_name) ? [] : [`-c:a:${index}`, 'pcm_s24le']));
   const copy = `${file}-h264.mov`;
   await runFfmpeg(
     // prettier-ignore
     [
-      '-nostdin', '-v', 'error', '-y', '-xerror', '-i', file, '-map', `0:${video.index ?? 'v:0'}`, '-map', '0:a?',
+      '-nostdin', '-v', 'error', '-y', '-xerror', '-copyts', '-i', file, '-map', `0:${video.index ?? 'v:0'}`, '-map', '0:a?',
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-bf', '0', '-g', '30',
       '-pix_fmt', /1[0246](le|be)$/.test(video.pix_fmt ?? '') ? 'yuv420p10le' : 'yuv420p',
-      '-fps_mode', 'passthrough', '-enc_time_base:v', '-1', '-c:a', 'copy', copy,
+      '-fps_mode', 'passthrough', '-enc_time_base:v', 'demux', '-c:a', 'copy', ...pcm, copy,
     ],
     { ffmpeg, signal },
   );

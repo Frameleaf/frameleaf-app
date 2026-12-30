@@ -104,6 +104,9 @@ export const HOST_ENGINE_STRINGS = {
   ) as Record<DialogString, string>),
 } as const
 
+/** What the editor said before the page's words took its place, to say it again in the next language. */
+const before = new Map<string, unknown>()
+
 export function applyHostEngineStrings(i18n: EngineI18n, strings: StudioHostContext['strings']): void {
   const language = i18n.resolvedLanguage ?? i18n.language
   if (!language || !strings) return
@@ -115,10 +118,19 @@ export function applyHostEngineStrings(i18n: EngineI18n, strings: StudioHostCont
   }
   for (const [name, keys] of Object.entries(ADVANCED_STRINGS) as Array<[AdvancedString, readonly string[]]>) {
     const value = strings[name]
-    for (const key of value ? keys : []) {
+    for (const key of keys) {
+      const place = `${language}:${key}`
+      if (!value) {
+        // A language the editor lacks is written over its English, which must come back (FL-2511).
+        const text = before.get(place)
+        if (typeof text === 'string') i18n.addResource(language, 'translation', key, text)
+        before.delete(place)
+        continue
+      }
       // The editor's own word in the person's language stays (FL-2511).
       if (language !== 'en' && i18n.getResource(language, 'translation', key) !== undefined) continue
-      i18n.addResource(language, 'translation', key, value!)
+      if (!before.has(place)) before.set(place, i18n.getResource(language, 'translation', key))
+      i18n.addResource(language, 'translation', key, value)
     }
   }
 }

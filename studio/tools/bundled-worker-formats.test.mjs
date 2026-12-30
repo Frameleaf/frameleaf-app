@@ -22,6 +22,7 @@ import {
   listedNames,
   probeExportMatrix,
   probeMedia,
+  readableVideo,
   runFfmpeg,
   streamSeconds,
 } from './bundled-worker-formats.mjs';
@@ -136,6 +137,27 @@ describe('bundled worker formats: every combination, encoded and probed', () => 
     assert.equal(streamSeconds({ tags: { DURATION: '00:00:04.021000000' } }), 4.021);
     assert.equal(streamSeconds({ duration: '2.5' }), 2.5);
     assert.equal(streamSeconds({}), null);
+  });
+
+  it('FL-2511 converts what the engine cannot open, whatever its sound', { skip: !encoders.has('libx265') && 'this ffmpeg has no HEVC' }, async () => {
+    const make = async (name, ...codecs) => {
+      const file = path.join(folder, name);
+      await execFileAsync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=64x64:r=30:d=0.5', '-f', 'lavfi', '-i', 'sine=d=0.5:r=48000', ...codecs, file]);
+      const read = await readableVideo(file);
+      const times = async (of) =>
+        (await execFileAsync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', of])).stdout
+          .split('\n').map(Number).sort((a, b) => a - b).map((time) => time.toFixed(3));
+      // Opus sound starts before zero; that must not move the pictures.
+      if (!name.endsWith('.avi')) assert.deepEqual(await times(read), await times(file));
+      const { streams, format } = await probeMedia(read);
+      return [read === file, format.format_name.split(',')[0], ...streams.map((stream) => stream.codec_name)];
+    };
+    const h265 = ['-c:v', 'libx265', '-x265-params', 'log-level=error'];
+    assert.deepEqual(await make('opus.mkv', ...h265, '-c:a', 'libopus'), [false, 'mov', 'h264', 'pcm_s24le']);
+    assert.deepEqual(await make('flac.mkv', ...h265, '-c:a', 'flac'), [false, 'mov', 'h264', 'pcm_s24le']);
+    assert.deepEqual(await make('aac.mp4', ...h265, '-c:a', 'aac'), [false, 'mov', 'h264', 'aac']);
+    assert.deepEqual(await make('old.avi', '-c:v', 'libx264', '-c:a', 'mp3'), [false, 'mov', 'h264', 'mp3']);
+    assert.deepEqual(await make('plain.mkv', '-c:v', 'libx264', '-c:a', 'libopus'), [true, 'matroska', 'h264', 'opus']);
   });
 
   it('names the container a file really is', () => {

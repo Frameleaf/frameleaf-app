@@ -37,6 +37,7 @@ import { changeAppLanguage, i18n, i18nReady } from '@/i18n'
 import { applyHostEngineStrings, spellAmerican } from './host-engine-strings'
 import { registerStabiliseHost } from './shims/stabilise-service'
 import './editor.css'
+import { addTitleFonts } from './title-fonts'
 import { routeTree } from '@/routeTree.gen'
 import { ErrorBoundary } from '@/app/error-boundary'
 import { RouteErrorScreen } from '@/app/route-error'
@@ -1067,6 +1068,8 @@ function watchHistory(state: Session) {
   report()
   state.unsubscribe.push(useTimelineCommandStore.subscribe(report), saveHistorySteps())
 }
+
+addTitleFonts()
 
 let generatedRevoked = false
 

@@ -10,7 +10,7 @@ body:has(.fl-story, .fl-pro)
   border-color: color-mix(in srgb, var(--foreground) 12%, transparent);
   background: var(--popover);
   color: var(--popover-foreground);
-  font-family: "Instrument Sans", Inter, system-ui, sans-serif;
+  font-family: "Instrument Sans", "Frameleaf Inter", system-ui, sans-serif;
 
   &[data-type="success"] {
     --kind: var(--primary);
