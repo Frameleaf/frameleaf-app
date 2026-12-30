@@ -72,6 +72,7 @@ describe(MediaHealthService.name, () => {
     | 'getBackForAsset'
     | 'clearPutBackUndone'
     | 'upsert'
+    | 'upsertSorted'
     | 'transaction',
     ReturnType<typeof vi.fn>
   >;
@@ -161,6 +162,7 @@ describe(MediaHealthService.name, () => {
     };
 
     // nothing was read before unless a spec says so
+    const foundUpsert = vi.fn().mockResolvedValue(undefined);
     foundFileRepository = {
       getByPaths: vi.fn().mockResolvedValue([]),
       remember: vi.fn().mockResolvedValue(undefined),
@@ -168,7 +170,11 @@ describe(MediaHealthService.name, () => {
       isPutBackUndone: vi.fn().mockResolvedValue(false),
       getBackForAsset: vi.fn().mockResolvedValue(undefined),
       clearPutBackUndone: vi.fn().mockResolvedValue(undefined),
-      upsert: vi.fn().mockResolvedValue(undefined),
+      upsert: foundUpsert,
+      upsertSorted: vi.fn(async (file: unknown, _known: unknown, trx?: unknown) => {
+        await (trx === undefined ? foundUpsert(file) : foundUpsert(file, trx));
+        return true;
+      }),
       transaction: vi.fn((run: (trx: unknown) => Promise<unknown>) => run('trx')),
     };
     // and nothing is in Unused files
@@ -2701,6 +2707,19 @@ describe(MediaHealthService.name, () => {
         });
 
         expect(validate).toHaveBeenCalledWith(expect.objectContaining({ path, deep: true }));
+        expect(mocks.asset.create).not.toHaveBeenCalled();
+      });
+
+      it('FL-2463: lists a non-RAW file with unsupported format (such as a text file named .jpg) as wont-open', async () => {
+        vi.mocked(mocks.asset.getByChecksumsForAnyOwner).mockResolvedValue([]);
+        vi.mocked(mocks.forkSchema.hasAssetChecksum).mockResolvedValue(false);
+        const validate = (sut as any).integrityService.validate as ReturnType<typeof vi.fn>;
+        validate.mockResolvedValueOnce({ status: 'unsupported', reason: 'decode_unsupported' });
+        const owner = { id: 'user-1', quotaSizeInBytes: null, quotaUsageInBytes: 0 };
+
+        await expect(
+          sut.placeUntrackedFile(owner, '/data/upload/user-1/notes.jpg', mtime, digests, 0, { checkOpens: true }),
+        ).resolves.toEqual({ outcome: 'wont-open' });
         expect(mocks.asset.create).not.toHaveBeenCalled();
       });
 
@@ -5867,9 +5886,11 @@ describe(MediaHealthService.name, () => {
         await expect(sut.handlePutBackUpload({ id: 'asset-1', path: upload })).resolves.toBe(JobStatus.Success);
 
         expect(mediaHealthRepository.replaceRepairedOriginal).not.toHaveBeenCalled();
-        expect(mediaHealthRepository.upsertFinding).toHaveBeenCalledWith(
-          expect.objectContaining({ resolution: { reuploadRecommended: false }, expectedUpdateId: 'update-1' }),
-        );
+        expect(mediaHealthRepository.settleFinding).toHaveBeenCalledWith({
+          healthId: 'health-1',
+          evidence: {},
+          resolution: { reuploadRecommended: false },
+        });
         expect(mocks.storage.unlink).toHaveBeenCalledWith(upload);
       });
 
@@ -6226,6 +6247,7 @@ describe(MediaHealthService.name, () => {
                 },
               ],
             },
+            respectDeclined: true,
           },
           'trx',
         );
@@ -7101,7 +7123,7 @@ describe(MediaHealthService.name, () => {
       // waiting again, so the next search claims it whatever became of job-0
       expect(mediaHealthRepository.settleFinding).toHaveBeenCalledWith({
         healthId: 'health-1',
-        evidence: { searchPending: true },
+        evidence: { searchPending: true, searchByPerson: true },
         steps: [],
       });
       expect(mocks.job.queueOutsideRun).toHaveBeenCalledWith([

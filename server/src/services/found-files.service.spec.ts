@@ -46,9 +46,16 @@ const remembered = (patch: Partial<FoundFile> = {}): FoundFile =>
 const setup = () => {
   StorageCore.setMediaLocation('/data');
   const logger = { setContext: vi.fn(), log: vi.fn(), warn: vi.fn(), debug: vi.fn() };
+  const upsert = vi.fn().mockResolvedValue(undefined);
+  /** What `upsertSorted` is given is seen as an `upsert`, which it is unless the file went back meanwhile. */
+  const upsertSorted = vi.fn(async (file: unknown, _known: FoundFile | undefined) => {
+    await upsert(file);
+    return true;
+  });
   const found = {
     getByPaths: vi.fn().mockResolvedValue([]),
-    upsert: vi.fn().mockResolvedValue(undefined),
+    upsert,
+    upsertSorted,
     get: vi.fn(),
     list: vi.fn().mockResolvedValue([]),
     counts: vi.fn().mockResolvedValue([]),
@@ -65,12 +72,6 @@ const setup = () => {
     deleteByPaths: vi.fn().mockResolvedValue(undefined),
     getOwnersByPaths: vi.fn().mockResolvedValue(new Map()),
   };
-  /** What `upsertSorted` is given is seen as an `upsert`, which it is unless the file went back meanwhile. */
-  const upsertSorted = vi.fn(async (file: unknown, _known: FoundFile | undefined) => {
-    await found.upsert(file);
-    return true;
-  });
-  Object.assign(found, { upsertSorted });
   const asset = {
     getById: vi.fn(),
     updateAll: vi.fn().mockResolvedValue(undefined),
@@ -1430,19 +1431,21 @@ describe(FoundFilesService.name, () => {
 
       it('puts it back under the photo that is missing again, with where that photo pointed', async () => {
         const { sut, found, mediaHealth } = setup();
-        found.get.mockResolvedValue(left());
+        const row = left();
+        found.get.mockResolvedValue(row);
         mediaHealth.placeUntrackedFile.mockResolvedValue({
           outcome: 'back',
           assetId: 'asset-1',
           previousPath: '/data/library/taylor/IMG_3310.jpg',
         });
         await sut.sortAgain(auth, ID);
-        expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
+        expect(found.upsertSorted).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({
             outcome: 'back',
             assetId: 'asset-1',
             previousPath: '/data/library/taylor/IMG_3310.jpg',
           }),
+          row,
           // in the restore's own transaction
           'trx',
         );
@@ -1585,6 +1588,36 @@ describe(FoundFilesService.name, () => {
         );
         expect(integrity.deleteUntrackedByPaths).toHaveBeenCalledWith([orphan]);
         expect(result).toEqual({ back: 0, added: 1, spare: 0, waiting: 0, skipped: 0, nextCursor: null });
+      });
+
+      it('FL-2463: never records an unmatched file in a soft-deleted account folder as nobody’s', async () => {
+        const { sut, found, mediaHealth, user } = setup();
+        const deleting = 'a1b2c3d4-0000-4000-8000-000000000005';
+        const deletingPath = `/data/upload/${deleting}/3f/9a/IMG_9001.JPG`;
+        user.getList.mockResolvedValue([
+          {
+            id: deleting,
+            storageLabel: null,
+            quotaSizeInBytes: null,
+            quotaUsageInBytes: 0,
+            deletedAt: new Date('2026-12-20T00:00:00.000Z'),
+          },
+        ]);
+        await sut.onUntrackedFound({ paths: [deletingPath], placed: [] });
+        expect(mediaHealth.placeUntrackedFile).not.toHaveBeenCalled();
+        expect(found.upsert).not.toHaveBeenCalled();
+      });
+
+      it('FL-2463: sortAgain and resolve use upsertSorted so a newer Undo is not overwritten', async () => {
+        const { sut, found, mediaHealth, integrity } = setup();
+        const row = waiting({ revision: '42' });
+        found.list.mockResolvedValue([row]);
+        found.upsertSorted.mockResolvedValue(false);
+        const result = await sut.resolve({ reason: 'no-owner', folder: '/data/upload/5b2e', ownerId: USER });
+        expect(found.upsertSorted).toHaveBeenCalledWith(expect.objectContaining({ path: orphan }), row);
+        expect(integrity.deleteUntrackedByPaths).not.toHaveBeenCalled();
+        expect(result.skipped).toBe(1);
+        expect(mediaHealth.placeUntrackedFile).toHaveBeenCalledOnce();
       });
 
       it('adds over an account’s storage limit only when told to', async () => {

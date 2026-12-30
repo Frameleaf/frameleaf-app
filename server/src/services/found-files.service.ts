@@ -965,19 +965,18 @@ export class FoundFilesService {
         byPerson: true,
         remembered: true,
         checkOpens: true,
-        onBack: async (back, trx) => {
-          await this.foundFileRepository.upsert(again(back), trx);
-          return true;
-        },
-        ...((isAmongCopies(file.path) || isAnothers(file.ownerId, owner)) && { matchOnly: true }),
+        onBack: (back, trx) => this.foundFileRepository.upsertSorted(again(back), file, trx),
+        ...((isAmongCopies(file.path) || isAnothers(file.ownerId, owner)) && {
+          matchOnly: true,
+        }),
       },
     );
     if (placement.outcome === 'no-match') {
       return this.get(auth, id);
     }
     const { outcome } = OUTCOME[placement.outcome];
-    if (placement.outcome !== 'back') {
-      await this.foundFileRepository.upsert(again(placement));
+    if (placement.outcome !== 'back' && !(await this.foundFileRepository.upsertSorted(again(placement), file))) {
+      return this.get(auth, id);
     }
     if (outcome === 'back' || outcome === 'added') {
       await this.integrityRepository.deleteUntrackedByPaths([file.path]);
@@ -1153,10 +1152,7 @@ export class FoundFilesService {
           {
             byPerson: true,
             remembered: true,
-            onBack: async (back, trx) => {
-              await this.foundFileRepository.upsert(decided(back), trx);
-              return true;
-            },
+            onBack: (back, trx) => this.foundFileRepository.upsertSorted(decided(back), file, trx),
             // the decision was about the recorded account's limit, not that of another the file goes to
             ignoreQuota: dto.reason === 'over-limit' && recorded === owner?.id,
             checkOpens: true,
@@ -1177,8 +1173,9 @@ export class FoundFilesService {
         if (placement.outcome === 'added' && owner) {
           added.set(owner.id, (added.get(owner.id) ?? 0) + settled.size);
         }
-        if (placement.outcome !== 'back') {
-          await this.foundFileRepository.upsert(decided(placement));
+        if (placement.outcome !== 'back' && !(await this.foundFileRepository.upsertSorted(decided(placement), file))) {
+          result.skipped++;
+          continue;
         }
         if (outcome === 'back' || outcome === 'added') {
           await this.integrityRepository.deleteUntrackedByPaths([file.path]);

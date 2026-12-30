@@ -312,7 +312,7 @@ describe('files found on the drive', () => {
     it('stays missing, to be tried again, when what its Undo goes by could not be recorded', async () => {
       const { mediaHealth, sut, found, file, upload, lost, row, originalPath, auth } = await arrange();
       const asset = await upload();
-      vi.spyOn(found, 'upsert').mockRejectedValueOnce(new Error('connection lost'));
+      vi.spyOn(found, 'upsertSorted').mockRejectedValueOnce(new Error('connection lost'));
       const fix = () => mediaHealth.handleFixAsset({ id: asset.id, from: 'check' });
       await expect(fix()).rejects.toThrow('connection lost');
       await expect(originalPath(asset.id)).resolves.toBe(lost);

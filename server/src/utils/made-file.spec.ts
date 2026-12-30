@@ -48,7 +48,13 @@ describe(madeFile.name, () => {
   });
 
   it('knows the playback copies', () => {
-    for (const path of [StorageCore.getEncodedVideoPath(asset), StorageCore.getStudioHdrProxyPath(asset, OTHER)]) {
+    for (const path of [
+      StorageCore.getEncodedVideoPath(asset),
+      StorageCore.getStudioHdrProxyPath(asset, OTHER),
+      `/data/encoded-video/u/a1/b2/${ID}_edited.mp4`,
+      `/data/encoded-video/u/a1/b2/${ID}_edited.${OTHER}_${OTHER}.master.mp4`,
+      `/data/encoded-video/u/a1/b2/${ID}_edited.${OTHER}_${OTHER}.proxy.mp4`,
+    ]) {
       expect(madeFile(path), path).toEqual({ kind: 'photo', id: ID });
     }
   });

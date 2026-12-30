@@ -29,7 +29,7 @@ export type FoundFileWrite = Omit<Insertable<FoundFileTable>, 'outcome'> & { out
 /** A found file as it was read, with what changes at every write of its row, whatever the row's time says. */
 export type FoundFileRead = FoundFile & { revision: string };
 /** A found file with the account it belongs to: its folder's, else its photo's. */
-export type FoundFileListed = FoundFile & { effectiveOwnerId: string | null };
+export type FoundFileListed = FoundFile & { effectiveOwnerId: string | null; revision?: string };
 
 export type FoundFileFilter = {
   outcome: FoundFileOutcome;
@@ -63,10 +63,14 @@ export const isKnownCopy = sql<boolean>`(found_file.outcome IN ('read', 'spare',
   OR (found_file.outcome = 'left' AND found_file."previousPath" IS NULL
     AND found_file.steps->-1->>'step' = 'was-deleted'))`;
 
-/** FL-2458: SQL: a person undid putting a found file back under this photo. */
+/** FL-2458, FL-2463: SQL: a person undid putting a found file back under this photo, and has not chosen Try again since. */
 export const putBackUndone = (assetId: Expression<unknown>) =>
   sql<boolean>`EXISTS (SELECT 1 FROM public.found_file undone
-    WHERE undone.outcome = 'left' AND undone."previousPath" IS NOT NULL AND undone."assetId" = ${assetId})`;
+    WHERE undone.outcome = 'left' AND undone."previousPath" IS NOT NULL AND undone."assetId" = ${assetId}
+      AND NOT EXISTS (SELECT 1 FROM public.asset_health retried
+        WHERE retried."assetId" = ${assetId} AND retried.category = 'missing'
+          AND retried."resolvedAt" IS NULL AND retried."dismissedAt" IS NULL
+          AND (retried.evidence->>'retriedAt')::timestamptz > undone."sortedAt"))`;
 
 /** FL-1532: what Frameleaf remembers about each file it found on the drive that no library lists. */
 @Injectable()
@@ -87,18 +91,18 @@ export class FoundFileRepository {
   }
 
   /** FL-2458: the files with these contents that are in no library, as they were when they were read. */
-  // ponytail: no index on the digests, one scan of found_file per missing photo; add one with the next schema change if slow
-  getByDigests(digests: Buffer[]): Promise<FoundFile[]> {
+  getByDigests(digests: Buffer[]): Promise<FoundFileRead[]> {
     if (digests.length === 0) {
       return Promise.resolve([]);
     }
     return this.db
       .selectFrom('found_file')
       .selectAll()
+      .select(sql<string>`found_file.xmin::text`.as('revision'))
       .where((eb) => eb.or([eb('sha1', 'in', digests), eb('sha256', 'in', digests)]))
       .where(isKnownCopy)
       .orderBy('id')
-      .execute() as Promise<FoundFile[]>;
+      .execute() as Promise<FoundFileRead[]>;
   }
 
   /** FL-2458: whether a person undid putting a found file back under this photo. */
@@ -147,7 +151,7 @@ export class FoundFileRepository {
    */
   async upsertSorted(
     file: FoundFileWrite,
-    known: Pick<FoundFileRead, 'revision'> | undefined,
+    known: { revision?: string } | undefined,
     transaction: Kysely<DB> = this.db,
   ): Promise<boolean> {
     const written = await this.write(file, transaction, known?.revision ?? 'new')
@@ -216,6 +220,7 @@ export class FoundFileRepository {
       .selectFrom('found_file')
       .leftJoin('asset', 'asset.id', 'found_file.assetId')
       .selectAll('found_file')
+      .select(sql<string>`found_file.xmin::text`.as('revision'))
       .select((eb) => eb.fn.coalesce('found_file.ownerId', 'asset.ownerId').as('effectiveOwnerId'));
   }
 

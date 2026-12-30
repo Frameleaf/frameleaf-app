@@ -163,6 +163,8 @@ export type RelinkManagedAsset = {
    * `originalPath` and `checksum` (hex) in it, which Undo compares before it changes anything.
    */
   steps?: FindingStep[];
+  /** FL-2458, FL-2463: nobody asked for it: refused when a person chose to keep or undid the photo, also while the file was read. */
+  unlessKept?: boolean;
 };
 export type RelinkExternalAsset = RelinkManagedAsset & {
   expectedLibraryId: string;
@@ -172,10 +174,7 @@ export type RelinkExternalAsset = RelinkManagedAsset & {
  * there is no checksum to match and no candidate: the asset must still be the damaged file that was
  * repaired (`expectedChecksum`, `expectedUpdateId`), and the damaged file is kept as `retainedPath`.
  */
-export type ReplaceRepairedOriginal = Omit<RelinkManagedAsset, 'candidateId' | 'category' | 'candidatePath'> & {
-  /** FL-2458: nobody asked for it: refused when a person chose to keep the photo as it is, also while the file was read. */
-  unlessKept?: boolean;
-};
+export type ReplaceRepairedOriginal = Omit<RelinkManagedAsset, 'candidateId' | 'category' | 'candidatePath'>;
 /**
  * A problem as Damaged and missing files lists it (FL-1337): the finding, whose library it is in, and the
  * step its one-line story is told from (the newest, apart from the damaged file kept beside a repair).
@@ -1032,6 +1031,7 @@ export class MediaHealthRepository {
   async settleFinding(input: {
     healthId: string;
     evidence: Record<string, unknown>;
+    resolution?: Record<string, unknown>;
     steps?: FindingStep[];
     status?: MediaHealthStatus;
   }): Promise<boolean> {
@@ -1041,6 +1041,9 @@ export class MediaHealthRepository {
         .updateTable('asset_health')
         .set({
           evidence: sql`coalesce(evidence, '{}'::jsonb) || ${JSON.stringify(input.evidence)}::text::jsonb`,
+          ...(input.resolution && {
+            resolution: sql`coalesce(resolution, '{}'::jsonb) || ${JSON.stringify(input.resolution)}::text::jsonb`,
+          }),
           ...(input.status && {
             status: input.status,
             severity: MediaHealthSeverity.Info,
@@ -1566,12 +1569,27 @@ export class MediaHealthRepository {
       ) {
         return false;
       }
-      if (
-        'unlessKept' in input &&
-        input.unlessKept &&
-        (health.evidence?.autoRepairDeclined === true || health.evidence?.fixState === 'left-as-is')
-      ) {
-        return false;
+      if (input.unlessKept) {
+        if (health.evidence?.autoRepairDeclined === true || health.evidence?.fixState === 'left-as-is') {
+          return false;
+        }
+        const { rows } = await sql<{ declined: boolean }>`
+          SELECT (
+            (${category === MediaHealthCategory.Missing} AND ${putBackUndone(sql`${asset.id}::uuid`)})
+            OR EXISTS (
+              SELECT 1 FROM public.asset_health_step s
+              WHERE s."healthId" = ${health.id}::uuid AND s.step = 'undone'
+                AND s.facts->'redo' IS DISTINCT FROM 'true'::jsonb
+                AND (
+                  ${category !== MediaHealthCategory.Missing}
+                  OR ${typeof health.evidence?.retriedAt !== 'string'}
+                  OR (${typeof health.evidence?.retriedAt === 'string' ? health.evidence.retriedAt : null}::timestamptz) <= s.at
+                )
+            )
+          ) AS declined`.execute(trx);
+        if (rows[0]?.declined) {
+          return false;
+        }
       }
       const candidates = await trx
         .withSchema('public')
