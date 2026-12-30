@@ -193,7 +193,8 @@ describe('File checks (FL-366)', () => {
       expect(rows[0]).toMatch(/3,204 photos and videos.*Missing/s);
       expect(rows[1]).toMatch(/96 XMP files.*No picture lost/s);
       expect(rows[2]).toMatch(/2,712 files Frameleaf can make again.*Nothing lost/s);
-      expect(section.queryByRole('button', { name: /Trash|Compare|Make them again/ })).toBeNull();
+      expect(section.queryByRole('button', { name: /Trash|Compare/ })).toBeNull();
+      expect(section.getByRole('button', { name: 'Make them again' })).toBeInTheDocument();
 
       expect(missingCheck().getByText('3,204 found')).toBeInTheDocument();
       expect(missingCheck().getByText('And 2,808 other files')).toBeInTheDocument();
