@@ -212,6 +212,65 @@ const soundOf = (clip: Clip) => {
   };
 };
 
+type StudioGeneratorKind = 'bars-and-tone' | 'gradient' | 'countdown' | 'slug';
+
+const classifyStudioGenerator = (
+  reference: Extract<MediaReference, { kind: 'generator' }>,
+): StudioGeneratorKind | null => {
+  if (
+    reference.generator === 'bars-and-tone' ||
+    reference.generator === 'gradient' ||
+    reference.generator === 'countdown' ||
+    reference.generator === 'slug'
+  ) {
+    return reference.generator;
+  }
+  const name = reference.name.toLowerCase();
+  if (/bars|smpte|color\s*bars|colour\s*bars|tone/.test(name)) {
+    return 'bars-and-tone';
+  }
+  if (/countdown|leader/.test(name)) {
+    return 'countdown';
+  }
+  if (/gradient|ramp/.test(name)) {
+    return 'gradient';
+  }
+  if (reference.generator === 'solid' || /\b(slug|black|matte)\b/.test(name)) {
+    return 'slug';
+  }
+  return null;
+};
+
+const generatorItem = (
+  context: Context,
+  clip: Clip,
+  kind: StudioGeneratorKind,
+  base: { id: string; trackId: string; from: number; durationInFrames: number },
+): StudioGraphItem => ({
+  ...base,
+  type: 'shape',
+  shapeType: 'rectangle',
+  generator: kind,
+  label: clip.name || kind,
+  fillColor: kind === 'gradient' ? '#3b82f6' : kind === 'countdown' ? '#333333' : '#000000',
+  fillType: kind === 'gradient' ? 'linear' : 'solid',
+  ...(kind === 'gradient' && {
+    gradientStartColor: '#3b82f6',
+    gradientEndColor: '#8b5cf6',
+    gradientAngle: 0,
+  }),
+  strokeEnabled: false,
+  transform: {
+    x: 0,
+    y: 0,
+    width: context.canvas.width,
+    height: context.canvas.height,
+    rotation: 0,
+    opacity: 1,
+    aspectRatioLocked: true,
+  },
+});
+
 const titleItem = (
   context: Context,
   clip: Clip,
@@ -576,27 +635,32 @@ const buildTracks = (context: Context, tracks: readonly Track[], offsetSeconds: 
         if (reference.kind === 'generator' && reference.generator === 'title') {
           placed = titleItem(context, child, base);
         } else if (reference.kind === 'generator') {
-          const closedEngine =
-            child.frameleaf?.closedEngine ??
-            detectClosedEngine({ name: child.name, generator: reference.name, effects: child.frameleaf?.effects });
-          if (track.kind === 'video' && closedEngine) {
-            context.standInCandidates.push({
-              itemId: null,
-              clip: baseName(child.name || reference.name),
-              what: closedEngine,
-              from,
-              durationInFrames,
-              atSeconds: round3(from / context.fps),
-              durationSeconds: round3(durationInFrames / context.fps),
+          const studioGenerator = classifyStudioGenerator(reference);
+          if (studioGenerator) {
+            placed = generatorItem(context, child, studioGenerator, base);
+          } else {
+            const closedEngine =
+              child.frameleaf?.closedEngine ??
+              detectClosedEngine({ name: child.name, generator: reference.name, effects: child.frameleaf?.effects });
+            if (track.kind === 'video' && closedEngine) {
+              context.standInCandidates.push({
+                itemId: null,
+                clip: baseName(child.name || reference.name),
+                what: closedEngine,
+                from,
+                durationInFrames,
+                atSeconds: round3(from / context.fps),
+                durationSeconds: round3(durationInFrames / context.fps),
+              });
+            }
+            lose(context, {
+              code: 'generator-dropped',
+              clip: child.name,
+              what: `${reference.name}, drawn by the other editor`,
+              became: 'Left out; the space is kept',
+              at: from,
             });
           }
-          lose(context, {
-            code: 'generator-dropped',
-            clip: child.name,
-            what: `${reference.name}, drawn by the other editor`,
-            became: 'Left out; the space is kept',
-            at: from,
-          });
         } else {
           placed = mediaItem(context, child, track, base);
           if (track.kind === 'video') {

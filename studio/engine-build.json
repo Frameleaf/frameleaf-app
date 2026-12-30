@@ -1294,7 +1294,12 @@
       "path": "patches/0279-sound-effects-stack.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "1548b9ccc02cddc5ff3ccfc93401554a1fd3607a497037485e111e226e4d8fa4"
+    },
+    {
+      "path": "patches/0280-studio-generators.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "37da75473d26d1ae1e4e9d7f1c780882974e8ee19fc40153ba026c2cb5b8cd0d"
     }
   ],
-  "sourceSha256": "4712e6406d7d5d872eb035480b2b642b296e376c5435c0746a3e04f3e1960ed5"
+  "sourceSha256": "8f424290d3b5229ccdf3158099acf66afc6db38dba1fa91002bf95a4133d5faa"
 }

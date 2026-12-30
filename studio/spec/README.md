@@ -321,3 +321,4 @@ Other canvas backends may anti-alias clip edges; where the two measured backends
   - the keyframe reference written from `keyframes.md` reproduces every keyframe golden (bit for bit where the case is marked exact);
   - no page contains engine source text (shader or TypeScript constructs).
 - `node studio/tools/render-goldens.browser.mjs` (needs the prepared engine and WebGPU) renders every case through the engine on the canonical backend and fails when any case falls outside its tolerance. It also fails when an HDR refusal starts rendering, when the progress curve changes, or when a keyframe golden no longer holds (`keyframe-goldens.browser.mjs`, which it runs).
+- `generators.md` specifies generated timeline clips (`bars-and-tone`, `gradient`, `countdown`, `slug`), verified by `studio/tools/generator-goldens.test.mjs`.

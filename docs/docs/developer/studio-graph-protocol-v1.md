@@ -2974,6 +2974,7 @@ Every `style` field is optional. A field left out is unchanged. `null` removes t
 | `innerRadius`                            | 0.1..0.9, a share of the outer radius    | `star`                                     | 0.5                                   |
 | `pathClosed`                             | boolean; _kept_                          | `path`                                     | (always present on a path)            |
 | `pathVertices`                           | 2 to 1000 vertices of 17.1; _kept_       | `path`                                     | (always present on a path)            |
+| `generator`                              | `bars-and-tone`, `gradient`, `countdown` or `slug` | `rectangle`                       | plain shape (not a generator)         |
 
 On a `path`, `fillEnabled`, `strokeEnabled`, `strokeLineCap`, `strokeLineJoin` and `strokeMiterLimit` are _kept_ too, because loading writes them when they are absent (2.6). The item's `cornerRadius` is not `transform.cornerRadius`, which clips the box of any clip. The mask fields are `clip.setMask`'s (17.1), and the box is `clip.setTransform`'s (12.6.3).
 

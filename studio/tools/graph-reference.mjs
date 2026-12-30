@@ -3056,6 +3056,7 @@ const SHAPE_FIELDS = [
   ['points', rule((value) => Number.isInteger(value) && value >= 3 && value <= 12, 'an integer from 3 to 12'), ['star', 'polygon']],
   ['innerRadius', between(0.1, 0.9), ['star']],
   ['pathClosed', bool, ['path'], false],
+  ['generator', among('bars-and-tone', 'gradient', 'countdown', 'slug'), ['rectangle']],
 ];
 const KEPT_ON_A_PATH = ['fillEnabled', 'strokeEnabled', 'strokeLineCap', 'strokeLineJoin', 'strokeMiterLimit'];
 

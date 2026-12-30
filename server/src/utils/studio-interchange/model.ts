@@ -38,7 +38,11 @@ export type MediaReference =
       };
     }
   | { kind: 'missing'; name: string }
-  | { kind: 'generator'; generator: 'title' | 'solid' | 'other'; name: string };
+  | {
+      kind: 'generator';
+      generator: 'title' | 'solid' | 'bars-and-tone' | 'gradient' | 'countdown' | 'slug' | 'other';
+      name: string;
+    };
 
 export type ClipFrameleaf = {
   /** Sound level in dB, and fades in seconds. */

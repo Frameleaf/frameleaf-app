@@ -102,9 +102,17 @@ const otioChild = (child: TrackChild, rate: number): Record<string, unknown> => 
                 generator_kind:
                   reference.generator === 'title'
                     ? 'TextGenerator'
-                    : reference.generator === 'solid'
-                      ? 'SolidColor'
-                      : 'Generator',
+                    : reference.generator === 'bars-and-tone'
+                      ? 'SMPTEBars'
+                      : reference.generator === 'gradient'
+                        ? 'Gradient'
+                        : reference.generator === 'countdown'
+                          ? 'Countdown'
+                          : reference.generator === 'slug'
+                            ? 'Slug'
+                            : reference.generator === 'solid'
+                              ? 'SolidColor'
+                              : 'Generator',
                 parameters: {},
                 metadata: {},
               }

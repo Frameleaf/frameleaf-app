@@ -447,6 +447,10 @@
         "textStylePresetId": { "type": "string", "minLength": 1 },
         "textStyleScale": { "type": "number", "exclusiveMinimum": 0 },
         "shapeType": { "enum": ["rectangle", "circle", "triangle", "ellipse", "star", "polygon", "heart", "path"] },
+        "generator": {
+          "description": "FL-1621: generated timeline clip on a rectangle shape (SMPTE bars with 1 kHz tone, colour gradient, countdown leader, or slug).",
+          "enum": ["bars-and-tone", "gradient", "countdown", "slug"]
+        },
         "fillColor": { "type": "string" },
         "fillEnabled": { "type": "boolean" },
         "fillType": { "enum": ["solid", "linear"] },
