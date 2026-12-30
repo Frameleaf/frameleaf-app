@@ -12,7 +12,7 @@
 // `<format>+<transfer>` evidence tokens next to the colour precision the server gates on.
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rename, rm } from 'node:fs/promises';
+import { mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -34,6 +34,54 @@ export const HDR_TRANSFERS = Object.freeze(['pq', 'hlg']);
 
 /** Exact evidence that this session wrote and decoded back `format` with `transfer` (≤ 30 chars). */
 export const hdrEvidenceToken = (transfer, format = HDR_MASTER_FORMAT) => `${format}+${transfer}`;
+
+/**
+ * How long one picture, or an ffmpeg that neither reads nor writes, may stand still. Far longer than either
+ * takes, and the only end of a stuck export besides a cancel: the server's own time limit is off by default.
+ */
+export const STALL_MS = 60 * 60_000;
+
+/** `what` stood still for that long. The export reports it as `stalled`, wherever it happened. */
+export const stalledError = (what) => Object.assign(new Error(`${what} stopped making progress`), { code: 'STALLED' });
+
+/**
+ * Call `end` once nothing has moved for `stallMs`: neither `moved()` was called nor did `file`, the one being
+ * written, change its size or its time (a `+faststart` rewrite keeps the size). `stop` it when the work is over.
+ */
+export const watchProgress = (stallMs, end, file) => {
+  let seen;
+  let movedAt = Date.now();
+  const timer = setInterval(
+    async () => {
+      const found = file && (await stat(file).catch(() => null));
+      const now = found && `${found.size} ${found.mtimeMs}`;
+      if (now && now !== seen) [seen, movedAt] = [now, Date.now()];
+      if (Date.now() - movedAt < stallMs || progress.stopped) return;
+      progress.stalled = true;
+      progress.stop();
+      end();
+    },
+    Math.min(stallMs / 4, 60_000),
+  );
+  const progress = {
+    stalled: false,
+    stopped: false,
+    moved: () => (movedAt = Date.now()),
+    stop: () => {
+      progress.stopped = true;
+      clearInterval(timer);
+    },
+  };
+  return progress;
+};
+
+/** Kill `child` once nothing has moved for `stallMs`; call `moved` whenever something did. */
+const endWhenIdle = (child, stallMs, file) => {
+  const idle = watchProgress(stallMs, () => child.kill('SIGKILL'), file);
+  child.once('close', idle.stop);
+  child.once('error', idle.stop);
+  return idle;
+};
 
 /** Mean decoded-luma error (ten-bit codes) a lossy master may show against the rendered signal. */
 export const LUMA_MEAN_TOLERANCE = 4;
@@ -119,6 +167,7 @@ export async function streamHdrMaster({
   signal,
   onFrame,
   lossless = false,
+  stallMs = STALL_MS,
 }) {
   if (!HDR_TRANSFERS.includes(transfer)) throw new Error(`Unsupported HDR transfer ${transfer}`);
   if (transfer === 'pq') validateMastering(light, mastering);
@@ -148,6 +197,8 @@ export async function streamHdrMaster({
     child.once('error', reject);
     child.once('close', (code) => resolve(code));
   });
+  // After the last picture ffmpeg still finishes and rewrites a big film, which only the file shows.
+  const idle = endWhenIdle(child, stallMs, output);
   // A failed spawn rejects while the first frame renders; it is reported at `await closed`, and
   // unobserved until then it would end the whole worker as an unhandled rejection.
   closed.catch(() => {});
@@ -172,16 +223,19 @@ export async function streamHdrMaster({
           }),
         ]);
       }
+      idle.moved();
       written++;
       onFrame?.(written);
     }
     child.stdin.end();
+    idle.moved();
     const code = await closed;
     signal?.throwIfAborted();
     if (code !== 0) throw new Error(`ffmpeg exited ${code}: ${stderr.trim()}`);
   } catch (error) {
     abort();
     await closed.catch(() => {});
+    if (idle.stalled && !signal?.aborted) throw stalledError('ffmpeg');
     throw signal?.aborted ? signal.reason : error;
   } finally {
     signal?.removeEventListener('abort', abort);
@@ -234,12 +288,14 @@ const collect = (file, args, { signal, maxBytes = 64 * 1024 * 1024 } = {}) =>
       return;
     }
     const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const idle = endWhenIdle(child, STALL_MS);
     const chunks = [];
     let size = 0;
     let stderr = '';
     const abort = () => child.kill('SIGKILL');
     signal?.addEventListener('abort', abort, { once: true });
     child.stdout.on('data', (chunk) => {
+      idle.moved();
       size += chunk.length;
       if (size > maxBytes) abort();
       else chunks.push(chunk);
@@ -254,6 +310,7 @@ const collect = (file, args, { signal, maxBytes = 64 * 1024 * 1024 } = {}) =>
     child.once('close', (code) => {
       signal?.removeEventListener('abort', abort);
       if (signal?.aborted) reject(signal.reason);
+      else if (idle.stalled) reject(stalledError(path.basename(file)));
       else if (size > maxBytes) reject(new Error(`${path.basename(file)} wrote more than ${maxBytes} bytes`));
       else if (code !== 0) reject(new Error(`${path.basename(file)} exited ${code}: ${stderr.trim()}`));
       else resolve(Buffer.concat(chunks));
@@ -383,12 +440,14 @@ export async function verifyHdrMaster({
     child.once('close', resolve);
   });
   closed.catch(() => {});
+  const idle = endWhenIdle(child, STALL_MS);
   const luma = {};
   let decoded = 0;
   let pending = [];
   let pendingBytes = 0;
   try {
     for await (const chunk of child.stdout) {
+      idle.moved();
       pending.push(chunk);
       pendingBytes += chunk.length;
       while (pendingBytes >= frameBytes) {
@@ -415,6 +474,7 @@ export async function verifyHdrMaster({
   } catch (error) {
     abort();
     await closed.catch(() => {});
+    if (idle.stalled && !signal?.aborted) throw stalledError('ffmpeg');
     throw signal?.aborted ? signal.reason : error;
   } finally {
     signal?.removeEventListener('abort', abort);
