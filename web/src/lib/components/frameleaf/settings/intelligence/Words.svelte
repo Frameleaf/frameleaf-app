@@ -4,6 +4,7 @@
    * `settings-v2/care/shared.jsx`). It reports the whole new list; the page owns the value.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
   import { Icon } from '@frameleaf/ui';
   import { mdiClose } from '@mdi/js';
   import { t } from 'svelte-i18n';
@@ -21,6 +22,11 @@
   } = $props();
 
   let draft = $state('');
+  guardUnsavedChanges(() => draft.trim().length > 0, {
+    onDiscard: () => {
+      draft = '';
+    },
+  });
 
   const add = (event: SubmitEvent) => {
     event.preventDefault();

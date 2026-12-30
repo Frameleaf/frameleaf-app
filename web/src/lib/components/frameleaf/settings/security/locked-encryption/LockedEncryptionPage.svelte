@@ -14,6 +14,7 @@
    */
   import { goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import PinCells from '$lib/components/frameleaf/PinCells.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
@@ -75,6 +76,13 @@
   let secret = $state('');
   let unlocking = $state(false);
   let unlockError = $state('');
+
+  guardUnsavedChanges(() => secret.length > 0, {
+    onDiscard: () => {
+      secret = '';
+      unlockError = '';
+    },
+  });
   let savingAgain = $state(false);
   /** N2: the longer ask-again time waiting on the passphrase, and what has been typed for it. */
   let longerAgain = $state<{ askAgainHours: AskAgain } | undefined>();

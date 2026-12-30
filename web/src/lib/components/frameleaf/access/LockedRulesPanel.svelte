@@ -32,6 +32,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import {
     canCreateTag,
@@ -484,6 +485,11 @@
 
   const anyChosen = $derived(baseline.personIds.length + baseline.petIds.length + baseline.tagIds.length > 0);
   const changed = $derived(JSON.stringify(draft) !== JSON.stringify(baseline));
+  guardUnsavedChanges(() => phase === 'ready' && changed, {
+    onDiscard: () => {
+      draft = $state.snapshot(baseline);
+    },
+  });
   /** "2 people, 1 pet and 1 tag", from the saved rules (the prototype's hero). */
   const chosenWords = $derived(
     new Intl.ListFormat($locale, { type: 'conjunction' }).format(

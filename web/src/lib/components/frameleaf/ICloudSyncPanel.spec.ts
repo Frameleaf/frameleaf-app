@@ -33,7 +33,7 @@ vi.mock('@frameleaf/sdk', async (originalImport) => ({
   updateICloudConnection: mocks.updateICloudConnection,
   updateICloudIdentityReuseAuthority: mocks.updateICloudIdentityReuseAuthority,
 }));
-vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
+vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: mocks.goto }));
 vi.mock('$app/state', () => ({
   page: { url: new URL('https://frameleaf.example/user-settings?area=utilities&section=icloud') },
 }));

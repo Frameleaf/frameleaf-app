@@ -5,6 +5,7 @@
    * it is `PUT admin/cloud/remote/name`; the old name keeps working for 30 days.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
   import { formatDateTime } from '$lib/frameleaf/cloud-ml';
   import { nameRule, tidyName } from '$lib/frameleaf/frameleaf-name';
   import { copyToClipboard } from '$lib/utils';
@@ -42,6 +43,13 @@
 
   const open = $derived(editing || !name);
   const same = $derived(!!name && draft === name);
+  const unsaved = $derived(open && draft !== (name ?? ''));
+  guardUnsavedChanges(() => unsaved, {
+    onDiscard: () => {
+      editing = false;
+      draft = '';
+    },
+  });
   const rule = $derived(draft ? nameRule(draft) : null);
   // the server's answer counts only for what is typed now
   const answer = $derived(check?.name === draft ? check : null);

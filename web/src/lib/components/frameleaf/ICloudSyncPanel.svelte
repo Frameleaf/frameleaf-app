@@ -100,6 +100,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiCheckCircleOutline, mdiChevronRight, mdiClose, mdiCloudOutline } from '@mdi/js';
   import { onMount } from 'svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
   import type { Translations } from 'svelte-i18n';
   import { t } from '$lib/frameleaf/american';
 
@@ -162,6 +163,19 @@
   let queueOpen = $state(false);
 
   const selected = $derived(connections.find(({ id }) => id === selectedId));
+  const savedDraft = $derived(selected ? icloudDraft(selected) : icloudBlankDraft());
+  const unsaved = $derived(
+    JSON.stringify(draft) !== JSON.stringify(savedDraft) ||
+      appleId.trim() !== '' ||
+      password.length > 0 ||
+      code.trim() !== '',
+  );
+  guardUnsavedChanges(() => unsaved, {
+    onDiscard: () => {
+      draft = selected ? icloudDraft(selected) : icloudBlankDraft();
+      clearSecrets();
+    },
+  });
   const status = $derived(selected ? icloudStatus(selected) : undefined);
   const controls = $derived(selected ? icloudRunControls(selected) : undefined);
   const step = $derived(selected ? (signInAgain ? 'sign-in' : icloudAuthStep(selected)) : 'sign-in');
