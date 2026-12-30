@@ -1,12 +1,18 @@
 import {
+  BadRequestException,
   Body,
+  ConflictException,
   Controller,
+  Delete,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Injectable,
   Next,
   Param,
+  Patch,
+  PayloadTooLargeException,
   Post,
   Query,
   Req,
@@ -14,7 +20,7 @@ import {
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
-import { ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiConsumes, ApiHeader, ApiTags } from '@nestjs/swagger';
 import type { NextFunction, Response } from 'express';
 import type { BundleUploadRequest } from 'src/controllers/studio-bundle.controller.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -22,6 +28,7 @@ import { StudioBundleUploadInterceptor } from 'src/controllers/studio-bundle.con
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { StudioProjectInventoryDto } from 'src/dtos/studio-inventory.dto.js';
 import {
+  StudioImportImageSequenceCreateDto,
   StudioImportPublicationCancelDto,
   StudioImportPublicationCancelParamDto,
   StudioImportPublicationDto,
@@ -29,6 +36,9 @@ import {
   StudioImportPublicationParamDto,
   StudioImportPublicationQueryDto,
   StudioImportPublicationRegisterDto,
+  StudioImportResumableCreateDto,
+  StudioImportResumableDto,
+  StudioImportResumableParamDto,
   StudioProjectFontCreateDto,
   StudioProjectFontDto,
   StudioProjectImportCreateDto,
@@ -41,7 +51,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { StudioBundleService } from 'src/services/studio-bundle.service.js';
 import { StudioProjectImportService } from 'src/services/studio-project-import.service.js';
 import { sendFile } from 'src/utils/file.js';
-import { STUDIO_IMPORT_MAX_BYTES } from 'src/utils/studio-imports.js';
+import { STUDIO_IMPORT_CHUNK_MAX_BYTES, STUDIO_IMPORT_MAX_BYTES } from 'src/utils/studio-imports.js';
 import { UUIDv7ParamDto } from 'src/validation.js';
 
 /** Direct imports share the owner reservation and body timeout used by bundle uploads. */
@@ -245,5 +255,137 @@ export class StudioProjectImportController {
     res.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
     res.header('X-Content-Type-Options', 'nosniff');
     await sendFile(res, next, () => this.service.getFile(auth, id, importId), this.logger);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* FL-1624: Resumable project-kept media uploads (> 2 GiB)             */
+  /* ------------------------------------------------------------------ */
+
+  @Post(':id/imports/resumable')
+  @HttpCode(HttpStatus.CREATED)
+  @Authenticated()
+  @Endpoint({
+    summary: 'Start a resumable Studio project import upload',
+    description:
+      'Creates a resumable upload session for project-kept media up to 64 GiB (above the 2 GiB single-request cap).',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  createStudioImportResumableUpload(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDv7ParamDto,
+    @Body() body: StudioImportResumableCreateDto,
+  ): Promise<StudioImportResumableDto> {
+    return this.service.createResumableUpload(auth, id, body);
+  }
+
+  @Get(':id/imports/resumable/:uploadId')
+  @Authenticated()
+  @Endpoint({
+    summary: 'Inspect a resumable Studio project import upload',
+    description: 'Returns the exact byte offset durably received so a disconnected client can resume.',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  getStudioImportResumableUpload(
+    @Auth() auth: AuthDto,
+    @Param() { id, uploadId }: StudioImportResumableParamDto,
+  ): Promise<StudioImportResumableDto> {
+    return this.service.getResumableUpload(auth, id, uploadId);
+  }
+
+  @Patch(':id/imports/resumable/:uploadId')
+  @HttpCode(HttpStatus.OK)
+  @Authenticated()
+  @ApiConsumes('application/octet-stream')
+  @ApiHeader({ name: 'Upload-Offset', required: true, schema: { type: 'integer', minimum: 0 } })
+  @Endpoint({
+    summary: 'Append a binary chunk to a resumable Studio project import upload',
+    description:
+      'Writes a contiguous binary chunk at Upload-Offset (up to 64 MiB per request) and returns the updated byte offset.',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  async appendStudioImportResumableChunk(
+    @Auth() auth: AuthDto,
+    @Param() { id, uploadId }: StudioImportResumableParamDto,
+    @Headers('upload-offset') offsetHeader: string | undefined,
+    @Req() request: BundleUploadRequest,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StudioImportResumableDto> {
+    if (offsetHeader === undefined || !/^\d+$/.test(offsetHeader)) {
+      throw new BadRequestException('Upload-Offset header must be a non-negative integer');
+    }
+    const offset = Number(offsetHeader);
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for await (const piece of request) {
+      const buf = Buffer.isBuffer(piece) ? piece : Buffer.from(piece as Uint8Array);
+      total += buf.length;
+      if (total > STUDIO_IMPORT_CHUNK_MAX_BYTES) {
+        throw new PayloadTooLargeException(
+          `A resumable upload chunk may be at most ${STUDIO_IMPORT_CHUNK_MAX_BYTES / 1024 / 1024} MiB`,
+        );
+      }
+      chunks.push(buf);
+    }
+    try {
+      const updated = await this.service.appendResumableChunk(auth, id, uploadId, offset, Buffer.concat(chunks));
+      res.setHeader('Upload-Offset', String(updated.receivedBytes));
+      return updated;
+    } catch (error) {
+      if (error instanceof ConflictException) {
+        const response = error.getResponse() as { expectedOffset?: number };
+        if (typeof response?.expectedOffset === 'number') {
+          res.setHeader('Upload-Offset', String(response.expectedOffset));
+        }
+      }
+      throw error;
+    }
+  }
+
+  @Post(':id/imports/resumable/:uploadId/complete')
+  @HttpCode(HttpStatus.CREATED)
+  @Authenticated()
+  @Endpoint({
+    summary: 'Complete a resumable Studio project import upload',
+    description:
+      'Verifies the assembled bytes, sniffs the media type, computes SHA-256 and durably publishes the import into the project.',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  completeStudioImportResumableUpload(
+    @Auth() auth: AuthDto,
+    @Param() { id, uploadId }: StudioImportResumableParamDto,
+  ): Promise<StudioProjectImportDto> {
+    return this.service.completeResumableUpload(auth, id, uploadId);
+  }
+
+  @Delete(':id/imports/resumable/:uploadId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Authenticated()
+  @Endpoint({
+    summary: 'Abort a resumable Studio project import upload',
+    description: 'Discards an unfinished resumable upload session and removes its staged bytes.',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  abortStudioImportResumableUpload(
+    @Auth() auth: AuthDto,
+    @Param() { id, uploadId }: StudioImportResumableParamDto,
+  ): Promise<void> {
+    return this.service.abortResumableUpload(auth, id, uploadId);
+  }
+
+  @Post(':id/imports/image-sequence')
+  @HttpCode(HttpStatus.CREATED)
+  @Authenticated()
+  @Endpoint({
+    summary: 'Assemble numbered DPX, EXR or TIFF frames into one Studio image-sequence clip',
+    description:
+      'Validates numbered DPX, OpenEXR or TIFF project imports and decodes them at the exact rational frame rate into one project-kept clip for preview and export.',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  assembleStudioImageSequence(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDv7ParamDto,
+    @Body() body: StudioImportImageSequenceCreateDto,
+  ): Promise<StudioProjectImportDto> {
+    return this.service.assembleImageSequence(auth, id, body);
   }
 }

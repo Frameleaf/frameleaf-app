@@ -124,8 +124,31 @@ const mediaReferenceOf = (value: unknown, fallback: string): MediaReference => {
     case 'ImageSequenceReference': {
       const base = text(value.target_url_base);
       const prefix = text(value.name_prefix);
+      const suffix = text(value.name_suffix);
+      const startFrame = Number.isSafeInteger(Number(value.start_frame)) ? Number(value.start_frame) : 0;
+      const frameStep = Number.isSafeInteger(Number(value.frame_step)) && Number(value.frame_step) > 0 ? Number(value.frame_step) : 1;
+      const zeroPadding =
+        Number.isSafeInteger(Number(value.frame_zero_padding)) && Number(value.frame_zero_padding) >= 0
+          ? Number(value.frame_zero_padding)
+          : 0;
+      const seqRate = Number(value.rate);
+      const availableRange = range(value.available_range);
       return base
-        ? { kind: 'external', key: `${base}${prefix}`, name: prefix || fileNameOf(base) }
+        ? {
+            kind: 'external',
+            key: `${base}${prefix}${suffix}`,
+            name: prefix ? `${prefix}${suffix}` : fileNameOf(base),
+            ...(availableRange && { availableRange }),
+            facts: { kind: 'video' },
+            imageSequence: {
+              prefix,
+              suffix,
+              startFrame,
+              frameStep,
+              ...(Number.isFinite(seqRate) && seqRate > 0 && { rate: seqRate }),
+              zeroPadding,
+            },
+          }
         : { kind: 'missing', name };
     }
     case 'GeneratorReference': {

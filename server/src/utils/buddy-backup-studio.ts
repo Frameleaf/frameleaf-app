@@ -17,7 +17,7 @@ import {
 import {
   STUDIO_IMPORT_EDITOR_ORIGINAL_TYPE,
   STUDIO_IMPORT_FONT_MAX_BYTES,
-  STUDIO_IMPORT_MAX_BYTES,
+  STUDIO_IMPORT_RESUMABLE_MAX_BYTES,
   STUDIO_IMPORT_MAX_PER_PROJECT,
   STUDIO_IMPORT_TEXT_LIMITS,
   scanStudioVector,
@@ -82,7 +82,7 @@ export const buddyStudioImportSchema = z
     ownerId: uuid,
     contentType: z.string().max(255),
     checksum: sha,
-    sizeBytes: bytes.refine((value) => value > 0 && value <= STUDIO_IMPORT_MAX_BYTES),
+    sizeBytes: bytes.refine((value) => value > 0 && value <= STUDIO_IMPORT_RESUMABLE_MAX_BYTES),
     path,
     fileName: z.string().min(1).max(255),
     externalReferences: z.number().int().nonnegative().nullable(),
@@ -429,7 +429,7 @@ export const validateBuddyStudioImport = async (item: BuddyStudioProject['import
     if (item.contentType === STUDIO_IMPORT_EDITOR_ORIGINAL_TYPE) {
       // FL-1542: another editor's project file, kept as it came and never placed in a graph; the
       // import job reads it again, with its own limits, before anything is built from it.
-      if (stat.size > STUDIO_IMPORT_MAX_BYTES) throw new Error('Buddy Studio original project is too large');
+      if (stat.size > STUDIO_IMPORT_RESUMABLE_MAX_BYTES) throw new Error('Buddy Studio original project is too large');
       return;
     }
     const head = Buffer.alloc(Math.min(1024, stat.size));

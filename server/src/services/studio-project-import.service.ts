@@ -5,8 +5,12 @@ import {
   NotFoundException,
   PayloadTooLargeException,
 } from '@nestjs/common';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { promisify } from 'node:util';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { StudioProjectInventoryDto } from 'src/dtos/studio-inventory.dto.js';
 import type {
@@ -16,11 +20,14 @@ import type {
 } from 'src/utils/studio-import-publication.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import {
+  StudioImportImageSequenceCreateDto,
   StudioImportPublicationCancelDto,
   StudioImportPublicationDto,
   StudioImportPublicationPageDto,
   StudioImportPublicationQueryDto,
   StudioImportPublicationRegisterDto,
+  StudioImportResumableCreateDto,
+  StudioImportResumableDto,
   StudioProjectFontDto,
   StudioProjectImportDto,
 } from 'src/dtos/studio-project-import.dto.js';
@@ -44,11 +51,21 @@ import {
   isStudioFontContentType,
   studioFontFormatOf,
 } from 'src/utils/studio-font-file.js';
+import {
+  type ImageSequenceFormat,
+  buildImageSequenceFfmpegArgs,
+  isValidImageSequenceFrameRate,
+  sniffImageSequenceFrame,
+} from 'src/utils/studio-image-sequence.js';
 import { bindProcessingProvenance, parseProcessingProvenance } from 'src/utils/studio-import-provenance.js';
 import {
+  STUDIO_IMPORT_CHUNK_MAX_BYTES,
   STUDIO_IMPORT_EDITOR_ORIGINAL_TYPE,
   STUDIO_IMPORT_FONT_MAX_BYTES,
   STUDIO_IMPORT_MAX_BYTES,
+  STUDIO_IMPORT_RESUMABLE_DEFAULT_CHUNK_BYTES,
+  STUDIO_IMPORT_RESUMABLE_MAX_BYTES,
+  STUDIO_IMPORT_RESUMABLE_TTL_MS,
   STUDIO_IMPORT_TEXT_LIMITS,
   StudioImportRefusal,
   StudioImportType,
@@ -69,10 +86,43 @@ const IMPORT_FOLDER = 'studio-imports';
 /** An upload older than this in the incoming folder belongs to a request that never finished. */
 const STUDIO_IMPORT_INCOMING_TTL_MS = 6 * 60 * 60 * 1000;
 const INCOMING_FOLDER = 'incoming';
+const RESUMABLE_FOLDER = 'resumable';
+const execFileAsync = promisify(execFile);
 
 /** Where an upload lands before it is checked: the uploader's own private exports folder. */
 export const studioImportIncomingFolder = (ownerId: string) =>
   join(StorageCore.getFolderLocation(StorageFolder.Exports, ownerId), IMPORT_FOLDER, INCOMING_FOLDER);
+
+/** Where in-progress resumable upload session manifests live (FL-1624). */
+export const studioImportResumableFolder = (ownerId: string) =>
+  join(studioImportIncomingFolder(ownerId), RESUMABLE_FOLDER);
+
+type ResumableImportSession = {
+  uploadId: string;
+  ownerId: string;
+  projectId: string;
+  importId: string;
+  fileName: string;
+  sizeBytes: number;
+  receivedBytes: number;
+  contentType?: string;
+  publicationId?: string;
+  processingProvenance?: string;
+  stagedPath: string;
+  createdAt: string;
+  expiresAt: string;
+};
+
+const toResumableDto = (session: ResumableImportSession): StudioImportResumableDto => ({
+  uploadId: session.uploadId,
+  projectId: session.projectId,
+  importId: session.importId,
+  fileName: session.fileName,
+  sizeBytes: session.sizeBytes,
+  receivedBytes: session.receivedBytes,
+  chunkSizeBytes: STUDIO_IMPORT_RESUMABLE_DEFAULT_CHUNK_BYTES,
+  expiresAt: session.expiresAt,
+});
 
 /**
  * A fresh scratch path in the incoming folder. Publication only accepts `<uuid>.upload` here, so
@@ -259,6 +309,7 @@ export class StudioProjectImportService {
     reservationId: string | undefined,
     options: RawOptionalLineage,
     expected: 'file' | 'font' | 'original',
+    maxBytes: number = STUDIO_IMPORT_MAX_BYTES,
   ): Promise<{ stored: StudioProjectImport; font?: StudioFontDescription }> {
     let retentionStarted = false;
     let textLabel = 'The file';
@@ -278,7 +329,7 @@ export class StudioProjectImportService {
       if (file.size === 0) {
         throw new BadRequestException('The file is empty');
       }
-      if (file.size > STUDIO_IMPORT_MAX_BYTES) {
+      if (file.size > maxBytes) {
         throw new PayloadTooLargeException('The file is larger than a Studio import may be');
       }
 
@@ -462,6 +513,290 @@ export class StudioProjectImportService {
     return { status: result.status, receipt: mapStudioImportPublication(result.receipt) };
   }
 
+  /* ------------------------------------------------------------------ */
+  /* FL-1624: Resumable project-kept media uploads (> 2 GiB)             */
+  /* ------------------------------------------------------------------ */
+
+  private resumableSessionPath(ownerId: string, uploadId: string): string {
+    return join(studioImportResumableFolder(ownerId), `${uploadId.toLowerCase()}.session.json`);
+  }
+
+  private async readResumableSession(
+    ownerId: string,
+    projectId: string,
+    uploadId: string,
+  ): Promise<ResumableImportSession> {
+    if (!isStudioUuid(uploadId)) {
+      throw new NotFoundException('Resumable upload session not found');
+    }
+    let raw: string;
+    try {
+      raw = await fs.readFile(this.resumableSessionPath(ownerId, uploadId), 'utf8');
+    } catch {
+      throw new NotFoundException('Resumable upload session not found');
+    }
+    const session = JSON.parse(raw) as ResumableImportSession;
+    if (session.ownerId !== ownerId || session.projectId !== projectId) {
+      throw new NotFoundException('Resumable upload session not found');
+    }
+    if (Date.now() > new Date(session.expiresAt).getTime()) {
+      await this.cleanupResumableSession(session);
+      throw new NotFoundException('Resumable upload session has expired');
+    }
+    return session;
+  }
+
+  private async writeResumableSession(session: ResumableImportSession): Promise<void> {
+    const folder = studioImportResumableFolder(session.ownerId);
+    await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+    const target = this.resumableSessionPath(session.ownerId, session.uploadId);
+    const tmp = `${target}.${randomUUID()}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(session), { mode: 0o600 });
+    await fs.rename(tmp, target);
+  }
+
+  private async cleanupResumableSession(session: ResumableImportSession, unlinkStage = true): Promise<void> {
+    await fs.unlink(this.resumableSessionPath(session.ownerId, session.uploadId)).catch(() => {});
+    if (unlinkStage) {
+      await fs.unlink(session.stagedPath).catch(() => {});
+    }
+  }
+
+  async createResumableUpload(
+    auth: AuthDto,
+    projectId: string,
+    dto: StudioImportResumableCreateDto,
+  ): Promise<StudioImportResumableDto> {
+    const project = await this.requireOwnedProject(auth, projectId);
+    if (project.deletedAt || project.archivedAt) {
+      throw new ConflictException('Restore this project before adding files to it');
+    }
+    if (dto.sizeBytes < 1 || dto.sizeBytes > STUDIO_IMPORT_RESUMABLE_MAX_BYTES) {
+      throw new PayloadTooLargeException('The file is larger than a Studio resumable import may be');
+    }
+    const importId = dto.importId.toLowerCase();
+    if (!(await this.projects.getImport(project.id, importId))) {
+      await this.assertQuota(project.ownerId, dto.sizeBytes);
+    }
+    const incoming = studioImportIncomingFolder(project.ownerId);
+    await fs.mkdir(incoming, { recursive: true, mode: 0o700 });
+    const stagedPath = studioImportStagePath(project.ownerId);
+    const handle = await fs.open(stagedPath, 'wx', 0o600);
+    await handle.close();
+
+    const now = new Date();
+    const session: ResumableImportSession = {
+      uploadId: randomUUID(),
+      ownerId: project.ownerId,
+      projectId: project.id,
+      importId,
+      fileName: basename(dto.fileName).slice(0, 255) || 'import',
+      sizeBytes: dto.sizeBytes,
+      receivedBytes: 0,
+      ...(dto.contentType && { contentType: dto.contentType }),
+      ...(dto.publicationId && { publicationId: dto.publicationId.toLowerCase() }),
+      ...(dto.processingProvenance && { processingProvenance: dto.processingProvenance }),
+      stagedPath,
+      createdAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + STUDIO_IMPORT_RESUMABLE_TTL_MS).toISOString(),
+    };
+    await this.writeResumableSession(session);
+    return toResumableDto(session);
+  }
+
+  async getResumableUpload(auth: AuthDto, projectId: string, uploadId: string): Promise<StudioImportResumableDto> {
+    const project = await this.requireOwnedProject(auth, projectId);
+    const session = await this.readResumableSession(project.ownerId, project.id, uploadId);
+    return toResumableDto(session);
+  }
+
+  async appendResumableChunk(
+    auth: AuthDto,
+    projectId: string,
+    uploadId: string,
+    offset: number,
+    chunk: Buffer,
+  ): Promise<StudioImportResumableDto> {
+    const project = await this.requireOwnedProject(auth, projectId);
+    const session = await this.readResumableSession(project.ownerId, project.id, uploadId);
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+      throw new BadRequestException('Upload-Offset must be a non-negative integer');
+    }
+    if (chunk.length === 0) {
+      throw new BadRequestException('Chunk body must not be empty');
+    }
+    if (chunk.length > STUDIO_IMPORT_CHUNK_MAX_BYTES) {
+      throw new PayloadTooLargeException(
+        `A resumable upload chunk may be at most ${STUDIO_IMPORT_CHUNK_MAX_BYTES / 1024 / 1024} MiB`,
+      );
+    }
+    if (offset !== session.receivedBytes) {
+      throw new ConflictException({
+        message: `Expected Upload-Offset ${session.receivedBytes}`,
+        expectedOffset: session.receivedBytes,
+      });
+    }
+    if (offset + chunk.length > session.sizeBytes) {
+      throw new PayloadTooLargeException('Uploaded chunks exceed declared file size');
+    }
+    const handle = await fs.open(session.stagedPath, 'r+');
+    try {
+      let written = 0;
+      while (written < chunk.length) {
+        const result = await handle.write(chunk, written, chunk.length - written, offset + written);
+        written += result.bytesWritten;
+      }
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    session.receivedBytes = offset + chunk.length;
+    await this.writeResumableSession(session);
+    return toResumableDto(session);
+  }
+
+  async completeResumableUpload(auth: AuthDto, projectId: string, uploadId: string): Promise<StudioProjectImportDto> {
+    const project = await this.requireOwnedProject(auth, projectId);
+    const session = await this.readResumableSession(project.ownerId, project.id, uploadId);
+    if (session.receivedBytes !== session.sizeBytes) {
+      throw new ConflictException(
+        `Upload is incomplete (${session.receivedBytes} of ${session.sizeBytes} bytes received)`,
+      );
+    }
+    const stat = await fs.stat(session.stagedPath).catch(() => null);
+    if (!stat || stat.size !== session.sizeBytes) {
+      throw new ConflictException('Staged upload size does not match declared file size');
+    }
+    const file = {
+      path: session.stagedPath,
+      size: session.sizeBytes,
+      originalname: session.fileName,
+      mimetype: session.contentType ?? 'application/octet-stream',
+    } as Express.Multer.File;
+    try {
+      const { stored } = await this.keep(
+        auth,
+        projectId,
+        session.importId,
+        file,
+        undefined,
+        {
+          ...(session.publicationId && { publicationId: session.publicationId }),
+          ...(session.processingProvenance && { processingProvenance: session.processingProvenance }),
+        },
+        'file',
+        STUDIO_IMPORT_RESUMABLE_MAX_BYTES,
+      );
+      await this.cleanupResumableSession(session, false);
+      return mapStudioProjectImport(stored);
+    } catch (error) {
+      await this.cleanupResumableSession(session, false);
+      throw error;
+    }
+  }
+
+  async abortResumableUpload(auth: AuthDto, projectId: string, uploadId: string): Promise<void> {
+    const project = await this.requireOwnedProject(auth, projectId);
+    const session = await this.readResumableSession(project.ownerId, project.id, uploadId);
+    await this.cleanupResumableSession(session, true);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* FL-1624: Assemble DPX/EXR/TIFF image-sequence clip at a frame rate  */
+  /* ------------------------------------------------------------------ */
+
+  async assembleImageSequence(
+    auth: AuthDto,
+    projectId: string,
+    dto: StudioImportImageSequenceCreateDto,
+  ): Promise<StudioProjectImportDto> {
+    const project = await this.requireOwnedProject(auth, projectId);
+    if (project.deletedAt || project.archivedAt) {
+      throw new ConflictException('Restore this project before adding files to it');
+    }
+    if (!isValidImageSequenceFrameRate(dto.frameRate)) {
+      throw new BadRequestException('Image-sequence frameRate must be a valid positive rational');
+    }
+    const sortedFrames = [...dto.frames].sort((a, b) => a.frameNumber - b.frameNumber);
+    const seenNumbers = new Set<number>();
+    const resolvedFrames: Array<{ frameNumber: number; path: string; format: ImageSequenceFormat; extension: string }> =
+      [];
+    let sequenceFormat: ImageSequenceFormat | null = null;
+
+    for (const entry of sortedFrames) {
+      if (seenNumbers.has(entry.frameNumber)) {
+        throw new BadRequestException(`Duplicate frame number ${entry.frameNumber} in image sequence`);
+      }
+      seenNumbers.add(entry.frameNumber);
+      const item = await this.projects.getImport(project.id, entry.importId.toLowerCase());
+      if (!item) {
+        throw new NotFoundException(`Image-sequence frame ${entry.importId} was not found in this project`);
+      }
+      const head = new Uint8Array(
+        (await this.storage.readFile(item.path, { buffer: Buffer.alloc(16), position: 0, length: 16 })).subarray(0, 16),
+      );
+      const sniffed = sniffImageSequenceFrame(head);
+      if (!sniffed) {
+        throw new BadRequestException(`Frame ${entry.importId} is not a DPX, EXR or TIFF image`);
+      }
+      if (sequenceFormat && sniffed.format !== sequenceFormat) {
+        throw new BadRequestException('All frames in an image-sequence clip must have the same format');
+      }
+      sequenceFormat = sniffed.format;
+      resolvedFrames.push({
+        frameNumber: entry.frameNumber,
+        path: item.path,
+        format: sniffed.format,
+        extension: sniffed.extension,
+      });
+    }
+
+    const workDir = await fs.mkdtemp(join(tmpdir(), 'frameleaf-imgseq-'));
+    const incoming = studioImportIncomingFolder(project.ownerId);
+    await fs.mkdir(incoming, { recursive: true, mode: 0o700 });
+    const stagedPath = studioImportStagePath(project.ownerId);
+    const assembledTemp = join(workDir, 'sequence.mov');
+    try {
+      const ext = resolvedFrames[0].extension;
+      for (const [index, frame] of resolvedFrames.entries()) {
+        const numbered = join(workDir, `frame_${String(index).padStart(6, '0')}${ext}`);
+        await fs.symlink(frame.path, numbered);
+      }
+      const args = buildImageSequenceFfmpegArgs({
+        inputPattern: join(workDir, `frame_%06d${ext}`),
+        outputPath: assembledTemp,
+        format: sequenceFormat!,
+        frameRate: dto.frameRate,
+        startNumber: 0,
+      });
+      await execFileAsync('ffmpeg', args, { timeout: 30 * 60_000 });
+      await fs.copyFile(assembledTemp, stagedPath);
+      const stat = await fs.stat(stagedPath);
+      const cleanName = basename(dto.name).replace(/\.[^.]+$/, '') || 'image-sequence';
+      const { stored } = await this.keep(
+        auth,
+        projectId,
+        dto.id,
+        {
+          path: stagedPath,
+          size: stat.size,
+          originalname: `${cleanName}.mov`,
+          mimetype: 'video/quicktime',
+        } as Express.Multer.File,
+        undefined,
+        { ...(dto.publicationId && { publicationId: dto.publicationId }) },
+        'file',
+        STUDIO_IMPORT_RESUMABLE_MAX_BYTES,
+      );
+      return mapStudioProjectImport(stored);
+    } catch (error) {
+      await fs.unlink(stagedPath).catch(() => {});
+      throw error;
+    } finally {
+      await fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
   /**
    * FL-348: what a project keeps and uses. The files kept with it, and the fonts, bundled LUTs and
    * models its head graph names, each with whether it may run on this server. Owner only, like the
@@ -550,6 +885,19 @@ export class StudioProjectImportService {
           await this.releaseIncoming(ownerId, path, now);
         } catch (error) {
           this.logger.warn(`Deferred Studio incoming cleanup: ${error}`);
+        }
+      }
+      const resumableDir = studioImportResumableFolder(ownerId);
+      for (const name of await fs.readdir(resumableDir).catch(() => [] as string[])) {
+        if (!name.endsWith('.session.json')) continue;
+        const sessionPath = join(resumableDir, name);
+        try {
+          const session = JSON.parse(await fs.readFile(sessionPath, 'utf8')) as ResumableImportSession;
+          if (now.getTime() > new Date(session.expiresAt).getTime()) {
+            await this.cleanupResumableSession(session, true);
+          }
+        } catch {
+          await fs.unlink(sessionPath).catch(() => {});
         }
       }
     }

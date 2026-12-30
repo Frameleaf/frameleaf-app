@@ -24,8 +24,22 @@ import {
   studioFontSignature,
 } from './studio-font-file.js';
 
-/** Largest single import. A take or a music file is far smaller; short video is the ceiling. */
+import { sniffImageSequenceFrame } from './studio-image-sequence.js';
+
+/** Largest single direct multipart import (2 GiB). Files above this use resumable upload (FL-1624). */
 export const STUDIO_IMPORT_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+
+/** Largest project-kept media file uploaded via resumable chunked upload (64 GiB, FL-1624). */
+export const STUDIO_IMPORT_RESUMABLE_MAX_BYTES = 64 * 1024 * 1024 * 1024;
+
+/** Maximum bytes accepted in one resumable upload chunk request (64 MiB). */
+export const STUDIO_IMPORT_CHUNK_MAX_BYTES = 64 * 1024 * 1024;
+
+/** Recommended chunk size for resumable project-kept media uploads (16 MiB). */
+export const STUDIO_IMPORT_RESUMABLE_DEFAULT_CHUNK_BYTES = 16 * 1024 * 1024;
+
+/** How long an unfinished resumable upload session is kept before sweep removes it (24 hours). */
+export const STUDIO_IMPORT_RESUMABLE_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** Vector documents are parsed in memory, so they are bounded well below media files. */
 export const STUDIO_IMPORT_VECTOR_MAX_BYTES = 16 * 1024 * 1024;
@@ -220,6 +234,10 @@ export function sniffStudioImport(head: Uint8Array, declared: string | undefined
   }
   if (ascii(head, 0, 6) === 'GIF87a' || ascii(head, 0, 6) === 'GIF89a') {
     return { contentType: 'image/gif', kind: 'image', extension: '.gif' };
+  }
+  const sequenceFrame = sniffImageSequenceFrame(head);
+  if (sequenceFrame) {
+    return { contentType: sequenceFrame.contentType, kind: 'image', extension: sequenceFrame.extension };
   }
   let font;
   try {

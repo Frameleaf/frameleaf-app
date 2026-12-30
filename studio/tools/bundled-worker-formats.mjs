@@ -10,7 +10,7 @@
 // from the engine's float route (`bundled-worker-hdr.mjs`), and only for the transfers the same
 // admission check wrote and decoded back. 10-bit AV1 and ProRes 422 HQ stay refused.
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { HDR_MASTER_FORMAT, STALL_MS, hdrEvidenceToken, probeHdrMasters, stalledError, watchProgress } from './bundled-worker-hdr.mjs';
@@ -477,6 +477,116 @@ export async function readableVideo(file, { probe = (path, options) => probeMedi
     '-fps_mode', 'passthrough', '-enc_time_base:v', 'demux',
   ]);
   return copy;
+}
+
+/**
+ * FL-1624: identify DPX, OpenEXR or TIFF frame magic bytes.
+ */
+export function sniffImageSequenceFrame(head) {
+  if (!head || head.length < 4) return null;
+  if (
+    (head[0] === 0x53 && head[1] === 0x44 && head[2] === 0x50 && head[3] === 0x58) ||
+    (head[0] === 0x58 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x53)
+  ) {
+    return { format: 'dpx', extension: '.dpx' };
+  }
+  if (head[0] === 0x76 && head[1] === 0x2f && head[2] === 0x31 && head[3] === 0x01) {
+    return { format: 'exr', extension: '.exr' };
+  }
+  if (
+    (head[0] === 0x49 && head[1] === 0x49 && (head[2] === 0x2a || head[2] === 0x2b) && head[3] === 0x00) ||
+    (head[0] === 0x4d && head[1] === 0x4d && head[2] === 0x00 && (head[3] === 0x2a || head[3] === 0x2b))
+  ) {
+    return { format: 'tiff', extension: '.tiff' };
+  }
+  return null;
+}
+
+/**
+ * FL-1624: decode an ordered list of verified DPX, OpenEXR or TIFF frame files into a single
+ * frame-accurate intra-coded `.mov` clip at the exact rational `frameRate` so the bundled worker
+ * and Chromium engine can render it alongside ordinary video clips.
+ */
+export async function decodeImageSequence(
+  frameFiles,
+  { format, frameRate, output, ffmpeg = 'ffmpeg', signal, stallMs } = {},
+) {
+  if (!Array.isArray(frameFiles) || frameFiles.length === 0) {
+    throw new Error('IMAGE_SEQUENCE_EMPTY');
+  }
+  if (
+    !frameRate ||
+    !Number.isSafeInteger(frameRate.num) ||
+    !Number.isSafeInteger(frameRate.den) ||
+    frameRate.num <= 0 ||
+    frameRate.den <= 0
+  ) {
+    throw new Error('IMAGE_SEQUENCE_INVALID_FPS');
+  }
+  let detectedFormat = format ?? null;
+  let extension = null;
+  for (const framePath of frameFiles) {
+    const handle = await open(framePath, 'r');
+    const head = Buffer.alloc(16);
+    try {
+      await handle.read(head, 0, 16, 0);
+    } finally {
+      await handle.close();
+    }
+    const sniffed = sniffImageSequenceFrame(head);
+    if (!sniffed) {
+      throw new Error('IMAGE_SEQUENCE_UNSUPPORTED_FRAME');
+    }
+    if (detectedFormat && sniffed.format !== detectedFormat) {
+      throw new Error('IMAGE_SEQUENCE_MIXED_FORMAT');
+    }
+    detectedFormat = sniffed.format;
+    extension = sniffed.extension;
+  }
+  const stageDir = await mkdtemp(path.join(path.dirname(output), 'imgseq-'));
+  try {
+    for (let index = 0; index < frameFiles.length; index++) {
+      const target = path.join(stageDir, `frame_${String(index).padStart(6, '0')}${extension}`);
+      await symlink(frameFiles[index], target);
+    }
+    const rate = `${frameRate.num}/${frameRate.den}`;
+    const pixFmt = detectedFormat === 'dpx' || detectedFormat === 'exr' ? 'yuv420p10le' : 'yuv420p';
+    const args = [
+      '-nostdin',
+      '-v',
+      'error',
+      '-y',
+      '-xerror',
+      ...(detectedFormat === 'exr' ? ['-apply_trc', 'iec61966_2_1'] : []),
+      '-framerate',
+      rate,
+      '-start_number',
+      '0',
+      '-i',
+      path.join(stageDir, `frame_%06d${extension}`),
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '12',
+      '-bf',
+      '0',
+      '-g',
+      '1',
+      '-pix_fmt',
+      pixFmt,
+      '-r',
+      rate,
+      '-movflags',
+      '+faststart',
+      output,
+    ];
+    await runFfmpeg(args, { ffmpeg, signal, stallMs });
+    return output;
+  } finally {
+    await rm(stageDir, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 /** Names in `ffmpeg -encoders` / `-muxers` output. */

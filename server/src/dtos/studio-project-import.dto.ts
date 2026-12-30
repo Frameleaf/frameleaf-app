@@ -153,3 +153,68 @@ export class StudioImportPublicationCancelDto extends createZodDto(
     })
     .meta({ id: 'StudioImportPublicationCancelDto' }),
 ) {}
+
+/** FL-1624: resumable upload session for project-kept media above the 2 GiB direct upload cap. */
+const StudioImportResumableCreateSchema = z
+  .strictObject({
+    importId: z.uuid().describe('The media id the editor gave this file'),
+    fileName: z.string().min(1).max(255).describe('Original file name'),
+    sizeBytes: z
+      .int()
+      .min(1)
+      .max(64 * 1024 * 1024 * 1024)
+      .describe('Exact total byte size of the file to upload (up to 64 GiB)'),
+    contentType: z.string().max(128).optional().describe('Optional declared MIME type hint'),
+    publicationId: z.uuid().optional().describe('Already registered publication id; required with provenance'),
+    processingProvenance: z
+      .string()
+      .max(4096)
+      .optional()
+      .describe('Processing provenance JSON, encoded exactly once'),
+  })
+  .meta({ id: 'StudioImportResumableCreateDto' });
+export class StudioImportResumableCreateDto extends createZodDto(StudioImportResumableCreateSchema) {}
+
+const StudioImportResumableParamSchema = z.strictObject({
+  id: z.uuidv7().describe('Project id'),
+  uploadId: z.uuid().describe('Resumable upload session id'),
+});
+export class StudioImportResumableParamDto extends createZodDto(StudioImportResumableParamSchema) {}
+
+const StudioImportResumableSchema = z
+  .strictObject({
+    uploadId: z.uuid().describe('Resumable upload session id'),
+    projectId: z.uuidv7().describe('Project id'),
+    importId: z.uuid().describe('Import id once completed'),
+    fileName: z.string().describe('Original file name'),
+    sizeBytes: z.int().min(1).describe('Declared total size in bytes'),
+    receivedBytes: z.int().min(0).describe('Contiguous bytes durably received so far'),
+    chunkSizeBytes: z.int().min(1).describe('Recommended chunk size in bytes'),
+    expiresAt: z.string().meta({ format: 'date-time' }).describe('When an unfinished session expires'),
+  })
+  .meta({ id: 'StudioImportResumableDto' });
+export class StudioImportResumableDto extends createZodDto(StudioImportResumableSchema) {}
+
+/** FL-1624: assemble numbered DPX, EXR or TIFF frame imports into one project-kept clip at a frame rate. */
+const StudioImportImageSequenceCreateSchema = z
+  .strictObject({
+    id: z.uuid().describe('The media id the editor gave the assembled image-sequence clip'),
+    name: z.string().min(1).max(200).describe('Display name for the image-sequence clip'),
+    frameRate: z.strictObject({
+      num: z.int().min(1).max(240_000).describe('Frame rate numerator'),
+      den: z.int().min(1).max(10_000).describe('Frame rate denominator'),
+    }),
+    frames: z
+      .array(
+        z.strictObject({
+          importId: z.uuid().describe('Project import id of this numbered DPX, EXR or TIFF frame'),
+          frameNumber: z.int().min(0).describe('Frame sequence number'),
+        }),
+      )
+      .min(1)
+      .max(10_000)
+      .describe('Ordered or unordered numbered frames to decode as one clip'),
+    publicationId: z.uuid().optional().describe('Already registered publication id'),
+  })
+  .meta({ id: 'StudioImportImageSequenceCreateDto' });
+export class StudioImportImageSequenceCreateDto extends createZodDto(StudioImportImageSequenceCreateSchema) {}
