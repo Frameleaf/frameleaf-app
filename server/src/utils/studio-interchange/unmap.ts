@@ -212,7 +212,15 @@ const childOf = (context: Context, item: Item): Clip | Stack | null => {
 
 /** The tracks of a timeline or composition, bottom video first, then sound. */
 const tracksOf = (context: Context, tracks: GraphTrack[], items: Item[], transitions: GraphTransition[]): Track[] => {
-  const byLeft = new Map(transitions.filter((item) => item.leftClipId).map((item) => [item.leftClipId!, item]));
+  const byLeft = new Map(
+    transitions.filter((item) => item.leftClipId && item.rightClipId).map((item) => [item.leftClipId!, item]),
+  );
+  const byLeftOnly = new Map(
+    transitions.filter((item) => item.leftClipId && !item.rightClipId).map((item) => [item.leftClipId!, item]),
+  );
+  const byRightOnly = new Map(
+    transitions.filter((item) => !item.leftClipId && item.rightClipId).map((item) => [item.rightClipId!, item]),
+  );
   const ordered = [...tracks].sort((a, b) => number(a.order) - number(b.order));
   const video = ordered.filter((track) => track.kind !== 'audio').toReversed();
   const audio = ordered.filter((track) => track.kind === 'audio');
@@ -245,6 +253,15 @@ const tracksOf = (context: Context, tracks: GraphTrack[], items: Item[], transit
           outOffset: seconds(half, context.fps),
         });
       }
+      const inEdge = byRightOnly.get(item.id);
+      if (inEdge && number(inEdge.durationInFrames) > 0) {
+        children.push({
+          type: 'transition',
+          name: TRANSITION_NAMES[text(inEdge.presentation)] ?? text(inEdge.presentation) ?? 'SMPTE_Dissolve',
+          inOffset: seconds(0, context.fps),
+          outOffset: seconds(number(inEdge.durationInFrames), context.fps),
+        });
+      }
       const child = childOf(context, item);
       if (child) {
         children.push(child);
@@ -252,6 +269,15 @@ const tracksOf = (context: Context, tracks: GraphTrack[], items: Item[], transit
         children.push({
           type: 'gap',
           sourceRange: { startTime: seconds(0, context.fps), duration: seconds(item.durationInFrames, context.fps) },
+        });
+      }
+      const outEdge = byLeftOnly.get(item.id);
+      if (outEdge && number(outEdge.durationInFrames) > 0) {
+        children.push({
+          type: 'transition',
+          name: TRANSITION_NAMES[text(outEdge.presentation)] ?? text(outEdge.presentation) ?? 'SMPTE_Dissolve',
+          inOffset: seconds(number(outEdge.durationInFrames), context.fps),
+          outOffset: seconds(0, context.fps),
         });
       }
       position = item.from + item.durationInFrames;

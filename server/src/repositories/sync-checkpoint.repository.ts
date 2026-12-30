@@ -7,6 +7,7 @@ import { DB } from 'src/schema/index.js';
 import { SessionSyncCheckpointTable } from 'src/schema/tables/sync-checkpoint.table.js';
 
 const ONE_MS_PAST_INTERVAL = "interval '-1 millisecond'";
+const MAX_SETTLED_BACKTRACK_MS = 120_000;
 
 @Injectable()
 export class SyncCheckpointRepository {
@@ -50,20 +51,26 @@ export class SyncCheckpointRepository {
   }
 
   /**
-   * Like `getNow`, but before the start of every transaction that is still writing. A change id is made when its row is
-   * written, so one written earlier can become visible after a later one; a cursor kept forever must not pass it.
-   * Read this in a statement of its own, before the changes: what commits in between is then seen by the second one.
+   * Like `getNow`, but before the start of every transaction that is still writing, capped at `maxBacktrackMs`
+   * (default two minutes) so a long import or maintenance write cannot hold up phones for hours.
+   * A change id is made when its row is written, so one written earlier can become visible after a later one;
+   * a cursor must not pass it. Read this in a statement of its own, before the changes: what commits in between
+   * is then seen by the second one.
    */
   @GenerateSql()
-  getSettledNow() {
+  getSettledNow(maxBacktrackMs = MAX_SETTLED_BACKTRACK_MS) {
+    const backtrackSeconds = -Math.max(0, maxBacktrackMs) / 1000;
     return this.db
       .selectNoFrom(
         sql<string>`
           uuidv7(
-            (
-              select least(coalesce(min(xact_start), clock_timestamp()), clock_timestamp()) - clock_timestamp()
-              from pg_stat_activity
-              where datname = current_database() and backend_xid is not null
+            greatest(
+              make_interval(secs => ${backtrackSeconds}::double precision),
+              (
+                select least(coalesce(min(xact_start) - clock_timestamp(), interval '0'), interval '0')
+                from pg_stat_activity
+                where datname = current_database() and backend_xid is not null
+              )
             ) - interval '1 millisecond'
           )
         `.as('nowId'),

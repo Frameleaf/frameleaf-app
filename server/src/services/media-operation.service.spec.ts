@@ -2040,6 +2040,56 @@ describe(MediaOperationService.name, () => {
     });
   });
 
+  describe('Studio export sourceEpochs privacy', () => {
+    it.each([MediaOperationKind.StudioExport, MediaOperationKind.StudioExportPublish])(
+      'withholds %s when a sourceEpochs asset is Locked and strips sourceEpochs from snapshot details',
+      async (kind) => {
+        const lockedAssetId = '0195e2a0-0000-4000-8000-000000000099';
+        const publicAssetId = '0195e2a0-0000-4000-8000-000000000098';
+        const operation = operationStub({
+          kind,
+          label: 'Private reel',
+          snapshot: {
+            kind: kind === MediaOperationKind.StudioExportPublish ? 'studio-export-publish' : 'studio-export',
+            engineDigest: 'abc',
+            sourceEpochs: [
+              { assetId: lockedAssetId, epoch: '1' },
+              { assetId: publicAssetId, epoch: '2' },
+            ],
+          },
+        });
+        vi.mocked(repository.getForOwner).mockResolvedValue(operation);
+        vi.mocked(repository.getCheckpoints).mockResolvedValue([]);
+        vi.mocked(repository.getLockedAssetIds).mockResolvedValue(new Set([lockedAssetId]));
+
+        const lockedView = await sut.get(authStub.user1, operation.id);
+
+        expect(repository.getLockedAssetIds).toHaveBeenCalledWith(
+          authStub.user1.user.id,
+          expect.arrayContaining([lockedAssetId, publicAssetId]),
+        );
+        expect(lockedView.withheld).toBe(true);
+        expect(lockedView.label).toBe('');
+        expect(lockedView.snapshot).toEqual({});
+
+        const elevatedAuth = {
+          ...authStub.user1,
+          session: { id: 'session-1', hasElevatedPermission: true },
+        } as typeof authStub.user1;
+        const unlockedView = await sut.get(elevatedAuth, operation.id);
+
+        expect(unlockedView.withheld).toBe(false);
+        expect(unlockedView.label).toBe('Private reel');
+        expect(unlockedView.snapshot).toEqual({
+          kind: kind === MediaOperationKind.StudioExportPublish ? 'studio-export-publish' : 'studio-export',
+          engineDigest: 'abc',
+          sourceCount: 2,
+        });
+        expect(unlockedView.snapshot).not.toHaveProperty('sourceEpochs');
+      },
+    );
+  });
+
   describe('getStatistics', () => {
     it('returns counts without any owner or media detail', async () => {
       vi.mocked(repository.getAggregates).mockResolvedValue([

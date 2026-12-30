@@ -8,7 +8,7 @@ it('omits private photography metadata from both legacy sync upserts and deletes
   const { sut, mocks } = newTestService(SyncService);
   mocks.session.isPendingSyncReset.mockResolvedValue(false);
   mocks.syncCheckpoint.getAll.mockResolvedValue([]);
-  mocks.syncCheckpoint.getNow.mockResolvedValue({ nowId: 'now-id' });
+  mocks.syncCheckpoint.getSettledNow.mockResolvedValue({ nowId: 'now-id' });
   Object.assign(mocks.sync, {
     userMetadata: {
       getDeletes: () =>

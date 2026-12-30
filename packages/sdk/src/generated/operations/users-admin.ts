@@ -26,6 +26,7 @@ import type {
   UserAdminCreateDto,
   UserAdminDeleteDto,
   UserAdminHistoryResponseDto,
+  UserAdminPasswordLinkResponseDto,
   UserAdminPinCodeStateResponseDto,
   UserAdminResponseDto,
   UserAdminUpdateDto,
@@ -371,6 +372,21 @@ export function deleteUserSessionAdmin({
   return unwrap(fetchText(`/admin/users/${encodeURIComponent(id)}/sessions/${encodeURIComponent(sessionId)}`, {
     ...opts,
     method: "DELETE",
+  }));
+}
+
+/** Create a setup link to choose a password */
+export function createUserSetupLinkAdmin({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: UserAdminPasswordLinkResponseDto;
+  }>(`/admin/users/${encodeURIComponent(id)}/setup-link`, {
+    ...opts,
+    method: "POST",
   }));
 }
 

@@ -1476,6 +1476,51 @@ describe('TimelineManager suite', () => {
       expect(selectedIds).toContain(uploadedSecond.id);
       expect(selectedIds).not.toContain(uploadedThird.id);
     });
+
+    it('groups evening uploads by the local day and month in Recently Added, including live arrivals (FL-2514)', async () => {
+      const manager = new TimelineManager();
+      // 6:56 PM on Dec 29 and Dec 31 in Calgary (America/Edmonton, UTC-7) are Dec 30 and Jan 1 in UTC.
+      const dec29Evening = timelineAssetFactory.build({
+        id: 'dec-29-calgary',
+        localDateTime: fromISODateTimeUTCToObject('2025-05-01T12:00:00.000Z'),
+        createdAt: fromISODateTimeUTCToObject('2026-12-30T01:56:00.000Z'),
+        fileCreatedAt: fromISODateTimeUTCToObject('2026-12-30T01:56:00.000Z'),
+      });
+      const dec31Evening = timelineAssetFactory.build({
+        id: 'dec-31-calgary',
+        localDateTime: fromISODateTimeUTCToObject('2025-05-02T12:00:00.000Z'),
+        createdAt: fromISODateTimeUTCToObject('2027-01-01T01:56:00.000Z'),
+        fileCreatedAt: fromISODateTimeUTCToObject('2027-01-01T01:56:00.000Z'),
+      });
+
+      sdkMock.getTimeBuckets.mockResolvedValue([{ timeBucket: '2026-12-01', count: 1 }]);
+      sdkMock.getTimeBucket.mockResolvedValue(toResponseDto(dec29Evening));
+
+      await manager.updateOptions({
+        dateType: TimeBucketDateType.Added,
+        timeZone: 'America/Edmonton',
+      });
+
+      expect(sdkMock.getTimeBuckets).toHaveBeenCalledWith(
+        expect.objectContaining({ dateType: TimeBucketDateType.Added, timeZone: 'America/Edmonton' }),
+      );
+
+      await manager.updateViewport({ width: 1200, height: 1000 });
+      await vi.waitFor(() => expect(manager.months[0].isLoaded).toBe(true));
+      expect(sdkMock.getTimeBucket).toHaveBeenCalledWith(
+        expect.objectContaining({ timeBucket: '2026-12-01T00:00:00.000Z', timeZone: 'America/Edmonton' }),
+        expect.anything(),
+      );
+      expect(manager.months[0].yearMonth).toMatchObject({ year: 2026, month: 12 });
+      expect(manager.months[0].timelineDays.map((day) => day.day)).toEqual([29]);
+
+      // Live arrival on the last evening of December (Jan 1 UTC) must still land in Dec 2026, day 31.
+      manager.upsertAssets([dec31Evening]);
+      expect(manager.months.map(({ yearMonth: { year, month } }) => ({ year, month }))).toEqual([
+        { year: 2026, month: 12 },
+      ]);
+      expect(manager.months[0].timelineDays.map((day) => day.day)).toEqual([31, 29]);
+    });
   });
   describe('grouping', () => {
     let timelineManager: TimelineManager;

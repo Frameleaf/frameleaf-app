@@ -41,6 +41,7 @@
   import { exportProgress, isExportActive, latestExport } from '$lib/frameleaf/memory-stories';
   import { probeStudioHost } from '$lib/frameleaf/studio/capabilities';
   import type { StudioRenderEvidence } from '$lib/frameleaf/studio/host-contract';
+  import { browserTimeZone } from '$lib/frameleaf/time-zones';
   import { Route } from '$lib/route';
   import { downloadBlob } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
@@ -157,7 +158,10 @@
     try {
       const created = await createMemoryExport({
         id: memoryId,
-        memoryExportCreateDto: { format: MemoryExportFormat.Highlight, highlight: choice },
+        memoryExportCreateDto: {
+          format: MemoryExportFormat.Highlight,
+          highlight: { ...choice, timeZone: browserTimeZone() },
+        },
       });
       if (asked !== generation) {
         return;

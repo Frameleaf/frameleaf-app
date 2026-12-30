@@ -113,4 +113,87 @@ describe('PrintsPhotoPicker', () => {
       }),
     );
   });
+
+  it('disables and explains a partner’s Locked photo while allowing own Locked photos (FL-2517)', async () => {
+    const onPick = vi.fn();
+    sdkMock.searchAssets.mockResolvedValue({
+      assets: {
+        items: [
+          {
+            id: 'partner-locked',
+            originalFileName: 'partner-secret.jpg',
+            type: 'IMAGE',
+            width: 4000,
+            height: 3000,
+            visibility: 'locked',
+            partnerLocked: true,
+          },
+          {
+            id: 'own-locked',
+            originalFileName: 'my-secret.jpg',
+            type: 'IMAGE',
+            width: 4000,
+            height: 3000,
+            visibility: 'locked',
+          },
+        ],
+        nextCursor: null,
+      },
+    } as never);
+
+    render(PrintsPhotoPicker, { ...props, onPick });
+    await waitFor(() => expect(shown()).toEqual(['partner-secret', 'my-secret']));
+
+    const partnerButton = screen.getByRole('button', { name: /partner-secret/ });
+    expect(partnerButton).toBeDisabled();
+    expect(partnerButton).toHaveTextContent('This is a partner’s Locked photo.');
+    await fireEvent.click(partnerButton);
+    expect(onPick).not.toHaveBeenCalled();
+
+    const ownButton = screen.getByRole('button', { name: /my-secret/ });
+    expect(ownButton).not.toBeDisabled();
+    await fireEvent.click(ownButton);
+    expect(onPick).toHaveBeenCalledWith([expect.objectContaining({ id: 'own-locked' })]);
+  });
+
+  it('disables a partner’s Locked photo in a book album pool (FL-2517)', async () => {
+    const onPick = vi.fn();
+    const pool = [
+      {
+        id: 'partner-locked',
+        name: 'partner-secret',
+        thumb: '/t1',
+        image: '/i1',
+        width: 4000,
+        height: 3000,
+        isVideo: false,
+        partnerLocked: true,
+        date: '2026-07-04',
+        place: '',
+      },
+      {
+        id: 'own-locked',
+        name: 'my-secret',
+        thumb: '/t2',
+        image: '/i2',
+        width: 4000,
+        height: 3000,
+        isVideo: false,
+        date: '2026-07-04',
+        place: '',
+      },
+    ];
+
+    render(PrintsPhotoPicker, { ...props, pool, onPick });
+    const partnerButton = screen.getByRole('button', { name: /partner-secret/ });
+    expect(partnerButton).toBeDisabled();
+    expect(partnerButton).toHaveTextContent('This is a partner’s Locked photo.');
+    await fireEvent.click(partnerButton);
+    expect(onPick).not.toHaveBeenCalled();
+
+    const ownButton = screen.getByRole('button', { name: /my-secret/ });
+    expect(ownButton).not.toBeDisabled();
+    await fireEvent.click(ownButton);
+    expect(onPick).toHaveBeenCalledWith([expect.objectContaining({ id: 'own-locked' })]);
+  });
 });

@@ -181,6 +181,12 @@ export const AssetResponseSchema = SanitizedAssetResponseSchema.extend(
       .describe(
         'True for your own item that your Locked rules (people, pets or tags marked Locked) hide from everyone else: it is never put in a shared link, sent or cast. Only told to a session that has entered the PIN',
       ),
+    partnerLocked: z
+      .boolean()
+      .optional()
+      .describe(
+        "True for your own Locked copy of a partner's item: it cannot be printed or added to a book or calendar. Only told to a session that has entered the PIN",
+      ),
     libraryScope: LibraryScopeSchema.optional(),
     exifInfo: ExifResponseSchema.optional(),
     contentCredentials: AssetContentCredentialsSummarySchema.optional().describe(

@@ -346,6 +346,15 @@ suite('AuthGuard', () => {
       await expect(
         guard.canActivate(buildHttpContext(FixtureController.prototype.sessionOnlyEndpoint)),
       ).rejects.toThrow('interactive session');
+
+      vi.spyOn(auth, 'authenticate').mockResolvedValueOnce({
+        user: { id: 'u1' },
+        session: { id: 's1', hasElevatedPermission: false },
+        desktopOfflineGrant: true,
+      } as never);
+      await expect(
+        guard.canActivate(buildHttpContext(FixtureController.prototype.sessionOnlyEndpoint)),
+      ).rejects.toThrow('interactive session');
     });
   });
 });

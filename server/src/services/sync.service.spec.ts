@@ -111,3 +111,25 @@ function suiteBlock_2() {
     expect(upsertAll).not.toHaveBeenCalled();
   }
 }
+
+describe('SyncService.stream', () => {
+  it('uses getSettledNow instead of getNow for the sync upper-bound cut-off', async () => {
+    const getAll = vi.fn().mockResolvedValue([]);
+    const getNow = vi.fn();
+    const getSettledNow = vi.fn().mockResolvedValue({ nowId: 'settled-now-id' });
+    const isPendingSyncReset = vi.fn().mockResolvedValue(false);
+    const { sink, written } = buildWritableSink(1024 * 1024);
+
+    const service = Object.assign(Object.create(SyncService.prototype) as SyncService, {
+      logger: { debug: vi.fn() },
+      sessionRepository: { isPendingSyncReset },
+      syncCheckpointRepository: { getAll, getNow, getSettledNow },
+    });
+
+    await service.stream({ user: { id: 'user-1' }, session: { id: 'session-1' } } as never, sink, { types: [] });
+
+    expect(getSettledNow).toHaveBeenCalledTimes(1);
+    expect(getNow).not.toHaveBeenCalled();
+    expect(written).toEqual([encodeEvent({ type: EntityKind.SyncCompleteV1, ids: ['settled-now-id'], data: {} })]);
+  });
+});

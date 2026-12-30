@@ -115,7 +115,7 @@
     "messages/prints": 9985,
     "messages/rest": 29035,
     "messages/settings": 334734,
-    "messages/setup": 6587,
+    "messages/setup": 6859,
     "messages/studio": 16954
   },
   "raises": [
@@ -1378,13 +1378,13 @@
     },
     {
       "added": 0,
-      "bytes": 187,
+      "bytes": 459,
       "date": "2026-12-30",
       "raised": 1,
-      "reason": "FL-2380: rough-guide and processor/memory copy in setup messages",
+      "reason": "FL-2382: translations for the Your household setup step and Ready setup links",
       "removed": 0,
       "routes": {
-        "messages/setup": 187
+        "messages/setup": 459
       }
     }
   ]

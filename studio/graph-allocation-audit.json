@@ -132,8 +132,9 @@
     {
       "file": "features/export/utils/canvas-item-renderer/transition.ts",
       "code": "const { canvas, ctx } = rctx.canvasPool.acquire()",
+      "count": 2,
       "class": "sdr-graphics",
-      "reason": "Canvas2D rasterisation of participants the GPU direct path cannot draw (SDR content at reference white)."
+      "reason": "Canvas2D rasterisation of participants the GPU direct path cannot draw (SDR content at reference white) and transparent canvas clear for one-sided transitions (FL-1617)."
     },
     {
       "file": "features/export/utils/canvas-item-renderer/video.ts",

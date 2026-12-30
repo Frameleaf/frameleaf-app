@@ -55,7 +55,13 @@ import { isPathWithin } from 'src/utils/media-health-roots.js';
 import { getErrorMessage } from 'src/utils/media-health.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 
-type Owner = { id: string; quotaSizeInBytes: number | null; quotaUsageInBytes: number; folders: string[] };
+type Owner = {
+  id: string;
+  quotaSizeInBytes: number | null;
+  quotaUsageInBytes: number;
+  folders: string[];
+  deletedAt: Date | null;
+};
 
 /** What sorting one file came to: its outcome, or `skipped` when it was left for the next check. */
 type Sorted = 'back' | 'added' | 'spare' | 'needs' | 'left' | 'skipped';
@@ -230,12 +236,14 @@ export class FoundFilesService {
   }
 
   private async owners(): Promise<Owner[]> {
-    const users = await this.userRepository.getList();
+    // FL-2466 / FL-2463: include accounts being deleted so files in their folders are never recorded as nobody's
+    const users = await this.userRepository.getList({ withDeleted: true });
     return users.map((user) => ({
       id: user.id,
       quotaSizeInBytes: user.quotaSizeInBytes,
       quotaUsageInBytes: user.quotaUsageInBytes,
       folders: accountFolders(user),
+      deletedAt: user.deletedAt ?? null,
     }));
   }
 
@@ -299,6 +307,10 @@ export class FoundFilesService {
           ];
     const amongCopies = isAmongCopies(path);
     const owner = ownerOfFolder(owners, path);
+    if (owner?.deletedAt) {
+      // FL-2466 / FL-2463: never record a file in a deleting account's folder as nobody's or add it
+      return 'skipped';
+    }
     const recorded = await this.recordedOwner(known, owners);
     const about = { path, sizeInBytes: settled.size, modifiedAt: settled.mtime, ownerId: owner?.id ?? null };
 
@@ -756,9 +768,12 @@ export class FoundFilesService {
       // taken out a moment ago and not gone yet: sorted now, the file would be called a copy of it
       throw new BadRequestException('The photo this file was is still leaving the library. Try again in a moment');
     }
-    const owner =
-      ownerOfFolder(await this.owners(), file.path) ??
-      (file.ownerId ? await this.userRepository.get(file.ownerId, {}) : undefined);
+    const owners = await this.owners();
+    const folderOwner = ownerOfFolder(owners, file.path);
+    if (folderOwner?.deletedAt) {
+      throw new BadRequestException('This account is being deleted');
+    }
+    const owner = folderOwner ?? (file.ownerId ? await this.userRepository.get(file.ownerId, {}) : undefined);
     const again = (placement: Exclude<UntrackedPlacement, { outcome: 'no-match' }>) =>
       placedAs({ ...this.remembered(file), ownerId: owner?.id ?? file.ownerId }, placement, [
         ...file.steps,
@@ -792,6 +807,80 @@ export class FoundFilesService {
       await this.integrityRepository.deleteUntrackedByPaths([file.path]);
     }
     return this.get(auth, id);
+  }
+
+  /**
+   * FL-2466: add one file that was Left Alone directly to its owner's library as a new photo, skipping
+   * matching with missing or damaged photos. Refused when the file changed, is Locked, is already a photo's
+   * file, has the same contents as a photo in that library, won't open, or exceeds storage quota.
+   */
+  async addToLibrary(auth: AuthDto, id: string): Promise<FoundFileDetailResponseDto> {
+    const file = await this.find(id);
+    this.requireViewable(auth, file);
+    if (file.outcome !== 'left') {
+      throw new BadRequestException('Only a file that was left alone can be added to the library');
+    }
+    if (isAmongCopies(file.path)) {
+      throw new BadRequestException('A file in the previews or playback copies folder cannot be added as a photo');
+    }
+    const settled = await this.unchanged(file);
+    if (!settled || !file.sha1 || !file.sha256 || (await isLockedPath(file.path))) {
+      throw new BadRequestException('The file has changed or is gone since it was read');
+    }
+    const was = file.assetId ? await this.assetRepository.getById(file.assetId) : undefined;
+    if (was?.status === AssetStatus.Deleted) {
+      throw new BadRequestException('The photo this file was is still leaving the library. Try again in a moment');
+    }
+    const owners = await this.owners();
+    const folderOwner = ownerOfFolder(owners, file.path);
+    if (folderOwner?.deletedAt) {
+      throw new BadRequestException('This account is being deleted');
+    }
+    const owner = folderOwner ?? (file.ownerId ? await this.userRepository.get(file.ownerId, {}) : undefined);
+    if (!owner || isAnothers(file.ownerId, owner)) {
+      throw new BadRequestException('This file does not belong to an account');
+    }
+    if ((await this.integrityRepository.getTrackedPaths([file.path])).length > 0) {
+      throw new ConflictException('This file is already a photo in the library');
+    }
+    const result = await this.mediaHealthService.addUntrackedFile(owner, file.path, settled.mtime, {
+      sha1: file.sha1,
+      sha256: file.sha256,
+      sizeInBytes: settled.size,
+    });
+    switch (result.outcome) {
+      case 'changed': {
+        throw new BadRequestException('The file has changed or is gone since it was read');
+      }
+      case 'locked': {
+        throw new ConflictException('This file belongs to a Locked photo');
+      }
+      case 'already-tracked': {
+        throw new ConflictException('This file is already a photo in the library');
+      }
+      case 'duplicate': {
+        throw new ConflictException('A photo with the same contents is already in this library');
+      }
+      case 'wont-open': {
+        throw new BadRequestException('This file will not open as a photo or video');
+      }
+      case 'over-limit': {
+        throw new ConflictException('This account does not have enough storage for this file');
+      }
+      case 'added': {
+        await this.foundFileRepository.upsert({
+          ...this.remembered(file),
+          ownerId: owner.id,
+          outcome: 'added',
+          reason: null,
+          assetId: result.assetId,
+          previousPath: null,
+          steps: [...file.steps, { step: 'added', at: now() }],
+        });
+        await this.integrityRepository.deleteUntrackedByPaths([file.path]);
+        return this.get(auth, id);
+      }
+    }
   }
 
   /**
@@ -854,7 +943,7 @@ export class FoundFilesService {
     });
     const owners = await this.owners();
     const users = new Map(owners.map((user) => [user.id, user]));
-    if (dto.reason === 'no-owner' && !users.has(dto.ownerId!)) {
+    if (dto.reason === 'no-owner' && (!users.has(dto.ownerId!) || users.get(dto.ownerId!)!.deletedAt)) {
       throw new BadRequestException('That account is not on this server');
     }
     const result = { back: 0, added: 0, spare: 0, waiting: 0, skipped: 0 };
@@ -865,6 +954,10 @@ export class FoundFilesService {
         const folderOwner = ownerOfFolder(owners, file.path);
         const ownerId = dto.reason === 'no-owner' ? dto.ownerId! : (recorded ?? folderOwner?.id);
         const owner = ownerId ? users.get(ownerId) : undefined;
+        if (folderOwner?.deletedAt || owner?.deletedAt) {
+          result.skipped++;
+          continue;
+        }
         const settled = await this.unchanged(file);
         if (!settled || !file.sha1 || !file.sha256 || (await isLockedPath(file.path))) {
           result.skipped++;

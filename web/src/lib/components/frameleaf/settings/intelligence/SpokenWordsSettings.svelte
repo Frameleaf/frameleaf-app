@@ -24,6 +24,7 @@
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import { desktopFleetFromHardware } from '$lib/frameleaf/cloud-ml';
   import { readHardwareCheck } from '$lib/frameleaf/hardware-check';
@@ -40,6 +41,22 @@
     scope = $state<SpeechScope>(SpeechScope.Library),
     albumIds = $state<string[]>([]),
     destinationId = $state('');
+  const sameIdList = (a: readonly string[], b: readonly string[]) =>
+    a.length === b.length && [...a].sort().every((id, index) => id === [...b].sort()[index]);
+  const unsaved = $derived(
+    !!status &&
+      (enabled !== status.enabled ||
+        scope !== status.scope ||
+        (scope === SpeechScope.Albums && !sameIdList(albumIds, status.albumIds)) ||
+        (destinationId || null) !== (status.destinationId ?? null)),
+  );
+  guardUnsavedChanges(() => unsaved, {
+    onDiscard: () => {
+      if (status) {
+        apply(status);
+      }
+    },
+  });
   // Editor access never qualifies: only albums this person owns.
   const albums = $derived(railSession.listed().filter(({ role }) => role === AlbumUserRole.Owner));
   /** Rows drawn so far; more are drawn as the end of the list is scrolled near. */

@@ -159,6 +159,8 @@ describe('Library care inside a run', () => {
         remember: vi.fn().mockResolvedValue(undefined),
         getByDigests: vi.fn().mockResolvedValue([]),
         isPutBackUndone: vi.fn().mockResolvedValue(false),
+        getBackForAsset: vi.fn().mockResolvedValue(undefined),
+        clearPutBackUndone: vi.fn().mockResolvedValue(undefined),
       } as never,
       { findByChecksum: vi.fn().mockResolvedValue([]) } as never,
     );

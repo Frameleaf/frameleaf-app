@@ -10,6 +10,7 @@
    * runs, for either destination.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
@@ -104,6 +105,16 @@
   let chooserOpen = $state(false);
   let restoring = $state(false);
   let restoreError = $state('');
+
+  const unsaved = $derived(picks.length > 0 || step !== 'browse' || to !== 'original' || target.trim().length > 0);
+  guardUnsavedChanges(() => unsaved, {
+    onDiscard: () => {
+      picks = [];
+      step = 'browse';
+      to = 'original';
+      target = '';
+    },
+  });
 
   const manifest = $derived(manifests.find((item) => item.key === manifestKey));
   const at = $derived(STEPS.findIndex(({ id }) => id === step));

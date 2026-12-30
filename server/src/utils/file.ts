@@ -48,6 +48,7 @@ type AnnotatedRequest = Request & {
   user?: {
     user?: { id?: string };
     sharedLink?: unknown;
+    desktopOfflineGrant?: true;
     session?: { hasElevatedPermission?: boolean };
   };
 };
@@ -118,8 +119,11 @@ export const effectiveCacheControl = (cacheControl: CacheControl, req: Request |
   return isSecureTransport && !isElevatedSession ? cacheControl : CacheControl.PrivateWithoutCache;
 };
 
-export const lockedViewerOf = (auth: { user: { id: string }; sharedLink?: unknown }): string | undefined =>
-  auth.sharedLink ? undefined : auth.user.id;
+export const lockedViewerOf = (auth: {
+  user: { id: string };
+  sharedLink?: unknown;
+  desktopOfflineGrant?: true;
+}): string | undefined => (auth.sharedLink || auth.desktopOfflineGrant ? undefined : auth.user.id);
 
 export const parseSingleRange = (header: string | undefined, size: number): { start: number; end: number } | null => {
   const matched = header ? SINGLE_BYTE_RANGE_PATTERN.exec(header.trim()) : null;
@@ -155,7 +159,7 @@ export const parseSingleRange = (header: string | undefined, size: number): { st
 
 const resolveRequestViewer = (res: Response): string | null | undefined => {
   const auth = (res.req as AnnotatedRequest | undefined)?.user;
-  return auth?.sharedLink ? undefined : auth?.user?.id;
+  return auth?.sharedLink || auth?.desktopOfflineGrant ? undefined : auth?.user?.id;
 };
 
 const applyDownloadHeaders = (res: Response, file: FileDownloadResponse): void => {
@@ -238,11 +242,16 @@ export const sendFile = async (
 
     const targetPath = download.path;
     const isEncrypted = await isLockedPath(targetPath);
-    if (isEncrypted || isPlainCopyPath(targetPath)) {
+    const isPlainCopy = isPlainCopyPath(targetPath);
+    if (isEncrypted || isPlainCopy) {
       res.header('Cache-Control', 'private, no-store');
     }
 
-    if (isEncrypted) {
+    const isOfflineGrant = (res.req as AnnotatedRequest | undefined)?.user?.desktopOfflineGrant === true;
+    if (isEncrypted || (isOfflineGrant && isPlainCopy)) {
+      if (isOfflineGrant) {
+        throw new LockedKeyUnavailableError([], 'Offline grants cannot read Locked files');
+      }
       const viewerId = download.viewerId === undefined ? resolveRequestViewer(res) : download.viewerId;
       return await streamLockedFile(res, targetPath, viewerId);
     }

@@ -25,12 +25,14 @@ import {
   IntegrityFindingAssetsResponseDto,
   IntegrityGetReportDto,
   IntegrityOverviewResponseDto,
+  IntegrityRemakeMissingResponseDto,
   IntegrityReportClearResponseDto,
   IntegrityReportResponseDto,
   IntegrityReportSummaryResponseDto,
   IntegrityUnreachableFolder,
 } from 'src/dtos/integrity.dto.js';
 import {
+  AssetFileType,
   AssetStatus,
   CacheControl,
   ChecksumAlgorithm,
@@ -348,6 +350,58 @@ export class IntegrityService extends BaseService {
   async clearIntegrityReports(type: IntegrityReport): Promise<IntegrityReportClearResponseDto> {
     const cleared = await this.integrityRepository.deleteByType(type);
     return { cleared };
+  }
+
+  /**
+   * FL-2466: queue thumbnail and playback copy regeneration for missing derived files, skipping every photo
+   * whose original is missing or damaged and every folder that cannot be reached right now.
+   */
+  async remakeMissingDerivedFiles(): Promise<IntegrityRemakeMissingResponseDto> {
+    const [rows, libraries] = await Promise.all([
+      this.integrityRepository.getRemakeableMissingFiles(),
+      this.libraryRepository.getAll().catch(() => []),
+    ]);
+    if (rows.length === 0) {
+      return { queued: 0, previews: 0, videos: 0, skipped: 0 };
+    }
+    const unreachable = await unreachableRoots(this.storageRepository, libraries);
+    const unreachablePrefixes = unreachable.map((root) => `${normalizeRootPath(root.path)}/`);
+    const isUnreachable = (filePath: string) => unreachablePrefixes.some((prefix) => filePath.startsWith(prefix));
+
+    const previewAssetIds = new Set<string>();
+    const videoAssetIds = new Set<string>();
+    const queuedReportIds: string[] = [];
+    let skipped = 0;
+
+    for (const row of rows) {
+      if (row.originalTroubled || isUnreachable(row.filePath) || isUnreachable(row.originalPath)) {
+        skipped++;
+        continue;
+      }
+      if (row.fileType === AssetFileType.EncodedVideo) {
+        videoAssetIds.add(row.assetId);
+      } else {
+        previewAssetIds.add(row.assetId);
+      }
+      queuedReportIds.push(row.reportId);
+    }
+
+    const jobs = [
+      ...[...previewAssetIds].map((id) => ({ name: JobName.AssetGenerateThumbnails as const, data: { id } })),
+      ...[...videoAssetIds].map((id) => ({ name: JobName.AssetEncodeVideo as const, data: { id } })),
+    ];
+    if (jobs.length > 0) {
+      await this.jobRepository.queueAll(jobs);
+    }
+    if (queuedReportIds.length > 0) {
+      await this.integrityRepository.deleteByIds(queuedReportIds);
+    }
+    return {
+      queued: queuedReportIds.length,
+      previews: previewAssetIds.size,
+      videos: videoAssetIds.size,
+      skipped,
+    };
   }
 
   async checkOne(assetId: string): Promise<IntegrityCheckOneResponseDto> {

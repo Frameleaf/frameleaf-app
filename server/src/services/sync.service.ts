@@ -452,7 +452,7 @@ export class SyncService extends BaseService {
       return;
     }
 
-    const { nowId } = await this.syncCheckpointRepository.getNow();
+    const { nowId } = await this.syncCheckpointRepository.getSettledNow();
     // FL-446: album streams exclude other members' items matching their owner's Locked rules.
     const options: SyncQueryOptions = {
       nowId,

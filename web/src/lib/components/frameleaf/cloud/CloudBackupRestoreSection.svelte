@@ -18,6 +18,7 @@
    */
   import './frameleaf-cloud.css';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
   import CloudBackupExclusions from '$lib/components/frameleaf/cloud/CloudBackupExclusions.svelte';
   import CloudBackupRestoreDialog from '$lib/components/frameleaf/cloud/CloudBackupRestoreDialog.svelte';
   import CloudBanner from '$lib/components/frameleaf/cloud/CloudBanner.svelte';
@@ -95,6 +96,11 @@
   let notice = $state('');
   let busy = $state(false);
   let confirm = $state('');
+  guardUnsavedChanges(() => confirm.trim().length > 0, {
+    onDiscard: () => {
+      confirm = '';
+    },
+  });
   let dialogItem = $state<CloudBackupManifestItemDto | null>(null);
   let albums = $state<CloudBackupManifestAlbumsResponseDto | null>(null);
   let dialogOpen = $state(false);

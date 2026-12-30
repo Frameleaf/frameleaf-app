@@ -10,6 +10,7 @@
    * only when the drive has some.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
   import Spinner from '$lib/components/frameleaf/Spinner.svelte';
   import DriveFoot from '$lib/components/frameleaf/settings/imports/drives/DriveFoot.svelte';
   import DriveLeftOut from '$lib/components/frameleaf/settings/imports/drives/DriveLeftOut.svelte';
@@ -61,13 +62,34 @@
   const open = new SvelteSet<string>();
   const chosen = untrack(() => connection.roots);
   const saved = chosen.filter((root) => root !== WHOLE_ROOT && root !== LOOSE_ROOT);
+  const initialAll = chosen.includes(WHOLE_ROOT) || (chosen.length === 0 && untrack(() => !!connection.lastScanAt));
+  const initialLoose = chosen.includes(LOOSE_ROOT);
+  const initialAlbums = untrack(() => albums);
   const picked = new SvelteSet<string>(saved);
   /** The whole drive. The ticks below are kept meanwhile, so turning it off brings them back. */
   let all = $state(
     // No roots is the whole drive once it was checked that way; before that, nothing has been chosen yet.
-    chosen.includes(WHOLE_ROOT) || (chosen.length === 0 && untrack(() => !!connection.lastScanAt)),
+    initialAll,
   );
-  let loose = $state(chosen.includes(LOOSE_ROOT));
+  let loose = $state(initialLoose);
+  const sameRoots = $derived(
+    all === initialAll &&
+      loose === initialLoose &&
+      picked.size === saved.length &&
+      saved.every((path) => picked.has(path)),
+  );
+  const unsaved = $derived(!sameRoots || albums !== initialAlbums);
+  guardUnsavedChanges(() => unsaved, {
+    onDiscard: () => {
+      all = initialAll;
+      loose = initialLoose;
+      albums = initialAlbums;
+      picked.clear();
+      for (const path of saved) {
+        picked.add(path);
+      }
+    },
+  });
   let list = $state<HTMLUListElement>();
   const include = () => {
     loose = true;

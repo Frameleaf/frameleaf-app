@@ -114,12 +114,20 @@ export class ScheduledConnectionBusy extends Error {
   }
 }
 
+/** FL-2022: the guard found the owner row locked while its caller holds the global staging lock. */
+export class ScheduledOwnerBusy extends Error {
+  constructor(readonly ownerId: string) {
+    super('scheduled_owner_busy');
+  }
+}
+
 /**
- * FL-1872: a transaction that takes the global staging lock and then `guardScheduledAudit` with `holdsStagingLock`.
- * The staging lock admits every account's downloads, so it is never held while waiting for one connection (a
- * listing can keep its row a long while). When the guard finds the row locked the transaction ends, the wait for
- * the row happens here with nothing else held, and the transaction starts again from its first lock. It waits as
- * long as the lock wait it replaces did; `callback` must only read and write the database.
+ * FL-1872, FL-2022: a transaction that takes the global staging lock and then `guardScheduledAudit` with
+ * `holdsStagingLock`. The staging lock admits every account's downloads, so it is never held while waiting for
+ * one owner or connection (a listing or account operation can keep its row a long while). When the guard finds
+ * either row locked the transaction ends, the wait for the row happens here with nothing else held, and the
+ * transaction starts again from its first lock. It waits as long as the lock wait it replaces did; `callback`
+ * must only read and write the database.
  */
 export async function scheduledStagingTransaction<T>(
   db: Kysely<DB>,
@@ -129,10 +137,15 @@ export async function scheduledStagingTransaction<T>(
     try {
       return await db.transaction().execute(callback);
     } catch (error) {
-      if (!(error instanceof ScheduledConnectionBusy)) {
-        throw error;
+      if (error instanceof ScheduledConnectionBusy) {
+        await sql`SELECT 1 FROM public.icloud_connection WHERE id=${error.connectionId}::uuid FOR SHARE`.execute(db);
+        continue;
       }
-      await sql`SELECT 1 FROM public.icloud_connection WHERE id=${error.connectionId}::uuid FOR SHARE`.execute(db);
+      if (error instanceof ScheduledOwnerBusy) {
+        await db.selectFrom('user').select('id').where('id', '=', error.ownerId).forUpdate().executeTakeFirst();
+        continue;
+      }
+      throw error;
     }
   }
 }
@@ -200,13 +213,28 @@ export async function guardScheduledAudit(
     await sql`SELECT pg_advisory_xact_lock(${key.toString()}::bigint)`.execute(db);
   }
   // Content keys are already held; read owner authority under the same owner row lock.
-  const owner = await db
-    .selectFrom('user')
-    .select(['pinCode', 'deletedAt'])
-    .where('id', '=', ownerId)
-    .forUpdate()
-    .executeTakeFirst();
-  if (!owner || owner.deletedAt) {
+  let ownerQuery = db.selectFrom('user').select(['pinCode', 'deletedAt']).where('id', '=', ownerId).forUpdate();
+  if (options.holdsStagingLock) {
+    ownerQuery = ownerQuery.skipLocked();
+  }
+  const owner = await ownerQuery.executeTakeFirst();
+  if (!owner) {
+    // FL-2022: a row that is there but was skipped is locked by somebody else. The staging lock is not held
+    // through that wait: the transaction ends here and `scheduledStagingTransaction` waits, then starts it again.
+    if (
+      options.holdsStagingLock &&
+      (await db
+        .selectFrom('user')
+        .select('id')
+        .where('id', '=', ownerId)
+        .where('deletedAt', 'is', null)
+        .executeTakeFirst())
+    ) {
+      throw new ScheduledOwnerBusy(ownerId);
+    }
+    return;
+  }
+  if (owner.deletedAt) {
     return;
   }
   // A missing preference row is materialized only as the ordinary empty preference, never as consent.
