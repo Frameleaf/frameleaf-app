@@ -20,7 +20,6 @@
   import { locale } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl } from '$lib/utils';
   import { getByteUnitString } from '$lib/utils/byte-units';
-  import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
     addFoundFileToLibrary,
     AssetMediaSize,
@@ -193,10 +192,7 @@
       if (refusal?.code === 'original_shared') {
         shared = { usedBy: refusal.usedBy };
       } else {
-        failure =
-          (isHttpError(error) && (error.status === 400 || error.status === 409)
-            ? getServerErrorMessage(error)
-            : undefined) ?? $t('frameleaf_found_failed');
+        failure = $t('frameleaf_found_failed');
       }
     } finally {
       working = false;
