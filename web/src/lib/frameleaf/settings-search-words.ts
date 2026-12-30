@@ -193,6 +193,7 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
   'download-settings': [{ name: 'frameleaf_prefs_downloads_split', words: 'frameleaf_cc_words_downloads' }],
   'shared-link-defaults': [{ name: 'frameleaf_link_expiry_label', words: 'frameleaf_cc_words_expiry' }],
   'frameleaf-account': named('frameleaf_personal_what_title'),
+  children: named('frameleaf_children_list_title', 'frameleaf_userpage_child_password_title'),
   'user-usage-info': [
     { name: 'frameleaf_prefs_numbers_room', words: 'frameleaf_cc_words_quota' },
     { name: 'frameleaf_prefs_numbers_room', words: 'frameleaf_cc_words_space' },

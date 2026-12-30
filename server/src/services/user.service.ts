@@ -33,10 +33,12 @@ import {
   UnseenCountResponseDto,
   UserAdminResponseDto,
   UserChildPasswordDto,
+  UserChildResponseDto,
   UserMeResponseDto,
   UserResponseDto,
   UserSearchDto,
   UserUpdateMeDto,
+  mapChildUser,
   mapMember,
   mapUser,
   mapUserAdmin,
@@ -497,11 +499,58 @@ export class UserService extends BaseService {
     return JobStatus.Success;
   }
 
-  async setChildPassword(auth: AuthDto, id: string, dto: UserChildPasswordDto): Promise<void> {
-    const child = await this.userRepository.get(id, {});
-    if (!child || !isChildAccount(child) || !(await this.userRepository.isGuardian(auth.user.id, id))) {
-      throw new ForbiddenException("Only a child account's guardian can set its password");
+  async getMyChildren(auth: AuthDto): Promise<UserChildResponseDto[]> {
+    const children = await this.userRepository.getChildrenOfGuardian(auth.user.id);
+    return children.map((child) => mapChildUser(child));
+  }
+
+  async getChildPreferences(auth: AuthDto, id: string): Promise<UserPreferencesResponseDto> {
+    await this.requireGuardianOfChild(auth, id, "Only a child account's guardian can view its settings");
+    const metadata = await this.userRepository.getMetadata(id);
+    return mapPreferences(getPreferences(metadata), 'admin');
+  }
+
+  async updateChildPreferences(
+    auth: AuthDto,
+    id: string,
+    dto: UserPreferencesUpdateDto,
+  ): Promise<UserPreferencesResponseDto> {
+    await this.requireGuardianOfChild(auth, id, "Only a child account's guardian can change its settings");
+    let priorPreferences: FrameleafUserPreferences | undefined;
+
+    const updatedPreferences = await this.databaseRepository.withUserPreferencesLock(id, async (trx) => {
+      const metadata = await this.userRepository.getMetadata(id, trx);
+      priorPreferences = getPreferences(metadata);
+      const merged = mergePreferences(getPreferences(metadata), dto, 'admin');
+
+      await this.userRepository.upsertMetadata(
+        id,
+        { key: UserMetadataKey.Preferences, value: getPreferencesPartial(merged) },
+        trx,
+      );
+
+      if (!priorPreferences.boards.showInPhotos && merged.boards.showInPhotos) {
+        await turnOnBoardsInPhotos(trx, id);
+      }
+
+      return merged;
+    });
+
+    if (priorPreferences && changesSyncVisibility(priorPreferences, updatedPreferences)) {
+      await this.eventRepository.emit('LockedRulesChanged', { userId: id });
     }
+
+    try {
+      this.websocketRepository.clientSend('on_user_preferences_update', id);
+    } catch (error) {
+      this.logger.warn(`Could not tell ${id}'s open sessions about their changed preferences: ${error}`);
+    }
+
+    return mapPreferences(updatedPreferences, 'admin');
+  }
+
+  async setChildPassword(auth: AuthDto, id: string, dto: UserChildPasswordDto): Promise<void> {
+    const child = await this.requireGuardianOfChild(auth, id, "Only a child account's guardian can set its password");
 
     const passwordHash = await this.cryptoRepository.hashBcrypt(dto.password, SALT_ROUNDS);
     await this.userRepository.update(id, {
@@ -516,6 +565,14 @@ export class UserService extends BaseService {
       subject: child.name,
       detail: 'guardian',
     });
+  }
+
+  private async requireGuardianOfChild(auth: AuthDto, id: string, message: string) {
+    const child = await this.userRepository.get(id, {});
+    if (!child || !isChildAccount(child) || !(await this.userRepository.isGuardian(auth.user.id, id))) {
+      throw new ForbiddenException(message);
+    }
+    return child;
   }
 
   @OnJob({ name: JobName.UserAccessEnd, queue: QueueName.BackgroundTask })

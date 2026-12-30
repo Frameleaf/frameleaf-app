@@ -30310,6 +30310,22 @@ export type ReconciliationBucketDto = {
   hashes: string[];
 };
 
+export type UserChildResponseDto = {
+  avatarColor: UserAvatarColor;
+  /** User email */
+  email: string;
+  /** User ID */
+  id: string;
+  /** User name */
+  name: string;
+  /** Profile change date */
+  profileChangedAt: string;
+  /** Profile image path */
+  profileImagePath: string;
+  /** The child's sign-in name, when the account has one; email is an empty string when there is no email */
+  username?: string | null;
+};
+
 export type OwnerBackupsResponseDto = {
   backups: ({
     backupDate: string;

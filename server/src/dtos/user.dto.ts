@@ -75,6 +75,14 @@ export const UserResponseSchema = z
   })
   .meta({ id: 'UserResponseDto' });
 
+export const UserChildResponseSchema = UserResponseSchema.extend({
+  username: z
+    .string()
+    .nullable()
+    .optional()
+    .describe("The child's sign-in name, when the account has one; email is an empty string when there is no email"),
+}).meta({ id: 'UserChildResponseDto' });
+
 /** Personal supporter key metadata exposed on user records (the full key is never returned). */
 export const UserSupporterSchema = z
   .object({
@@ -314,6 +322,7 @@ const UserMeResponseSchema = UserAdminResponseSchema.extend({
 
 export class UserUpdateMeDto extends createZodDto(UserUpdateMeSchema) {}
 export class UserResponseDto extends createZodDto(UserResponseSchema) {}
+export class UserChildResponseDto extends createZodDto(UserChildResponseSchema) {}
 export class UserSearchDto extends createZodDto(UserSearchSchema) {}
 export class UserAdminSearchDto extends createZodDto(UserAdminSearchSchema) {}
 export class UserAdminCreateDto extends createZodDto(UserAdminCreateSchema) {}
@@ -350,6 +359,11 @@ export const mapUser = (entity: MaybeDehydrated<User | UserAdmin>): UserResponse
   profileImagePath: entity.profileImagePath,
   avatarColor: entity.avatarColor ?? deriveAvatarColor(entity.email),
   profileChangedAt: asDateTimeString(entity.profileChangedAt),
+});
+
+export const mapChildUser = (entity: MaybeDehydrated<User & { username?: string | null }>): UserChildResponseDto => ({
+  ...mapUser(entity),
+  username: entity.username ?? null,
 });
 
 /** Shared album/space members keep the email field as empty string while preserving email-derived avatar color. */
