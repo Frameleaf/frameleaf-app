@@ -583,6 +583,16 @@ function assetViewerSuite() {
     expect(onAssetUpdate).not.toHaveBeenCalled();
   });
 
+  it('still knows a Locked rule hides the photo after a live update that does not say so (FL-2513)', async () => {
+    const asset = assetFactory.build({ hiddenByRules: true });
+    const { hiddenByRules: _, ...rest } = asset;
+    const onAssetUpdate = vi.fn();
+    authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
+    renderWithTooltips(AssetViewer, { cursor: { current: asset }, showNavigation: false, onAssetUpdate });
+    eventManager.emit('AssetUpdate', { ...rest, isFavorite: !asset.isFavorite });
+    await waitFor(() => expect(onAssetUpdate).toHaveBeenCalledWith(expect.objectContaining({ hiddenByRules: true })));
+  });
+
   it('loads the owner photo current develop revision before selecting its viewer URL', async () => {
     const user = userAdminFactory.build();
     const asset = assetFactory.build({ ownerId: user.id, type: AssetTypeEnum.Image, thumbhash: 'photo-hash' });

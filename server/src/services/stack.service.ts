@@ -1,11 +1,16 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { Stack } from 'src/database.js';
 import { BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import { StackCreateDto, StackResponseDto, StackSearchDto, StackUpdateDto, mapStack } from 'src/dtos/stack.dto.js';
 import { AssetVisibility, JobName, Permission } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { isGranted } from 'src/utils/access.js';
-import { type HiddenContentQueryOptions, getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import {
+  type HiddenContentQueryOptions,
+  getHiddenContentQueryOptions,
+  markHiddenByRules,
+} from 'src/utils/hidden-content.js';
 import { type LockedVisibilityOptions, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { findOrFail } from 'src/utils/misc.js';
 import { UUIDAssetIDParamDto } from 'src/validation.js';
@@ -23,6 +28,17 @@ const clampWindowMs = (seconds: number): number => {
 
 @Injectable()
 export class StackService extends BaseService {
+  /** FL-2513: with which of the photos the owner's Locked rules hide, as every other list says. */
+  private async mapStacks(auth: AuthDto, stacks: Stack[]): Promise<StackResponseDto[]> {
+    const responses = stacks.map((stack) => mapStack(stack, { auth }));
+    await markHiddenByRules(
+      auth,
+      responses.flatMap(({ assets }) => assets),
+      (ids, query) => this.assetRepository.getHiddenContentAssetIds(ids, query),
+    );
+    return responses;
+  }
+
   async search(auth: AuthDto, dto: StackSearchDto): Promise<StackResponseDto[]> {
     const query = {
       ownerId: auth.user.id,
@@ -31,7 +47,7 @@ export class StackService extends BaseService {
       ...getLockedVisibilityOptions(auth),
     };
     const stacks = await this.stackRepository.search(query);
-    return stacks.map((stack) => mapStack(stack, { auth }));
+    return this.mapStacks(auth, stacks);
   }
 
   async create(auth: AuthDto, dto: StackCreateDto): Promise<StackResponseDto> {
@@ -116,7 +132,8 @@ export class StackService extends BaseService {
   async get(auth: AuthDto, id: string): Promise<StackResponseDto> {
     await this.requireAccess({ auth, permission: Permission.StackRead, ids: [id] });
     const stack = await this.loadStackOrFail(id, this.visibilityOptions(auth));
-    return mapStack(stack, { auth });
+    const [response] = await this.mapStacks(auth, [stack]);
+    return response;
   }
 
   async update(auth: AuthDto, id: string, dto: StackUpdateDto): Promise<StackResponseDto> {
@@ -143,7 +160,8 @@ export class StackService extends BaseService {
       this.eventRepository.emit('StackUpdate', { stackId: id, userId: auth.user.id }),
     );
 
-    return mapStack(updated, { auth });
+    const [response] = await this.mapStacks(auth, [updated]);
+    return response;
   }
 
   async runAutoStack(auth: AuthDto): Promise<void> {

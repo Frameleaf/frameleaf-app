@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isChildAccount } from '$lib/frameleaf/child-account';
   import { look } from '$lib/frameleaf/look.svelte';
   import AssetCollage from './AssetCollage.svelte';
   import Button from './Button.svelte';
@@ -419,10 +420,12 @@
       <h1 id="sl-heading">{$t(look.isV2 ? 'frameleaf_look_name_shared_links' : 'shared_links')}</h1>
       <p>{$t('frameleaf_sharing.links_intro')}</p>
     </div>
-    <Button variant="primary" disabled={loading} onclick={openPicker}>
-      <Icon icon={mdiPlus} size="18" aria-hidden={true} />
-      {$t('frameleaf_sharing.new_link')}
-    </Button>
+    {#if !isChildAccount()}
+      <Button variant="primary" disabled={loading} onclick={openPicker}>
+        <Icon icon={mdiPlus} size="18" aria-hidden={true} />
+        {$t('frameleaf_sharing.new_link')}
+      </Button>
+    {/if}
   </header>
 
   <div class="sl-toolbar">
@@ -604,7 +607,9 @@
           : $t('frameleaf_sharing.empty_links_title')}
         message={links.length > 0
           ? $t('frameleaf_sharing.empty_matches_body')
-          : $t('frameleaf_sharing.empty_links_body')}
+          : isChildAccount()
+            ? $t('frameleaf_account_child_note')
+            : $t('frameleaf_sharing.empty_links_body')}
       />
     {/if}
     {#if !loading && visible.some(({ stats }) => stats)}

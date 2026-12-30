@@ -88,6 +88,8 @@ export interface ViewerMenuContext {
   isOwner: boolean;
   isTrashed: boolean;
   isLocked: boolean;
+  /** Neither Locked nor hidden by the owner's Locked rules (`mayLeave`): it may be sent or cast. */
+  mayLeave: boolean;
   isArchived: boolean;
   isEdited: boolean;
   /** A shared-link viewer: no private actions at all. */
@@ -182,7 +184,7 @@ export function viewerMenuGroups(context: ViewerMenuContext): ViewerMenuGroup[] 
         canDownload && 'download',
         canDownload && isEdited && 'download-original',
         // A copy through the native share sheet; a Locked or trashed item is never sent.
-        canDownload && canSendCopy && !isLocked && !isTrashed && 'send-copy',
+        canDownload && canSendCopy && context.mayLeave && !isTrashed && 'send-copy',
         isImage && canCopyImage && 'copy-image',
       ]),
     },
@@ -265,8 +267,8 @@ export function viewerMenuGroups(context: ViewerMenuContext): ViewerMenuGroup[] 
     labelKey: 'frameleaf_viewer_group_viewer',
     items: compact([
       isOwner && isImage && !isTrashed && 'tag-people',
-      // A Locked item is never cast to another screen.
-      hasCastDestination && !isTrashed && !isLocked && 'cast',
+      // A Locked item is never cast to another screen, nor one a Locked rule hides.
+      hasCastDestination && !isTrashed && context.mayLeave && 'cast',
       canShowFilmstrip && canNavigateCollection && 'toggle-filmstrip',
       canPlay && 'play-slideshow',
       canPlay && 'slideshow-settings',

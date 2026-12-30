@@ -6,10 +6,12 @@ import { LibraryItemSearchDto, LibraryItemSearchResponseDto } from 'src/dtos/lib
 import { SMART_SEARCH_COUNT_CAP } from 'src/dtos/search.dto.js';
 import { Permission } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { BookmarkRepository } from 'src/repositories/bookmark.repository.js';
 import { BookmarkService } from 'src/services/bookmark.service.js';
 import { SearchService } from 'src/services/search.service.js';
 import { isGranted, requireAccess } from 'src/utils/access.js';
+import { markHiddenByRules } from 'src/utils/hidden-content.js';
 import { decodeLibraryCursor, encodeLibraryCursor, libraryQueryHash } from 'src/utils/library-search-cursor.js';
 
 @Injectable()
@@ -19,6 +21,7 @@ export class LibraryItemService {
     private bookmarks: BookmarkService,
     private searches: SearchService,
     private access: AccessRepository,
+    private assets: AssetRepository,
   ) {}
 
   async search(auth: AuthDto, query: LibraryItemSearchDto): Promise<LibraryItemSearchResponseDto> {
@@ -99,6 +102,14 @@ export class LibraryItemService {
         { kind: 'bookmark', bookmark },
       ]),
     ]);
+    await markHiddenByRules(
+      auth,
+      items
+        .values()
+        .flatMap((item) => (item.kind === 'asset' ? [item.asset] : []))
+        .toArray(),
+      (ids, options) => this.assets.getHiddenContentAssetIds(ids, options),
+    );
     if (page.some(({ id, kind }) => !items.has(`${kind}:${id}`)))
       throw new BadRequestException('Library items changed; restart search');
     await requireAccess(this.access, { auth, permission: Permission.AssetRead, ids: assetIds });

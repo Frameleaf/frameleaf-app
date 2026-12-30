@@ -1,4 +1,4 @@
-import { SharedLinkType } from '@frameleaf/sdk';
+import { AccountKind, SharedLinkType } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -70,6 +70,43 @@ const switchToLink = () =>
   fireEvent.click(screen.getByRole('radio', { name: new RegExp(en.frameleaf_sharing.link_option_title) }));
 
 describe('ShareSheet', () => {
+  it('offers a child account people only, never a public link (FL-2513)', async () => {
+    const { authManager } = await import('$lib/managers/auth-manager.svelte');
+    Object.assign(authManager.user, { accountKind: AccountKind.Child });
+    try {
+      render(ShareSheet, { open: true, assetIds: ['a1'] });
+      await waitFor(() => expect(sdkMock.searchUsers).toHaveBeenCalled());
+      expect(
+        screen.queryByRole('radio', { name: new RegExp(en.frameleaf_sharing.link_option_title) }),
+      ).not.toBeInTheDocument();
+      expect(sdkMock.getAllSharedLinks).not.toHaveBeenCalled();
+    } finally {
+      Object.assign(authManager.user, { accountKind: AccountKind.Standard });
+    }
+  });
+
+  it('offers a child account no link to somebody else’s memory either (FL-2513)', async () => {
+    const { authManager } = await import('$lib/managers/auth-manager.svelte');
+    const props = { open: true, assetIds: ['t1'], assets: [theirs('t1')] };
+    const create = { name: en.frameleaf_sharing.create_public_link };
+    const adult = render(ShareSheet, props);
+    expect(await screen.findByRole('button', create)).toBeInTheDocument();
+    adult.unmount();
+    Object.assign(authManager.user, { accountKind: AccountKind.Child });
+    try {
+      render(ShareSheet, props);
+      expect(await screen.findByRole('button', { name: en.download })).toBeInTheDocument();
+      expect(screen.queryByRole('button', create)).not.toBeInTheDocument();
+    } finally {
+      Object.assign(authManager.user, { accountKind: AccountKind.Standard });
+    }
+  });
+
+  it('says how many Locked items stay behind (FL-2513)', () => {
+    render(ShareSheet, { open: true, assetIds: ['a1'], leftOut: 2 });
+    expect(screen.getByText(/2 Locked/)).toBeInTheDocument();
+  });
+
   describe('share with people in this library (FL-83 AL-30b)', () => {
     it('offers both ways to share the owner’s items, people first, as in the prototype', async () => {
       sdkMock.searchUsers.mockResolvedValue([person('me', 'Taylor'), person('jamie', 'Jamie'), person('sam', 'Sam')]);

@@ -25,6 +25,7 @@ import {
 } from 'src/enum.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { BestPhotoScoreUpsert, BestPhotosRepository } from 'src/repositories/best-photos.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
@@ -35,7 +36,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { AESTHETIC_HEAD_SCORE_VERSION, getAestheticHead, scoreAesthetic } from 'src/utils/aesthetic-head.js';
 import { getConfig } from 'src/utils/config.js';
 import { asDateTimeString } from 'src/utils/date.js';
-import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { getHiddenContentQueryOptions, markHiddenByRules } from 'src/utils/hidden-content.js';
 import { takeInlineQuality } from 'src/utils/inline-media-cache.js';
 import { isLockedKeyUnavailable, makeWorkDirFor, withPlainCopy } from 'src/utils/locked-read.js';
 import { ThumbnailConfig } from 'src/utils/media.js';
@@ -176,6 +177,7 @@ export class BestPhotosService {
     private configRepository: ConfigRepository,
     private systemMetadataRepository: SystemMetadataRepository,
     private databaseRepository: DatabaseRepository,
+    private assetRepository: AssetRepository,
   ) {
     this.logger.setContext(BestPhotosService.name);
   }
@@ -190,10 +192,12 @@ export class BestPhotosService {
       includeArchived: dto.includeArchived,
     });
 
+    const assets = items.map((asset) => this.mapBestPhotoAsset(auth, asset));
+    await markHiddenByRules(auth, assets, (ids, query) => this.assetRepository.getHiddenContentAssetIds(ids, query));
     return {
       total,
       count: items.length,
-      items: items.map((asset) => this.mapBestPhotoAsset(auth, asset)),
+      items: assets,
       nextPage: hasNextPage ? String(dto.page + 1) : null,
     };
   }

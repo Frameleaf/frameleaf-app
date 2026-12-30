@@ -273,6 +273,25 @@ describe('bulk action descriptors', () => {
     expect(primary).toEqual(['favorite', 'add-to-album', 'create-shared-link', 'send-copy', 'download', 'delete']);
   });
 
+  it.each([
+    ['Locked', { isLocked: true }],
+    ['hidden by a Locked rule', { hiddenByRules: true }],
+  ])('offers no way out for a photo that is %s, with the PIN entered (FL-2513)', (_, kept) => {
+    const alone = available({ assets: [photo('a', kept)], canSendCopy: true });
+    expect(alone).not.toContain('send-copy');
+    expect(alone).not.toContain('create-shared-link');
+    // the others of a mixed selection are sent, and the toast says how many stayed; a link would say nothing
+    const mixed = available({ assets: [photo('a', kept), photo('b')], canSendCopy: true });
+    expect(mixed).toContain('send-copy');
+    expect(mixed).not.toContain('create-shared-link');
+  });
+
+  it('offers a child account no public link (FL-2513)', () => {
+    const ids = available({ assets: [photo('a')], canSendCopy: true, isChild: true });
+    expect(ids).not.toContain('create-shared-link');
+    expect(ids).toContain('send-copy');
+  });
+
   // FL-837: "Add to my library" on someone else's items in a shared album or space.
   it('offers Add to my library first, for a signed-in person, on someone else’s loaded items', () => {
     const mine = photo('a', { ownerId: 'me' });

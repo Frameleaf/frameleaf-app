@@ -5,9 +5,11 @@ import { AuthDto } from 'src/dtos/auth.dto.js';
 import { LibraryItem, LibraryItemsQueryDto, LibraryItemsResponseDto } from 'src/dtos/library-item.dto.js';
 import { Permission } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { BookmarkRepository } from 'src/repositories/bookmark.repository.js';
 import { BookmarkService } from 'src/services/bookmark.service.js';
 import { requireAccess } from 'src/utils/access.js';
+import { markHiddenByRules } from 'src/utils/hidden-content.js';
 
 @Injectable()
 export class AlbumItemsService {
@@ -15,6 +17,7 @@ export class AlbumItemsService {
     private repo: BookmarkRepository,
     private bookmarks: BookmarkService,
     private access: AccessRepository,
+    private assets: AssetRepository,
   ) {}
 
   addBookmarks(auth: AuthDto, albumId: string, ids: string[]): Promise<BulkIdResponseDto[]> {
@@ -55,6 +58,11 @@ export class AlbumItemsService {
       candidates.length > query.limit && last
         ? { kind: last.kind, id: last.kind === 'asset' ? last.asset.id : last.bookmark.id }
         : null;
+    await markHiddenByRules(
+      auth,
+      items.flatMap((item) => (item.kind === 'asset' ? [item.asset] : [])),
+      (ids, options) => this.assets.getHiddenContentAssetIds(ids, options),
+    );
     const counts = await this.repo.getAlbumCounts(auth, albumId);
     await requireAccess(this.access, access);
     return { items, nextCursor, ...counts };

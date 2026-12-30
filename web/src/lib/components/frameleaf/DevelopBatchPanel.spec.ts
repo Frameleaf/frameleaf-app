@@ -238,6 +238,21 @@ describe('batch external editor review', () => {
     await waitFor(() => expect(deleteDevelopBatch).toHaveBeenCalledWith({ id: 'batch-1' }));
     expect(await screen.findByRole('heading', { name: 'No batches yet' })).toBeInTheDocument();
   });
+  it('says a finished batch is finished in the list, and offers to remove it (FL-2513)', async () => {
+    const completed = { ...batch(), status: 'completed' } as DevelopBatchResponseDto;
+    vi.mocked(getDevelopBatch).mockResolvedValue(completed);
+    mount();
+    // the list was read while the last photo was still being made
+    const option = (await screen.findByLabelText('Resume a batch')).querySelector('option[value="batch-1"]')!;
+    await waitFor(() => expect(option).toHaveTextContent('Completed'));
+    expect(screen.queryByRole('button', { name: 'Cancel unfinished work' })).not.toBeInTheDocument();
+
+    vi.mocked(confirmFrameleaf).mockResolvedValue(true);
+    vi.mocked(deleteDevelopBatch).mockResolvedValue(undefined as never);
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove batch' }));
+    await waitFor(() => expect(deleteDevelopBatch).toHaveBeenCalledWith({ id: 'batch-1' }));
+    expect(cancelDevelopBatch).toHaveBeenCalledWith({ id: 'batch-1' });
+  });
   it('explains a revoked confirmation credential on an inactive version', async () => {
     const value = batch();
     value.items[0].returns[0] = {

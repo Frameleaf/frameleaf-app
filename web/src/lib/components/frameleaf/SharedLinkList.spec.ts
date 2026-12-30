@@ -1,5 +1,6 @@
 import type { ServerConfigDto, SharedLinkPageResponseDto } from '@frameleaf/sdk';
 import {
+  AccountKind,
   getAlbumRail,
   getSharedLinkById,
   getSharedLinkPage,
@@ -12,9 +13,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { addMessages } from 'svelte-i18n';
 import { replaceState } from '$app/navigation';
 import { sharedLinkFactory } from '$lib/../test-data/factories/shared-link-factory';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { copyToClipboard, getAssetMediaUrl } from '$lib/utils';
 import { handleError } from '$lib/utils/handle-error';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 import en from '../../../../../i18n/en.json';
 import SharedLinkList from './SharedLinkList.svelte';
 
@@ -97,6 +101,19 @@ describe('SharedLinkList', () => {
     expect(await screen.findByText('beach.jpg')).toBeInTheDocument();
     expect(screen.queryByText('super-secret')).toBeNull();
     expect(screen.getByText(en.password)).toBeInTheDocument();
+  });
+
+  it('offers a child account no new link, and says why (FL-2513)', async () => {
+    authManager.setUser(userAdminFactory.build({ accountKind: AccountKind.Child }));
+    authManager.setPreferences(preferencesFactory.build());
+    try {
+      serverLinks.mockResolvedValue([]);
+      render(SharedLinkList);
+      expect(await screen.findByText(en.frameleaf_account_child_note)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: en.frameleaf_sharing.new_link })).not.toBeInTheDocument();
+    } finally {
+      authManager.reset();
+    }
   });
 
   it('deletes a link through the real endpoint after confirmation', async () => {

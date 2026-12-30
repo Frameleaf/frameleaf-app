@@ -1,5 +1,6 @@
 import { mapAsset as toAssetDto } from 'src/dtos/asset-response.dto.js';
 import { ViewService as Subject } from 'src/services/view.service.js';
+import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { AssetFactory as Assets } from 'test/factories/asset.factory.js';
 import { authStub as authFixtures } from 'test/fixtures/auth.stub.js';
 import { getForAsset as toAssetRecord } from 'test/mappers.js';
@@ -154,6 +155,23 @@ function buildAssetsByPathCases(ctx: ViewCtx): SpecEntry[] {
         await expect(deps.view.getAssetsByOriginalPath(authFixtures.admin.user.id, folderPath)).resolves.toEqual(
           rawAssets,
         );
+      },
+    ],
+    [
+      'says which photos the Locked rules hide, so a folder offers no link to them (FL-2513)',
+      async () => {
+        const { service, deps } = ctx();
+        const { user } = authFixtures.admin;
+        const [hidden, plain] = [Assets.create({ ownerId: user.id }), Assets.create({ ownerId: user.id })];
+        deps.view.getAssetsByOriginalPath.mockResolvedValue([hidden, plain] as never);
+        deps.asset.getHiddenContentAssetIds.mockResolvedValue(new Set([hidden.id]));
+        const unlocked = {
+          ...authFixtures.admin,
+          session: { id: 'session', hasElevatedPermission: true } as never,
+          suppressedContent: { ...emptyHiddenContentFilter(user.id), personIds: ['person'] },
+        };
+        const items = await service.getAssetsByOriginalPath(unlocked, '/asset');
+        expect(items.map(({ hiddenByRules }) => hiddenByRules)).toEqual([true, undefined]);
       },
     ],
     [

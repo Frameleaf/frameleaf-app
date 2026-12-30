@@ -9,9 +9,9 @@ export const menuCase = (text: string) =>
   text
     .split(' ')
     .map((word, index, words) =>
-      (index > 0 && index < words.length - 1 && SMALL.has(word)) || !/^\p{Ll}[^\p{Lu}]*$/u.test(word)
+      (index > 0 && index < words.length - 1 && SMALL.has(word)) || !/^[“‘(]?\p{Ll}[^\p{Lu}]*$/u.test(word)
         ? word
-        : word[0].toUpperCase() + word.slice(1),
+        : word.replace(/\p{Ll}/u, (letter) => letter.toUpperCase()),
     )
     .join(' ');
 

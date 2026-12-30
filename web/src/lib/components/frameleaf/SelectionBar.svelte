@@ -10,6 +10,7 @@
   import BulkDescriptionDialog from '$lib/components/frameleaf/BulkDescriptionDialog.svelte';
   import BulkOperationStatus from '$lib/components/frameleaf/BulkOperationStatus.svelte';
   import BulkTagDialog from '$lib/components/frameleaf/BulkTagDialog.svelte';
+  import { isChildAccount } from '$lib/frameleaf/child-account';
   import { dockLift } from '$lib/frameleaf/panel-dock.svelte';
   import SharedLinkForm from '$lib/components/frameleaf/SharedLinkForm.svelte';
   import {
@@ -336,6 +337,7 @@
   let actions = $derived(
     bulkActions({
       canSendCopy: canSendCopies() && sendCopyPermitted(),
+      isChild: isChildAccount(),
       trashEnabled: trashEnabled(),
       ...context,
       assets,
@@ -799,7 +801,7 @@
   </div>
 {/if}
 
-<Dialog bind:open={batchOpen} title={$t('frameleaf_batch.title')} closeLabel={$t('close')} size="wide">
+<Dialog bind:open={batchOpen} title={name('frameleaf_batch.title')} closeLabel={$t('close')} size="wide">
   {#if batchOpen}<DevelopBatchPanel assetIds={[...selectedIds]} />{/if}
   <p><a href={withBase('/develop-batches')}>{$t('frameleaf_batch.manage')}</a></p>
 </Dialog>

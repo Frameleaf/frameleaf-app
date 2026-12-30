@@ -77,6 +77,10 @@ describe('isSendable', () => {
     expect(isSendable(asset('a', { visibility: AssetVisibility.Locked }))).toBe(false);
     expect(isSendable(asset('a', { isTrashed: true }))).toBe(false);
   });
+
+  it('never sends a photo a Locked rule hides, although the PIN shows it (FL-2513)', () => {
+    expect(isSendable(asset('a', { hiddenByRules: true }))).toBe(false);
+  });
 });
 
 describe('prepareCopies', () => {

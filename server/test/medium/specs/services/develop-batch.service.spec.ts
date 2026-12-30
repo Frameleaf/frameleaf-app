@@ -1105,6 +1105,14 @@ it('rejects a rename after cancellation and reclaims a crash-after-move reservat
   ).toBeNull();
 });
 
+it('takes a Locked photo from its owner after the PIN, and not before (FL-195)', async () => {
+  const f = await prepare();
+  const auth = { ...f.auth, session: { ...f.auth.session!, hasElevatedPermission: true } };
+  await db.insertInto('asset_lock').values({ assetId: f.asset.id, reason: AssetLockReason.Marked }).execute();
+  await expect(f.sut.create(f.auth, { assetIds: [f.asset.id], includeSidecars: false })).rejects.toThrow();
+  await expect(f.sut.create(auth, { assetIds: [f.asset.id], includeSidecars: false })).resolves.toBeDefined();
+});
+
 it('restart cleanup preserves a master referenced by an adopted version', async () => {
   const f = await prepare();
   const imported = await f.sut.import(
