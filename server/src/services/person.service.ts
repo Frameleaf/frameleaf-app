@@ -2037,14 +2037,8 @@ export class PersonService extends BaseService {
     }
 
     const preview = asset.files[0];
-    if (!preview) {
-      if (await this.jobRepository.previewMayArrive(assetId)) {
-        deferJobUntilDependency('source-unavailable');
-      }
-      return JobStatus.Skipped;
-    }
-
     if (
+      preview &&
       !onThisServer &&
       !preserveImportedFaces &&
       (await cloudLibraryDestination(this.mlDestinationRepository, MlWorkload.Face))
@@ -2060,43 +2054,57 @@ export class PersonService extends BaseService {
       }
     }
 
-    const ownerId = await this.assetJobRepository.getOwnerId(asset.id);
-    const destination = onThisServer
-      ? await this.selectMlDestination({
-          workload: MlWorkload.Face,
-          jobId: assetId,
-          jobName: JobName.AssetDetectFaces,
-          destinationId: await homeMlDestinationId(this.mlDestinationRepository, MlWorkload.Face),
-          ownerId,
-        })
-      : await this.selectRoutedMlDestination({
-          workload: MlWorkload.Face,
-          jobId: assetId,
-          jobName: JobName.AssetDetectFaces,
-          ownerId,
-        });
+    const run = await this.withMlPreview(assetId, preview?.path, async (previewPath, ephemeral) => {
+      const ownerId = await this.assetJobRepository.getOwnerId(asset.id);
+      const destination = onThisServer
+        ? await this.selectMlDestination({
+            workload: MlWorkload.Face,
+            jobId: assetId,
+            jobName: JobName.AssetDetectFaces,
+            destinationId: await homeMlDestinationId(this.mlDestinationRepository, MlWorkload.Face),
+            ownerId,
+          })
+        : await this.selectRoutedMlDestination({
+            workload: MlWorkload.Face,
+            jobId: assetId,
+            jobName: JobName.AssetDetectFaces,
+            ownerId,
+          });
 
-    const detectionParams = {
-      ...machineLearning.facialRecognition,
-      ...(machineLearning.eyeScores.enabled ? { eyeScores: true } : {}),
-    };
-    const detected = await this.machineLearningRepository.detectFaces(destination, preview.path, detectionParams);
-    this.logger.debug(`${detected.faces.length} faces detected in ${preview.path}`);
+      const detectionParams = {
+        ...machineLearning.facialRecognition,
+        ...(machineLearning.eyeScores.enabled ? { eyeScores: true } : {}),
+      };
+      const detected = await this.machineLearningRepository.detectFaces(destination, previewPath, detectionParams);
+      this.logger.debug(`${detected.faces.length} faces detected in ${previewPath}`);
 
-    await this.publishDetectedFaces(
-      asset.id,
-      {
-        previewPath: preview.path,
-        checksum: asset.checksum.toString('hex'),
-        imageWidth: detected.imageWidth,
-        imageHeight: detected.imageHeight,
-        faces: detected.faces,
-      },
-      preserveImportedFaces,
-      { adoptInlineEyeScores: machineLearning.eyeScores.enabled },
-    );
+      await this.publishDetectedFaces(
+        asset.id,
+        {
+          previewPath,
+          ephemeral,
+          checksum: asset.checksum.toString('hex'),
+          imageWidth: detected.imageWidth,
+          imageHeight: detected.imageHeight,
+          faces: detected.faces,
+        },
+        preserveImportedFaces,
+        { adoptInlineEyeScores: machineLearning.eyeScores.enabled },
+      );
 
-    return JobStatus.Success;
+      return JobStatus.Success;
+    });
+
+    if (run.status === 'no-preview') {
+      if (await this.jobRepository.previewMayArrive(assetId)) {
+        deferJobUntilDependency('source-unavailable');
+      }
+      return JobStatus.Skipped;
+    }
+    if (run.status === 'unavailable') {
+      return JobStatus.Skipped;
+    }
+    return run.value;
   }
 
   /**
@@ -2109,6 +2117,8 @@ export class PersonService extends BaseService {
     id: string,
     detection: {
       previewPath: string;
+      /** FL-2033: true when the preview was made on the fly for an on-demand library and is not stored in `asset_file`. */
+      ephemeral?: boolean;
       /** The original's checksum (hex) when the faces were detected. */
       checksum: string;
       imageWidth: number;
@@ -2141,7 +2151,11 @@ export class PersonService extends BaseService {
         await this.assetRepository.upsertJobStatus({ assetId: id, facesRecognizedAt: new Date() });
         return;
       }
-      if (!latest || !latest.checksum.equals(checksum) || latest.files[0]?.path !== detection.previewPath) {
+      if (
+        !latest ||
+        !latest.checksum.equals(checksum) ||
+        (!detection.ephemeral && latest.files[0]?.path !== detection.previewPath)
+      ) {
         throw new Error('Face source changed before publication');
       }
       // Recompute matches against current owner decisions under the accepted transaction.

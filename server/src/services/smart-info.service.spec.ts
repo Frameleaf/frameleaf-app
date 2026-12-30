@@ -3,6 +3,7 @@ import type { SystemConfig } from 'src/dtos/config.dto.js';
 import type { QueueExecution } from 'src/queue/types.js';
 import {
   AssetFileType,
+  AssetType,
   AssetVisibility,
   FrameleafWorker,
   JobName,
@@ -539,6 +540,28 @@ function suiteBlock_1() {
       await expect(runEncode('damaged')).resolves.toBe(JobStatus.Skipped);
       expect(deps.job.previewMayArrive).toHaveBeenCalledWith('damaged');
       expect(deps.machineLearning.encodeImage).not.toHaveBeenCalled();
+    });
+
+    it('makes an ephemeral preview for an on-demand library asset and saves its embedding (FL-2033)', async () => {
+      const item = AssetFactory.from().build();
+      const payload = '[0.1, 0.2, 0.3]';
+      deps.assetJob.getForClipEncoding.mockResolvedValue(item);
+      deps.asset.getForOnDemandThumbnail.mockResolvedValue({
+        id: item.id,
+        ownerId: item.ownerId,
+        type: AssetType.Image,
+        isEdited: false,
+        originalPath: '/library/photo.jpg',
+        isLocked: false,
+      });
+      deps.machineLearning.encodeImage.mockResolvedValue(payload);
+
+      await expect(service.handleEncodeClip({ id: item.id })).resolves.toBe(JobStatus.Success);
+
+      expect(deps.media.generateThumbnail).toHaveBeenCalledOnce();
+      expect(deps.machineLearning.encodeImage).toHaveBeenCalledOnce();
+      expect(deps.search.upsert).toHaveBeenCalledWith(item.id, payload);
+      expect(deps.job.queue).toHaveBeenCalledWith({ name: JobName.SmartSearchPostprocess, data: { id: item.id } });
     });
 
     it('fails when the asset cannot be found and has not been deleted', specCase_26);

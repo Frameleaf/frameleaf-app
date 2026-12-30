@@ -162,10 +162,9 @@ describe('AddFolderPage previews when first viewed (FL-980)', () => {
     expect(screen.queryByText(en.frameleaf_library_on_demand_tiles)).not.toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: en.frameleaf_library_on_demand_evict_label })).not.toBeInTheDocument();
     await fireEvent.click(onDemand);
-    // Four plain sample squares and what they mean; no note while smart search and faces are off.
+    // Four plain sample squares and what they mean.
     expect(screen.getByText(en.frameleaf_library_on_demand_tiles)).toBeInTheDocument();
     expect(advanced.querySelectorAll('.tile')).toHaveLength(4);
-    expect(screen.queryByText(en.frameleaf_library_on_demand_ml_title)).not.toBeInTheDocument();
     // FL-2034: 90-day eviction switch appears when on-demand is on, off by default.
     const evict = screen.getByRole('switch', { name: en.frameleaf_library_on_demand_evict_label });
     expect(evict).toHaveAttribute('aria-checked', 'false');
@@ -182,17 +181,15 @@ describe('AddFolderPage previews when first viewed (FL-980)', () => {
     });
   });
 
-  it('says previews are still made during import while smart search or face recognition is on', async () => {
+  it('keeps on-demand previews available without an ML warning when smart search or face recognition is on (FL-2033)', async () => {
     flags.facialRecognition = true;
+    flags.smartSearch = true;
     render(AddFolderPage, props);
 
     await fireEvent.click(screen.getByText(en.frameleaf_library_on_demand_advanced));
-    expect(screen.queryByText(en.frameleaf_library_on_demand_ml_title)).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('switch', { name: en.frameleaf_library_on_demand_label }));
 
-    expect(screen.getByText(en.frameleaf_library_on_demand_ml_title)).toBeInTheDocument();
-    expect(screen.getByText(en.frameleaf_library_on_demand_ml_body)).toBeInTheDocument();
-    // The switch keeps its value.
+    expect(screen.getByText(en.frameleaf_library_on_demand_tiles)).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: en.frameleaf_library_on_demand_label })).toHaveAttribute(
       'aria-checked',
       'true',

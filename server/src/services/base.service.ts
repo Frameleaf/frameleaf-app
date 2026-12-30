@@ -121,6 +121,7 @@ import {
   lockOwnerAssets,
   refreshLockedProfileImages,
 } from 'src/services/base/locked-assets.helper.js';
+import { type MlPreviewResult, withMlPreview } from 'src/services/base/ml-preview.helper.js';
 import {
   type MlRoutingDeps,
   keepsOwnerPhotosHome,
@@ -796,6 +797,24 @@ export class BaseService {
       auth,
       kind,
       visitor,
+    );
+  }
+
+  protected withMlPreview<T>(
+    assetId: string,
+    storedPreviewPath: string | null | undefined,
+    fn: (previewPath: string, ephemeral: boolean) => Promise<T>,
+  ): Promise<MlPreviewResult<T>> {
+    return withMlPreview(
+      {
+        assetRepository: this.assetRepository,
+        mediaRepository: this.mediaRepository,
+        getConfig: (options) => this.getConfig(options),
+        logger: this.logger,
+      },
+      assetId,
+      storedPreviewPath,
+      fn,
     );
   }
 

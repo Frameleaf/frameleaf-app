@@ -215,6 +215,16 @@ function suiteBlock_1() {
       await sut.onAssetMetadataExtracted({ source: 'sidecar-write', assetId: 'asset-1' } as never);
       expect(mocks.job.queue).not.toHaveBeenCalled();
     });
+
+    it('skips thumbnail jobs for on-demand libraries and emits OnDemandAssetReady (FL-2033)', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ storageTemplate: { enabled: false } });
+      mocks.asset.getForOnDemandThumbnail.mockResolvedValue({ id: 'asset-od' } as never);
+
+      await sut.onAssetMetadataExtracted({ source: 'upload', assetId: 'asset-od' } as never);
+
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+      expect(mocks.event.emit).toHaveBeenCalledWith('OnDemandAssetReady', { id: 'asset-od', source: 'upload' });
+    });
   });
 
   describe('single-asset template migration', suiteBlock_7);

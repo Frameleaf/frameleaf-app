@@ -222,18 +222,13 @@ export class SmartInfoService extends BaseService {
       return partnerResult;
     }
 
-    if (asset.files.length !== 1) {
-      if (await this.jobRepository.previewMayArrive(assetId)) {
-        deferJobUntilDependency('source-unavailable');
-      }
-      return JobStatus.Skipped;
-    }
-
+    const storedPreview = asset.files.length === 1 ? asset.files[0].path : null;
     const clipConfig = machineLearning.clip;
     const isCustom = isCustomClipModelName(clipConfig.modelName);
     const stayHome = await this.keepsPhotosHome(asset.ownerId);
 
     if (
+      storedPreview &&
       !onThisServer &&
       !isCustom &&
       !stayHome &&
@@ -247,31 +242,43 @@ export class SmartInfoService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    const destination = await this.resolveEncodeDestination({
-      assetId,
-      ownerId: asset.ownerId,
-      forceLocal: Boolean(onThisServer || isCustom),
+    const run = await this.withMlPreview(assetId, storedPreview, async (previewPath, ephemeral) => {
+      const destination = await this.resolveEncodeDestination({
+        assetId,
+        ownerId: asset.ownerId,
+        forceLocal: Boolean(onThisServer || isCustom),
+      });
+
+      const encoded = await this.machineLearningRepository.encodeImage(destination, previewPath, clipConfig);
+      return this.publishClipEmbedding(asset.id, encoded, {
+        modelName: clipConfig.modelName,
+        previewPath,
+        ephemeral,
+      });
     });
 
-    const previewPath = asset.files[0].path;
-    const encoded = await this.machineLearningRepository.encodeImage(destination, previewPath, clipConfig);
-    return this.publishClipEmbedding(asset.id, encoded, {
-      modelName: clipConfig.modelName,
-      previewPath,
-    });
+    if (run.status === 'no-preview') {
+      if (await this.jobRepository.previewMayArrive(assetId)) {
+        deferJobUntilDependency('source-unavailable');
+      }
+      return JobStatus.Skipped;
+    }
+    if (run.status === 'unavailable') {
+      return JobStatus.Skipped;
+    }
+    return run.value;
   }
 
   async publishClipEmbedding(
     assetId: string,
     embedding: ClipEmbedding,
-    made: { modelName: string; previewPath: string },
+    made: { modelName: string; previewPath: string; ephemeral?: boolean },
   ): Promise<JobStatus> {
     const latestAsset = await this.assetJobRepository.getForClipEncoding(assetId);
     if (
       !latestAsset ||
-      latestAsset.files.length !== 1 ||
-      latestAsset.files[0].path !== made.previewPath ||
-      latestAsset.visibility === AssetVisibility.Hidden
+      latestAsset.visibility === AssetVisibility.Hidden ||
+      (!made.ephemeral && (latestAsset.files.length !== 1 || latestAsset.files[0].path !== made.previewPath))
     ) {
       return JobStatus.Skipped;
     }

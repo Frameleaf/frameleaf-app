@@ -1,5 +1,5 @@
 import type { QueueExecution } from 'src/queue/types.js';
-import { AssetFileType, AssetVisibility, FrameleafWorker, JobName, JobStatus } from 'src/enum.js';
+import { AssetFileType, AssetType, AssetVisibility, FrameleafWorker, JobName, JobStatus } from 'src/enum.js';
 import { PHOTO_NOT_READY, queueExecution } from 'src/queue/context.js';
 import { OcrService } from 'src/services/ocr.service.js';
 import * as assetFactoryMod from 'test/factories/asset.factory.js';
@@ -159,6 +159,34 @@ function suiteBlock_1() {
       expect(deps.ocr.upsert).not.toHaveBeenCalled();
       expect(deps.machineLearning.ocr).not.toHaveBeenCalled();
     }
+    it('makes an ephemeral preview for an on-demand library asset lacking a stored preview (FL-2033)', async () => {
+      const item = AssetFactory.create();
+      deps.assetJob.getForOcr.mockResolvedValue({
+        isPrintBack: false,
+        visibility: AssetVisibility.Timeline,
+        previewFile: null,
+      });
+      deps.asset.getForOnDemandThumbnail.mockResolvedValue({
+        id: item.id,
+        ownerId: item.ownerId,
+        type: AssetType.Image,
+        isEdited: false,
+        originalPath: '/library/receipt.jpg',
+        isLocked: false,
+      });
+      deps.machineLearning.ocr.mockResolvedValue({
+        box: Array.from({ length: 8 }, (_, idx) => (idx + 1) * 10),
+        boxScore: [0.9],
+        text: ['Receipt Total'],
+        textScore: [0.95],
+      });
+
+      await expect(service.handleOcr({ id: item.id })).resolves.toEqual(JobStatus.Success);
+
+      expect(deps.media.generateThumbnail).toHaveBeenCalledOnce();
+      expect(deps.machineLearning.ocr).toHaveBeenCalledOnce();
+      expect(deps.ocr.upsert).toHaveBeenCalledOnce();
+    });
     it('skips a hidden motion asset without waiting for a preview', async () => {
       deps.assetJob.getForOcr.mockResolvedValue({
         isPrintBack: false,

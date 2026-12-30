@@ -983,94 +983,109 @@ export class ImageEnrichmentService extends BaseService {
         reasonKey: asset?.type === AssetType.Video ? 'not-an-image' : 'not-eligible',
       };
     }
-    if (!asset.previewFile) {
+    const run = await this.withMlPreview(
+      id,
+      asset.previewFile,
+      async (previewPath, ephemeral): Promise<EnrichmentStageResult> => {
+        // ML inference runs outside the per-asset lock — it can take hundreds of
+        // ms and would otherwise hold the transaction's connection long enough to
+        // starve the pool under parallel jobs.
+        const publicationChecksum = queueExecution.getStore()
+          ? (await this.assetRepository.getById(id))?.checksum
+          : undefined;
+        let result: NsfwDetectionResult;
+        let destinationId: string;
+        try {
+          ({ result, destinationId } = await this.checkSensitive(
+            id,
+            previewPath,
+            JobName.NsfwDetection,
+            machineLearning.nsfwDetection,
+            options,
+          ));
+        } catch (error) {
+          await publishJobDiagnostic(() =>
+            this.databaseRepository.withAssetMetadataLock(id, async (trx) => {
+              if (publicationChecksum) await assertPublicationSource(id, publicationChecksum);
+              const m = await this.getEnrichmentMetadata(id, trx);
+              m.nsfwDetection = {
+                status: 'failed',
+                modelName: machineLearning.nsfwDetection.modelName,
+                updatedAt: new Date().toISOString(),
+                error: getErrorMessage(error),
+                ...(m.nsfwDetection?.review && { review: m.nsfwDetection.review }),
+              };
+              await this.saveEnrichmentMetadata(id, m, trx);
+            }),
+          );
+          return { status: JobStatus.Failed, reasonKey: 'model-error', message: getErrorMessage(error) };
+        }
+        // Serialize the RMW of the metadata blob against concurrent reviewer
+        // actions and parallel description jobs. Side effects (tag application,
+        // sidecar queueing) run afterwards on the regular pool.
+        await publishJobResult(async () => {
+          if (publicationChecksum) {
+            await assertPublicationSource(id, publicationChecksum);
+          }
+          const current = await this.assetJobRepository.getForImageEnrichment(id);
+          if (!current || (!ephemeral && current.previewFile !== asset.previewFile) || !this.isEligibleImage(current)) {
+            throw new Error('Detection source changed before publication');
+          }
+          const { metadata, locked } = await this.databaseRepository.withAssetMetadataLock(id, async (trx) => {
+            if (isNsfwHidingEnabled(machineLearning)) {
+              await this.lockGroupRows(id, trx);
+            }
+            const m = await this.getEnrichmentMetadata(id, trx);
+            const before = { ...m };
+            const appliedTagHash = m.nsfwDetection?.status === 'success' ? m.nsfwDetection.appliedTagHash : undefined;
+            const appliedTagValues =
+              m.nsfwDetection?.status === 'success' ? m.nsfwDetection.appliedTagValues : undefined;
+            // FL-34: the owner's review outlives every later detection, so a new result never erases it
+            const review = m.nsfwDetection?.review;
+            m.nsfwDetection = {
+              status: 'success',
+              modelName: machineLearning.nsfwDetection.modelName,
+              updatedAt: new Date().toISOString(),
+              result,
+              appliedTagHash,
+              appliedTagValues,
+              provenance: { destinationId, ...(options.configHash && { planConfigHash: options.configHash }) },
+              ...(review && { review }),
+            };
+            await this.saveEnrichmentMetadata(id, m, trx);
+            const locked = await this.lockIfDetected(id, m, isNsfwHidingEnabled(machineLearning), trx);
+            await this.propagateSensitiveChange(id, before, m, trx);
+            return { metadata: m, locked };
+          });
+          if (queueExecution.getStore()) {
+            await this.jobRepository.queue({
+              name: JobName.ImageEnrichmentPostprocess,
+              data: { id, lockedIds: locked },
+            });
+          } else {
+            await this.afterSensitiveLock(locked);
+          }
+          // the owner's review decides which tags apply, not the raw detection (FL-34)
+          const changed = await this.applyNsfwTags(id, asset.ownerId, this.getStoredNsfw(metadata)!, metadata);
+          if (changed.metadata) {
+            await this.persistAppliedBookkeeping(id, metadata);
+          }
+          if (changed.visible) {
+            await this.jobRepository.queue({ name: JobName.SidecarWrite, data: { id } });
+          }
+        });
+        return { status: JobStatus.Success };
+      },
+    );
+
+    if (run.status === 'no-preview') {
       deferJobUntilDependency('source-unavailable');
       return { status: JobStatus.Skipped, reasonKey: 'no-preview' };
     }
-    // ML inference runs outside the per-asset lock — it can take hundreds of
-    // ms and would otherwise hold the transaction's connection long enough to
-    // starve the pool under parallel jobs.
-    const publicationChecksum = queueExecution.getStore()
-      ? (await this.assetRepository.getById(id))?.checksum
-      : undefined;
-    let result: NsfwDetectionResult;
-    let destinationId: string;
-    try {
-      ({ result, destinationId } = await this.checkSensitive(
-        id,
-        asset.previewFile,
-        JobName.NsfwDetection,
-        machineLearning.nsfwDetection,
-        options,
-      ));
-    } catch (error) {
-      await publishJobDiagnostic(() =>
-        this.databaseRepository.withAssetMetadataLock(id, async (trx) => {
-          if (publicationChecksum) await assertPublicationSource(id, publicationChecksum);
-          const m = await this.getEnrichmentMetadata(id, trx);
-          m.nsfwDetection = {
-            status: 'failed',
-            modelName: machineLearning.nsfwDetection.modelName,
-            updatedAt: new Date().toISOString(),
-            error: getErrorMessage(error),
-            ...(m.nsfwDetection?.review && { review: m.nsfwDetection.review }),
-          };
-          await this.saveEnrichmentMetadata(id, m, trx);
-        }),
-      );
-      return { status: JobStatus.Failed, reasonKey: 'model-error', message: getErrorMessage(error) };
+    if (run.status === 'unavailable') {
+      return { status: JobStatus.Skipped, reasonKey: 'no-preview' };
     }
-    // Serialize the RMW of the metadata blob against concurrent reviewer
-    // actions and parallel description jobs. Side effects (tag application,
-    // sidecar queueing) run afterwards on the regular pool.
-    await publishJobResult(async () => {
-      if (publicationChecksum) {
-        await assertPublicationSource(id, publicationChecksum);
-      }
-      const current = await this.assetJobRepository.getForImageEnrichment(id);
-      if (!current || current.previewFile !== asset.previewFile || !this.isEligibleImage(current)) {
-        throw new Error('Detection source changed before publication');
-      }
-      const { metadata, locked } = await this.databaseRepository.withAssetMetadataLock(id, async (trx) => {
-        if (isNsfwHidingEnabled(machineLearning)) {
-          await this.lockGroupRows(id, trx);
-        }
-        const m = await this.getEnrichmentMetadata(id, trx);
-        const before = { ...m };
-        const appliedTagHash = m.nsfwDetection?.status === 'success' ? m.nsfwDetection.appliedTagHash : undefined;
-        const appliedTagValues = m.nsfwDetection?.status === 'success' ? m.nsfwDetection.appliedTagValues : undefined;
-        // FL-34: the owner's review outlives every later detection, so a new result never erases it
-        const review = m.nsfwDetection?.review;
-        m.nsfwDetection = {
-          status: 'success',
-          modelName: machineLearning.nsfwDetection.modelName,
-          updatedAt: new Date().toISOString(),
-          result,
-          appliedTagHash,
-          appliedTagValues,
-          provenance: { destinationId, ...(options.configHash && { planConfigHash: options.configHash }) },
-          ...(review && { review }),
-        };
-        await this.saveEnrichmentMetadata(id, m, trx);
-        const locked = await this.lockIfDetected(id, m, isNsfwHidingEnabled(machineLearning), trx);
-        await this.propagateSensitiveChange(id, before, m, trx);
-        return { metadata: m, locked };
-      });
-      if (queueExecution.getStore()) {
-        await this.jobRepository.queue({ name: JobName.ImageEnrichmentPostprocess, data: { id, lockedIds: locked } });
-      } else {
-        await this.afterSensitiveLock(locked);
-      }
-      // the owner's review decides which tags apply, not the raw detection (FL-34)
-      const changed = await this.applyNsfwTags(id, asset.ownerId, this.getStoredNsfw(metadata)!, metadata);
-      if (changed.metadata) {
-        await this.persistAppliedBookkeeping(id, metadata);
-      }
-      if (changed.visible) {
-        await this.jobRepository.queue({ name: JobName.SidecarWrite, data: { id } });
-      }
-    });
-    return { status: JobStatus.Success };
+    return run.value;
   }
   @OnJob({ name: JobName.ImageEnrichmentPostprocess, queue: QueueName.ImageDescription })
   async handleEnrichmentPostprocess({
@@ -1274,276 +1289,289 @@ export class ImageEnrichmentService extends BaseService {
         modelName: source.modelName,
       });
     }
-    if (!asset.previewFile) {
-      deferJobUntilDependency('source-unavailable');
-      return { status: JobStatus.Skipped, reasonKey: 'no-preview' };
-    }
     // FL-163: the description stage routed (or pinned) to Frameleaf Cloud runs in batches, never one
     // photo at a time, and nothing is sent from here
     // FL-1484: someone who keeps their photos at home has them described at home, never in a Cloud batch
-    const cloud = (await this.keepsPhotosHome(asset.ownerId))
-      ? undefined
-      : await this.cloudDescriptionDestination(options);
-    if (cloud) {
-      return this.leaveForCloudBatch(asset, config, machineLearning.imageDescription.modelName);
-    }
-    // one entry at a time: description jobs run side by side and must not write back each other's list
-    const clearPendingDraft = () =>
-      this.systemMetadataRepository?.deleteEntry?.(
-        DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey,
-        'pending',
-        id,
-      );
-    const isPendingDraft = await (async () => {
-      const storedDrafts = (await this.systemMetadataRepository?.get?.(
-        DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey,
-      )) as { pending?: Record<string, unknown> } | null;
-      return !!(storedDrafts?.pending && Object.hasOwn(storedDrafts.pending, id));
-    })();
-    if (isPendingDraft && (await this.isAssetUserEditedDescription(asset))) {
-      await clearPendingDraft();
-      return { status: JobStatus.Skipped, reasonKey: 'user-edited' };
-    }
-    const fingerprintBefore = await this.getSourceFingerprint(id);
-    const publicationChecksum = queueExecution.getStore()
-      ? (await this.assetRepository.getById(id))?.checksum
-      : undefined;
-    // FL-721 M6: a grid of an encrypted video's frames is made in the RAM-backed Locked folder, kept
-    // until the description has read it
-    const gridFolder =
-      asset.type === AssetType.Video && (await isLockedPath(asset.previewFile!))
-        ? await makeWorkDir('description', true)
-        : undefined;
-    try {
-      // A video is described as a grid of its reusable frames. When none can be cut (too short, too
-      // long, unreadable), persist a `skipped` status with `video-frames-unavailable` so the badge can
-      // explain why, and bail without invoking the model — a single thumbnail is a poor input.
-      let videoGrid:
-        | {
-            path: string;
-            videoContext: VideoContext;
-          }
-        | undefined;
-      if (asset.type === AssetType.Video) {
-        videoGrid = await this.prepareVideoGrid(
-          asset.id,
-          asset.ownerId,
-          config,
-          gridFolder && join(gridFolder, 'grid.jpeg'),
-        );
-        if (!videoGrid) {
-          await publishJobResult(() =>
-            this.databaseRepository.withAssetMetadataLock(id, async (trx) => {
-              const m = await this.getEnrichmentMetadata(id, trx);
-              m.description = {
-                status: 'skipped',
-                updatedAt: new Date().toISOString(),
-                reason: 'video-frames-unavailable',
-              };
-              await this.saveEnrichmentMetadata(id, m, trx);
-            }),
-          );
-          return { status: JobStatus.Skipped, reasonKey: 'video-frames-unavailable' };
-        }
+    if (asset.previewFile) {
+      const cloud = (await this.keepsPhotosHome(asset.ownerId))
+        ? undefined
+        : await this.cloudDescriptionDestination(options);
+      if (cloud) {
+        return this.leaveForCloudBatch(asset, config, machineLearning.imageDescription.modelName);
       }
-      const descriptionInputPath = videoGrid ? videoGrid.path : asset.previewFile!;
-      // Snapshot the metadata to decide whether NSFW inference is needed; the
-      // canonical read happens again inside the lock when we persist.
-      const snapshot = await this.getEnrichmentMetadata(id);
-      let nsfw = this.getStoredNsfw(snapshot);
-      let nsfwIsFresh = false;
-      const reasonBefore = queueExecution.getStore()?.dependencyReason;
-      if (!nsfw && isNsfwDetectionEnabled(machineLearning)) {
-        try {
-          // NSFW always runs against the preview thumbnail, not the composite
-          // grid — the classifier is calibrated for single-image input.
-          ({ result: nsfw } = await this.checkSensitive(
+    }
+    const run = await this.withMlPreview(
+      id,
+      asset.previewFile,
+      async (previewPath, ephemeral): Promise<EnrichmentStageResult> => {
+        // one entry at a time: description jobs run side by side and must not write back each other's list
+        const clearPendingDraft = () =>
+          this.systemMetadataRepository?.deleteEntry?.(
+            DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey,
+            'pending',
             id,
-            asset.previewFile!,
-            JobName.ImageDescription,
-            machineLearning.nsfwDetection,
-            options,
-          ));
-          nsfwIsFresh = true;
-        } catch (error) {
-          // and its wait is not the description's: the job would be put back, and the description with it
-          const context = queueExecution.getStore();
-          if (context) context.dependencyReason = reasonBefore;
-          // NSFW failure is non-fatal for description; persist the failed
-          // detection status alongside whatever description result we get.
-          await publishJobDiagnostic(() =>
-            this.databaseRepository.withAssetMetadataLock(id, async (trx) => {
-              if (publicationChecksum) await assertPublicationSource(id, publicationChecksum);
-              const m = await this.getEnrichmentMetadata(id, trx);
-              m.nsfwDetection = {
-                status: 'failed',
-                modelName: machineLearning.nsfwDetection.modelName,
-                updatedAt: new Date().toISOString(),
-                error: getErrorMessage(error),
-                ...(m.nsfwDetection?.review && { review: m.nsfwDetection.review }),
-              };
-              await this.saveEnrichmentMetadata(id, m, trx);
-            }),
           );
-          nsfw = undefined;
+        const isPendingDraft = await (async () => {
+          const storedDrafts = (await this.systemMetadataRepository?.get?.(
+            DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey,
+          )) as { pending?: Record<string, unknown> } | null;
+          return !!(storedDrafts?.pending && Object.hasOwn(storedDrafts.pending, id));
+        })();
+        if (isPendingDraft && (await this.isAssetUserEditedDescription(asset))) {
+          await clearPendingDraft();
+          return { status: JobStatus.Skipped, reasonKey: 'user-edited' };
         }
-      }
-      const knownPersons = await this.getKnownPersonsForAsset(asset.id, asset.ownerId);
-      let result: ImageDescriptionResult;
-      let destinationId: string;
-      let describedModelName = machineLearning.imageDescription.modelName;
-      let isFlorenceDraft = false;
-      const desktopPromptParams = this.desktopPromptParamsFor(
-        machineLearning.imageDescription.prompt,
-        knownPersons,
-        nsfw,
-      );
-      try {
-        const { prompt } = this.promptAssembler.build({
-          config: machineLearning.imageDescription.prompt,
-          knownPersons,
-          nsfw: nsfw ? { isNsfw: nsfw.isNsfw } : null,
-          videoContext: videoGrid?.videoContext,
-        });
+        const fingerprintBefore = await this.getSourceFingerprint(id);
+        const publicationChecksum = queueExecution.getStore()
+          ? (await this.assetRepository.getById(id))?.checksum
+          : undefined;
+        // FL-721 M6: a grid of an encrypted video's frames is made in the RAM-backed Locked folder, kept
+        // until the description has read it
+        const gridFolder =
+          asset.type === AssetType.Video && (await isLockedPath(previewPath))
+            ? await makeWorkDir('description', true)
+            : undefined;
         try {
-          const selection = await this.selectEnrichmentDestination(
-            MlWorkload.Enrichment,
-            JobName.ImageDescription,
-            id,
-            options,
-            // a desktop runs the model the settings name now, so never for a plan that pinned another one
-            machineLearning.imageDescription.modelName === config.machineLearning.imageDescription.modelName,
-          );
-          destinationId = selection.destinationId;
-          const describe = (admitted: typeof selection) =>
-            this.machineLearningRepository.describeImage(
-              admitted,
-              descriptionInputPath,
-              machineLearning.imageDescription,
-              nsfw,
-              prompt,
-              desktopPromptParams,
+          // A video is described as a grid of its reusable frames. When none can be cut (too short, too
+          // long, unreadable), persist a `skipped` status with `video-frames-unavailable` so the badge can
+          // explain why, and bail without invoking the model — a single thumbnail is a poor input.
+          let videoGrid:
+            | {
+                path: string;
+                videoContext: VideoContext;
+              }
+            | undefined;
+          if (asset.type === AssetType.Video) {
+            videoGrid = await this.prepareVideoGrid(
+              asset.id,
+              asset.ownerId,
+              config,
+              gridFolder && join(gridFolder, 'grid.jpeg'),
             );
-          // A queued job waits for the computer or goes to the next place in its order; a plan can do neither.
-          result =
-            selection.desktopDescription && options.planRun
-              ? await this.orWithoutDesktop(
-                  () => describe(selection),
-                  async () => describe(await this.withoutDesktop(selection, JobName.ImageDescription, id, options)),
-                )
-              : await describe(selection);
-        } catch (primaryError) {
-          const asleepMode = !options.planRun ? await this.getDescriptionsAsleepMode() : 'wait';
-          const context = queueExecution.getStore();
-          // The computer it went to has no way to run this model, but a Desktop that is away or busy may: the
-          // job waits for it, free to choose a computer again, instead of failing for good.
-          if (
-            context &&
-            !options.planRun &&
-            primaryError instanceof MachineLearningModelRuntimeUnavailableError &&
-            (await this.mlDestinationRepository.getDesktopCounts()).approved > 0
-          ) {
-            await this.jobRepository.unpinDestination(MlWorkload.Enrichment);
-            context.dependencyReason = 'destination-unavailable';
+            if (!videoGrid) {
+              await publishJobResult(() =>
+                this.databaseRepository.withAssetMetadataLock(id, async (trx) => {
+                  const m = await this.getEnrichmentMetadata(id, trx);
+                  m.description = {
+                    status: 'skipped',
+                    updatedAt: new Date().toISOString(),
+                    reason: 'video-frames-unavailable',
+                  };
+                  await this.saveEnrichmentMetadata(id, m, trx);
+                }),
+              );
+              return { status: JobStatus.Skipped, reasonKey: 'video-frames-unavailable' };
+            }
           }
-          const waitingForDesktop =
-            asleepMode === 'upgrade' &&
-            (context?.dependencyReason === 'destination-unavailable' ||
-              (primaryError instanceof Error &&
-                (primaryError.message.includes('desktop') || primaryError.message.includes('not answering'))));
-          if (!waitingForDesktop) {
-            throw primaryError;
+          const descriptionInputPath = videoGrid ? videoGrid.path : previewPath;
+          // Snapshot the metadata to decide whether NSFW inference is needed; the
+          // canonical read happens again inside the lock when we persist.
+          const snapshot = await this.getEnrichmentMetadata(id);
+          let nsfw = this.getStoredNsfw(snapshot);
+          let nsfwIsFresh = false;
+          const reasonBefore = queueExecution.getStore()?.dependencyReason;
+          if (!nsfw && isNsfwDetectionEnabled(machineLearning)) {
+            try {
+              // NSFW always runs against the preview thumbnail, not the composite
+              // grid — the classifier is calibrated for single-image input.
+              ({ result: nsfw } = await this.checkSensitive(
+                id,
+                previewPath,
+                JobName.ImageDescription,
+                machineLearning.nsfwDetection,
+                options,
+              ));
+              nsfwIsFresh = true;
+            } catch (error) {
+              // and its wait is not the description's: the job would be put back, and the description with it
+              const context = queueExecution.getStore();
+              if (context) context.dependencyReason = reasonBefore;
+              // NSFW failure is non-fatal for description; persist the failed
+              // detection status alongside whatever description result we get.
+              await publishJobDiagnostic(() =>
+                this.databaseRepository.withAssetMetadataLock(id, async (trx) => {
+                  if (publicationChecksum) await assertPublicationSource(id, publicationChecksum);
+                  const m = await this.getEnrichmentMetadata(id, trx);
+                  m.nsfwDetection = {
+                    status: 'failed',
+                    modelName: machineLearning.nsfwDetection.modelName,
+                    updatedAt: new Date().toISOString(),
+                    error: getErrorMessage(error),
+                    ...(m.nsfwDetection?.review && { review: m.nsfwDetection.review }),
+                  };
+                  await this.saveEnrichmentMetadata(id, m, trx);
+                }),
+              );
+              nsfw = undefined;
+            }
           }
-          // Asleep policy `'upgrade'`: draft immediately using Florence-2 on this server and mark for
-          // automatic Desktop VLM upgrade on reconnect (unless manually edited by owner).
-          const florenceModel = 'microsoft/Florence-2-base-ft';
-          const localSelection = await this.selectMlDestination({
-            workload: MlWorkload.Enrichment,
-            destinationId: await routedMlDestinationId(this.mlDestinationRepository, MlWorkload.Enrichment),
-            jobId: options.jobId ?? id,
-            jobName: JobName.ImageDescription,
-            ownerId: asset.ownerId,
-            desktopPool: 'skip',
-            requiredKind: MlDestinationKind.Local,
-          });
-          if (context && context.dependencyReason === 'destination-unavailable') {
-            context.dependencyReason = undefined;
-          }
-          destinationId = localSelection.destinationId;
-          describedModelName = florenceModel;
-          isFlorenceDraft = true;
-          result = await this.machineLearningRepository.describeImage(
-            localSelection,
-            descriptionInputPath,
-            { ...machineLearning.imageDescription, modelName: florenceModel, fallbackModelName: '' },
+          const knownPersons = await this.getKnownPersonsForAsset(asset.id, asset.ownerId);
+          let result: ImageDescriptionResult;
+          let destinationId: string;
+          let describedModelName = machineLearning.imageDescription.modelName;
+          let isFlorenceDraft = false;
+          const desktopPromptParams = this.desktopPromptParamsFor(
+            machineLearning.imageDescription.prompt,
+            knownPersons,
             nsfw,
-            prompt,
           );
-          const userEdited = await this.isAssetUserEditedDescription(asset);
-          if (!userEdited) {
-            await this.systemMetadataRepository?.setEntry?.(
-              DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey,
-              'pending',
-              id,
-              {
-                assetId: id,
+          try {
+            const { prompt } = this.promptAssembler.build({
+              config: machineLearning.imageDescription.prompt,
+              knownPersons,
+              nsfw: nsfw ? { isNsfw: nsfw.isNsfw } : null,
+              videoContext: videoGrid?.videoContext,
+            });
+            try {
+              const selection = await this.selectEnrichmentDestination(
+                MlWorkload.Enrichment,
+                JobName.ImageDescription,
+                id,
+                options,
+                // a desktop runs the model the settings name now, so never for a plan that pinned another one
+                machineLearning.imageDescription.modelName === config.machineLearning.imageDescription.modelName,
+              );
+              destinationId = selection.destinationId;
+              const describe = (admitted: typeof selection) =>
+                this.machineLearningRepository.describeImage(
+                  admitted,
+                  descriptionInputPath,
+                  machineLearning.imageDescription,
+                  nsfw,
+                  prompt,
+                  desktopPromptParams,
+                );
+              // A queued job waits for the computer or goes to the next place in its order; a plan can do neither.
+              result =
+                selection.desktopDescription && options.planRun
+                  ? await this.orWithoutDesktop(
+                      () => describe(selection),
+                      async () => describe(await this.withoutDesktop(selection, JobName.ImageDescription, id, options)),
+                    )
+                  : await describe(selection);
+            } catch (primaryError) {
+              const asleepMode = !options.planRun ? await this.getDescriptionsAsleepMode() : 'wait';
+              const context = queueExecution.getStore();
+              // The computer it went to has no way to run this model, but a Desktop that is away or busy may: the
+              // job waits for it, free to choose a computer again, instead of failing for good.
+              if (
+                context &&
+                !options.planRun &&
+                primaryError instanceof MachineLearningModelRuntimeUnavailableError &&
+                (await this.mlDestinationRepository.getDesktopCounts()).approved > 0
+              ) {
+                await this.jobRepository.unpinDestination(MlWorkload.Enrichment);
+                context.dependencyReason = 'destination-unavailable';
+              }
+              const waitingForDesktop =
+                asleepMode === 'upgrade' &&
+                (context?.dependencyReason === 'destination-unavailable' ||
+                  (primaryError instanceof Error &&
+                    (primaryError.message.includes('desktop') || primaryError.message.includes('not answering'))));
+              if (!waitingForDesktop) {
+                throw primaryError;
+              }
+              // Asleep policy `'upgrade'`: draft immediately using Florence-2 on this server and mark for
+              // automatic Desktop VLM upgrade on reconnect (unless manually edited by owner).
+              const florenceModel = 'microsoft/Florence-2-base-ft';
+              const localSelection = await this.selectMlDestination({
+                workload: MlWorkload.Enrichment,
+                destinationId: await routedMlDestinationId(this.mlDestinationRepository, MlWorkload.Enrichment),
+                jobId: options.jobId ?? id,
+                jobName: JobName.ImageDescription,
                 ownerId: asset.ownerId,
-                targetModelName: machineLearning.imageDescription.modelName,
-                draftedAt: new Date().toISOString(),
-              },
+                desktopPool: 'skip',
+                requiredKind: MlDestinationKind.Local,
+              });
+              if (context && context.dependencyReason === 'destination-unavailable') {
+                context.dependencyReason = undefined;
+              }
+              destinationId = localSelection.destinationId;
+              describedModelName = florenceModel;
+              isFlorenceDraft = true;
+              result = await this.machineLearningRepository.describeImage(
+                localSelection,
+                descriptionInputPath,
+                { ...machineLearning.imageDescription, modelName: florenceModel, fallbackModelName: '' },
+                nsfw,
+                prompt,
+              );
+              const userEdited = await this.isAssetUserEditedDescription(asset);
+              if (!userEdited) {
+                await this.systemMetadataRepository?.setEntry?.(
+                  DESKTOP_DRAFT_UPGRADE_METADATA_KEY as SystemMetadataKey,
+                  'pending',
+                  id,
+                  {
+                    assetId: id,
+                    ownerId: asset.ownerId,
+                    targetModelName: machineLearning.imageDescription.modelName,
+                    draftedAt: new Date().toISOString(),
+                  },
+                );
+              }
+            }
+          } catch (error) {
+            await publishJobDiagnostic(() =>
+              this.databaseRepository.withAssetMetadataLock(id, async (trx) => {
+                if (publicationChecksum) await assertPublicationSource(id, publicationChecksum);
+                const m = await this.getEnrichmentMetadata(id, trx);
+                m.description = {
+                  status: 'failed',
+                  modelName: describedModelName,
+                  updatedAt: new Date().toISOString(),
+                  error: getErrorMessage(error),
+                };
+                await this.saveEnrichmentMetadata(id, m, trx);
+              }),
             );
+            return { status: JobStatus.Failed, reasonKey: 'model-error', message: getErrorMessage(error) };
+          } finally {
+            // The composite grid is cheap to rebuild from the reusable frames; clean up after every run.
+            if (videoGrid) {
+              await this.storageRepository.unlink(videoGrid.path).catch(() => {});
+            }
           }
-        }
-      } catch (error) {
-        await publishJobDiagnostic(() =>
-          this.databaseRepository.withAssetMetadataLock(id, async (trx) => {
-            if (publicationChecksum) await assertPublicationSource(id, publicationChecksum);
-            const m = await this.getEnrichmentMetadata(id, trx);
-            m.description = {
-              status: 'failed',
-              modelName: describedModelName,
-              updatedAt: new Date().toISOString(),
-              error: getErrorMessage(error),
-            };
-            await this.saveEnrichmentMetadata(id, m, trx);
-          }),
-        );
-        return { status: JobStatus.Failed, reasonKey: 'model-error', message: getErrorMessage(error) };
-      } finally {
-        // The composite grid is cheap to rebuild from the reusable frames; clean up after every run.
-        if (videoGrid) {
-          await this.storageRepository.unlink(videoGrid.path).catch(() => {});
-        }
-      }
-      if (!isFlorenceDraft) {
-        if (isPendingDraft) {
-          const freshAsset = await this.assetJobRepository.getForImageEnrichment(id);
-          if (freshAsset && (await this.isAssetUserEditedDescription(freshAsset))) {
+          if (!isFlorenceDraft) {
+            if (isPendingDraft) {
+              const freshAsset = await this.assetJobRepository.getForImageEnrichment(id);
+              if (freshAsset && (await this.isAssetUserEditedDescription(freshAsset))) {
+                await clearPendingDraft();
+                return { status: JobStatus.Skipped, reasonKey: 'user-edited' };
+              }
+            }
             await clearPendingDraft();
-            return { status: JobStatus.Skipped, reasonKey: 'user-edited' };
+          }
+          return this.publishDescription({
+            asset: ephemeral ? { ...asset, previewFile: undefined } : asset,
+            config,
+            machineLearning,
+            options,
+            result,
+            nsfw,
+            nsfwIsFresh,
+            fingerprintBefore,
+            publicationChecksum,
+            knownPersons,
+            destinationId,
+            modelName: describedModelName,
+          });
+        } finally {
+          if (gridFolder) {
+            await rm(gridFolder, { recursive: true, force: true });
           }
         }
-        await clearPendingDraft();
-      }
-      return this.publishDescription({
-        asset,
-        config,
-        machineLearning,
-        options,
-        result,
-        nsfw,
-        nsfwIsFresh,
-        fingerprintBefore,
-        publicationChecksum,
-        knownPersons,
-        destinationId,
-        modelName: describedModelName,
-      });
-    } finally {
-      if (gridFolder) {
-        await rm(gridFolder, { recursive: true, force: true });
-      }
+      },
+    );
+
+    if (run.status === 'no-preview') {
+      deferJobUntilDependency('source-unavailable');
+      return { status: JobStatus.Skipped, reasonKey: 'no-preview' };
     }
+    if (run.status === 'unavailable') {
+      return { status: JobStatus.Skipped, reasonKey: 'no-preview' };
+    }
+    return run.value;
   }
   /**
    * Publish a finished description (the local model's, or a Frameleaf Cloud batch's for one photo):

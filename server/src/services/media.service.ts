@@ -180,7 +180,7 @@ import { rational, toDisplaySeconds } from 'src/utils/rational-time.js';
 import { RawRenderError, type RawRenderFailure } from 'src/utils/raw-renderer.js';
 import { openRenderArtifact } from 'src/utils/render-artifact.js';
 import { getStudioHdrProxyCommand, planStudioHdrProxy } from 'src/utils/studio-hdr-proxy.js';
-import { previewIsRead, thumbnailsWaitForView } from 'src/utils/thumbnail-mode.js';
+import { thumbnailsWaitForView } from 'src/utils/thumbnail-mode.js';
 import { getOutputDimensions } from 'src/utils/transform.js';
 import {
   STITCHED_PLAYBACK_MAX_HEIGHT,
@@ -420,7 +420,6 @@ export class MediaService extends BaseService {
       force,
       fullsizeEnabled: config.image.fullsize.enabled,
       hdrBackfill: true,
-      previewsRead: previewIsRead(config.machineLearning),
     });
     await this.jobRepository.queueSelection(
       JobName.AssetGenerateThumbnails,
@@ -633,8 +632,8 @@ export class MediaService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    // FL-980: on-demand libraries defer thumbnail generation until first view unless ML requires previews.
-    if (thumbnailsWaitForView(asset, config.machineLearning, { onDemand })) {
+    // FL-980 / FL-2033: on-demand libraries defer thumbnail generation until first view.
+    if (thumbnailsWaitForView(asset, { onDemand })) {
       this.logger.verbose(`Thumbnail generation skipped for asset ${id}: made when first viewed`);
       return JobStatus.Skipped;
     }

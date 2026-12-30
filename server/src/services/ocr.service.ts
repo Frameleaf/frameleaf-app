@@ -119,46 +119,52 @@ export class OcrService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    if (!target.previewFile) {
+    const run = await this.withMlPreview(assetId, target.previewFile, async (previewPath) => {
+      const ownerId = await this.assetJobRepository.getOwnerId(assetId);
+      const destination = await this.selectRoutedMlDestination({
+        workload: MlWorkload.Ocr,
+        jobId: assetId,
+        jobName: JobName.Ocr,
+        ownerId,
+      });
+
+      const detected = await this.machineLearningRepository.ocr(destination, previewPath, machineLearning.ocr);
+      const matchesDocument = looksLikeDocument(detected.text.map((line) => ({ text: line })));
+
+      await publishJobResult(async () => {
+        const visibilityCheck = await this.buildCropVisibilityCheck(assetId);
+        const { records, searchText } = buildOcrRecords(assetId, detected, visibilityCheck);
+
+        await this.ocrRepository.upsert(assetId, records, target.isPrintBack ? '' : searchText);
+        if (target.isPrintBack) {
+          await this.syncPrintBackIndex(assetId, records);
+        }
+        await this.assetRepository.upsertJobStatus({ assetId, ocrAt: new Date() });
+      });
+
+      if (matchesDocument && smartAlbums.enabled && smartAlbums.builtIn.documents.enabled) {
+        await this.jobRepository.collectFollowups(() =>
+          this.jobRepository.queue({
+            name: JobName.SmartAlbumReevaluate,
+            data: { id: assetId, kind: 'documents' },
+          }),
+        );
+      }
+
+      this.logger.debug(`Processed ${detected.text.length} OCR result(s) for ${assetId}`);
+      return JobStatus.Success;
+    });
+
+    if (run.status === 'no-preview') {
       if (await this.jobRepository.previewMayArrive(assetId)) {
         deferJobUntilDependency('source-unavailable');
       }
       return JobStatus.Skipped;
     }
-
-    const ownerId = await this.assetJobRepository.getOwnerId(assetId);
-    const destination = await this.selectRoutedMlDestination({
-      workload: MlWorkload.Ocr,
-      jobId: assetId,
-      jobName: JobName.Ocr,
-      ownerId,
-    });
-
-    const detected = await this.machineLearningRepository.ocr(destination, target.previewFile, machineLearning.ocr);
-    const matchesDocument = looksLikeDocument(detected.text.map((line) => ({ text: line })));
-
-    await publishJobResult(async () => {
-      const visibilityCheck = await this.buildCropVisibilityCheck(assetId);
-      const { records, searchText } = buildOcrRecords(assetId, detected, visibilityCheck);
-
-      await this.ocrRepository.upsert(assetId, records, target.isPrintBack ? '' : searchText);
-      if (target.isPrintBack) {
-        await this.syncPrintBackIndex(assetId, records);
-      }
-      await this.assetRepository.upsertJobStatus({ assetId, ocrAt: new Date() });
-    });
-
-    if (matchesDocument && smartAlbums.enabled && smartAlbums.builtIn.documents.enabled) {
-      await this.jobRepository.collectFollowups(() =>
-        this.jobRepository.queue({
-          name: JobName.SmartAlbumReevaluate,
-          data: { id: assetId, kind: 'documents' },
-        }),
-      );
+    if (run.status === 'unavailable') {
+      return JobStatus.Skipped;
     }
-
-    this.logger.debug(`Processed ${detected.text.length} OCR result(s) for ${assetId}`);
-    return JobStatus.Success;
+    return run.value;
   }
 
   private async syncPrintBackIndex(assetId: string, records: ParsedOcrLine[]): Promise<void> {
