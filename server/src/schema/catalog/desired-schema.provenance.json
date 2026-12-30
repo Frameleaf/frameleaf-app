@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "094ab53b7980802d6adc208c4eef5afb98fdc4d7",
+  "sourceCommit": "bbda226cb2f87b164ef80b1fc3ac603a3f7adcc6",
   "sourceHashes": {
     "src/enum.ts": "a9c942f06c19624abe16bbfd2bd569403bcfae58030cdd8778b4beeb0414d61d",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -8,7 +8,7 @@
     "src/schema/enums.ts": "ff31c21517fdf8f86856d8522dfe3e702d59fe14991c3e387fafd696dc6c9d22",
     "src/schema/frameleaf-feature-schema.ts": "614f74e6db916dafd546950598de1d4e064a434b5e30982539a216890902652c",
     "src/schema/functions.ts": "c596ea6cec28ef7d74400ed6ae1687927ef73d3c841cfab9bed73c92fdad736e",
-    "src/schema/index.ts": "dfaaf48fd6de6108c5d3c9ca056c8ffa73dab5799df2ee07ba95d23254b55a43",
+    "src/schema/index.ts": "1468dd00430f61fc666a2f1e47c9a181f12f32d35db9f4d7af5dfe69cb43a783",
     "src/schema/shared-services-schema.ts": "080b0c250c7045cfc4ab07f7e044bb8f41efe5b739663c95cea14162f3b4a8a4",
     "src/schema/tables/account-event.table.ts": "324ace449bf4c8cb73632c4f0d246cd230168de709be94b9fcb61f997c5348e0",
     "src/schema/tables/account-request.table.ts": "e9d501d74377b81b215b2d0023919056e771e1e7940e4e99f1ba221e2f3e2772",
@@ -66,6 +66,7 @@
     "src/schema/tables/asset-ocr.table.ts": "14c28a62d10bc033ffcc416a06e9f516f60fdaec2e83ee561b1357ab8dfe7c8d",
     "src/schema/tables/asset-original.table.ts": "09bbe4c1d3b4c63a8476692cb3f6f6d5decf1b98b765509c0eb3a33618a4a8d0",
     "src/schema/tables/asset-palette.table.ts": "580f0edd7f4f1a13fa2a3a218d9246d26087faeb6a6973f7b93980d7caf77550",
+    "src/schema/tables/asset-preview-view.table.ts": "1cffd07c0725850892c0d18bd8200b07d7d8a72d3028f057861f894246c1734c",
     "src/schema/tables/asset-print-back.table.ts": "34b095e750571c4b36d8308721dc63524b05f2cc4e38acf5697d3b55032a50d7",
     "src/schema/tables/asset-processing-failure.table.ts": "4c11f59081745bd002e83070dc19e60a471d09afe6fb9138c077107789ba7fad",
     "src/schema/tables/asset-reaction.table.ts": "e327e8909fe8c831d1b1b3359d304ac822a06f5dc4639fae50b8c784f60cf6f2",
@@ -124,7 +125,7 @@
     "src/schema/tables/legacy-contact.table.ts": "75e3d9e7970b8911c0e615aabab7a5dee26eeed9c2e9f5a410add7d62845b11a",
     "src/schema/tables/library-folder-album-asset.table.ts": "b2926bc123fe5261519d1225d66c50f543c8fb5ab021918fc917f9335b8a5c87",
     "src/schema/tables/library-folder-album.table.ts": "adb8b07f62bb7da2278178d3a5a7bcff0cac29349391ea17274c1533446834f4",
-    "src/schema/tables/library.table.ts": "75ae0d96922dac97d57e9ddabb1149622a68223bf07b0099ef748dfcb6037533",
+    "src/schema/tables/library.table.ts": "54f2e8d13a302f92eb5a8a8391324396911e2250d1eea7cdc7d6c5a7e4502412",
     "src/schema/tables/location-fill.table.ts": "8def44137d3895df61552cc432342a91c56911d43cdcfd232f794df5497fb618",
     "src/schema/tables/location-history.table.ts": "11b9f8f3018a57ac4e598a24b6fcb27d6c5d22a4cf5ebf554ed52fb35cc57cf6",
     "src/schema/tables/locked-encryption.table.ts": "584743cf4a255f61502d0ffb133c3d876b38d717b9d681cd397a0626b1f41591",
@@ -247,6 +248,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "12c3f0edc61b945729c7be1958e6d779ce0c552768dd41093dc9083dedeac805",
-  "rawMetadataSha256": "523fddf785b0bb026df935ee54182160ffc7b113c7651978e5dd97f3c739177b"
+  "dumpSha256": "3ece4e228c64d7d72eb6c7064e632ed44612353d0deec93fbb181f30374c77c3",
+  "rawMetadataSha256": "0c22a98c8c23f063aacfa0f3e90d050b37fcfdd265d09157389378180279793a"
 }

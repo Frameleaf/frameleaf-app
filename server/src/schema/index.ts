@@ -116,6 +116,7 @@ import { AssetOcrAuditTable } from 'src/schema/tables/asset-ocr-audit.table.js';
 import { AssetOcrTable } from 'src/schema/tables/asset-ocr.table.js';
 import { AssetOriginalTable } from 'src/schema/tables/asset-original.table.js';
 import { AssetPaletteSwatchTable, AssetPaletteTable } from 'src/schema/tables/asset-palette.table.js';
+import { AssetPreviewViewTable } from 'src/schema/tables/asset-preview-view.table.js';
 import { AssetPrintBackTable } from 'src/schema/tables/asset-print-back.table.js';
 import { AssetProcessingFailureTable } from 'src/schema/tables/asset-processing-failure.table.js';
 import { AssetReactionTable, FeedSeenTable } from 'src/schema/tables/asset-reaction.table.js';
@@ -509,6 +510,7 @@ export class ImmichDatabase {
     AssetFontTable,
     AssetAnnotationTable,
     AssetNoteTable,
+    AssetPreviewViewTable,
     CaptureReceiptTable,
     BrowserExtensionSignInCodeTable,
     BrowserExtensionAccessTable,

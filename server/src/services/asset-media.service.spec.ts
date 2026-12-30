@@ -2752,6 +2752,50 @@ function runOuterServiceSuite() {
         expect(mocks.media.generateThumbnail).not.toHaveBeenCalled();
         expect(mocks.job.queue).not.toHaveBeenCalled();
       });
+
+      it('FL-2034: batches preview view timestamps for on-demand assets and ignores ahead/uploaded assets', async () => {
+        const onDemandAsset = AssetFactory.create({ ownerId: authStub.admin.user.id });
+        const uploadedAsset = AssetFactory.create({ ownerId: authStub.admin.user.id });
+        mocks.access.asset.checkOwnerAccess.mockImplementation((_userId, ids) => Promise.resolve(new Set(ids)));
+
+        mocks.asset.getForThumbnail.mockResolvedValueOnce({
+          ...onDemandAsset,
+          imageEncoding: null,
+          renditionIdentity: null,
+          path: '/thumbs/on-demand.webp',
+          libraryThumbnailMode: 'on-demand',
+        } as never);
+        await sut.viewThumbnail(authStub.admin, onDemandAsset.id, { size: AssetMediaSize.THUMBNAIL });
+
+        // Serving the preview for the same asset deduplicates into the same batch entry.
+        mocks.asset.getForThumbnail.mockResolvedValueOnce({
+          ...onDemandAsset,
+          imageEncoding: null,
+          renditionIdentity: null,
+          path: '/thumbs/on-demand-preview.jpeg',
+          libraryThumbnailMode: 'on-demand',
+        } as never);
+        await sut.viewThumbnail(authStub.admin, onDemandAsset.id, { size: AssetMediaSize.PREVIEW });
+
+        // Uploaded asset (libraryThumbnailMode: null) is never recorded.
+        mocks.asset.getForThumbnail.mockResolvedValueOnce({
+          ...uploadedAsset,
+          imageEncoding: null,
+          renditionIdentity: null,
+          path: '/thumbs/uploaded.webp',
+          libraryThumbnailMode: null,
+        } as never);
+        await sut.viewThumbnail(authStub.admin, uploadedAsset.id, { size: AssetMediaSize.THUMBNAIL });
+
+        // No extra DB write per tile before flush.
+        expect(mocks.asset.recordPreviewViews).not.toHaveBeenCalled();
+
+        await sut.flushOnDemandPreviewViews();
+        expect(mocks.asset.recordPreviewViews).toHaveBeenCalledTimes(1);
+        expect(mocks.asset.recordPreviewViews).toHaveBeenCalledWith([
+          { assetId: onDemandAsset.id, viewedAt: expect.any(Date) },
+        ]);
+      });
     });
 
     it.each([

@@ -1,4 +1,10 @@
-import { LibraryScanPhase, MediaOperationStatus, UserStatus, type LibraryScanResponseDto } from '@frameleaf/sdk';
+import {
+  LibraryScanPhase,
+  MediaOperationStatus,
+  UserStatus,
+  type LibraryResponseDto,
+  type LibraryScanResponseDto,
+} from '@frameleaf/sdk';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -200,6 +206,63 @@ describe('LibrariesManager (FL-78)', () => {
       updateLibraryDto: { thumbnailMode: 'on-demand' },
     });
     expect(await screen.findByText(en.frameleaf_library_on_demand_done_on)).toBeInTheDocument();
+  });
+
+  it('toggles 90-day preview eviction for an on-demand folder (FL-2034)', async () => {
+    sdkMock.updateLibrary.mockResolvedValue({} as never);
+    const library: LibraryResponseDto = {
+      id: 'lib-1',
+      ownerId: 'owner-1',
+      readOnly: true,
+      folderAlbums: false,
+      folderAlbumOptions: {
+        shape: 'every' as never,
+        level: 1,
+        collectionsAbove: false,
+        subfolders: {},
+        skipEmpty: false,
+        naming: 'folder' as never,
+      },
+      thumbnailMode: 'on-demand' as never,
+      evictUnusedPreviews: false,
+      name: 'Family photo archive',
+      assetCount: 42,
+      importPaths: ['/mnt/photos'],
+      exclusionPatterns: [],
+      createdAt: '2026-09-20T10:00:00.000Z',
+      updatedAt: '2026-09-20T10:00:00.000Z',
+      refreshedAt: '2026-09-23T10:05:00.000Z',
+      deletedAt: null,
+      scan: scanOf({ status: MediaOperationStatus.Completed, finishedAt: '2026-09-23T10:05:00.000Z' }),
+    };
+    const rows = buildLibraryRows({
+      libraries: [library],
+      users: [owner],
+      uploads: [],
+      statistics: {},
+      uploadsName: (name) => `${name}’s uploads`,
+    });
+    render(LibrariesManager, {
+      rows,
+      owners: [owner],
+      libraries: [library],
+      selectedKey: 'library:lib-1',
+      snapshotAt: new Date('2026-09-23T10:10:00.000Z'),
+      onSelect: vi.fn(),
+      onAnalytics: vi.fn(),
+      refresh: vi.fn().mockResolvedValue(undefined),
+    });
+
+    await fireEvent.click(screen.getByText(en.frameleaf_library_on_demand_advanced));
+    const evict = screen.getByRole('switch', { name: en.frameleaf_library_on_demand_evict_label });
+    expect(evict).toHaveAttribute('aria-checked', 'false');
+    await fireEvent.click(evict);
+
+    expect(sdkMock.updateLibrary).toHaveBeenCalledWith({
+      id: 'lib-1',
+      updateLibraryDto: { evictUnusedPreviews: true },
+    });
+    expect(await screen.findByText(en.frameleaf_library_on_demand_evict_done_on)).toBeInTheDocument();
   });
 
   it("lists the folders and each person's uploads as the prototype does, with Manage ›", async () => {

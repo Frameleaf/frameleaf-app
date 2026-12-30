@@ -323,6 +323,67 @@ function runLibraryServiceSpecs() {
         );
       });
 
+      it('defaults evictUnusedPreviews to false and persists it when enabled (FL-2034)', async () => {
+        mocks.library.create.mockResolvedValue(factory.library());
+        await expect(sut.create({ ownerId: authStub.admin.user.id })).resolves.toMatchObject({
+          evictUnusedPreviews: false,
+        });
+        expect(mocks.library.create).toHaveBeenLastCalledWith(expect.objectContaining({ evictUnusedPreviews: false }));
+
+        mocks.library.create.mockResolvedValue({
+          ...factory.library(),
+          thumbnailMode: LibraryThumbnailMode.OnDemand,
+          evictUnusedPreviews: true,
+        });
+        await expect(
+          sut.create({
+            ownerId: authStub.admin.user.id,
+            thumbnailMode: LibraryThumbnailMode.OnDemand,
+            evictUnusedPreviews: true,
+          }),
+        ).resolves.toMatchObject({
+          thumbnailMode: LibraryThumbnailMode.OnDemand,
+          evictUnusedPreviews: true,
+        });
+        expect(mocks.library.create).toHaveBeenLastCalledWith(expect.objectContaining({ evictUnusedPreviews: true }));
+      });
+
+      it('evicts stale on-demand previews older than 90 days and queues FileDelete (FL-2034)', async () => {
+        const staleIds = [newUuid(), newUuid()];
+        const deletedFiles = ['/thumbs/a_thumbnail.webp', '/thumbs/a_preview.jpeg'];
+        mocks.asset.findStaleOnDemandPreviews.mockResolvedValueOnce(staleIds);
+        mocks.asset.evictOnDemandPreviews.mockImplementationOnce(async (_ids, _cutoff, onDeleted) => {
+          await onDeleted?.({} as never, deletedFiles);
+          return deletedFiles;
+        });
+
+        await sut.onNightlyDatabaseCleanup();
+
+        expect(mocks.asset.findStaleOnDemandPreviews).toHaveBeenCalledWith({
+          cutoff: expect.any(Date),
+          limit: 200,
+          onlyOther: expect.any(Boolean),
+        });
+        const cutoff = mocks.asset.findStaleOnDemandPreviews.mock.calls[0][0].cutoff as Date;
+        const ageDays = (Date.now() - cutoff.getTime()) / 86_400_000;
+        expect(ageDays).toBeGreaterThanOrEqual(89.9);
+        expect(ageDays).toBeLessThanOrEqual(90.1);
+        expect(mocks.asset.evictOnDemandPreviews).toHaveBeenCalledWith(staleIds, cutoff, expect.any(Function));
+        expect(mocks.job.queueInTransaction).toHaveBeenCalledWith(expect.anything(), {
+          name: JobName.FileDelete,
+          data: { files: deletedFiles },
+        });
+      });
+
+      it('does nothing when no stale on-demand previews exist (FL-2034)', async () => {
+        mocks.asset.findStaleOnDemandPreviews.mockResolvedValueOnce([]);
+
+        await sut.onNightlyDatabaseCleanup();
+
+        expect(mocks.asset.evictOnDemandPreviews).not.toHaveBeenCalled();
+        expect(mocks.job.queue).not.toHaveBeenCalled();
+      });
+
       it('makes folder albums only when asked (FL-838)', async () => {
         mocks.library.create.mockResolvedValue(factory.library());
         await sut.create({ ownerId: authStub.admin.user.id });

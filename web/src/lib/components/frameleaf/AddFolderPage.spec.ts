@@ -160,15 +160,25 @@ describe('AddFolderPage previews when first viewed (FL-980)', () => {
     expect(onDemand).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByText(en.frameleaf_library_on_demand_help)).toBeInTheDocument();
     expect(screen.queryByText(en.frameleaf_library_on_demand_tiles)).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: en.frameleaf_library_on_demand_evict_label })).not.toBeInTheDocument();
     await fireEvent.click(onDemand);
     // Four plain sample squares and what they mean; no note while smart search and faces are off.
     expect(screen.getByText(en.frameleaf_library_on_demand_tiles)).toBeInTheDocument();
     expect(advanced.querySelectorAll('.tile')).toHaveLength(4);
     expect(screen.queryByText(en.frameleaf_library_on_demand_ml_title)).not.toBeInTheDocument();
+    // FL-2034: 90-day eviction switch appears when on-demand is on, off by default.
+    const evict = screen.getByRole('switch', { name: en.frameleaf_library_on_demand_evict_label });
+    expect(evict).toHaveAttribute('aria-checked', 'false');
+    await fireEvent.click(evict);
+    expect(evict).toHaveAttribute('aria-checked', 'true');
 
     await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_addfolder_add }));
     expect(sdkMock.createLibrary).toHaveBeenCalledWith({
-      createLibraryDto: expect.objectContaining({ importPaths: ['/mnt/archive'], thumbnailMode: 'on-demand' }),
+      createLibraryDto: expect.objectContaining({
+        importPaths: ['/mnt/archive'],
+        thumbnailMode: 'on-demand',
+        evictUnusedPreviews: true,
+      }),
     });
   });
 

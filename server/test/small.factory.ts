@@ -172,6 +172,7 @@ const buildLibrary = (overrides: Partial<Library> = {}) => ({
   folderAlbumOptions: null,
   folderAlbumDisplay: null,
   thumbnailMode: LibraryThumbnailMode.Ahead,
+  evictUnusedPreviews: false,
   assets: [],
   ownerId: newUuid(),
   importPaths: [],

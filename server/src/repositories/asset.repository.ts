@@ -2957,7 +2957,7 @@ export class AssetRepository {
   @GenerateSql({ params: [DummyValue.UUID, AssetFileType.Preview, true] })
   async getForThumbnail(id: string, type: AssetFileType, isEdited: boolean) {
     const hdr = type === AssetFileType.HdrPreview || type === AssetFileType.HdrFullSize;
-    return this.db
+    const row = await this.db
       .selectFrom('asset')
       .where('asset.id', '=', id)
       .leftJoin('asset_file', (join) => {
@@ -2969,6 +2969,7 @@ export class AssetRepository {
           : file;
       })
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .leftJoin('library', 'library.id', 'asset.libraryId')
       .select([
         'asset.ownerId',
         'asset.isEdited',
@@ -2977,6 +2978,7 @@ export class AssetRepository {
         'asset.thumbhash',
         'asset_file.renditionIdentity',
         'asset_exif.imageEncoding',
+        'library.thumbnailMode as libraryThumbnailMode',
       ])
       .select(
         isEdited && !hdr
@@ -2996,6 +2998,7 @@ export class AssetRepository {
       )
       .orderBy('asset_file.isEdited', isEdited ? 'desc' : 'asc')
       .executeTakeFirstOrThrow();
+    return row as Omit<typeof row, 'libraryThumbnailMode'> & { libraryThumbnailMode?: LibraryThumbnailMode | null };
   }
 
   getForOnDemandThumbnail(id: string) {
@@ -3007,6 +3010,136 @@ export class AssetRepository {
       .select(['asset.id', 'asset.ownerId', 'asset.type', 'asset.isEdited', 'asset.originalPath'])
       .select(isLocked('asset').as('isLocked'))
       .executeTakeFirst();
+  }
+
+  /** FL-2034: records when on-demand thumbnails or previews were last served, in one batched upsert. */
+  async recordPreviewViews(views: Array<{ assetId: string; viewedAt: Date }>): Promise<void> {
+    if (views.length === 0) {
+      return;
+    }
+    const assetIds = views.map((view) => view.assetId);
+    const viewedAts = views.map((view) => view.viewedAt.toISOString());
+    await sql`
+      INSERT INTO public.asset_preview_view ("assetId", "lastViewedAt")
+      SELECT v.asset_id, v.viewed_at
+      FROM unnest(${assetIds}::uuid[], ${viewedAts}::timestamptz[]) AS v(asset_id, viewed_at)
+      INNER JOIN public.asset a ON a.id = v.asset_id
+      ON CONFLICT ("assetId") DO UPDATE
+        SET "lastViewedAt" = GREATEST(public.asset_preview_view."lastViewedAt", EXCLUDED."lastViewedAt")
+    `.execute(this.db);
+  }
+
+  /**
+   * FL-2034: finds up to `limit` assets in on-demand libraries with eviction enabled whose thumbnail/preview
+   * has not been served since `cutoff`. Never returns uploaded assets or ahead-mode libraries.
+   */
+  async findStaleOnDemandPreviews({
+    cutoff,
+    limit,
+    onlyOther = false,
+  }: {
+    cutoff: Date;
+    limit: number;
+    onlyOther?: boolean;
+  }): Promise<string[]> {
+    const typeFilter = onlyOther ? sql`AND a.type = ${AssetType.Other}` : sql``;
+    const { rows } = await sql<{ id: string }>`
+      SELECT a.id
+      FROM public.asset a
+      INNER JOIN public.library l ON l.id = a."libraryId"
+      INNER JOIN public.asset_file af
+        ON af."assetId" = a.id
+        AND af."isEdited" = false
+        AND af.type IN (${AssetFileType.Thumbnail}, ${AssetFileType.Preview})
+      LEFT JOIN public.asset_preview_view apv ON apv."assetId" = a.id
+      WHERE l."deletedAt" IS NULL
+        AND l."thumbnailMode" = ${LibraryThumbnailMode.OnDemand}
+        AND l."evictUnusedPreviews" = true
+        AND a."deletedAt" IS NULL
+        ${typeFilter}
+      GROUP BY a.id, apv."lastViewedAt"
+      HAVING COALESCE(apv."lastViewedAt", MAX(af."updatedAt")) < ${cutoff}
+      ORDER BY COALESCE(apv."lastViewedAt", MAX(af."updatedAt")) ASC
+      LIMIT ${limit}
+    `.execute(this.db);
+    return rows.map((row) => row.id);
+  }
+
+  /**
+   * FL-2034: removes unedited thumbnail and preview rows, clears thumbhash (unless an edited/developed preview
+   * exists), and removes the preview-view record for the given on-demand assets. Rechecks staleness against
+   * `cutoff` inside the transaction so a concurrent view is never evicted, and invokes `onDeleted` inside the
+   * same transaction so `FileDelete` is persisted atomically with the row removals.
+   */
+  async evictOnDemandPreviews(
+    assetIds: string[],
+    cutoff: Date,
+    onDeleted?: (tx: Transaction<DB>, paths: string[]) => Promise<void>,
+  ): Promise<string[]> {
+    if (assetIds.length === 0) {
+      return [];
+    }
+    return this.db.transaction().execute(async (tx) => {
+      const { rows } = await sql<{ assetId: string; path: string }>`
+        DELETE FROM public.asset_file af
+        USING public.asset a, public.library l
+        WHERE af."assetId" = a.id
+          AND l.id = a."libraryId"
+          AND a.id = ANY(${assetIds}::uuid[])
+          AND l."deletedAt" IS NULL
+          AND l."thumbnailMode" = ${LibraryThumbnailMode.OnDemand}
+          AND l."evictUnusedPreviews" = true
+          AND a."deletedAt" IS NULL
+          AND af."isEdited" = false
+          AND af.type IN (${AssetFileType.Thumbnail}, ${AssetFileType.Preview})
+          AND NOT EXISTS (
+            SELECT 1 FROM public.asset_preview_view apv
+            WHERE apv."assetId" = a.id AND apv."lastViewedAt" >= ${cutoff}
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM public.asset_file recent
+            WHERE recent."assetId" = a.id
+              AND recent."isEdited" = false
+              AND recent.type IN (${AssetFileType.Thumbnail}, ${AssetFileType.Preview})
+              AND recent."updatedAt" >= ${cutoff}
+          )
+        RETURNING af."assetId", af.path
+      `.execute(tx);
+
+      const evictedIds = [...new Set(rows.map((row) => row.assetId))];
+      if (evictedIds.length > 0) {
+        await sql`
+          UPDATE public.asset a
+          SET thumbhash = NULL
+          WHERE a.id = ANY(${evictedIds}::uuid[])
+            AND a.thumbhash IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM public.asset_file ef
+              WHERE ef."assetId" = a.id
+                AND ef."isEdited" = true
+                AND ef.type IN (${AssetFileType.Thumbnail}, ${AssetFileType.Preview})
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM public.asset_develop_revision dr
+              WHERE dr."assetId" = a.id
+                AND dr."isCurrent" = true
+                AND dr.status = 'rendered'
+            )
+        `.execute(tx);
+
+        await sql`
+          DELETE FROM public.asset_preview_view
+          WHERE "assetId" = ANY(${evictedIds}::uuid[])
+        `.execute(tx);
+      }
+
+      const deletedPaths = rows.map((row) => row.path);
+      if (deletedPaths.length > 0 && onDeleted) {
+        await onDeleted(tx, deletedPaths);
+      }
+
+      return deletedPaths;
+    });
   }
 
   // --------------------------------------------------------------------------

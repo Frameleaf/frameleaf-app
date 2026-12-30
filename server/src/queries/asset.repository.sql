@@ -2566,6 +2566,7 @@ select
   "asset"."thumbhash",
   "asset_file"."renditionIdentity",
   "asset_exif"."imageEncoding",
+  "library"."thumbnailMode" as "libraryThumbnailMode",
   coalesce(
     (
       SELECT
@@ -2600,6 +2601,7 @@ from
   left join "asset_file" on "asset"."id" = "asset_file"."assetId"
   and "asset_file"."type" = $1
   left join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
+  left join "library" on "library"."id" = "asset"."libraryId"
 where
   "asset"."id" = $2
 order by

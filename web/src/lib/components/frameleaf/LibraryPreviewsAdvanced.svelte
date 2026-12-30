@@ -15,20 +15,50 @@
 
   let {
     checked,
+    evictUnusedPreviews = false,
     held = false,
     onChange,
-  }: { checked: boolean; held?: boolean; onChange: (on: boolean) => void } = $props();
+    onEvictUnusedPreviews,
+  }: {
+    checked: boolean;
+    evictUnusedPreviews?: boolean;
+    held?: boolean;
+    onChange: (on: boolean) => void;
+    onEvictUnusedPreviews?: (on: boolean) => void;
+  } = $props();
 
   /** Those features need every preview, so the server still makes them during import while either is on. */
   const needsPreviews = $derived(
     checked && (featureFlagsManager.value.smartSearch || featureFlagsManager.value.facialRecognition),
   );
+
+  /** Remount the eviction switch after a save settles so a rejected save restores the saved value. */
+  let evictSwitchEpoch = $state(0);
+  let wasHeld = false;
+  $effect(() => {
+    if (wasHeld && !held) {
+      evictSwitchEpoch += 1;
+    }
+    wasHeld = held;
+  });
 </script>
 
 <Advanced summary={$t('frameleaf_library_on_demand_advanced')}>
   <Row label={$t('frameleaf_library_on_demand_label')} help={$t('frameleaf_library_on_demand_help')}>
     <Switch label={$t('frameleaf_library_on_demand_label')} {checked} {held} {onChange} />
   </Row>
+  {#if checked && onEvictUnusedPreviews}
+    <Row label={$t('frameleaf_library_on_demand_evict_label')} help={$t('frameleaf_library_on_demand_evict_help')}>
+      {#key evictSwitchEpoch}
+        <Switch
+          label={$t('frameleaf_library_on_demand_evict_label')}
+          checked={evictUnusedPreviews}
+          {held}
+          onChange={onEvictUnusedPreviews}
+        />
+      {/key}
+    </Row>
+  {/if}
   {#if needsPreviews}
     <div class="note">
       <Notice title={$t('frameleaf_library_on_demand_ml_title')}>{$t('frameleaf_library_on_demand_ml_body')}</Notice>
