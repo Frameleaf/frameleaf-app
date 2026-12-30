@@ -13,6 +13,7 @@
    */
   import './frameleaf-cloud.css';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
@@ -48,9 +49,15 @@
 
   let saving = $state(false);
   // Follows the wallet as the cloud reports it, and holds what is typed until it is sent.
-  let capInput = $derived(
+  const savedCap = $derived(
     wallet?.dailyCapUsd === null || wallet?.dailyCapUsd === undefined ? '' : String(wallet.dailyCapUsd),
   );
+  let capInput = $derived(savedCap);
+  guardUnsavedChanges(() => !!wallet && String(capInput ?? '').trim() !== savedCap, {
+    onDiscard: () => {
+      capInput = savedCap;
+    },
+  });
 
   let pack = $state<string>(DEFAULT_WALLET_PACK);
   let custom = $state('');

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatTime } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
@@ -70,6 +71,15 @@
   const accountId = $derived(authManager.authenticated && !authManager.isSharedLink ? authManager.user.id : null);
   const scan = $derived(response?.scan);
   const active = $derived(!!scan && ['queued', 'preparing', 'uploading', 'running', 'paused'].includes(scan.status));
+  const unsaved = $derived(!active && (refresh || limitMode !== 'spend' || spendLimit !== 5 || photoLimit !== 1000));
+  guardUnsavedChanges(() => unsaved, {
+    onDiscard: () => {
+      refresh = false;
+      limitMode = 'spend';
+      spendLimit = 5;
+      photoLimit = 1000;
+    },
+  });
   const billingFinal = $derived(!!scan?.billing && ['settled', 'released', 'no_charge'].includes(scan.billing.state));
   const spendMicros = $derived(Math.round((spendLimit ?? 0) * 1_000_000));
   // A spending limit is whole cents: at least one, and never rounded.

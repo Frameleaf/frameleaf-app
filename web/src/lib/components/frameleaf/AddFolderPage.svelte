@@ -17,6 +17,8 @@
    */
   import '$lib/frameleaf/libraries.css';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
+  import { settingsPageOf } from '$lib/frameleaf/settings-areas';
   import FolderChooser from '$lib/components/frameleaf/FolderChooser.svelte';
   import FolderAlbumsSection from '$lib/components/frameleaf/FolderAlbumsSection.svelte';
   import LibraryPreviewsAdvanced from '$lib/components/frameleaf/LibraryPreviewsAdvanced.svelte';
@@ -67,7 +69,8 @@
   let typed = $state('');
   // FL-2122: your own library first, not whoever heads the list.
   const me = authManager.authenticated ? authManager.user.id : undefined;
-  let owner = $state((owners.find(({ id }) => id === me) ?? owners[0])?.id ?? '');
+  const initialOwner = (owners.find(({ id }) => id === me) ?? owners[0])?.id ?? '';
+  let owner = $state(initialOwner);
   let name = $state('');
   let nasPatterns = $state<string[]>(
     DEFAULT_EXCLUSION_PATTERNS.filter((pattern) => !HIDDEN_PATTERNS.includes(pattern)),
@@ -83,6 +86,38 @@
   let onDemand = $state(false);
   let saving = $state(false);
   let error = $state('');
+
+  const unsaved = $derived(
+    folder !== '' ||
+      typed.trim() !== '' ||
+      owner !== initialOwner ||
+      name.trim() !== '' ||
+      !skipHidden ||
+      !skipNas ||
+      extra.trim() !== '' ||
+      !first ||
+      folderAlbums ||
+      !readOnly ||
+      onDemand,
+  );
+  guardUnsavedChanges(() => unsaved, {
+    samePage: (from, to) =>
+      settingsPageOf(from) === settingsPageOf(to) && from.searchParams.get('add') === to.searchParams.get('add'),
+    onDiscard: () => {
+      folder = '';
+      typed = '';
+      owner = initialOwner;
+      name = '';
+      skipHidden = true;
+      skipNas = true;
+      extra = '';
+      first = true;
+      folderAlbums = false;
+      folderAlbumOptions = undefined;
+      readOnly = true;
+      onDemand = false;
+    },
+  });
 
   const patterns = $derived([
     ...(skipHidden ? HIDDEN_PATTERNS : []),

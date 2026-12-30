@@ -21,7 +21,7 @@ const appMocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('$app/navigation', () => ({ goto: appMocks.goto }));
+vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: appMocks.goto }));
 vi.mock('$app/state', () => ({ page: appMocks.page }));
 vi.mock('$lib/utils', () => ({
   getPeopleThumbnailUrl: (person: { id: string }) => `/people/${person.id}/thumbnail`,

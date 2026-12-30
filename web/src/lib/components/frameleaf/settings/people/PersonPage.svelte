@@ -15,6 +15,8 @@
    * Then removing them, which says what happens and when (`AccountLifecyclePanel`).
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { guardUnsavedChanges } from '$lib/components/frameleaf/settings/unsaved-guard.svelte';
+  import { settingsPageOf } from '$lib/frameleaf/settings-areas';
   import AccountLifecyclePanel from '$lib/components/frameleaf/AccountLifecyclePanel.svelte';
   import AccountPreferencesEditor from '$lib/components/frameleaf/AccountPreferencesEditor.svelte';
   import AccountSecurityPanel from '$lib/components/frameleaf/AccountSecurityPanel.svelte';
@@ -164,6 +166,11 @@
       space !== gbOfBytes(user.quotaSizeInBytes) ||
       storageLabel !== (user.storageLabel ?? ''),
   );
+  guardUnsavedChanges(() => changed, {
+    samePage: (from, to) =>
+      settingsPageOf(from) === settingsPageOf(to) && from.searchParams.get('user') === to.searchParams.get('user'),
+    onDiscard: reset,
+  });
   /** Today in this browser's time zone, as a date field writes it. */
   const today = DateTime.local().toISODate() ?? '';
   /** A newly chosen end date can't have passed; one already stored (an ended guest) is left to be moved forward. */
