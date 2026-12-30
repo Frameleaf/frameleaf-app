@@ -7333,6 +7333,78 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/admin/found-files/leftovers": {
+      "get": {
+        "description": "A page of unmatched XMP files, oldest first. Each says whether the signed-in person may download it.",
+        "operationId": "getLeftoverFoundFiles",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The id of the last file of the page before",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "description": "Files per page",
+            "schema": {
+              "maximum": 500,
+              "exclusiveMinimum": true,
+              "default": 100,
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundFileLeftoverListResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List leftover XMP files",
+        "tags": [
+          "Maintenance (admin)"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "maintenance",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/admin/found-files/leftovers/archive": {
       "get": {
         "description": "The unmatched XMP files from your own folders (and folders no account uses) in one archive. Another account’s files are left out.",
@@ -135142,6 +135214,98 @@
         ],
         "type": "object"
       },
+      "FoundFileLeftoverListDto": {
+        "properties": {
+          "cursor": {
+            "description": "The id of the last file of the page before",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "size": {
+            "default": 100,
+            "description": "Files per page",
+            "exclusiveMinimum": true,
+            "maximum": 500,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "FoundFileLeftoverListResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FoundFileLeftoverResponseDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass as `cursor` for the next page; null on the last page",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "FoundFileLeftoverResponseDto": {
+        "properties": {
+          "fileName": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "modifiedAt": {
+            "description": "When the file was last changed on the drive",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ownerId": {
+            "description": "The account whose folder the file is in; null when unowned",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "sizeInBytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sortedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "viewable": {
+            "description": "Whether the person asking may download this file: it is their own, or it belongs to no account",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "fileName",
+          "id",
+          "modifiedAt",
+          "ownerId",
+          "path",
+          "sizeInBytes",
+          "sortedAt",
+          "viewable"
+        ],
+        "type": "object"
+      },
       "FoundFileListDto": {
         "properties": {
           "cursor": {
@@ -135204,14 +135368,13 @@
         "type": "object"
       },
       "FoundFileOutcome": {
-        "description": "What became of the file: put back under a photo that was missing, added as a new photo, a spare copy of a photo that is there, waiting for a person, left alone at a person’s word, or an unmatched XMP leftover",
+        "description": "What became of the file: put back under a photo that was missing, added as a new photo, a spare copy of a photo that is there, waiting for a person, or left alone at a person’s word",
         "enum": [
           "back",
           "added",
           "spare",
           "needs",
-          "left",
-          "leftover"
+          "left"
         ],
         "type": "string"
       },

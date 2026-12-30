@@ -4006,6 +4006,26 @@ export type FoundFileStepDto = {
   step: string;
 };
 
+export type FoundFileLeftoverListResponseDto = {
+  items: FoundFileLeftoverResponseDto[];
+  /** Pass as `cursor` for the next page; null on the last page */
+  nextCursor: string | null;
+};
+
+export type FoundFileLeftoverResponseDto = {
+  fileName: string;
+  id: string;
+  /** When the file was last changed on the drive */
+  modifiedAt: string;
+  /** The account whose folder the file is in; null when unowned */
+  ownerId: string | null;
+  path: string;
+  sizeInBytes: number;
+  sortedAt: string;
+  /** Whether the person asking may download this file: it is their own, or it belongs to no account */
+  viewable: boolean;
+};
+
 export type FoundFilesDeleteLeftoversDto = {
   /** `nextCursor` of the call before */
   cursor?: string;
@@ -31835,6 +31855,13 @@ export type FolderAssetsDto = {
   path: string;
   /** Most assets to return. With it the folder is read a page at a time, in file name order (numbers by value, then asset ID): a page shorter than this is the last one. Without it every asset is returned, in file name order. */
   take?: number;
+};
+
+export type FoundFileLeftoverListDto = {
+  /** The id of the last file of the page before */
+  cursor?: string;
+  /** Files per page */
+  size?: number;
 };
 
 export type FoundFileListDto = {

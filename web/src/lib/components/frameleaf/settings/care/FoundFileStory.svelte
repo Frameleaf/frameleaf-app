@@ -81,7 +81,6 @@
     [FoundFileOutcome.Spare]: { tone: 'off', label: 'frameleaf_found_now_spare' },
     [FoundFileOutcome.Needs]: { tone: 'warn', label: 'frameleaf_found_now_needs' },
     [FoundFileOutcome.Left]: { tone: 'off', label: 'frameleaf_found_now_left' },
-    [FoundFileOutcome.Leftover]: { tone: 'off', label: 'frameleaf_found_now_leftover' },
   };
   const WAITING: Record<FoundFileReason, Translations> = {
     [FoundFileReason.NoOwner]: 'frameleaf_found_step_no_owner',

@@ -58,11 +58,13 @@
     getFoundFiles,
     getFoundFilesSummary,
     getIntegrityOverview,
+    getLeftoverFoundFiles,
     IntegrityReport,
     resolveFoundFiles,
     searchUsersAdmin,
     sortFoundFileAgain,
     type FoundFileGroupDto,
+    type FoundFileLeftoverResponseDto,
     type FoundFileResponseDto,
     type FoundFilesSummaryResponseDto,
   } from '@frameleaf/sdk';
@@ -92,15 +94,16 @@
   const STRIP = 5;
   type Tab = 'needs' | 'back' | 'added' | 'spare' | 'leftovers';
   const TABS: Tab[] = ['needs', 'back', 'added', 'spare', 'leftovers'];
-  type Listed = Exclude<Tab, 'needs'>;
+  type Listed = 'back' | 'added' | 'spare';
   const OUTCOME: Record<Listed, FoundFileOutcome> = {
     back: FoundFileOutcome.Back,
     added: FoundFileOutcome.Added,
     spare: FoundFileOutcome.Spare,
-    leftovers: FoundFileOutcome.Leftover,
   };
   type List = { items: FoundFileResponseDto[]; nextCursor: string | null };
+  type LeftoverList = { items: FoundFileLeftoverResponseDto[]; nextCursor: string | null };
   const none = (): List => ({ items: [], nextCursor: null });
+  const noneLeftovers = (): LeftoverList => ({ items: [], nextCursor: null });
 
   const settingsDraft = getSystemConfigDraft();
   const care = $derived(settingsDraft?.draft.libraryCare);
@@ -109,7 +112,8 @@
   const asked = page.url.searchParams.get('tab');
   let tab = $state<Tab>(TABS.find((value) => value === asked) ?? 'needs');
   let summary = $state<FoundFilesSummaryResponseDto>();
-  let lists = $state<Record<Listed, List>>({ back: none(), added: none(), spare: none(), leftovers: none() });
+  let lists = $state<Record<Listed, List>>({ back: none(), added: none(), spare: none() });
+  let leftoverList = $state<LeftoverList>(noneLeftovers());
   /** A group's files, by its key: the first few for its strip, all of them once "See all" was chosen. */
   let groupFiles = $state<Record<string, List>>({});
   let expanded = $state<Record<string, boolean>>({});
@@ -150,18 +154,19 @@
   const load = async () => {
     const run = ++loadRun;
     try {
-      const [counts, back, added, spare, leftoversList] = await Promise.all([
+      const [counts, back, added, spare, leftoversPage] = await Promise.all([
         getFoundFilesSummary(),
         getFoundFiles({ outcome: FoundFileOutcome.Back, size: PAGE_SIZE }),
         getFoundFiles({ outcome: FoundFileOutcome.Added, size: PAGE_SIZE }),
         getFoundFiles({ outcome: FoundFileOutcome.Spare, size: PAGE_SIZE }),
-        getFoundFiles({ outcome: FoundFileOutcome.Leftover, size: PAGE_SIZE }),
+        getLeftoverFoundFiles({ size: PAGE_SIZE }),
       ]);
       if (run !== loadRun) {
         return;
       }
       summary = counts;
-      lists = { back, added, spare, leftovers: leftoversList };
+      lists = { back, added, spare };
+      leftoverList = leftoversPage;
       const strips = await Promise.all(counts.groups.map((group) => filesOf(group, STRIP)));
       if (run !== loadRun) {
         return;
@@ -304,7 +309,26 @@
       description: 'frameleaf_found_section_leftovers_description',
     },
   };
-  const totals = $derived<Record<Listed, number>>({ back, added, spare, leftovers });
+  const totals = $derived<Record<Listed, number>>({ back, added, spare });
+
+  const showMoreLeftovers = async () => {
+    if (!leftoverList.nextCursor) {
+      return;
+    }
+    const run = loadRun;
+    working = true;
+    try {
+      const next = await getLeftoverFoundFiles({ size: PAGE_SIZE, cursor: leftoverList.nextCursor });
+      if (run !== loadRun) {
+        return;
+      }
+      leftoverList = { items: [...leftoverList.items, ...next.items], nextCursor: next.nextCursor };
+    } catch {
+      said = $t('frameleaf_files_load_failed');
+    } finally {
+      working = false;
+    }
+  };
 
   const showMore = async (which: Listed) => {
     const current = lists[which];
@@ -657,8 +681,7 @@
           </ul>
         {/if}
       {:else if tab === 'leftovers'}
-        {@const list = lists.leftovers}
-        {#if list.items.length === 0}
+        {#if leftoverList.items.length === 0}
           <div class="empty">
             <EmptyRow
               title={$t(removedLeftovers ? 'frameleaf_found_leftovers_empty_removed' : 'frameleaf_found_empty')}
@@ -671,7 +694,7 @@
             })}
           </p>
           <ItemList>
-            {#each list.items as file (file.id)}
+            {#each leftoverList.items as file (file.id)}
               <Item
                 icon={mdiFileDocumentOutline}
                 quiet
@@ -700,10 +723,10 @@
             {/each}
           </ItemList>
           <div class="foot">
-            {#if list.nextCursor}
-              <Button disabled={working} onclick={() => void showMore('leftovers')}>
+            {#if leftoverList.nextCursor}
+              <Button disabled={working} onclick={() => void showMoreLeftovers()}>
                 {$t('frameleaf_files_show_more', {
-                  values: { count: Math.max(leftovers - list.items.length, 0) },
+                  values: { count: Math.max(leftovers - leftoverList.items.length, 0) },
                 })}
               </Button>
             {/if}
@@ -844,7 +867,7 @@
       </p>
       {#snippet actions()}
         <Button initialFocus onclick={() => (removingLeftovers = false)}>{$t('cancel')}</Button>
-        {#if lists.leftovers.items.some((file) => file.viewable)}
+        {#if leftoverList.items.some((file) => file.viewable)}
           <Button onclick={() => downloadUrl(foundLeftoversArchiveUrl(), LEFTOVERS_ARCHIVE)}>
             {$t('frameleaf_found_leftovers_ask_download')}
           </Button>

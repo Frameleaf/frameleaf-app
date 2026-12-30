@@ -106,10 +106,10 @@ const serve = (counts = summary()) => {
       [FoundFileOutcome.Spare]: [spareFile],
       [FoundFileOutcome.Needs]: counts.groups.length > 0 ? [orphan] : [],
       [FoundFileOutcome.Left]: [],
-      [FoundFileOutcome.Leftover]: [],
     }[outcome];
     return Promise.resolve({ items, nextCursor: null });
   });
+  sdkMock.getLeftoverFoundFiles.mockResolvedValue({ items: [], nextCursor: null });
   sdkMock.searchUsersAdmin.mockResolvedValue([
     { id: ME, name: 'Taylor' },
     { id: EMMA, name: 'Emma' },
@@ -466,34 +466,29 @@ describe('FoundFiles (FL-1533)', () => {
   });
 
   it('FL-2468: shows Leftovers tab, hides Download for another account’s XMP, and removes all after confirmation', async () => {
-    const mineXmp = file({
+    const mineXmp = {
       id: 'xmp-1',
       fileName: 'DSC_1180.NEF.xmp',
       path: `/data/library/taylor/2017/10/DSC_1180.NEF.xmp`,
       sizeInBytes: 11_264,
-      outcome: FoundFileOutcome.Leftover,
-      assetId: null,
+      ownerId: ME,
       viewable: true,
       modifiedAt: '2017-10-22T12:00:00.000Z',
-    });
-    const emmasXmp = file({
+      sortedAt: '2026-11-12T08:40:00.000Z',
+    };
+    const emmasXmp = {
       id: 'xmp-2',
       fileName: 'PXL_2023.dng.xmp',
       path: `/data/library/emma/2023/02/PXL_2023.dng.xmp`,
       sizeInBytes: 7168,
-      outcome: FoundFileOutcome.Leftover,
       ownerId: EMMA,
-      assetId: null,
       viewable: false,
       modifiedAt: '2023-02-11T12:00:00.000Z',
-    });
+      sortedAt: '2026-11-12T08:40:00.000Z',
+    };
     sdkMock.getFoundFilesSummary.mockResolvedValue(summary({ leftovers: 2, leftoverSizeInBytes: 18_432 }));
-    sdkMock.getFoundFiles.mockImplementation(({ outcome }) =>
-      Promise.resolve({
-        items: outcome === FoundFileOutcome.Leftover ? [mineXmp, emmasXmp] : [],
-        nextCursor: null,
-      }),
-    );
+    sdkMock.getFoundFiles.mockResolvedValue({ items: [], nextCursor: null });
+    sdkMock.getLeftoverFoundFiles.mockResolvedValue({ items: [mineXmp, emmasXmp], nextCursor: null });
     sdkMock.deleteLeftoverFoundFiles.mockResolvedValue({ deleted: 1, freedBytes: 11_264, kept: 1, nextCursor: null });
 
     await show();

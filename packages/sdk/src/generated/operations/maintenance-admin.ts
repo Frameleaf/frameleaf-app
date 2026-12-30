@@ -18,6 +18,7 @@ import type {
 } from '../enums.js';
 import type {
   FoundFileDetailResponseDto,
+  FoundFileLeftoverListResponseDto,
   FoundFileListResponseDto,
   FoundFilesDeleteLeftoversDto,
   FoundFilesDeleteLeftoversResponseDto,
@@ -143,6 +144,24 @@ export function undoFoundFile({
   }>(`/admin/found-files/files/${encodeURIComponent(id)}/undo`, {
     ...opts,
     method: "POST",
+  }));
+}
+
+/** List leftover XMP files */
+export function getLeftoverFoundFiles({
+  cursor, size,
+}: {
+  cursor?: string;
+  size?: number;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: FoundFileLeftoverListResponseDto;
+  }>(`/admin/found-files/leftovers${encodeQuery({
+      cursor,
+      size,
+    })}`, {
+    ...opts,
   }));
 }
 

@@ -5,9 +5,9 @@ import z from 'zod';
 // here adds a value to an enum another response already uses.
 
 const FoundFileOutcomeSchema = z
-  .enum(['back', 'added', 'spare', 'needs', 'left', 'leftover'])
+  .enum(['back', 'added', 'spare', 'needs', 'left'])
   .describe(
-    'What became of the file: put back under a photo that was missing, added as a new photo, a spare copy of a photo that is there, waiting for a person, left alone at a person’s word, or an unmatched XMP leftover',
+    'What became of the file: put back under a photo that was missing, added as a new photo, a spare copy of a photo that is there, waiting for a person, or left alone at a person’s word',
   )
   .meta({ id: 'FoundFileOutcome' });
 
@@ -147,6 +147,35 @@ const FoundFilesDeleteSpareResponseSchema = z
   })
   .meta({ id: 'FoundFilesDeleteSpareResponseDto' });
 
+const FoundFileLeftoverListSchema = z
+  .object({
+    cursor: z.uuidv7().optional().describe('The id of the last file of the page before'),
+    size: z.coerce.number().int().positive().max(500).default(100).optional().describe('Files per page'),
+  })
+  .meta({ id: 'FoundFileLeftoverListDto' });
+
+const FoundFileLeftoverResponseSchema = z
+  .object({
+    id: z.uuidv7(),
+    fileName: z.string(),
+    path: z.string(),
+    sizeInBytes: count,
+    ownerId: z.uuidv4().nullable().describe('The account whose folder the file is in; null when unowned'),
+    viewable: z
+      .boolean()
+      .describe('Whether the person asking may download this file: it is their own, or it belongs to no account'),
+    modifiedAt: dateTime.describe('When the file was last changed on the drive'),
+    sortedAt: dateTime,
+  })
+  .meta({ id: 'FoundFileLeftoverResponseDto' });
+
+const FoundFileLeftoverListResponseSchema = z
+  .object({
+    items: z.array(FoundFileLeftoverResponseSchema),
+    nextCursor: z.uuidv7().nullable().describe('Pass as `cursor` for the next page; null on the last page'),
+  })
+  .meta({ id: 'FoundFileLeftoverListResponseDto' });
+
 const FoundFilesDeleteLeftoversSchema = z
   .object({
     cursor: z.uuidv7().optional().describe('`nextCursor` of the call before'),
@@ -178,6 +207,9 @@ export class FoundFilesResolveDto extends createZodDto(FoundFilesResolveSchema) 
 export class FoundFilesResolveResponseDto extends createZodDto(FoundFilesResolveResponseSchema) {}
 export class FoundFilesDeleteSpareDto extends createZodDto(FoundFilesDeleteSpareSchema) {}
 export class FoundFilesDeleteSpareResponseDto extends createZodDto(FoundFilesDeleteSpareResponseSchema) {}
+export class FoundFileLeftoverListDto extends createZodDto(FoundFileLeftoverListSchema) {}
+export class FoundFileLeftoverResponseDto extends createZodDto(FoundFileLeftoverResponseSchema) {}
+export class FoundFileLeftoverListResponseDto extends createZodDto(FoundFileLeftoverListResponseSchema) {}
 export class FoundFilesDeleteLeftoversDto extends createZodDto(FoundFilesDeleteLeftoversSchema) {}
 export class FoundFilesDeleteLeftoversResponseDto extends createZodDto(FoundFilesDeleteLeftoversResponseSchema) {}
 export class FoundFilesArchiveDto extends createZodDto(FoundFilesArchiveSchema) {}

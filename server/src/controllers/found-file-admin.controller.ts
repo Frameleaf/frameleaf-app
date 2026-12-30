@@ -18,6 +18,8 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import {
   FoundFileDetailResponseDto,
+  FoundFileLeftoverListDto,
+  FoundFileLeftoverListResponseDto,
   FoundFileListDto,
   FoundFileListResponseDto,
   FoundFilesArchiveDto,
@@ -170,6 +172,21 @@ export class FoundFileAdminController {
   @Authenticated({ permission: Permission.Maintenance, admin: true })
   deleteSpareFoundFiles(@Body() dto: FoundFilesDeleteSpareDto): Promise<FoundFilesDeleteSpareResponseDto> {
     return this.service.deleteSpares(dto);
+  }
+
+  @Get('leftovers')
+  @Endpoint({
+    summary: 'List leftover XMP files',
+    description:
+      'A page of unmatched XMP files, oldest first. Each says whether the signed-in person may download it.',
+    history: new HistoryBuilder().added('v3').alpha('v3'),
+  })
+  @Authenticated({ permission: Permission.Maintenance, admin: true })
+  getLeftoverFoundFiles(
+    @Auth() auth: AuthDto,
+    @Query() dto: FoundFileLeftoverListDto,
+  ): Promise<FoundFileLeftoverListResponseDto> {
+    return this.service.listLeftovers(auth, dto);
   }
 
   @Get('leftovers/archive')

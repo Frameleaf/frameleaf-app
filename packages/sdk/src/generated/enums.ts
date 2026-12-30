@@ -945,14 +945,13 @@ export enum FoundFileReason {
   Asked = "asked",
 }
 
-/** What became of the file: put back under a photo that was missing, added as a new photo, a spare copy of a photo that is there, waiting for a person, left alone at a person’s word, or an unmatched XMP leftover */
+/** What became of the file: put back under a photo that was missing, added as a new photo, a spare copy of a photo that is there, waiting for a person, or left alone at a person’s word */
 export enum FoundFileOutcome {
   Back = "back",
   Added = "added",
   Spare = "spare",
   Needs = "needs",
   Left = "left",
-  Leftover = "leftover",
 }
 
 export enum FoundFileDecision {

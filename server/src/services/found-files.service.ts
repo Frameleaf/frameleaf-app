@@ -11,6 +11,8 @@ import type { Readable } from 'node:stream';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type {
   FoundFileDetailResponseDto,
+  FoundFileLeftoverListDto,
+  FoundFileLeftoverListResponseDto,
   FoundFileListDto,
   FoundFileListResponseDto,
   FoundFileResponseDto,
@@ -734,6 +736,24 @@ export class FoundFilesService {
     const files = await this.foundFileRepository.list({ ...dto, size });
     return {
       items: files.map((file) => this.map(auth, file)),
+      nextCursor: files.length === size ? files.at(-1)!.id : null,
+    };
+  }
+
+  async listLeftovers(auth: AuthDto, dto: FoundFileLeftoverListDto): Promise<FoundFileLeftoverListResponseDto> {
+    const size = dto.size ?? 100;
+    const files = await this.foundFileRepository.list({ outcome: 'leftover', cursor: dto.cursor, size });
+    return {
+      items: files.map((file) => ({
+        id: file.id,
+        fileName: basename(file.path),
+        path: file.path,
+        sizeInBytes: Number(file.sizeInBytes),
+        ownerId: file.effectiveOwnerId,
+        viewable: this.viewable(auth, file),
+        modifiedAt: new Date(file.modifiedAt).toISOString(),
+        sortedAt: new Date(file.sortedAt).toISOString(),
+      })),
       nextCursor: files.length === size ? files.at(-1)!.id : null,
     };
   }
