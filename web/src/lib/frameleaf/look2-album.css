@@ -160,7 +160,7 @@
     background: color-mix(in srgb, var(--fl-text) 12%, transparent);
   }
   /* The amber mark alone; its words are its accessible name. */
-  .fl-dates-check {
+  .fl-dates-check.fl-dates-check {
     flex: none;
     gap: 0;
     padding-inline: var(--fl-space-2);
@@ -206,6 +206,10 @@
   margin-block: 0 var(--fl-space-5);
   padding-block-start: var(--fl-space-3);
   border: 0;
+}
+/* With the photos right under Advanced's bar, the albums inside wait with the details (the rail has them too). */
+.fl2-album.is-folded section.strip {
+  display: none;
 }
 
 @media (max-width: 700px) {

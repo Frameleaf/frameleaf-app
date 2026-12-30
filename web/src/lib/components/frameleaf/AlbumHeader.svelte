@@ -1427,7 +1427,9 @@
   <div class="fl2-album-row">
     {@render titleField()}
     {#if detailsHidden && datesToCheck > 0 && onFixDates}
-      <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
+      <span title={$t('frameleaf_dates_to_check_count', { values: { count: datesToCheck } })}>
+        <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
+      </span>
     {/if}
     {@render actions()}
   </div>
@@ -1449,7 +1451,7 @@
   </header>
 {:else if album2}
   <!-- 2.0's Advanced: the name and three buttons, at the start of the library's bar where the page has one. -->
-  <header class="fl2-album" aria-label={kindLabel}>
+  <header class="fl2-album" class:is-folded={head?.bar && detailsHidden} aria-label={kindLabel}>
     {#if head?.bar}
       <Portal target={head.bar}>{@render oneRow()}</Portal>
     {:else if !head}

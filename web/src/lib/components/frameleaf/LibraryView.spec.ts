@@ -1601,7 +1601,7 @@ describe('the 2.0 Library (FL-2482)', () => {
     [LookView.Everyday, true, false],
     [LookView.Advanced, false, true],
   ])('hands its row to a page with its own head in %s (FL-2499)', async (view, inHead, bar) => {
-    const library = await show(view, { title: undefined }, LibraryHeadFixture);
+    const library = await show(view, { title: undefined }, LibraryHeadFixture as never);
     const head = screen.getByTestId('head');
     await waitFor(() => expect(head).toHaveAttribute('data-bar', String(bar)));
     expect(!!within(head).queryByRole('button', { name: 'select' })).toBe(inHead);
