@@ -42,25 +42,19 @@ it('offers the default text-reading model to protocol 3 desktops only', () => {
 it('names object removal only to a desktop whose runtime lists it, and leaves Remove alone', () => {
   const gib = 1024 ** 3;
   const known = '64eae8b8b2d8ef62db65f75bcc863f36667dd598';
-  const later = 'b'.repeat(40);
-  const low = catalogue.profiles.find(
+  const later = 'efe40ba9722bc39d1bb79ebc7764197e60c8e5cf';
+  const highCuda = catalogue.profiles.find(
     (item) =>
-      item.workload === ('inpaint' as string) &&
-      item.spec.provider === 'CUDAExecutionProvider' &&
-      item.runtimeSourceRevision === known,
+      (item.workload as string) === 'object-removal' &&
+      item.modelName === 'objectclear' &&
+      (item.spec.provider as string) === 'ProGpuCuda' &&
+      item.runtimeSourceRevision === later,
   )!;
-  const high = {
-    ...structuredClone(low),
-    workload: 'object-removal',
-    modelName: 'objectclear',
-    modelKey: `object-removal:${'c'.repeat(64)}`,
-    runtimeSourceRevision: later,
-    spec: { ...structuredClone(low.spec), provider: 'ProGpuCuda', minMemoryBytes: 8 * gib },
-  };
+  expect(highCuda).toBeDefined();
   const list = (runtimeSourceRevision: string, vramBytes = 12 * gib) =>
     selectDesktopV3ModelInventory({
       config: structuredClone(defaults),
-      catalogue: { ...catalogue, profiles: [...catalogue.profiles, high] } as never,
+      catalogue,
       spaces,
       provider: 'ProGpuCuda',
       runtimeSourceRevision,
@@ -75,7 +69,7 @@ it('names object removal only to a desktop whose runtime lists it, and leaves Re
   expect(list(known).map((item) => item.workload)).not.toContain('object-removal');
   expect(list(known)).toHaveLength(24);
   const offered = (vramBytes?: number) => list(later, vramBytes).find((item) => item.workload === 'object-removal');
-  expect(offered()).toMatchObject({ state: 'eligible', modelNames: ['objectclear'], modelKeys: [high.modelKey] });
+  expect(offered()).toMatchObject({ state: 'eligible', modelNames: ['objectclear'], modelKeys: [highCuda.modelKey] });
   expect(offered(4 * gib)).toMatchObject({ state: 'unsupported', reason: 'insufficient-memory' });
 });
 it.each(['CPUExecutionProvider', 'CoreMLExecutionProvider'])(
