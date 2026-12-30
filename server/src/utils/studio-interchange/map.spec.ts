@@ -353,9 +353,19 @@ describe('mapInterchangeTimeline', () => {
           kind: 'video',
           name: 'V1',
           children: [
-            { type: 'transition', name: 'Cross Dissolve', inOffset: { value: 0, rate: 25 }, outOffset: { value: 10, rate: 25 } },
+            {
+              type: 'transition',
+              name: 'Cross Dissolve',
+              inOffset: { value: 0, rate: 25 },
+              outOffset: { value: 10, rate: 25 },
+            },
             media(lake, 0, 2),
-            { type: 'transition', name: 'Cross Dissolve', inOffset: { value: 10, rate: 25 }, outOffset: { value: 0, rate: 25 } },
+            {
+              type: 'transition',
+              name: 'Cross Dissolve',
+              inOffset: { value: 10, rate: 25 },
+              outOffset: { value: 0, rate: 25 },
+            },
           ],
         },
       ]),

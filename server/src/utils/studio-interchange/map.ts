@@ -502,7 +502,9 @@ const buildTracks = (context: Context, tracks: readonly Track[], offsetSeconds: 
       }
       const length = child.type === 'stack' && !child.sourceRange ? null : seconds(child.sourceRange!.duration);
       if (child.type === 'gap') {
-        transitions.push(...edgeTransition(context, track, pending, 'out', previous, secondsToFrames(position, context.fps)));
+        transitions.push(
+          ...edgeTransition(context, track, pending, 'out', previous, secondsToFrames(position, context.fps)),
+        );
         position += length ?? 0;
         previous = null;
         pending = null;
@@ -571,7 +573,9 @@ const buildTracks = (context: Context, tracks: readonly Track[], offsetSeconds: 
         lengthFrames = Math.max(lengthFrames, placed.from + placed.durationInFrames);
       }
     }
-    transitions.push(...edgeTransition(context, track, pending, 'out', previous, secondsToFrames(position, context.fps)));
+    transitions.push(
+      ...edgeTransition(context, track, pending, 'out', previous, secondsToFrames(position, context.fps)),
+    );
   }
 
   const allTracks = [...studioTracks, ...soundTracks];
