@@ -31,6 +31,16 @@
   const needsPreviews = $derived(
     checked && (featureFlagsManager.value.smartSearch || featureFlagsManager.value.facialRecognition),
   );
+
+  /** Remount the eviction switch after a save settles so a rejected save restores the saved value. */
+  let evictSwitchEpoch = $state(0);
+  let wasHeld = false;
+  $effect(() => {
+    if (wasHeld && !held) {
+      evictSwitchEpoch += 1;
+    }
+    wasHeld = held;
+  });
 </script>
 
 <Advanced summary={$t('frameleaf_library_on_demand_advanced')}>
@@ -39,12 +49,14 @@
   </Row>
   {#if checked && onEvictUnusedPreviews}
     <Row label={$t('frameleaf_library_on_demand_evict_label')} help={$t('frameleaf_library_on_demand_evict_help')}>
-      <Switch
-        label={$t('frameleaf_library_on_demand_evict_label')}
-        checked={evictUnusedPreviews}
-        {held}
-        onChange={onEvictUnusedPreviews}
-      />
+      {#key evictSwitchEpoch}
+        <Switch
+          label={$t('frameleaf_library_on_demand_evict_label')}
+          checked={evictUnusedPreviews}
+          {held}
+          onChange={onEvictUnusedPreviews}
+        />
+      {/key}
     </Row>
   {/if}
   {#if needsPreviews}

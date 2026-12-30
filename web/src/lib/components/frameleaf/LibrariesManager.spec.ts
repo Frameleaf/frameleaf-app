@@ -1,4 +1,10 @@
-import { LibraryScanPhase, MediaOperationStatus, UserStatus, type LibraryScanResponseDto } from '@frameleaf/sdk';
+import {
+  LibraryScanPhase,
+  MediaOperationStatus,
+  UserStatus,
+  type LibraryResponseDto,
+  type LibraryScanResponseDto,
+} from '@frameleaf/sdk';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';

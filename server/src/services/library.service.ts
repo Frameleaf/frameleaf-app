@@ -293,10 +293,9 @@ export class LibraryService extends BaseService {
         break;
       }
 
-      const deletedPaths = await this.assetRepository.evictOnDemandPreviews(staleIds);
-      if (deletedPaths.length > 0) {
-        await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: deletedPaths } });
-      }
+      const deletedPaths = await this.assetRepository.evictOnDemandPreviews(staleIds, cutoff, async (tx, files) => {
+        await this.jobRepository.queueInTransaction(tx, { name: JobName.FileDelete, data: { files } });
+      });
 
       totalAssets += staleIds.length;
       totalFiles += deletedPaths.length;

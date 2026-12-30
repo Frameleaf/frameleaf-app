@@ -350,8 +350,12 @@ function runLibraryServiceSpecs() {
 
       it('evicts stale on-demand previews older than 90 days and queues FileDelete (FL-2034)', async () => {
         const staleIds = [newUuid(), newUuid()];
+        const deletedFiles = ['/thumbs/a_thumbnail.webp', '/thumbs/a_preview.jpeg'];
         mocks.asset.findStaleOnDemandPreviews.mockResolvedValueOnce(staleIds);
-        mocks.asset.evictOnDemandPreviews.mockResolvedValueOnce(['/thumbs/a_thumbnail.webp', '/thumbs/a_preview.jpeg']);
+        mocks.asset.evictOnDemandPreviews.mockImplementationOnce(async (_ids, _cutoff, onDeleted) => {
+          await onDeleted?.({} as never, deletedFiles);
+          return deletedFiles;
+        });
 
         await sut.onNightlyDatabaseCleanup();
 
@@ -364,10 +368,10 @@ function runLibraryServiceSpecs() {
         const ageDays = (Date.now() - cutoff.getTime()) / 86_400_000;
         expect(ageDays).toBeGreaterThanOrEqual(89.9);
         expect(ageDays).toBeLessThanOrEqual(90.1);
-        expect(mocks.asset.evictOnDemandPreviews).toHaveBeenCalledWith(staleIds);
-        expect(mocks.job.queue).toHaveBeenCalledWith({
+        expect(mocks.asset.evictOnDemandPreviews).toHaveBeenCalledWith(staleIds, cutoff, expect.any(Function));
+        expect(mocks.job.queueInTransaction).toHaveBeenCalledWith(expect.anything(), {
           name: JobName.FileDelete,
-          data: { files: ['/thumbs/a_thumbnail.webp', '/thumbs/a_preview.jpeg'] },
+          data: { files: deletedFiles },
         });
       });
 

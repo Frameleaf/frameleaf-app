@@ -3066,10 +3066,15 @@ export class AssetRepository {
 
   /**
    * FL-2034: removes unedited thumbnail and preview rows, clears thumbhash (unless an edited/developed preview
-   * exists), and removes the preview-view record for the given on-demand assets. Returns the deleted file paths
-   * so `FileDelete` can remove unreferenced files from disk.
+   * exists), and removes the preview-view record for the given on-demand assets. Rechecks staleness against
+   * `cutoff` inside the transaction so a concurrent view is never evicted, and invokes `onDeleted` inside the
+   * same transaction so `FileDelete` is persisted atomically with the row removals.
    */
-  async evictOnDemandPreviews(assetIds: string[]): Promise<string[]> {
+  async evictOnDemandPreviews(
+    assetIds: string[],
+    cutoff: Date,
+    onDeleted?: (tx: Transaction<DB>, paths: string[]) => Promise<void>,
+  ): Promise<string[]> {
     if (assetIds.length === 0) {
       return [];
     }
@@ -3086,6 +3091,17 @@ export class AssetRepository {
           AND a."deletedAt" IS NULL
           AND af."isEdited" = false
           AND af.type IN (${AssetFileType.Thumbnail}, ${AssetFileType.Preview})
+          AND NOT EXISTS (
+            SELECT 1 FROM public.asset_preview_view apv
+            WHERE apv."assetId" = a.id AND apv."lastViewedAt" >= ${cutoff}
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM public.asset_file recent
+            WHERE recent."assetId" = a.id
+              AND recent."isEdited" = false
+              AND recent.type IN (${AssetFileType.Thumbnail}, ${AssetFileType.Preview})
+              AND recent."updatedAt" >= ${cutoff}
+          )
         RETURNING af."assetId", af.path
       `.execute(tx);
 
@@ -3116,7 +3132,12 @@ export class AssetRepository {
         `.execute(tx);
       }
 
-      return rows.map((row) => row.path);
+      const deletedPaths = rows.map((row) => row.path);
+      if (deletedPaths.length > 0 && onDeleted) {
+        await onDeleted(tx, deletedPaths);
+      }
+
+      return deletedPaths;
     });
   }
 
