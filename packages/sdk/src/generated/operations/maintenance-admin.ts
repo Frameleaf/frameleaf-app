@@ -19,6 +19,8 @@ import type {
 import type {
   FoundFileDetailResponseDto,
   FoundFileListResponseDto,
+  FoundFilesDeleteLeftoversDto,
+  FoundFilesDeleteLeftoversResponseDto,
   FoundFilesDeleteSpareDto,
   FoundFilesDeleteSpareResponseDto,
   FoundFilesResolveDto,
@@ -142,6 +144,32 @@ export function undoFoundFile({
     ...opts,
     method: "POST",
   }));
+}
+
+/** Download your leftover XMP files */
+export function downloadLeftoverFoundFiles(opts?: RequestOpts) {
+  return unwrap(fetchBlob<{
+    status: 200;
+    data: Blob;
+  }>("/admin/found-files/leftovers/archive", {
+    ...opts,
+  }));
+}
+
+/** Remove leftover XMP files */
+export function deleteLeftoverFoundFiles({
+  foundFilesDeleteLeftoversDto,
+}: {
+  foundFilesDeleteLeftoversDto: FoundFilesDeleteLeftoversDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: FoundFilesDeleteLeftoversResponseDto;
+  }>("/admin/found-files/leftovers/delete", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: foundFilesDeleteLeftoversDto,
+  })));
 }
 
 /** Decide about a group of found files */

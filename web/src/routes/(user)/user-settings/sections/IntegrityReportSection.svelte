@@ -4,16 +4,18 @@
     getIntegrityReport,
     getQueue,
     IntegrityReport,
+    IntegrityReportFileKind,
     ManualJobName,
     QueueName,
     type IntegrityReportResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import { mdiDownload, mdiFileDocumentOutline, mdiImageMultipleOutline, mdiRefresh } from '@mdi/js';
+  import { mdiDownload, mdiFileDocumentOutline, mdiImageMultipleOutline, mdiLockOutline, mdiRefresh } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
+  import Pill from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import TextLink from '$lib/components/frameleaf/settings/kit/TextLink.svelte';
   import {
     filterMaintenanceReportItems,
@@ -48,6 +50,14 @@
     [IntegrityReport.MissingFile]: 'frameleaf_care_fc_missing_name',
     [IntegrityReport.ChecksumMismatch]: 'frameleaf_care_fc_damaged_name',
     [IntegrityReport.UntrackedFile]: 'frameleaf_care_fc_stray_name',
+  };
+
+  const KIND_LABEL_KEYS: Record<IntegrityReportFileKind, Translations> = {
+    [IntegrityReportFileKind.Photo]: 'frameleaf_care_list_kind_photo',
+    [IntegrityReportFileKind.Video]: 'frameleaf_care_list_kind_video',
+    [IntegrityReportFileKind.Sidecar]: 'frameleaf_care_list_kind_sidecar',
+    [IntegrityReportFileKind.Made]: 'frameleaf_care_list_kind_made',
+    [IntegrityReportFileKind.Other]: 'frameleaf_care_list_kind_other',
   };
 
   let { type, pollMs = 2000 }: IntegrityReportSectionProps = $props();
@@ -240,15 +250,26 @@
       <thead>
         <tr>
           <th scope="col">{$t('admin.frameleaf_maintenance_report_path')}</th>
+          <th scope="col">{$t('frameleaf_care_list_kind_heading')}</th>
           <th scope="col"><span class="sr-only">{$t('actions')}</span></th>
         </tr>
       </thead>
       <tbody>
-        {#each matchingFindings as { id, path } (id)}
+        {#each matchingFindings as { id, path, fileKind, ownerName, viewable } (id)}
           <tr>
             <td><code>{path}</code></td>
+            <td class="kind-cell">
+              <Pill tone="off">{$t(KIND_LABEL_KEYS[fileKind ?? IntegrityReportFileKind.Other])}</Pill>
+            </td>
             <td class="row-actions">
-              {#if supportsFileDownload}
+              {#if viewable === false}
+                <span class="locked-owner">
+                  <Icon icon={mdiLockOutline} size="16" aria-hidden={true} />
+                  {ownerName
+                    ? $t('frameleaf_care_list_owner_locked', { values: { owner: ownerName } })
+                    : $t('frameleaf_care_list_owner_locked_unnamed')}
+                </span>
+              {:else if supportsFileDownload}
                 <a class="button" href={Route.integrityReportFile(id)} aria-label="{$t('download')} {path}">
                   {$t('download')}
                 </a>
@@ -262,21 +283,23 @@
               >
                 {$t('frameleaf_care_fc_remove')}
               </button>
-              <button
-                type="button"
-                class="button danger"
-                disabled={pendingRowDeletes.has(id)}
-                aria-label="{$t(integrityFindingActionKey(type))} {path}"
-                onclick={() => void handleRemoveIntegrityReportItem(id, type)}
-              >
-                {$t(integrityFindingActionKey(type))}
-              </button>
+              {#if viewable !== false}
+                <button
+                  type="button"
+                  class="button danger"
+                  disabled={pendingRowDeletes.has(id)}
+                  aria-label="{$t(integrityFindingActionKey(type))} {path}"
+                  onclick={() => void handleRemoveIntegrityReportItem(id, type)}
+                >
+                  {$t(integrityFindingActionKey(type))}
+                </button>
+              {/if}
             </td>
           </tr>
         {/each}
         {#if matchingFindings.length === 0}
           <tr>
-            <td colspan="2" class="empty">
+            <td colspan="3" class="empty">
               {filterMeta.isFiltered
                 ? $t('admin.frameleaf_maintenance_report_search_empty')
                 : $t('admin.frameleaf_maintenance_report_empty')}
@@ -411,6 +434,19 @@
 
   td code {
     word-break: break-all;
+  }
+
+  .kind-cell {
+    white-space: nowrap;
+  }
+
+  .locked-owner {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    white-space: nowrap;
   }
 
   .empty {

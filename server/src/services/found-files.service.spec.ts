@@ -60,6 +60,10 @@ const setup = () => {
     existingAssetIds: vi.fn().mockResolvedValue(new Set()),
     assetsWithoutSidecar: vi.fn().mockResolvedValue([]),
     assetsNamed: vi.fn().mockResolvedValue([]),
+    anyAssetsAtPaths: vi.fn().mockResolvedValue(new Set()),
+    anyAssetsNamed: vi.fn().mockResolvedValue(new Set()),
+    deleteByPaths: vi.fn().mockResolvedValue(undefined),
+    getOwnersByPaths: vi.fn().mockResolvedValue(new Map()),
   };
   /** What `upsertSorted` is given is seen as an `upsert`, which it is unless the file went back meanwhile. */
   const upsertSorted = vi.fn(async (file: unknown, _known: FoundFile | undefined) => {
@@ -97,6 +101,7 @@ const setup = () => {
     stat: vi.fn().mockResolvedValue(stat()),
     unlink: vi.fn().mockResolvedValue(undefined),
     checkFileExists: vi.fn((_path: string) => Promise.resolve(false)),
+    readdir: vi.fn().mockResolvedValue([]),
     createZipStream: vi.fn(),
   };
   const user = {
@@ -455,7 +460,7 @@ describe(FoundFilesService.name, () => {
   });
 
   it('sorts only photos and videos, and never one Frameleaf made', async () => {
-    const { sort, found, user, crypto } = setup();
+    const { sort, found, mediaHealth, crypto } = setup();
     found.existingAssetIds.mockResolvedValue(new Set([MADE]));
 
     await expect(
@@ -474,8 +479,7 @@ describe(FoundFilesService.name, () => {
       ]),
     ).resolves.toEqual([]);
 
-    expect(user.getList).not.toHaveBeenCalled();
-    expect(found.getByPaths).not.toHaveBeenCalled();
+    expect(mediaHealth.placeUntrackedFile).not.toHaveBeenCalled();
     expect(crypto.hashFileDigests).not.toHaveBeenCalled();
   });
 
@@ -1156,6 +1160,8 @@ describe(FoundFilesService.name, () => {
           spareSizeInBytes: 20,
           needs: 5,
           left: 0,
+          leftovers: 0,
+          leftoverSizeInBytes: 0,
           tidied: { previews: 9, previewSizeInBytes: 90, sidecars: 5 },
           groups: [{ reason: 'no-owner', ownerId: null, folder: '/data/upload/5b2e', count: 4, sizeInBytes: 40 }],
         });
@@ -1672,6 +1678,83 @@ describe(FoundFilesService.name, () => {
         expect(mocks.storage.unlink).not.toHaveBeenCalled();
         expect(mocks.found.delete).not.toHaveBeenCalled();
         expect(result).toEqual({ deleted: 0, freedBytes: 0, kept: 1, nextCursor: null });
+      });
+    });
+
+    describe('FL-2468: leftover XMP files', () => {
+      const folder = `/data/library/taylor/2017/10`;
+      const exactXmp = `${folder}/DSC_1180.NEF.xmp`;
+      const bareXmp = `${folder}/DSC_1181.xmp`;
+
+      it('records unmatched XMP files as leftovers with their folder owner', async () => {
+        const { sort, found, storage } = setup();
+        storage.readdir.mockResolvedValue(['DSC_1180.NEF.xmp', 'DSC_1181.xmp']);
+        await sort([exactXmp, bareXmp]);
+
+        expect(found.upsert).toHaveBeenCalledWith(
+          expect.objectContaining({ path: exactXmp, outcome: 'leftover', ownerId: USER, sizeInBytes: 10 }),
+        );
+        expect(found.upsert).toHaveBeenCalledWith(
+          expect.objectContaining({ path: bareXmp, outcome: 'leftover', ownerId: USER, sizeInBytes: 10 }),
+        );
+      });
+
+      it('does not mark an XMP file as leftover when a photo of that name is in the library (Trash or missing included)', async () => {
+        const { sort, found } = setup();
+        found.anyAssetsAtPaths.mockResolvedValue(new Set([`${folder}/DSC_1180.NEF`]));
+        found.anyAssetsNamed.mockResolvedValue(new Set([`${folder}/DSC_1181`]));
+        await sort([exactXmp, bareXmp]);
+
+        expect(found.upsert).not.toHaveBeenCalled();
+        expect(found.deleteByPaths).toHaveBeenCalledWith([exactXmp, bareXmp], 'leftover');
+      });
+
+      it('does not mark an XMP file as leftover when a photo of that name sits beside it on the drive', async () => {
+        const { sort, found, storage } = setup();
+        storage.readdir.mockResolvedValue(['DSC_1180.NEF', 'DSC_1180.NEF.xmp', 'DSC_1181.JPG', 'DSC_1181.xmp']);
+        await sort([exactXmp, bareXmp]);
+
+        expect(found.upsert).not.toHaveBeenCalled();
+        expect(found.deleteByPaths).toHaveBeenCalledWith([exactXmp, bareXmp], 'leftover');
+      });
+
+      it('fails closed when the folder cannot be read on disk', async () => {
+        const { sort, found, storage } = setup();
+        storage.readdir.mockRejectedValue(new Error('EACCES'));
+        await sort([exactXmp]);
+
+        expect(found.upsert).not.toHaveBeenCalled();
+      });
+
+      it('deleteLeftovers removes unmatched XMP files after rechecking at that moment', async () => {
+        const { sut, found, storage, physical, integrity } = setup();
+        const row = listed({ id: 'leftover-1', path: exactXmp, outcome: 'leftover', sizeInBytes: '10' });
+        found.list.mockResolvedValue([row]);
+        storage.readdir.mockResolvedValue(['DSC_1180.NEF.xmp']);
+
+        const result = await sut.deleteLeftovers({});
+
+        expect(physical.deleteUnreferencedPath).toHaveBeenCalledExactlyOnceWith(exactXmp, expect.any(Function));
+        expect(storage.unlink).toHaveBeenCalledExactlyOnceWith(exactXmp);
+        expect(found.delete).toHaveBeenCalledExactlyOnceWith('leftover-1');
+        expect(integrity.deleteUntrackedByPaths).toHaveBeenCalledWith([exactXmp]);
+        expect(result).toEqual({ deleted: 1, freedBytes: 10, kept: 0, nextCursor: null });
+      });
+
+      it('deleteLeftovers keeps any file when a photo turned up in the library or on disk, and never deletes a photo', async () => {
+        const { sut, found, storage } = setup();
+        const photoRow = listed({ id: 'not-xmp', path: photo, outcome: 'leftover', sizeInBytes: '10' });
+        const matchedDb = listed({ id: 'db-match', path: exactXmp, outcome: 'leftover', sizeInBytes: '10' });
+        const matchedDisk = listed({ id: 'disk-match', path: bareXmp, outcome: 'leftover', sizeInBytes: '10' });
+        found.list.mockResolvedValue([photoRow, matchedDb, matchedDisk]);
+        found.anyAssetsAtPaths.mockResolvedValue(new Set([`${folder}/DSC_1180.NEF`]));
+        storage.readdir.mockResolvedValue(['DSC_1181.NEF', 'DSC_1181.xmp']);
+
+        const result = await sut.deleteLeftovers({});
+
+        expect(storage.unlink).not.toHaveBeenCalled();
+        expect(found.delete).not.toHaveBeenCalled();
+        expect(result).toEqual({ deleted: 0, freedBytes: 0, kept: 3, nextCursor: null });
       });
     });
   });

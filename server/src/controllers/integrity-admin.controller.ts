@@ -119,8 +119,11 @@ export class IntegrityAdminController {
     description: 'Get all flagged items by integrity report type',
     history: new HistoryBuilder().added('v3.0.0').alpha('v3.0.0'),
   })
-  getIntegrityReport(@Query() query: IntegrityGetReportDto): Promise<IntegrityReportResponseDto> {
-    return this.integrityService.getIntegrityReport(query);
+  getIntegrityReport(
+    @Auth() auth: AuthDto,
+    @Query() query: IntegrityGetReportDto,
+  ): Promise<IntegrityReportResponseDto> {
+    return this.integrityService.getIntegrityReport(query, auth);
   }
 
   @Get('report/:id/file')

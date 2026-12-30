@@ -328,11 +328,12 @@
       .filter((value) => Number.isFinite(value));
     return times.length > 0 ? new Date(Math.max(...times)) : undefined;
   });
-  // FL-1533: the files not in a library that were photos, and what became of them
+  // FL-1533 / FL-2468: the files not in a library that were photos or leftover XMP files, and what became of them
   const foundPhotos = $derived((foundFiles?.back ?? 0) + (foundFiles?.added ?? 0));
   const foundSpare = $derived(foundFiles?.spare ?? 0);
   const foundNeeds = $derived(foundFiles?.needs ?? 0);
-  const foundTotal = $derived(foundPhotos + foundSpare + foundNeeds);
+  const foundLeftovers = $derived(foundFiles?.leftovers ?? 0);
+  const foundTotal = $derived(foundPhotos + foundSpare + foundNeeds + foundLeftovers);
   const neverChecked = $derived(!lastChecked && problems + otherMissing + stray === 0);
 
   const when = (value: Date | string, sentence = false) => {
@@ -828,6 +829,16 @@
               detail={$t('frameleaf_care_fc_found_needs_detail')}
               tone="warn"
               status={$t('frameleaf_found_now_needs')}
+            />
+          {/if}
+          {#if foundLeftovers > 0}
+            <Item
+              icon={mdiFileDocumentOutline}
+              quiet
+              name={$t('frameleaf_care_fc_found_leftovers', { values: { count: foundLeftovers } })}
+              detail={$t('frameleaf_care_fc_found_leftovers_detail')}
+              tone="off"
+              status={$t('frameleaf_care_fc_found_leftovers_status')}
             />
           {/if}
         </ItemList>

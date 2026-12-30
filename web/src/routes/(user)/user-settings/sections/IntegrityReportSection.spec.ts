@@ -1,4 +1,4 @@
-import { IntegrityReport, ManualJobName } from '@frameleaf/sdk';
+import { IntegrityReport, IntegrityReportFileKind, ManualJobName } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,10 @@ const finding = (id: string) => ({
   path: `/data/upload/${id}.png`,
   type: IntegrityReport.UntrackedFile,
   originalFileName: null,
+  fileKind: IntegrityReportFileKind.Photo,
+  ownerId: null,
+  ownerName: null,
+  viewable: true,
 });
 
 const queue = (waiting = 0) =>
@@ -138,5 +142,35 @@ describe('IntegrityReportSection (FL-81)', () => {
       screen.getByRole('button', { name: single }),
     ]);
     expect(screen.getByRole('link', { name: link })).toHaveAttribute('href', expect.stringContaining(href));
+  });
+
+  it('FL-2468: shows each file’s kind and a lock in place of Download and Delete for another account’s file', async () => {
+    sdkMock.getIntegrityReport.mockResolvedValue({
+      items: [
+        { ...finding('a'), path: '/photos/library/taylor/DSC_1180.NEF.xmp', fileKind: IntegrityReportFileKind.Sidecar },
+        {
+          ...finding('b'),
+          path: '/photos/upload/mia/IMG_9002.jpg',
+          fileKind: IntegrityReportFileKind.Photo,
+          ownerId: 'u-mia',
+          ownerName: 'Mia',
+          viewable: false,
+        },
+      ],
+    });
+    render(IntegrityReportSection, { type: IntegrityReport.UntrackedFile, pollMs: 60_000 });
+
+    expect(await screen.findByText('XMP file')).toBeInTheDocument();
+    expect(screen.getByText('Photo')).toBeInTheDocument();
+    expect(screen.getByText('Mia’s')).toBeInTheDocument();
+
+    // Own file has Download, Remove from list, and Delete file
+    expect(screen.getByRole('link', { name: 'Download /photos/library/taylor/DSC_1180.NEF.xmp' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete file /photos/library/taylor/DSC_1180.NEF.xmp' })).toBeInTheDocument();
+
+    // Another account's file has a lock in place of Download and Delete, while keeping Remove from list
+    expect(screen.queryByRole('link', { name: 'Download /photos/upload/mia/IMG_9002.jpg' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete file /photos/upload/mia/IMG_9002.jpg' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove from list /photos/upload/mia/IMG_9002.jpg' })).toBeInTheDocument();
   });
 });

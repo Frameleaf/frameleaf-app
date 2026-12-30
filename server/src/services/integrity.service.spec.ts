@@ -37,6 +37,10 @@ function runIntegrityServiceSpecs() {
     const harness = newTestService(IntegrityService);
     sut = harness.sut;
     mocks = harness.mocks;
+    mocks.user.getList.mockResolvedValue([]);
+    mocks.integrityReport.getReportPhotoOwner.mockResolvedValue(null);
+    mocks.foundFile.getOwnerByPath.mockResolvedValue(null);
+    mocks.foundFile.getOwnersByPaths.mockResolvedValue(new Map());
     retainFile.mockReset();
   }
   describe('Library care → Audit database and file references (FL-69)', () => {
@@ -1296,6 +1300,89 @@ function runIntegrityServiceSpecs() {
       expect(mocks.integrityReport.streamIntegrityReportsByProperty).toHaveBeenCalledWith(undefined, undefined);
       expect(mocks.integrityReport.streamIntegrityReportsByProperty).toHaveBeenCalledWith('assetId', undefined);
       expect(mocks.integrityReport.streamIntegrityReportsByProperty).toHaveBeenCalledWith('fileAssetId', undefined);
+    });
+  });
+
+  describe('FL-2468: XMP scan, file kinds, and another account’s lock in older lists', () => {
+    it('classifies file kind and marks another account’s file as not viewable in getIntegrityReport', async () => {
+      StorageCore.setMediaLocation('/data');
+      const me = '00000000-0000-4000-8000-000000000001';
+      const mia = '00000000-0000-4000-8000-000000000002';
+      mocks.user.getList.mockResolvedValue([
+        { id: me, name: 'Taylor', storageLabel: 'taylor' },
+        { id: mia, name: 'Mia', storageLabel: 'mia' },
+      ] as never);
+      mocks.integrityReport.getIntegrityReport.mockResolvedValue({
+        items: [
+          {
+            id: 'r1',
+            type: IntegrityReport.UntrackedFile,
+            path: `/data/upload/${me}/IMG_2041.jpg`,
+            assetId: null,
+            fileAssetId: null,
+            createdAt: new Date(),
+            originalFileName: null,
+            photoOwnerId: null,
+            fileAssetType: null,
+          },
+          {
+            id: 'r2',
+            type: IntegrityReport.UntrackedFile,
+            path: `/data/library/taylor/2017/10/DSC_1180.NEF.xmp`,
+            assetId: null,
+            fileAssetId: null,
+            createdAt: new Date(),
+            originalFileName: null,
+            photoOwnerId: null,
+            fileAssetType: null,
+          },
+          {
+            id: 'r3',
+            type: IntegrityReport.UntrackedFile,
+            path: `/data/thumbs/${me}/11/11/11111111-2222-4333-8444-555555555555_preview.jpeg`,
+            assetId: null,
+            fileAssetId: null,
+            createdAt: new Date(),
+            originalFileName: null,
+            photoOwnerId: null,
+            fileAssetType: null,
+          },
+          {
+            id: 'r4',
+            type: IntegrityReport.UntrackedFile,
+            path: `/data/upload/${mia}/IMG_9002.mov`,
+            assetId: null,
+            fileAssetId: null,
+            createdAt: new Date(),
+            originalFileName: null,
+            photoOwnerId: null,
+            fileAssetType: null,
+          },
+        ],
+        nextCursor: undefined,
+      });
+
+      const response = await sut.getIntegrityReport(
+        { type: IntegrityReport.UntrackedFile },
+        { user: { id: me } } as never,
+      );
+
+      expect(response.items.map(({ id, fileKind, ownerName, viewable }) => ({ id, fileKind, ownerName, viewable }))).toEqual([
+        { id: 'r1', fileKind: 'photo', ownerName: 'Taylor', viewable: true },
+        { id: 'r2', fileKind: 'sidecar', ownerName: 'Taylor', viewable: true },
+        { id: 'r3', fileKind: 'made', ownerName: 'Taylor', viewable: true },
+        { id: 'r4', fileKind: 'video', ownerName: 'Mia', viewable: false },
+      ]);
+    });
+
+    it('refuses deleteIntegrityReport for another account’s file', async () => {
+      const me = '00000000-0000-4000-8000-000000000001';
+      const mia = '00000000-0000-4000-8000-000000000002';
+      mocks.integrityReport.getById.mockResolvedValue({ id: 'rep-mia', path: `/data/upload/${mia}/IMG_9002.jpg` } as never);
+      mocks.integrityReport.getReportPhotoOwner.mockResolvedValue(mia);
+
+      await expect(sut.deleteIntegrityReport(me, 'rep-mia')).rejects.toThrow('This file belongs to another account');
+      expect(mocks.storage.unlink).not.toHaveBeenCalled();
     });
   });
 }

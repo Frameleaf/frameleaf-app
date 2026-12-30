@@ -570,13 +570,13 @@ export class StorageRepository {
   }
 
   async *walk(walkOptions: WalkOptionsDto): AsyncGenerator<string[]> {
-    const { pathsToCrawl, exclusionPatterns, includeHidden, take } = walkOptions;
+    const { pathsToCrawl, exclusionPatterns, includeHidden, includeSidecars, take } = walkOptions;
     if (pathsToCrawl.length === 0) {
       return;
     }
 
     const stream = fastGlob.globStream(
-      pathsToCrawl.map((root) => this.buildMediaGlob(root)),
+      pathsToCrawl.map((root) => this.buildMediaGlob(root, includeSidecars)),
       {
         absolute: true,
         caseSensitiveMatch: false,
@@ -728,13 +728,16 @@ export class StorageRepository {
     return () => watcher.close();
   }
 
-  private buildMediaGlob(rootPath: string): string {
+  private buildMediaGlob(rootPath: string, includeSidecars = false): string {
     const escapedRoot = fastGlob
       .escapePath(rootPath)
       .replaceAll('"', '["]')
       .replaceAll("'", "[']")
       .replaceAll('`', '[`]');
-    const extensionPattern = `*{${mimeTypes.getSupportedFileExtensions().join(',')}}`;
+    const extensions = includeSidecars
+      ? [...mimeTypes.getSupportedFileExtensions(), ...Object.keys(mimeTypes.sidecar)]
+      : mimeTypes.getSupportedFileExtensions();
+    const extensionPattern = `*{${extensions.join(',')}}`;
     return `${escapedRoot}/**/${extensionPattern}`;
   }
 }

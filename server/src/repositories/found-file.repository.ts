@@ -21,7 +21,7 @@ import { asUuid } from 'src/utils/database.js';
  * FL-1534: `read`: a search for a missing original read the file and its digests are kept, so no search
  * reads it again while it stays the same file. It has not been sorted, and no review lists it.
  */
-export type FoundFileOutcome = SortedOutcome | 'left' | 'tidied' | 'read';
+export type FoundFileOutcome = SortedOutcome | 'left' | 'leftover' | 'tidied' | 'read';
 export type FoundFileReason = SortedReason | 'asked' | 'preview' | 'sidecar';
 
 export type FoundFile = Omit<Selectable<FoundFileTable>, 'outcome'> & { outcome: FoundFileOutcome };
@@ -210,6 +210,23 @@ export class FoundFileRepository {
     return file?.effectiveOwnerId ?? null;
   }
 
+  /** FL-2468: the accounts recorded for these paths, for the older file lists. */
+  async getOwnersByPaths(paths: string[]): Promise<Map<string, string>> {
+    if (paths.length === 0) {
+      return new Map();
+    }
+    const rows = await this.listed()
+      .where(sql<boolean>`found_file."path" = any(${paths}::text[])`)
+      .execute();
+    const owners = new Map<string, string>();
+    for (const row of rows) {
+      if (row.effectiveOwnerId) {
+        owners.set(row.path, row.effectiveOwnerId);
+      }
+    }
+    return owners;
+  }
+
   /** FL-1537: a page of the found files with one outcome, oldest first. */
   list({ outcome, reason, folder, ownerId, cursor, size }: FoundFileFilter): Promise<FoundFileListed[]> {
     return this.listed()
@@ -264,6 +281,18 @@ export class FoundFileRepository {
   /** FL-1537: the file is forgotten: it was deleted, at a person's word; in the caller's transaction, if any. */
   async delete(id: string, transaction: Kysely<DB> = this.db): Promise<void> {
     await transaction.deleteFrom('found_file').where('id', '=', asUuid(id)).execute();
+  }
+
+  /** FL-2468: forget rows for these paths (optionally only those with one outcome). */
+  async deleteByPaths(paths: string[], outcome?: FoundFileOutcome): Promise<void> {
+    if (paths.length === 0) {
+      return;
+    }
+    await this.db
+      .deleteFrom('found_file')
+      .where(sql<boolean>`"path" = any(${paths}::text[])`)
+      .$if(outcome !== undefined, (qb) => qb.where('outcome', '=', outcome as SortedOutcome))
+      .execute();
   }
 
   /** FL-1537: which of these photos are still in a library (in the Trash counts). */
@@ -356,5 +385,37 @@ export class FoundFileRepository {
       JOIN asset a ON a."originalPath" = s.stem || e.ending
       WHERE a."deletedAt" IS NULL`.execute(this.db);
     return rows;
+  }
+
+  /**
+   * FL-2468: which of these original paths belong to any photo in a library (Trash and missing included).
+   * Used to decide whether `photo.jpg.xmp` is unmatched.
+   */
+  async anyAssetsAtPaths(originalPaths: string[]): Promise<Set<string>> {
+    if (originalPaths.length === 0) {
+      return new Set();
+    }
+    const rows = await this.db
+      .selectFrom('asset')
+      .select('originalPath')
+      .where(sql<boolean>`"originalPath" = any(${originalPaths}::text[])`)
+      .execute();
+    return new Set(rows.map(({ originalPath }) => originalPath));
+  }
+
+  /**
+   * FL-2468: which of `stems` match any photo in a library (Trash and missing included) with any asset ending.
+   * Used to decide whether `photo.xmp` is unmatched.
+   */
+  async anyAssetsNamed(stems: string[], endings: string[]): Promise<Set<string>> {
+    if (stems.length === 0 || endings.length === 0) {
+      return new Set();
+    }
+    const { rows } = await sql<{ stem: string }>`
+      SELECT DISTINCT s.stem
+      FROM unnest(${stems}::text[]) AS s(stem)
+      CROSS JOIN unnest(${endings}::text[]) AS e(ending)
+      JOIN asset a ON a."originalPath" = s.stem || e.ending`.execute(this.db);
+    return new Set(rows.map(({ stem }) => stem));
   }
 }

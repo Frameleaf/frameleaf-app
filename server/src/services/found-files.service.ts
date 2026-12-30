@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { constants } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, dirname, extname } from 'node:path';
 import type { Readable } from 'node:stream';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type {
@@ -15,6 +15,8 @@ import type {
   FoundFileListResponseDto,
   FoundFileResponseDto,
   FoundFilesArchiveDto,
+  FoundFilesDeleteLeftoversDto,
+  FoundFilesDeleteLeftoversResponseDto,
   FoundFilesDeleteSpareDto,
   FoundFilesDeleteSpareResponseDto,
   FoundFilesResolveDto,
@@ -499,6 +501,7 @@ export class FoundFilesService {
       }
     }
 
+    const joinedPaths = new Set<string>();
     const join = async (asset: { id: string }, path: string) => {
       try {
         if (await isLockedPath(path)) {
@@ -511,6 +514,7 @@ export class FoundFilesService {
         await this.assetRepository.upsertFile({ assetId: asset.id, type: AssetFileType.Sidecar, path });
         await this.jobRepository.queue({ name: JobName.SidecarCheck, data: { id: asset.id } });
         await tidied(path, 'sidecar', settled.size, settled.mtime, asset.id);
+        joinedPaths.add(path);
         joined++;
       } catch (error) {
         executionSignal()?.throwIfAborted();
@@ -544,9 +548,159 @@ export class FoundFilesService {
         }
       }
     }
-    if (cleared > 0 || joined > 0) {
-      this.logger.log(`Tidied ${cleared} preview(s) of photos that are gone and ${joined} XMP file(s)`);
+
+    // FL-2468: XMP files that were not joined may be unmatched leftovers (no photo of that name in any
+    // library, Trash and missing included, or beside them on the drive). They wait for one Remove all.
+    const remainingSidecars = sidecars.filter((path) => !joinedPaths.has(path));
+    const leftovers = await this.recordLeftoverSidecars(remainingSidecars);
+    if (cleared > 0 || joined > 0 || leftovers > 0) {
+      this.logger.log(
+        `Tidied ${cleared} preview(s) of photos that are gone, joined ${joined} XMP file(s), and recorded ${leftovers} leftover XMP file(s)`,
+      );
     }
+  }
+
+  /**
+   * FL-2468: inspect XMP files that were not joined to an active sidecar-less photo.
+   * Unmatched means no photo of that name in the library (Trash and missing included) or beside it on the drive.
+   */
+  private async recordLeftoverSidecars(sidecars: string[]): Promise<number> {
+    if (sidecars.length === 0) {
+      return 0;
+    }
+    const exactStems: string[] = [];
+    const bareStems: string[] = [];
+    for (const path of sidecars) {
+      const stem = path.slice(0, -'.xmp'.length);
+      if (mimeTypes.isAsset(stem)) {
+        exactStems.push(stem);
+      } else {
+        bareStems.push(stem);
+      }
+    }
+    const inLibrary = new Set<string>(await this.foundFileRepository.anyAssetsAtPaths(exactStems));
+    for (let index = 0; index < bareStems.length; index += STEM_BATCH) {
+      for (const stem of await this.foundFileRepository.anyAssetsNamed(
+        bareStems.slice(index, index + STEM_BATCH),
+        ASSET_ENDINGS,
+      )) {
+        inLibrary.add(stem);
+      }
+    }
+
+    const dirCache = new Map<string, string[] | null>();
+    const unmatched: string[] = [];
+    const matchedNow: string[] = [];
+    for (const path of sidecars) {
+      const stem = path.slice(0, -'.xmp'.length);
+      if (inLibrary.has(stem)) {
+        matchedNow.push(path);
+        continue;
+      }
+      const onDisk = await this.hasPhotoBesideOnDisk(path, dirCache);
+      if (onDisk === true) {
+        matchedNow.push(path);
+      } else if (onDisk === false) {
+        unmatched.push(path);
+      }
+      // onDisk === null means the directory could not be read: fail closed and do not record as leftover
+    }
+
+    if (matchedNow.length > 0) {
+      await this.foundFileRepository.deleteByPaths(matchedNow, 'leftover');
+    }
+    if (unmatched.length === 0) {
+      return 0;
+    }
+
+    const [allUsers, existing] = await Promise.all([
+      this.userRepository.getList({ withDeleted: true }),
+      this.foundFileRepository.getByPaths(unmatched),
+    ]);
+    const folderOwners = allUsers.map((user) => ({ id: user.id, folders: accountFolders(user) }));
+    const known = new Map(existing.map((file) => [file.path, file]));
+    let recorded = 0;
+    for (const path of unmatched) {
+      try {
+        if (await isLockedPath(path)) {
+          continue;
+        }
+        const settled = await this.mediaHealthService.settledUntrackedFile(path);
+        if (!settled) {
+          continue;
+        }
+        const ownerId = ownerOfFolder(folderOwners, path)?.id ?? null;
+        const prev = known.get(path);
+        if (
+          prev &&
+          prev.outcome === 'leftover' &&
+          prev.ownerId === ownerId &&
+          Number(prev.sizeInBytes) === settled.size &&
+          new Date(prev.modifiedAt).getTime() === settled.mtime.getTime()
+        ) {
+          continue;
+        }
+        await this.foundFileRepository.upsert({
+          path,
+          sizeInBytes: settled.size,
+          modifiedAt: settled.mtime,
+          sha1: null,
+          sha256: null,
+          outcome: 'leftover',
+          reason: null,
+          ownerId,
+          assetId: null,
+          previousPath: null,
+          steps: [{ step: 'found', at: now() }],
+        });
+        recorded++;
+      } catch (error) {
+        executionSignal()?.throwIfAborted();
+        this.logger.warn(`Could not record leftover XMP file ${path}: ${getErrorMessage(error)}`);
+      }
+    }
+    return recorded;
+  }
+
+  /**
+   * FL-2468: whether any photo/video of the matching name sits beside `xmpPath` on the drive.
+   * Returns `null` when the folder cannot be read so callers fail closed and keep the file.
+   */
+  private async hasPhotoBesideOnDisk(xmpPath: string, dirCache: Map<string, string[] | null>): Promise<boolean | null> {
+    const dir = dirname(xmpPath);
+    let entries = dirCache.get(dir);
+    if (entries === undefined) {
+      try {
+        entries = await this.storageRepository.readdir(dir);
+      } catch {
+        entries = null;
+      }
+      dirCache.set(dir, entries);
+    }
+    if (entries === null) {
+      return null;
+    }
+    const stemPath = xmpPath.slice(0, -'.xmp'.length);
+    const stemName = basename(stemPath);
+    if (mimeTypes.isAsset(stemPath)) {
+      return entries.includes(stemName);
+    }
+    return entries.some((entry) => {
+      if (!mimeTypes.isAsset(entry)) {
+        return false;
+      }
+      const ext = extname(entry);
+      return ext.length > 0 && entry.slice(0, -ext.length) === stemName;
+    });
+  }
+
+  /** FL-2468: whether any photo of the matching name exists in the library (Trash and missing included). */
+  private async hasLibraryPhotoForSidecar(xmpPath: string): Promise<boolean> {
+    const stem = xmpPath.slice(0, -'.xmp'.length);
+    if (mimeTypes.isAsset(stem)) {
+      return (await this.foundFileRepository.anyAssetsAtPaths([stem])).has(stem);
+    }
+    return (await this.foundFileRepository.anyAssetsNamed([stem], ASSET_ENDINGS)).has(stem);
   }
 
   /** FL-1537: how many found files each outcome holds, and the groups that wait for a decision. */
@@ -564,6 +718,8 @@ export class FoundFilesService {
       spareSizeInBytes: total(of('spare'), 'sizeInBytes'),
       needs: total(of('needs')),
       left: total(of('left')),
+      leftovers: total(of('leftover')),
+      leftoverSizeInBytes: total(of('leftover'), 'sizeInBytes'),
       tidied: {
         previews: total(of('tidied', 'preview')),
         previewSizeInBytes: total(of('tidied', 'preview'), 'sizeInBytes'),
@@ -997,6 +1153,116 @@ export class FoundFilesService {
     return true;
   }
 
+  /**
+   * FL-2468: download the signed-in person's own (and unowned) leftover XMP files in one archive.
+   * Another account's files and sealed Locked files are always left out.
+   */
+  async downloadLeftovers(auth: AuthDto): Promise<Readable> {
+    const names = new Map<string, number>();
+    const entries: { path: string; name: string }[] = [];
+    let cursor: string | undefined;
+    do {
+      const files = await this.foundFileRepository.list({
+        outcome: 'leftover',
+        cursor,
+        size: ARCHIVE_PAGE,
+      });
+      for (const file of files) {
+        if (
+          entries.length < ARCHIVE_LIMIT &&
+          this.viewable(auth, file) &&
+          mimeTypes.isSidecar(file.path) &&
+          (await this.storageRepository.checkFileExists(file.path, constants.R_OK)) &&
+          !(await isLockedPath(file.path))
+        ) {
+          entries.push({ path: file.path, name: nextArchiveName(names, basename(file.path)) });
+        }
+      }
+      cursor = files.length === ARCHIVE_PAGE && entries.length < ARCHIVE_LIMIT ? files.at(-1)!.id : undefined;
+    } while (cursor);
+    if (entries.length === 0) {
+      throw new NotFoundException('None of these files can be downloaded');
+    }
+    const zip = this.storageRepository.createZipStream();
+    for (const { path, name } of entries) {
+      zip.addFile(path, name);
+    }
+    void zip.finalize().catch((error: Error) => zip.stream.destroy(error));
+    return zip.stream;
+  }
+
+  /**
+   * FL-2468: remove unmatched XMP files from the drive. Every file is rechecked at that moment:
+   * nothing other than an unmatched XMP file (no photo of that name in the library, Trash and missing
+   * included, or beside it on the drive) is ever removed by it.
+   */
+  async deleteLeftovers(dto: FoundFilesDeleteLeftoversDto): Promise<FoundFilesDeleteLeftoversResponseDto> {
+    const files = await this.foundFileRepository.list({
+      outcome: 'leftover',
+      cursor: dto.cursor,
+      size: DELETE_BATCH,
+    });
+    const originalRoots = [StorageFolder.Upload, StorageFolder.Library].map((folder) =>
+      StorageCore.getBaseFolder(folder),
+    );
+    const dirCache = new Map<string, string[] | null>();
+    const result = { deleted: 0, freedBytes: 0, kept: 0 };
+    for (const file of files) {
+      try {
+        if (await this.deleteLeftover(file, originalRoots, dirCache)) {
+          result.deleted++;
+          result.freedBytes += Number(file.sizeInBytes);
+        } else {
+          result.kept++;
+        }
+      } catch (error) {
+        result.kept++;
+        this.logger.warn(`Kept the leftover file ${file.path}: ${getErrorMessage(error)}`);
+      }
+    }
+    return { ...result, nextCursor: files.length === DELETE_BATCH ? files.at(-1)!.id : null };
+  }
+
+  private async deleteLeftover(
+    file: FoundFile,
+    originalRoots: string[],
+    dirCache: Map<string, string[] | null>,
+  ): Promise<boolean> {
+    // Nothing other than an unmatched XMP file in the managed upload/library roots is ever removed here.
+    if (
+      file.outcome !== 'leftover' ||
+      !mimeTypes.isSidecar(file.path) ||
+      mimeTypes.isAsset(file.path) ||
+      !originalRoots.some((root) => isPathWithin(root, file.path))
+    ) {
+      return false;
+    }
+    if (await isLockedPath(file.path)) {
+      return false;
+    }
+    const settled = await this.unchanged(file);
+    if (!settled) {
+      return false;
+    }
+    if ((await this.integrityRepository.getTrackedPaths([file.path])).length > 0) {
+      return false;
+    }
+    if (await this.hasLibraryPhotoForSidecar(file.path)) {
+      return false;
+    }
+    // Fail closed: if a photo is beside it on disk OR the directory cannot be read, keep the file.
+    if ((await this.hasPhotoBesideOnDisk(file.path, dirCache)) !== false) {
+      return false;
+    }
+    await this.physicalFileRepository.deleteUnreferencedPath(file.path, () => this.storageRepository.unlink(file.path));
+    if (await this.storageRepository.checkFileExists(file.path)) {
+      return false;
+    }
+    await this.foundFileRepository.delete(file.id);
+    await this.integrityRepository.deleteUntrackedByPaths([file.path]);
+    return true;
+  }
+
   /** The file as it is now, when it is still the file that was read; null when it changed or went. */
   private async unchanged(file: FoundFile) {
     const settled = await this.mediaHealthService.settledUntrackedFile(file.path);
@@ -1049,6 +1315,7 @@ export class FoundFilesService {
       ownerId: file.effectiveOwnerId,
       assetId: file.assetId,
       viewable: this.viewable(auth, file),
+      modifiedAt: new Date(file.modifiedAt).toISOString(),
       sortedAt: new Date(file.sortedAt).toISOString(),
     };
   }

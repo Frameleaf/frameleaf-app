@@ -945,13 +945,14 @@ export enum FoundFileReason {
   Asked = "asked",
 }
 
-/** What became of the file: put back under a photo that was missing, added as a new photo, a spare copy of a photo that is there, waiting for a person, or left alone at a person’s word */
+/** What became of the file: put back under a photo that was missing, added as a new photo, a spare copy of a photo that is there, waiting for a person, left alone at a person’s word, or an unmatched XMP leftover */
 export enum FoundFileOutcome {
   Back = "back",
   Added = "added",
   Spare = "spare",
   Needs = "needs",
   Left = "left",
+  Leftover = "leftover",
 }
 
 export enum FoundFileDecision {
@@ -1150,6 +1151,15 @@ export enum IntegrityReport {
 export enum IntegrityUnreachableFolderKind {
   Storage = "storage",
   Library = "library",
+}
+
+/** What kind of file the finding is about: a photo, a video, an XMP file, a file made by Frameleaf, or another file */
+export enum IntegrityReportFileKind {
+  Photo = "photo",
+  Video = "video",
+  Sidecar = "sidecar",
+  Made = "made",
+  Other = "other",
 }
 
 /** search: Visual search; faces: Faces; text: Text in photos; captions: Descriptions; locked: Locked detection */

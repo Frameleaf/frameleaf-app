@@ -456,6 +456,8 @@ describe('File checks (FL-366)', () => {
       spareSizeInBytes: 14_000_000,
       needs: 1,
       left: 0,
+      leftovers: 0,
+      leftoverSizeInBytes: 0,
       tidied: { previews: 0, previewSizeInBytes: 0, sidecars: 0 },
       groups: [],
     });

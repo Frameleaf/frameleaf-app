@@ -24,7 +24,10 @@
   import FoundFileStory from '$lib/components/frameleaf/settings/care/FoundFileStory.svelte';
   import {
     foundArchiveUrl,
+    foundFileUrl,
+    foundLeftoversArchiveUrl,
     foundPicture,
+    LEFTOVERS_ARCHIVE,
     sortedAgainWords,
     WONT_OPEN_ARCHIVE,
   } from '$lib/components/frameleaf/settings/care/found-files';
@@ -38,6 +41,7 @@
   import Select from '$lib/components/frameleaf/settings/kit/Select.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
+  import { formatDate } from '$lib/frameleaf/date-format';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -46,6 +50,7 @@
   import { downloadUrl } from '$lib/utils';
   import { getByteUnitString } from '$lib/utils/byte-units';
   import {
+    deleteLeftoverFoundFiles,
     deleteSpareFoundFiles,
     FoundFileDecision,
     FoundFileOutcome,
@@ -67,6 +72,7 @@
     mdiCheckCircleOutline,
     mdiFileAlertOutline,
     mdiFileDocumentEditOutline,
+    mdiFileDocumentOutline,
     mdiFileOutline,
     mdiFolderAccountOutline,
     mdiImageSearchOutline,
@@ -84,13 +90,14 @@
   const PAGE_SIZE = 60;
   /** How many of a group's pictures its strip shows. */
   const STRIP = 5;
-  type Tab = 'needs' | 'back' | 'added' | 'spare';
-  const TABS: Tab[] = ['needs', 'back', 'added', 'spare'];
+  type Tab = 'needs' | 'back' | 'added' | 'spare' | 'leftovers';
+  const TABS: Tab[] = ['needs', 'back', 'added', 'spare', 'leftovers'];
   type Listed = Exclude<Tab, 'needs'>;
   const OUTCOME: Record<Listed, FoundFileOutcome> = {
     back: FoundFileOutcome.Back,
     added: FoundFileOutcome.Added,
     spare: FoundFileOutcome.Spare,
+    leftovers: FoundFileOutcome.Leftover,
   };
   type List = { items: FoundFileResponseDto[]; nextCursor: string | null };
   const none = (): List => ({ items: [], nextCursor: null });
@@ -102,7 +109,7 @@
   const asked = page.url.searchParams.get('tab');
   let tab = $state<Tab>(TABS.find((value) => value === asked) ?? 'needs');
   let summary = $state<FoundFilesSummaryResponseDto>();
-  let lists = $state<Record<Listed, List>>({ back: none(), added: none(), spare: none() });
+  let lists = $state<Record<Listed, List>>({ back: none(), added: none(), spare: none(), leftovers: none() });
   /** A group's files, by its key: the first few for its strip, all of them once "See all" was chosen. */
   let groupFiles = $state<Record<string, List>>({});
   let expanded = $state<Record<string, boolean>>({});
@@ -117,6 +124,8 @@
   let said = $state('');
   let openId = $state<string | null>(null);
   let asking = $state(false);
+  let removingLeftovers = $state(false);
+  let removedLeftovers = $state(false);
   /** FL-1579: the file an Undo left alone, offered again by the line that says it was undone. */
   let offer = $state<{ id: string; name: string; message: string } | null>(null);
 
@@ -141,17 +150,18 @@
   const load = async () => {
     const run = ++loadRun;
     try {
-      const [counts, back, added, spare] = await Promise.all([
+      const [counts, back, added, spare, leftoversList] = await Promise.all([
         getFoundFilesSummary(),
         getFoundFiles({ outcome: FoundFileOutcome.Back, size: PAGE_SIZE }),
         getFoundFiles({ outcome: FoundFileOutcome.Added, size: PAGE_SIZE }),
         getFoundFiles({ outcome: FoundFileOutcome.Spare, size: PAGE_SIZE }),
+        getFoundFiles({ outcome: FoundFileOutcome.Leftover, size: PAGE_SIZE }),
       ]);
       if (run !== loadRun) {
         return;
       }
       summary = counts;
-      lists = { back, added, spare };
+      lists = { back, added, spare, leftovers: leftoversList };
       const strips = await Promise.all(counts.groups.map((group) => filesOf(group, STRIP)));
       if (run !== loadRun) {
         return;
@@ -229,8 +239,9 @@
   const added = $derived(summary?.added ?? 0);
   const spare = $derived(summary?.spare ?? 0);
   const needs = $derived(summary?.needs ?? 0);
+  const leftovers = $derived(summary?.leftovers ?? 0);
   const photos = $derived(back + added);
-  const found = $derived(photos + spare + needs + (summary?.left ?? 0));
+  const found = $derived(photos + spare + needs + leftovers + (summary?.left ?? 0));
   const tidied = $derived(summary?.tidied);
 
   const hero = $derived.by(() => {
@@ -281,14 +292,19 @@
     { value: 'back', label: $t('frameleaf_found_tab_back', { values: { count: back } }) },
     { value: 'added', label: $t('frameleaf_found_tab_added', { values: { count: added } }) },
     { value: 'spare', label: $t('frameleaf_found_tab_spare', { values: { count: spare } }) },
+    { value: 'leftovers', label: $t('frameleaf_found_tab_leftovers', { values: { count: leftovers } }) },
   ]);
   const SECTION: Record<Tab, { title: Translations; description: Translations }> = {
     needs: { title: 'frameleaf_found_section_needs', description: 'frameleaf_found_section_needs_description' },
     back: { title: 'frameleaf_found_section_back', description: 'frameleaf_found_section_back_description' },
     added: { title: 'frameleaf_found_section_added', description: 'frameleaf_found_section_added_description' },
     spare: { title: 'frameleaf_found_section_spare', description: 'frameleaf_found_section_spare_description' },
+    leftovers: {
+      title: 'frameleaf_found_section_leftovers',
+      description: 'frameleaf_found_section_leftovers_description',
+    },
   };
-  const totals = $derived<Record<Listed, number>>({ back, added, spare });
+  const totals = $derived<Record<Listed, number>>({ back, added, spare, leftovers });
 
   const showMore = async (which: Listed) => {
     const current = lists[which];
@@ -394,6 +410,41 @@
       await load();
     }
   };
+
+  const deleteLeftovers = async () => {
+    if (working) {
+      return;
+    }
+    removingLeftovers = false;
+    working = true;
+    const done = { deleted: 0, freedBytes: 0, kept: 0 };
+    try {
+      let cursor: string | undefined;
+      do {
+        const step = await deleteLeftoverFoundFiles({ foundFilesDeleteLeftoversDto: { cursor } });
+        done.deleted += step.deleted;
+        done.freedBytes += step.freedBytes;
+        done.kept += step.kept;
+        cursor = step.nextCursor ?? undefined;
+      } while (cursor);
+      removedLeftovers = done.deleted > 0;
+      said =
+        $t('frameleaf_found_leftovers_removed', { values: { count: done.deleted, size: size(done.freedBytes) } }) +
+        (done.kept > 0 ? ' ' + $t('frameleaf_found_leftovers_kept', { values: { count: done.kept } }) : '');
+    } catch {
+      said = $t('frameleaf_found_failed');
+    } finally {
+      working = false;
+      await load();
+    }
+  };
+
+  const folderOf = (path: string) => {
+    const parts = path.split('/').filter(Boolean);
+    return parts.slice(0, -1).join(' › ');
+  };
+
+  const changedDate = (value: string) => formatDate(new Date(value), { dateStyle: 'medium' }, $locale);
 
   const groupWords = (group: FoundFileGroupDto) => {
     const values = { count: group.count, size: size(group.sizeInBytes), owner: nameOf(group.ownerId) ?? '' };
@@ -605,6 +656,62 @@
             {/each}
           </ul>
         {/if}
+      {:else if tab === 'leftovers'}
+        {@const list = lists.leftovers}
+        {#if list.items.length === 0}
+          <div class="empty">
+            <EmptyRow
+              title={$t(removedLeftovers ? 'frameleaf_found_leftovers_empty_removed' : 'frameleaf_found_empty')}
+            />
+          </div>
+        {:else}
+          <p class="leftovers-hint">
+            {$t('frameleaf_found_leftovers_hint', {
+              values: { count: leftovers, size: size(summary?.leftoverSizeInBytes ?? 0) },
+            })}
+          </p>
+          <ItemList>
+            {#each list.items as file (file.id)}
+              <Item
+                icon={mdiFileDocumentOutline}
+                quiet
+                name={file.fileName}
+                detail={folderOf(file.path)}
+                status={size(file.sizeInBytes)}
+                note={!file.viewable
+                  ? nameOf(file.ownerId)
+                    ? $t('frameleaf_found_leftovers_folder_of', { values: { owner: nameOf(file.ownerId) } })
+                    : $t('frameleaf_found_leftovers_folder_other')
+                  : $t('frameleaf_found_leftovers_changed', {
+                      values: { date: changedDate(file.modifiedAt ?? file.sortedAt) },
+                    })}
+              >
+                {#snippet action()}
+                  {#if file.viewable}
+                    <Button
+                      label="{$t('frameleaf_found_download')} {file.fileName}"
+                      onclick={() => downloadUrl(foundFileUrl(file.id), file.fileName)}
+                    >
+                      {$t('frameleaf_found_download')}
+                    </Button>
+                  {/if}
+                {/snippet}
+              </Item>
+            {/each}
+          </ItemList>
+          <div class="foot">
+            {#if list.nextCursor}
+              <Button disabled={working} onclick={() => void showMore('leftovers')}>
+                {$t('frameleaf_files_show_more', {
+                  values: { count: Math.max(leftovers - list.items.length, 0) },
+                })}
+              </Button>
+            {/if}
+            <Button variant="danger" disabled={working} onclick={() => (removingLeftovers = true)}>
+              {$t('frameleaf_found_leftovers_remove_all', { values: { count: leftovers } })}
+            </Button>
+          </div>
+        {/if}
       {:else}
         {@const list = lists[tab]}
         {#if list.items.length === 0}
@@ -720,6 +827,30 @@
         <Button initialFocus onclick={() => (asking = false)}>{$t('cancel')}</Button>
         <Button variant="danger" onclick={() => void deleteSpares()}>
           {$t('frameleaf_found_spare_ask_confirm', { values: { count: spare } })}
+        </Button>
+      {/snippet}
+    </Dialog>
+  {/if}
+
+  {#if removingLeftovers}
+    <Dialog
+      title={$t('frameleaf_found_leftovers_ask_title', { values: { count: leftovers } })}
+      closeLabel={$t('close')}
+      bind:open={removingLeftovers}
+    >
+      <p class="ask">{$t('frameleaf_found_leftovers_ask_body')}</p>
+      <p class="ask is-quiet">
+        {$t('frameleaf_found_leftovers_ask_note', { values: { size: size(summary?.leftoverSizeInBytes ?? 0) } })}
+      </p>
+      {#snippet actions()}
+        <Button initialFocus onclick={() => (removingLeftovers = false)}>{$t('cancel')}</Button>
+        {#if lists.leftovers.items.some((file) => file.viewable)}
+          <Button onclick={() => downloadUrl(foundLeftoversArchiveUrl(), LEFTOVERS_ARCHIVE)}>
+            {$t('frameleaf_found_leftovers_ask_download')}
+          </Button>
+        {/if}
+        <Button variant="danger" onclick={() => void deleteLeftovers()}>
+          {$t('frameleaf_found_leftovers_ask_confirm', { values: { count: leftovers } })}
         </Button>
       {/snippet}
     </Dialog>
@@ -869,6 +1000,12 @@
   }
   .empty {
     padding-bottom: var(--fl-space-5);
+  }
+  .leftovers-hint {
+    margin: 0 0 var(--fl-space-3);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    line-height: 1.5;
   }
   .ask {
     margin: 0 0 var(--fl-space-3);

@@ -451,7 +451,15 @@ export class IntegrityRepository {
   async getIntegrityReport(pagination: ReportPaginationOptions, type: IntegrityReport) {
     const rows = await this.db
       .selectFrom('integrity_report')
-      .leftJoin('asset', 'asset.id', 'integrity_report.assetId')
+      .leftJoin('asset_file', 'asset_file.id', 'integrity_report.fileAssetId')
+      .leftJoin('asset', (join) =>
+        join.on((eb) =>
+          eb.or([
+            eb('asset.id', '=', eb.ref('integrity_report.assetId')),
+            eb('asset.id', '=', eb.ref('asset_file.assetId')),
+          ]),
+        ),
+      )
       .select([
         'integrity_report.id',
         'integrity_report.type',
@@ -459,7 +467,11 @@ export class IntegrityRepository {
         'integrity_report.assetId',
         'integrity_report.fileAssetId',
         'integrity_report.createdAt',
-        'asset.originalFileName',
+        sql<string | null>`CASE WHEN integrity_report."assetId" IS NOT NULL THEN asset."originalFileName" END`.as(
+          'originalFileName',
+        ),
+        'asset.ownerId as photoOwnerId',
+        'asset_file.type as fileAssetType',
       ])
       .where('integrity_report.type', '=', type)
       .where(excludeKeptReport('integrity_report'))

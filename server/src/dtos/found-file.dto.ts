@@ -5,9 +5,9 @@ import z from 'zod';
 // here adds a value to an enum another response already uses.
 
 const FoundFileOutcomeSchema = z
-  .enum(['back', 'added', 'spare', 'needs', 'left'])
+  .enum(['back', 'added', 'spare', 'needs', 'left', 'leftover'])
   .describe(
-    'What became of the file: put back under a photo that was missing, added as a new photo, a spare copy of a photo that is there, waiting for a person, or left alone at a person’s word',
+    'What became of the file: put back under a photo that was missing, added as a new photo, a spare copy of a photo that is there, waiting for a person, left alone at a person’s word, or an unmatched XMP leftover',
   )
   .meta({ id: 'FoundFileOutcome' });
 
@@ -39,6 +39,8 @@ const FoundFilesSummaryResponseSchema = z
     spareSizeInBytes: count,
     needs: count.describe('Files waiting for a person'),
     left: count.describe('Files a person chose to leave alone'),
+    leftovers: count.describe('XMP files that match no photo in a library or beside them on the drive'),
+    leftoverSizeInBytes: count,
     tidied: z
       .object({
         previews: count.describe('Previews cleared because their photo is gone'),
@@ -76,6 +78,7 @@ const item = {
   viewable: z
     .boolean()
     .describe('Whether the person asking may see the picture: it is their own, or it belongs to no account'),
+  modifiedAt: dateTime.optional().describe('When the file was last changed on the drive'),
   sortedAt: dateTime,
 };
 
@@ -144,6 +147,21 @@ const FoundFilesDeleteSpareResponseSchema = z
   })
   .meta({ id: 'FoundFilesDeleteSpareResponseDto' });
 
+const FoundFilesDeleteLeftoversSchema = z
+  .object({
+    cursor: z.uuidv7().optional().describe('`nextCursor` of the call before'),
+  })
+  .meta({ id: 'FoundFilesDeleteLeftoversDto' });
+
+const FoundFilesDeleteLeftoversResponseSchema = z
+  .object({
+    deleted: count,
+    freedBytes: count,
+    kept: count.describe('Files kept: a photo turned up for them or they could not be shown to be unmatched XMP files'),
+    nextCursor: z.uuidv7().nullable().describe('Call again with this as `cursor`; null when all were looked at'),
+  })
+  .meta({ id: 'FoundFilesDeleteLeftoversResponseDto' });
+
 const FoundFilesArchiveSchema = z
   .object({
     folder: z.string().min(1).optional().describe('Only the files in this folder no account uses'),
@@ -160,4 +178,6 @@ export class FoundFilesResolveDto extends createZodDto(FoundFilesResolveSchema) 
 export class FoundFilesResolveResponseDto extends createZodDto(FoundFilesResolveResponseSchema) {}
 export class FoundFilesDeleteSpareDto extends createZodDto(FoundFilesDeleteSpareSchema) {}
 export class FoundFilesDeleteSpareResponseDto extends createZodDto(FoundFilesDeleteSpareResponseSchema) {}
+export class FoundFilesDeleteLeftoversDto extends createZodDto(FoundFilesDeleteLeftoversSchema) {}
+export class FoundFilesDeleteLeftoversResponseDto extends createZodDto(FoundFilesDeleteLeftoversResponseSchema) {}
 export class FoundFilesArchiveDto extends createZodDto(FoundFilesArchiveSchema) {}

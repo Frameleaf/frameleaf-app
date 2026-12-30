@@ -17,6 +17,12 @@ export const foundFileUrl = (id: string) => `${getBaseUrl()}/admin/found-files/f
 /** FL-1579: the name the archive of a group's files that won't open is saved under. */
 export const WONT_OPEN_ARCHIVE = 'frameleaf-files-that-wont-open.zip';
 
+/** FL-2468: the name the archive of your own leftover XMP files is saved under. */
+export const LEFTOVERS_ARCHIVE = 'frameleaf-leftover-xmp-files.zip';
+
+/** FL-2468: your own leftover XMP files in one archive. */
+export const foundLeftoversArchiveUrl = () => `${getBaseUrl()}/admin/found-files/leftovers/archive`;
+
 /** FL-1579: a group's files that won't open, as they are, in one archive. */
 export const foundArchiveUrl = (group: Pick<FoundFileGroupDto, 'ownerId' | 'folder'>) => {
   const query = new URLSearchParams();

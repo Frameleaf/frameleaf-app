@@ -31,6 +31,7 @@ import {
   IntegrityUnreachableFolder,
 } from 'src/dtos/integrity.dto.js';
 import {
+  AssetFileType,
   AssetStatus,
   CacheControl,
   ChecksumAlgorithm,
@@ -67,6 +68,30 @@ const UNIFIED_SCAN_LIVENESS_MS = 30_000;
 const RESOLVED_REPORT_BATCH_SIZE = 1000;
 const FIX_REPORTED_PAGE_SIZE = 1000;
 const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
+/** FL-2468: what kind of file an older integrity list row points to. */
+export const classifyReportFileKind = (
+  path: string,
+  fileAssetId: string | null | undefined,
+  fileAssetType?: string | null,
+): 'photo' | 'video' | 'sidecar' | 'made' | 'other' => {
+  if (fileAssetId) {
+    return fileAssetType === AssetFileType.Sidecar || mimeTypes.isSidecar(path) ? 'sidecar' : 'made';
+  }
+  if (madeFile(path) !== null) {
+    return 'made';
+  }
+  if (mimeTypes.isSidecar(path)) {
+    return 'sidecar';
+  }
+  if (mimeTypes.isVideo(path)) {
+    return 'video';
+  }
+  if (mimeTypes.isImage(path)) {
+    return 'photo';
+  }
+  return 'other';
+};
 
 const normalizeRootPath = (root: string): string => root.replace(/\/+$/, '') || '/';
 
@@ -264,8 +289,43 @@ export class IntegrityService extends BaseService {
     return this.getIntegrityOverview();
   }
 
-  getIntegrityReport(dto: IntegrityGetReportDto): Promise<IntegrityReportResponseDto> {
-    return this.integrityRepository.getIntegrityReport({ cursor: dto.cursor, limit: dto.limit ?? 100 }, dto.type);
+  async getIntegrityReport(dto: IntegrityGetReportDto, auth?: AuthDto): Promise<IntegrityReportResponseDto> {
+    const page = await this.integrityRepository.getIntegrityReport(
+      { cursor: dto.cursor, limit: dto.limit ?? 100 },
+      dto.type,
+    );
+    if (page.items.length === 0) {
+      return { items: [], nextCursor: page.nextCursor };
+    }
+    const needLookup = page.items.filter((item) => !item.photoOwnerId).map((item) => item.path);
+    const [foundOwners, users] = await Promise.all([
+      needLookup.length > 0 && this.foundFileRepository
+        ? this.foundFileRepository.getOwnersByPaths(needLookup)
+        : Promise.resolve(new Map<string, string>()),
+      this.userRepository.getList({ withDeleted: true }),
+    ]);
+    const userById = new Map(users.map((user) => [user.id, user]));
+    const folderOwners = users.map((user) => ({ id: user.id, folders: accountFolders(user) }));
+
+    return {
+      items: page.items.map((item) => {
+        const ownerId =
+          item.photoOwnerId ?? foundOwners.get(item.path) ?? ownerOfFolder(folderOwners, item.path)?.id ?? null;
+        const ownerName = ownerId ? (userById.get(ownerId)?.name ?? null) : null;
+        const viewable = !ownerId || !auth || ownerId === auth.user.id;
+        return {
+          id: item.id,
+          type: item.type,
+          path: item.path,
+          originalFileName: item.originalFileName,
+          fileKind: classifyReportFileKind(item.path, item.fileAssetId, item.fileAssetType),
+          ownerId,
+          ownerName,
+          viewable,
+        };
+      }),
+      nextCursor: page.nextCursor,
+    };
   }
 
   getIntegrityReportCsv(type: IntegrityReport): Readable {
@@ -282,21 +342,30 @@ export class IntegrityService extends BaseService {
   }
 
   /**
-   * FL-2458: a file is its account's to download, an administrator's too only when it is nobody's. An account that
-   * is being deleted still has its folder.
+   * FL-2458 / FL-2468: the account a report row belongs to, from its photo, found-file record, or account folder.
    */
-  async getIntegrityReportFile(auth: AuthDto, id: string): Promise<FileDownloadResponse> {
-    const { path } = await this.integrityRepository.getById(id);
-    const ownerId =
+  private async resolveReportOwner(id: string, path: string): Promise<string | null> {
+    return (
       (await this.integrityRepository.getReportPhotoOwner(id)) ??
-      (await this.foundFileRepository.getOwnerByPath(path)) ??
+      (this.foundFileRepository ? await this.foundFileRepository.getOwnerByPath(path) : null) ??
       ownerOfFolder(
         (await this.userRepository.getList({ withDeleted: true })).map((user) => ({
           id: user.id,
           folders: accountFolders(user),
         })),
         path,
-      )?.id;
+      )?.id ??
+      null
+    );
+  }
+
+  /**
+   * FL-2458: a file is its account's to download, an administrator's too only when it is nobody's. An account that
+   * is being deleted still has its folder.
+   */
+  async getIntegrityReportFile(auth: AuthDto, id: string): Promise<FileDownloadResponse> {
+    const { path } = await this.integrityRepository.getById(id);
+    const ownerId = await this.resolveReportOwner(id, path);
     if (ownerId && ownerId !== auth.user.id) {
       throw new ForbiddenException('This file belongs to another account');
     }
@@ -310,6 +379,10 @@ export class IntegrityService extends BaseService {
 
   async deleteIntegrityReport(userId: string, id: string): Promise<void> {
     const { path, assetId, fileAssetId } = await this.integrityRepository.getById(id);
+    const ownerId = await this.resolveReportOwner(id, path);
+    if (ownerId && ownerId !== userId) {
+      throw new ForbiddenException('This file belongs to another account');
+    }
 
     if (assetId && (await this.findEncryptedAssetIds([{ assetId, path }])).has(assetId)) {
       await this.integrityRepository.deleteById(id);
@@ -393,6 +466,7 @@ export class IntegrityService extends BaseService {
     const assetWalk = this.storageRepository.walk({
       pathsToCrawl: assetRoots,
       includeHidden: false,
+      includeSidecars: true,
       take: JOBS_LIBRARY_PAGINATION_SIZE,
     });
     const thumbWalk = this.storageRepository.walk({
@@ -921,7 +995,10 @@ export class IntegrityService extends BaseService {
     const recentLibraryIds = skipExternalLibrariesSince
       ? await this.integrityRepository.getRecentlyScannedLibraryIds(new Date(skipExternalLibrariesSince))
       : new Set<string>();
-    const supportedExtensions = new Set(mimeTypes.getSupportedFileExtensions().map((ext) => ext.toLowerCase()));
+    const supportedExtensions = new Set([
+      ...mimeTypes.getSupportedFileExtensions().map((ext) => ext.toLowerCase()),
+      ...Object.keys(mimeTypes.sidecar).map((ext) => ext.toLowerCase()),
+    ]);
 
     let lastAliveAt = Date.now();
     const diskIterator = this.storageRepository
