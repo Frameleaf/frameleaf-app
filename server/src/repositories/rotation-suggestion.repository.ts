@@ -47,7 +47,7 @@ export class RotationSuggestionRepository {
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
       .leftJoin('asset_rotation_suggestion', 'asset_rotation_suggestion.assetId', 'asset.id')
       .leftJoin('asset_file', (join) =>
-        join.onRef('asset_file.assetId', '=', 'asset.id').on('asset_file.type', '=', AssetFileType.PREVIEW),
+        join.onRef('asset_file.assetId', '=', 'asset.id').on('asset_file.type', '=', AssetFileType.Preview),
       )
       .select([
         'asset.id',

@@ -25,7 +25,9 @@ const DEFAULT_MAX_DEPTH = 64;
 const DEFAULT_MAX_READS = 200_000;
 const DEFAULT_MAX_OBJECTS = 200_000;
 
-export const isPlistDict = (value: PlistValue | undefined): value is Record<string, PlistValue> =>
+export type PlistDict = { [key: string]: PlistValue; readonly $uid?: never };
+
+export const isPlistDict = (value: PlistValue | undefined): value is PlistDict =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && !Buffer.isBuffer(value) && !('$uid' in value);
 
 export const isPlistUid = (value: PlistValue | undefined): value is PlistUid =>

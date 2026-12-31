@@ -985,7 +985,15 @@ describe(AnalyticsService.name, () => {
             ],
             topTags: [{ name: 'Hiking', count: 9 }],
             farAndWide: null,
-            underTheHood: { searchVectors: 10, faceVectors: 20, previews: 30, databaseRows: 40 },
+            underTheHood: {
+              searchVectors: 10,
+              faceVectors: 20,
+              previews: 30,
+              databaseRows: 40,
+              jxlVariants: 0,
+              jxlAverageBytesSaved: 0,
+              jxlTotalBytesSaved: 0,
+            },
             shutter: [
               { make: 'Canon', model: 'Canon EOS R6', count: 48_210 },
               { make: 'FUJIFILM', model: 'X-T4', count: 1200 },
@@ -1019,7 +1027,15 @@ describe(AnalyticsService.name, () => {
         months: [],
         topTags: [],
         farAndWide: null,
-        underTheHood: { searchVectors: 1, faceVectors: 2, previews: 3, databaseRows: 40 },
+        underTheHood: {
+          searchVectors: 1,
+          faceVectors: 2,
+          previews: 3,
+          databaseRows: 40,
+          jxlVariants: 0,
+          jxlAverageBytesSaved: 0,
+          jxlTotalBytesSaved: 0,
+        },
         shutter: [],
         seen: null,
       };
