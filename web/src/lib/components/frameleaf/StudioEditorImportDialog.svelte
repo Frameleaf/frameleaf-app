@@ -182,6 +182,9 @@
         sidecars = choice.sidecars;
         break;
       }
+      case 'none': {
+        break;
+      }
     }
   };
   const onFiles = (event: Event) => {

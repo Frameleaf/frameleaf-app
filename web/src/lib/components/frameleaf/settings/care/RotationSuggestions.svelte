@@ -65,7 +65,13 @@
         asked = false;
       }
       const validIds = new Set(next.items.map((item) => item.assetId));
-      selected = selected.intersection(validIds);
+      const nextSelected = new Set<string>();
+      for (const id of selected) {
+        if (validIds.has(id)) {
+          nextSelected.add(id);
+        }
+      }
+      selected = nextSelected;
     } catch {
       if (read === reads) {
         status = status === 'loading' ? 'error' : status;
