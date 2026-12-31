@@ -39,6 +39,8 @@ vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
 vi.mock('@frameleaf/sdk', async () => ({
   ...(await vi.importActual<typeof import('@frameleaf/sdk')>('@frameleaf/sdk')),
   getAssetDevelop: vi.fn(),
+  getAssetRotationSuggestion: vi.fn().mockResolvedValue({ suggestion: null }),
+  dismissRotationSuggestions: vi.fn().mockResolvedValue({ dismissed: 1 }),
   saveAssetDevelop: vi.fn(),
   previewAssetDevelop: vi.fn(),
   getDevelopPresets: vi.fn().mockResolvedValue([]),

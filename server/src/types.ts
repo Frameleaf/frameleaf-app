@@ -1018,6 +1018,8 @@ type CloudAndNotificationsJobItem =
   | JobEntry<JobName.AlbumCleanupApply, { id: string }>
   | JobEntry<JobName.DateDoctorScan, { userId: string }>
   | OptionalJobEntry<JobName.DateDoctorScanQueueAll>
+  | JobEntry<JobName.AssetDetectRotation, IEntityJob>
+  | OptionalJobEntry<JobName.AssetDetectRotationQueueAll, { userId?: string; force?: boolean }>
   | JobEntry<JobName.LocationHistoryImport, IEntityJob>
   | JobEntry<JobName.LocationFillPropose, IEntityJob>
   | JobEntry<JobName.LocationFillApply, IEntityJob>

@@ -2260,3 +2260,65 @@
 .ed-redact.settled path:not(.live) {
   stroke: rgb(255 255 255 / 18%);
 }
+
+/* FL-958: Sideways photo rotation suggestion in the editor panel */
+.ed-rotation-suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fl-space-2);
+  padding: var(--fl-space-3) var(--fl-space-4);
+  border-bottom: 1px solid var(--fl-border);
+}
+
+.ed-rotation-sparkle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--fl-ai);
+  color: var(--fl-ai-text);
+  flex: none;
+}
+
+.ed-rotation-text {
+  margin: 0;
+  color: var(--fl-text);
+  font-size: var(--fl-font-small);
+  line-height: 1.35;
+}
+
+.ed-rotation-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+}
+
+.ed-rotation-apply {
+  height: 32px;
+  padding: 0 var(--fl-space-3);
+  border: 0;
+  border-radius: var(--fl-radius-pill);
+  background: var(--fl-accent);
+  color: var(--fl-accent-text);
+  font-size: var(--fl-font-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ed-rotation-apply:hover:not(:disabled) {
+  background: var(--fl-accent-hover);
+}
+
+.ed-rotation-dismiss {
+  height: 32px;
+  padding: 0 var(--fl-space-3);
+  border: 0;
+  border-radius: var(--fl-radius-pill);
+  background: var(--fl-raised);
+  color: var(--fl-text);
+  font-size: var(--fl-font-small);
+  font-weight: 500;
+  cursor: pointer;
+}

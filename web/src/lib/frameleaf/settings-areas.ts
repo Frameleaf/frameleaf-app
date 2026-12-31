@@ -135,6 +135,7 @@ export const SETTINGS_AREAS: readonly SettingsAreaDefinition[] = Object.freeze([
       'files',
       'couldnt-process',
       'dates',
+      'rotation',
       'tidy-up',
       'tidy-up-review',
       'nothing-lost',
@@ -148,6 +149,7 @@ export const SETTINGS_AREAS: readonly SettingsAreaDefinition[] = Object.freeze([
       'files',
       'couldnt-process',
       'dates',
+      'rotation',
       'tidy-up',
       'tidy-up-review',
       'nothing-lost',
@@ -323,7 +325,7 @@ export const isScreenArea = (area: SettingsAreaId) => SCREEN_AREAS.includes(area
  */
 export const NAV_HIDDEN_SECTIONS: Partial<Record<SettingsAreaId, readonly string[]>> = Object.freeze({
   processing: ['hardware'],
-  care: ['location-scan', 'couldnt-process', 'dates', 'tidy-up-review', 'found-files', 'same-photo'],
+  care: ['location-scan', 'couldnt-process', 'dates', 'rotation', 'tidy-up-review', 'found-files', 'same-photo'],
   // FL-1016: a cloud drive's page is opened for one drive, from the Import page.
   backup: ['cloud-drive', 'flickr', 'chat-export'],
   // FL-2032: opened from the Overview and from Updates.
@@ -385,6 +387,7 @@ export const PAGE_DESCRIPTIONS: Readonly<Record<string, Translations>> = Object.
   'same-photo': 'frameleaf_page_same_photo_description',
   'couldnt-process': 'frameleaf_page_couldnt_process_description',
   dates: 'frameleaf_page_date_doctor_description',
+  rotation: 'frameleaf_page_rotation_description',
   'tidy-up': 'frameleaf_page_tidy_up_description',
   'tidy-up-review': 'frameleaf_page_tidy_up_review_description',
   'nothing-lost': 'frameleaf_page_nothing_lost_description',
@@ -821,6 +824,7 @@ const DIRECTORY_GROUPS: Partial<Record<SettingsAreaId, Record<string, DirectoryG
     files: 'repairs',
     'couldnt-process': 'repairs',
     dates: 'repairs',
+    rotation: 'repairs',
     'tidy-up': 'repairs',
     'tidy-up-review': 'repairs',
     'nothing-lost': 'health',
