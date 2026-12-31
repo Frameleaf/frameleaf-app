@@ -63,7 +63,7 @@
     margin-bottom: 1rem;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card, 0.75rem);
-    background: var(--fl-raised, var(--fl-surface));
+    background: var(--fl-raised);
     color: var(--fl-text);
     font-size: 0.875rem;
   }
