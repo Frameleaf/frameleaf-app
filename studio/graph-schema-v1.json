@@ -244,6 +244,73 @@
             { "properties": { "right": { "minItems": 1 } } }
           ]
         },
+        "audioEffects": {
+          "description": "FL-1628: ordered stack of clip sound effects (compressor, limiter, gate, de-esser, reverb, noise-reduction, parametric-eq), each with bypass and optional parameter keyframes.",
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "required": ["id", "type", "enabled", "params"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "type": {
+                "enum": [
+                  "compressor",
+                  "limiter",
+                  "gate",
+                  "de-esser",
+                  "reverb",
+                  "noise-reduction",
+                  "parametric-eq"
+                ]
+              },
+              "enabled": { "type": "boolean" },
+              "params": { "type": "object" },
+              "keyframes": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "maxItems": 4096,
+                  "items": {
+                    "type": "object",
+                    "required": ["frame", "value"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "frame": { "type": "number", "minimum": 0 },
+                      "value": { "type": "number" },
+                      "easing": { "enum": ["linear", "ease-in", "ease-out", "ease-in-out"] }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "audioSampleRate": {
+          "description": "FL-1628: sample rate in Hz for sample-accurate clip edge offsets.",
+          "type": "integer",
+          "minimum": 8000,
+          "maximum": 384000
+        },
+        "audioSourceStartSamples": {
+          "description": "FL-1628: sample-accurate source start position in samples.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "audioSourceEndSamples": {
+          "description": "FL-1628: sample-accurate source end position in samples.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "audioStartOffsetSamples": {
+          "description": "FL-1628: sub-frame timeline start offset in samples.",
+          "type": "integer"
+        },
+        "audioEndOffsetSamples": {
+          "description": "FL-1628: sub-frame timeline end offset in samples.",
+          "type": "integer"
+        },
         "effects": { "type": "array", "items": { "$ref": "#/$defs/itemEffect" } },
         "inputColorSpace": { "$ref": "#/$defs/inputColorSpace" },
         "motionModifiers": { "type": "array", "items": { "$ref": "#/$defs/motionModifier" } },
@@ -433,6 +500,11 @@
         { "if": { "required": ["stabilisation"] }, "then": { "properties": { "type": { "const": "video" } } } },
         { "if": { "required": ["timeInterpolation"] }, "then": { "properties": { "type": { "const": "video" } } } },
         { "if": { "required": ["audioChannelMap"] }, "then": { "properties": { "type": { "enum": ["video", "audio"] } } } },
+        { "if": { "required": ["audioEffects"] }, "then": { "properties": { "type": { "enum": ["video", "audio"] } } } },
+        { "if": { "required": ["audioSourceStartSamples"] }, "then": { "properties": { "type": { "enum": ["video", "audio"] } } } },
+        { "if": { "required": ["audioSourceEndSamples"] }, "then": { "properties": { "type": { "enum": ["video", "audio"] } } } },
+        { "if": { "required": ["audioStartOffsetSamples"] }, "then": { "properties": { "type": { "enum": ["video", "audio"] } } } },
+        { "if": { "required": ["audioEndOffsetSamples"] }, "then": { "properties": { "type": { "enum": ["video", "audio"] } } } },
         {
           "if": { "properties": { "type": { "const": "composition" } } },
           "then": { "required": ["compositionId", "compositionWidth", "compositionHeight"] }

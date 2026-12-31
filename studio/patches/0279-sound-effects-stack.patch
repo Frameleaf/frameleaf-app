@@ -1,0 +1,3288 @@
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/audio-section.tsx b/src/features/editor/components/properties-sidebar/clip-panel/audio-section.tsx
+index 0698f62..2f5ba58 100644
+--- a/src/features/editor/components/properties-sidebar/clip-panel/audio-section.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/audio-section.tsx
+@@ -19,6 +19,7 @@ import { getAudioSectionItems } from './audio-section-utils'
+ import { AudioEqPanelContent } from './audio-eq-panel-content'
+ import { LoudnessMatchSection } from './loudness-match-section'
+ import { SoundChannelsControl } from './sound-channels-control'
++import { SoundEffectsStackSection } from './sound-effects-stack-section'
+ import { VoiceCleanupSection } from './voice-cleanup-section'
+ import {
+   AUDIO_PITCH_CENTS_MAX,
+@@ -439,6 +440,8 @@ export function AudioSection({ items }: AudioSectionProps) {
+ 
+       <LoudnessMatchSection key={`loudness-${itemIds.join(',')}`} items={items} />
+ 
++      <SoundEffectsStackSection items={audioItems} />
++
+       <PropertySection title={t('editor.audioSection.equalizer')} defaultOpen={true}>
+         <AudioEqPanelContent items={items} targetLabel="" layoutMode="compact" />
+       </PropertySection>
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/sound-effects-stack-section.tsx b/src/features/editor/components/properties-sidebar/clip-panel/sound-effects-stack-section.tsx
+new file mode 100644
+index 0000000..4db4048
+--- /dev/null
++++ b/src/features/editor/components/properties-sidebar/clip-panel/sound-effects-stack-section.tsx
+@@ -0,0 +1,504 @@
++/**
++ * FL-1628: Ordered sound effects stack on video and audio clips.
++ * Supports compressor, limiter, noise gate, de-esser, reverb, noise reduction,
++ * and parametric EQ — each with bypass, reordering, removal, and live parameters.
++ */
++import { useCallback, useMemo, useState } from 'react'
++import { useTranslation } from 'react-i18next'
++import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, Power, Sliders, Trash2 } from 'lucide-react'
++import { Button } from '@/components/ui/button'
++import { useTimelineStore } from '@/features/editor/deps/timeline-store'
++import type { AudioEffect, AudioEffectType } from '@/types/audio-effects'
++import { AUDIO_EFFECT_TYPES, createDefaultAudioEffect } from '@/shared/utils/audio-effects'
++import { PropertyRow, PropertySection, SliderInput } from '../components'
++import type { AudioCapableItem } from './audio-section-utils'
++
++interface SoundEffectsStackSectionProps {
++  items: AudioCapableItem[]
++}
++
++const EFFECT_LABEL_KEYS: Record<AudioEffectType, string> = {
++  compressor: 'engineControls.soundEffects.types.compressor',
++  limiter: 'engineControls.soundEffects.types.limiter',
++  gate: 'engineControls.soundEffects.types.gate',
++  'de-esser': 'engineControls.soundEffects.types.deEsser',
++  reverb: 'engineControls.soundEffects.types.reverb',
++  'noise-reduction': 'engineControls.soundEffects.types.noiseReduction',
++  'parametric-eq': 'engineControls.soundEffects.types.parametricEq',
++}
++
++function nextEffectId(existing: readonly AudioEffect[], type: AudioEffectType): string {
++  const used = new Set(existing.map((fx) => fx.id))
++  for (let i = 1; i <= 999; i++) {
++    const candidate = `${type}-${i}`
++    if (!used.has(candidate)) return candidate
++  }
++  return `${type}-${Date.now()}`
++}
++
++export function SoundEffectsStackSection({ items }: SoundEffectsStackSectionProps) {
++  const { t } = useTranslation()
++  const updateItem = useTimelineStore((s) => s.updateItem)
++  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
++  const [selectedType, setSelectedType] = useState<AudioEffectType>('compressor')
++
++  const primaryItem = items[0]
++  const effects = useMemo<AudioEffect[]>(
++    () => (primaryItem?.audioEffects ? [...primaryItem.audioEffects] : []),
++    [primaryItem?.audioEffects],
++  )
++
++  const commitStack = useCallback(
++    (next: AudioEffect[]) => {
++      const value = next.length > 0 ? next : undefined
++      for (const item of items) {
++        updateItem(item.id, { audioEffects: value })
++      }
++    },
++    [items, updateItem],
++  )
++
++  const handleAdd = useCallback(() => {
++    const id = nextEffectId(effects, selectedType)
++    const created = createDefaultAudioEffect(selectedType, id)
++    commitStack([...effects, created])
++    setExpandedIds((prev) => ({ ...prev, [id]: true }))
++  }, [commitStack, effects, selectedType])
++
++  const handleToggleBypass = useCallback(
++    (id: string) => {
++      commitStack(effects.map((fx) => (fx.id === id ? { ...fx, enabled: !fx.enabled } : fx)))
++    },
++    [commitStack, effects],
++  )
++
++  const handleMove = useCallback(
++    (index: number, delta: -1 | 1) => {
++      const target = index + delta
++      if (target < 0 || target >= effects.length) return
++      const next = [...effects]
++      const [moved] = next.splice(index, 1)
++      next.splice(target, 0, moved!)
++      commitStack(next)
++    },
++    [commitStack, effects],
++  )
++
++  const handleRemove = useCallback(
++    (id: string) => {
++      commitStack(effects.filter((fx) => fx.id !== id))
++    },
++    [commitStack, effects],
++  )
++
++  const updateParam = useCallback(
++    (id: string, key: string, value: number) => {
++      commitStack(
++        effects.map((fx) =>
++          fx.id === id ? ({ ...fx, params: { ...fx.params, [key]: value } } as AudioEffect) : fx,
++        ),
++      )
++    },
++    [commitStack, effects],
++  )
++
++  const updateEqBandGain = useCallback(
++    (id: string, bandIndex: number, gainDb: number) => {
++      commitStack(
++        effects.map((fx) => {
++          if (fx.id !== id || fx.type !== 'parametric-eq') return fx
++          const bands = fx.params.bands.map((band, idx) =>
++            idx === bandIndex ? { ...band, gainDb } : band,
++          )
++          return { ...fx, params: { ...fx.params, bands } }
++        }),
++      )
++    },
++    [commitStack, effects],
++  )
++
++  if (items.length === 0) return null
++
++  return (
++    <PropertySection title={t('engineControls.soundEffects.title')} icon={Sliders} defaultOpen={true}>
++      <div className="flex items-center gap-1.5 px-2 pb-1">
++        <select
++          aria-label={t('engineControls.soundEffects.addEffect')}
++          value={selectedType}
++          onChange={(e) => setSelectedType(e.target.value as AudioEffectType)}
++          className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs text-foreground"
++        >
++          {AUDIO_EFFECT_TYPES.map((type) => (
++            <option key={type} value={type}>
++              {t(EFFECT_LABEL_KEYS[type])}
++            </option>
++          ))}
++        </select>
++        <Button
++          variant="default"
++          size="sm"
++          className="h-7 gap-1 px-2.5 text-xs"
++          onClick={handleAdd}
++        >
++          <Plus className="h-3.5 w-3.5" />
++          {t('engineControls.soundEffects.add')}
++        </Button>
++      </div>
++
++      {effects.length === 0 ? (
++        <p className="px-2 py-1 text-[11px] leading-snug text-muted-foreground">
++          {t('engineControls.soundEffects.empty')}
++        </p>
++      ) : (
++        <div className="divide-y divide-border/60">
++          {effects.map((fx, index) => {
++            const expanded = expandedIds[fx.id] ?? false
++            return (
++              <div key={fx.id} className="py-1.5">
++                <div className="flex items-center gap-1 px-2">
++                  <button
++                    type="button"
++                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs font-medium text-foreground"
++                    onClick={() => setExpandedIds((prev) => ({ ...prev, [fx.id]: !expanded }))}
++                    aria-expanded={expanded}
++                  >
++                    {expanded ? (
++                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
++                    ) : (
++                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
++                    )}
++                    <span className="truncate">{t(EFFECT_LABEL_KEYS[fx.type])}</span>
++                    {!fx.enabled ? (
++                      <span className="text-[10px] font-normal text-muted-foreground">
++                        {t('engineControls.soundEffects.bypassed')}
++                      </span>
++                    ) : null}
++                  </button>
++
++                  <Button
++                    variant="ghost"
++                    size="icon"
++                    className={`h-6 w-6 ${fx.enabled ? 'text-primary' : 'text-muted-foreground opacity-60'}`}
++                    onClick={() => handleToggleBypass(fx.id)}
++                    title={
++                      fx.enabled
++                        ? t('engineControls.soundEffects.bypass')
++                        : t('engineControls.soundEffects.enable')
++                    }
++                    aria-pressed={fx.enabled}
++                  >
++                    <Power className="h-3.5 w-3.5" />
++                  </Button>
++                  <Button
++                    variant="ghost"
++                    size="icon"
++                    className="h-6 w-6"
++                    disabled={index === 0}
++                    onClick={() => handleMove(index, -1)}
++                    title={t('engineControls.soundEffects.moveUp')}
++                  >
++                    <ArrowUp className="h-3.5 w-3.5" />
++                  </Button>
++                  <Button
++                    variant="ghost"
++                    size="icon"
++                    className="h-6 w-6"
++                    disabled={index === effects.length - 1}
++                    onClick={() => handleMove(index, 1)}
++                    title={t('engineControls.soundEffects.moveDown')}
++                  >
++                    <ArrowDown className="h-3.5 w-3.5" />
++                  </Button>
++                  <Button
++                    variant="ghost"
++                    size="icon"
++                    className="h-6 w-6 text-muted-foreground hover:text-destructive"
++                    onClick={() => handleRemove(fx.id)}
++                    title={t('engineControls.soundEffects.remove')}
++                  >
++                    <Trash2 className="h-3.5 w-3.5" />
++                  </Button>
++                </div>
++
++                {expanded ? (
++                  <div className="mt-1 space-y-0.5 pl-3">
++                    {fx.type === 'compressor' ? (
++                      <>
++                        <PropertyRow label={t('engineControls.soundEffects.params.threshold')}>
++                          <SliderInput
++                            value={fx.params.thresholdDb}
++                            onChange={(v) => updateParam(fx.id, 'thresholdDb', v)}
++                            min={-60}
++                            max={0}
++                            step={0.5}
++                            unit="dB"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                        <PropertyRow label={t('engineControls.soundEffects.params.ratio')}>
++                          <SliderInput
++                            value={fx.params.ratio}
++                            onChange={(v) => updateParam(fx.id, 'ratio', v)}
++                            min={1}
++                            max={20}
++                            step={0.5}
++                            unit=":1"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                        <PropertyRow label={t('engineControls.soundEffects.params.attack')}>
++                          <SliderInput
++                            value={fx.params.attackMs}
++                            onChange={(v) => updateParam(fx.id, 'attackMs', v)}
++                            min={0.1}
++                            max={200}
++                            step={0.5}
++                            unit="ms"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                        <PropertyRow label={t('engineControls.soundEffects.params.release')}>
++                          <SliderInput
++                            value={fx.params.releaseMs}
++                            onChange={(v) => updateParam(fx.id, 'releaseMs', v)}
++                            min={10}
++                            max={1000}
++                            step={5}
++                            unit="ms"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                        <PropertyRow label={t('engineControls.soundEffects.params.makeup')}>
++                          <SliderInput
++                            value={fx.params.makeupDb}
++                            onChange={(v) => updateParam(fx.id, 'makeupDb', v)}
++                            min={-12}
++                            max={24}
++                            step={0.5}
++                            unit="dB"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                      </>
++                    ) : null}
++
++                    {fx.type === 'limiter' ? (
++                      <>
++                        <PropertyRow label={t('engineControls.soundEffects.params.ceiling')}>
++                          <SliderInput
++                            value={fx.params.ceilingDb}
++                            onChange={(v) => updateParam(fx.id, 'ceilingDb', v)}
++                            min={-24}
++                            max={0}
++                            step={0.1}
++                            unit="dB"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                        <PropertyRow label={t('engineControls.soundEffects.params.release')}>
++                          <SliderInput
++                            value={fx.params.releaseMs}
++                            onChange={(v) => updateParam(fx.id, 'releaseMs', v)}
++                            min={10}
++                            max={500}
++                            step={5}
++                            unit="ms"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                        <PropertyRow label={t('engineControls.soundEffects.params.lookahead')}>
++                          <SliderInput
++                            value={fx.params.lookaheadMs}
++                            onChange={(v) => updateParam(fx.id, 'lookaheadMs', v)}
++                            min={0}
++                            max={10}
++                            step={0.5}
++                            unit="ms"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                      </>
++                    ) : null}
++
++                    {fx.type === 'gate' ? (
++                      <>
++                        <PropertyRow label={t('engineControls.soundEffects.params.threshold')}>
++                          <SliderInput
++                            value={fx.params.thresholdDb}
++                            onChange={(v) => updateParam(fx.id, 'thresholdDb', v)}
++                            min={-80}
++                            max={0}
++                            step={0.5}
++                            unit="dB"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                        <PropertyRow label={t('engineControls.soundEffects.params.hold')}>
++                          <SliderInput
++                            value={fx.params.holdMs}
++                            onChange={(v) => updateParam(fx.id, 'holdMs', v)}
++                            min={0}
++                            max={500}
++                            step={5}
++                            unit="ms"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                        <PropertyRow label={t('engineControls.soundEffects.params.range')}>
++                          <SliderInput
++                            value={fx.params.rangeDb}
++                            onChange={(v) => updateParam(fx.id, 'rangeDb', v)}
++                            min={-80}
++                            max={0}
++                            step={1}
++                            unit="dB"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                      </>
++                    ) : null}
++
++                    {fx.type === 'de-esser' ? (
++                      <>
++                        <PropertyRow label={t('engineControls.soundEffects.params.frequency')}>
++                          <SliderInput
++                            value={fx.params.frequencyHz}
++                            onChange={(v) => updateParam(fx.id, 'frequencyHz', v)}
++                            min={2000}
++                            max={12000}
++                            step={50}
++                            unit="Hz"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                        <PropertyRow label={t('engineControls.soundEffects.params.threshold')}>
++                          <SliderInput
++                            value={fx.params.thresholdDb}
++                            onChange={(v) => updateParam(fx.id, 'thresholdDb', v)}
++                            min={-60}
++                            max={0}
++                            step={0.5}
++                            unit="dB"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                        <PropertyRow label={t('engineControls.soundEffects.params.maxReduction')}>
++                          <SliderInput
++                            value={fx.params.maxReductionDb}
++                            onChange={(v) => updateParam(fx.id, 'maxReductionDb', v)}
++                            min={0}
++                            max={24}
++                            step={0.5}
++                            unit="dB"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                      </>
++                    ) : null}
++
++                    {fx.type === 'reverb' ? (
++                      <>
++                        <PropertyRow label={t('engineControls.soundEffects.params.roomSize')}>
++                          <SliderInput
++                            value={Math.round(fx.params.roomSize * 100)}
++                            onChange={(v) => updateParam(fx.id, 'roomSize', v / 100)}
++                            min={0}
++                            max={100}
++                            step={1}
++                            unit="%"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                        <PropertyRow label={t('engineControls.soundEffects.params.damping')}>
++                          <SliderInput
++                            value={Math.round(fx.params.damping * 100)}
++                            onChange={(v) => updateParam(fx.id, 'damping', v / 100)}
++                            min={0}
++                            max={100}
++                            step={1}
++                            unit="%"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                        <PropertyRow label={t('engineControls.soundEffects.params.wet')}>
++                          <SliderInput
++                            value={Math.round(fx.params.wet * 100)}
++                            onChange={(v) => updateParam(fx.id, 'wet', v / 100)}
++                            min={0}
++                            max={100}
++                            step={1}
++                            unit="%"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                      </>
++                    ) : null}
++
++                    {fx.type === 'noise-reduction' ? (
++                      <>
++                        <PropertyRow label={t('engineControls.soundEffects.params.amount')}>
++                          <SliderInput
++                            value={Math.round(fx.params.amount * 100)}
++                            onChange={(v) => updateParam(fx.id, 'amount', v / 100)}
++                            min={0}
++                            max={100}
++                            step={1}
++                            unit="%"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                        <PropertyRow label={t('engineControls.soundEffects.params.floor')}>
++                          <SliderInput
++                            value={fx.params.floorDb}
++                            onChange={(v) => updateParam(fx.id, 'floorDb', v)}
++                            min={-80}
++                            max={-12}
++                            step={1}
++                            unit="dB"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                      </>
++                    ) : null}
++
++                    {fx.type === 'parametric-eq' ? (
++                      <>
++                        {fx.params.bands.map((band, bandIdx) => (
++                          <PropertyRow
++                            key={band.id ?? bandIdx}
++                            label={`${Math.round(band.frequencyHz)} Hz`}
++                          >
++                            <SliderInput
++                              value={band.gainDb}
++                              onChange={(v) => updateEqBandGain(fx.id, bandIdx, v)}
++                              min={-24}
++                              max={24}
++                              step={0.5}
++                              unit="dB"
++                              className="w-full"
++                            />
++                          </PropertyRow>
++                        ))}
++                        <PropertyRow label={t('engineControls.soundEffects.params.outputGain')}>
++                          <SliderInput
++                            value={fx.params.outputGainDb}
++                            onChange={(v) => updateParam(fx.id, 'outputGainDb', v)}
++                            min={-24}
++                            max={24}
++                            step={0.5}
++                            unit="dB"
++                            className="w-full"
++                          />
++                        </PropertyRow>
++                      </>
++                    ) : null}
++                  </div>
++                ) : null}
++              </div>
++            )
++          })}
++        </div>
++      )}
++    </PropertySection>
++  )
++}
+diff --git a/src/features/export/utils/canvas-audio.ts b/src/features/export/utils/canvas-audio.ts
+index d42848c..d528e69 100644
+--- a/src/features/export/utils/canvas-audio.ts
++++ b/src/features/export/utils/canvas-audio.ts
+@@ -25,6 +25,16 @@ import {
+   getAudioChannelMap,
+   getAudioChannelMapPlaneCount,
+ } from '@/shared/utils/audio-channel-map'
++import {
++  areAudioEffectsEqual,
++  getAudioSampleEdges,
++  hasActiveAudioEffects,
++  hasSampleAccurateAudioEdges,
++  processAudioEffectsStack,
++  resolveSampleAccurateSourceRange,
++  resolveSampleAccurateTimelineSpan,
++} from '@/shared/utils/audio-effects'
++import type { AudioEffect, AudioSampleEdges } from '@/types/audio-effects'
+ import type { AudioEqSettings, ResolvedAudioEqSettings } from '@/types/audio'
+ import type { Keyframe, Keyframe as VolumeKeyframe } from '@/types/keyframe'
+ import {
+@@ -130,6 +140,10 @@ interface AudioSegment {
+   panStages?: number[]
+   /** FL-1561: the leaf clip's channel map, applied to the decoded planes before anything else. */
+   channelMap?: AudioChannelMap
++  /** FL-1628: ordered sound effects stack on the clip. */
++  audioEffects?: AudioEffect[]
++  /** FL-1628: sample-accurate clip edge overrides. */
++  sampleEdges?: AudioSampleEdges
+   contentStartOffsetFrames?: number
+   contentEndOffsetFrames?: number
+   fadeInDelayFrames?: number
+@@ -510,6 +524,8 @@ function buildManagedTransitionAudioSegments<TItem extends TransitionAudioItem>(
+       trackGainStages: entry.trackGainStages,
+       panStages: entry.panStages,
+       channelMap: getAudioChannelMap(item),
++      audioEffects: item.audioEffects,
++      sampleEdges: getAudioSampleEdges(item),
+       fadeInFrames: (item.audioFadeIn ?? 0) * fps,
+       fadeOutFrames: (item.audioFadeOut ?? 0) * fps,
+       fadeInCurve: item.audioFadeInCurve ?? 0,
+@@ -577,6 +593,8 @@ function buildManagedTransitionAudioSegments<TItem extends TransitionAudioItem>(
+     if(JSON.stringify(left.trackGainStages)!==JSON.stringify(right.trackGainStages)) return false
+     if (JSON.stringify(left.panStages) !== JSON.stringify(right.panStages)) return false
+     if (!areAudioChannelMapsEqual(left.channelMap, right.channelMap)) return false
++    if (!areAudioEffectsEqual(left.audioEffects, right.audioEffects)) return false
++    if (JSON.stringify(left.sampleEdges) !== JSON.stringify(right.sampleEdges)) return false
+     if (!areAudioEqStagesEqual(left.audioEqStages, right.audioEqStages)) return false
+     if (Math.abs(left.pitchShiftSemitones - right.pitchShiftSemitones) > 0.0001) return false
+     if (left.afterFrames !== 0 || right.beforeFrames !== 0) return false
+@@ -599,6 +617,8 @@ function buildManagedTransitionAudioSegments<TItem extends TransitionAudioItem>(
+     trackRootOrigin: segment.trackRootOrigin,
+     panStages: segment.panStages,
+     channelMap: segment.channelMap,
++    audioEffects: segment.audioEffects,
++    sampleEdges: segment.sampleEdges,
+     fadeInFrames: segment.fadeInFrames,
+     fadeOutFrames: segment.fadeOutFrames,
+     fadeInCurve: segment.fadeInCurve,
+@@ -834,6 +854,8 @@ function appendCompositionAudioSegments(params: {
+       clipOwner:{offset:ownerOffset,scale:ownerScale,from:subItem.from,duration:subItem.durationInFrames,fps:wrapperSourceFps},
+       panStages: [...getAudioPanStages(subTrack?.pan), ...wrapperPanStages],
+       channelMap: getAudioChannelMap(subItem),
++      audioEffects: subItem.audioEffects,
++      sampleEdges: getAudioSampleEdges(subItem),
+       fadeInFrames: (subItem.audioFadeIn ?? 0)*wrapperSourceFps,
+       fadeOutFrames: (subItem.audioFadeOut ?? 0)*wrapperSourceFps,
+       fadeInCurve: subItem.audioFadeInCurve ?? 0,
+@@ -1025,6 +1047,8 @@ export function extractAudioSegments(
+           trackGainStages:[{trackId:track.id,points:track.gainEnvelope??[],gainDb:track.volume??0,muted:track.muted===true,offset:0,scale:1}],
+           panStages: getAudioPanStages(track.pan),
+           channelMap: getAudioChannelMap(item),
++          audioEffects: item.audioEffects,
++          sampleEdges: getAudioSampleEdges(item),
+           fadeInFrames: (item.audioFadeIn ?? 0) * fps,
+           fadeOutFrames: (item.audioFadeOut ?? 0) * fps,
+           fadeInCurve: item.audioFadeInCurve ?? 0,
+@@ -2071,7 +2095,9 @@ function supportsWindowedAudioSegment(segment: AudioSegment): boolean {
+     !segment.isReversed &&
+     !segment.timeRemapKeyframes?.length &&
+     !isAudioPitchShiftActive(segment.pitchShiftSemitones) &&
+-    !segment.audioEqStages?.some(isAudioEqStageActive)
++    !segment.audioEqStages?.some(isAudioEqStageActive) &&
++    !hasActiveAudioEffects(segment.audioEffects) &&
++    !hasSampleAccurateAudioEdges(segment.sampleEdges)
+   )
+ }
+ 
+@@ -2137,6 +2163,8 @@ function hasPacketCopyEffects(segment: AudioSegment): boolean {
+     isAudioPitchShiftActive(segment.pitchShiftSemitones) ||
+     (segment.panStages?.length ?? 0) > 0 ||
+     segment.channelMap !== undefined ||
++    hasActiveAudioEffects(segment.audioEffects) ||
++    hasSampleAccurateAudioEdges(segment.sampleEdges) ||
+     (segment.trackGainStages?.length??0)>0 ||
+     segment.audioEqStages.some(isAudioEqStageActive)
+   )
+@@ -2754,10 +2782,17 @@ export async function processAudio(
+         sourceStartTime = Math.max(0, remapRange.minSeconds)
+         sourceEndTime = Math.max(sourceStartTime + 0.05, remapRange.maxSeconds + 0.05)
+       } else {
+-        sourceStartTime = segment.sourceStartFrame / segment.sourceFps
+-        // Account for speed: at 2x speed, we need twice as much source audio
+-        const sourceDurationNeeded = (segment.durationFrames / fps) * segment.speed
+-        sourceEndTime = sourceStartTime + sourceDurationNeeded
++        // Calculate the time range we actually need from the source (supporting FL-1628 sample-accurate edges)
++        const sampleRange = resolveSampleAccurateSourceRange({
++          sourceStartFrame: segment.sourceStartFrame,
++          sourceFps: segment.sourceFps,
++          durationFrames: segment.durationFrames,
++          fps,
++          speed: segment.speed,
++          edges: segment.sampleEdges,
++        })
++        sourceStartTime = sampleRange.sourceStartSec
++        sourceEndTime = sampleRange.sourceEndSec
+       }
+ 
+       // Decode ONLY the needed range using mediabunny (huge performance improvement!)
+@@ -2836,6 +2871,14 @@ export async function processAudio(
+         decoded.sampleRate,
+         segment.audioEqStages,
+       )
++      if (hasActiveAudioEffects(segment.audioEffects)) {
++        processedChannels = processAudioEffectsStack(
++          processedChannels,
++          decoded.sampleRate,
++          segment.audioEffects,
++          { fps, clipStartSample: 0 },
++        )
++      }
+ 
+       if (
+         !segment.channelMap &&
+@@ -2961,8 +3004,16 @@ export async function processAudio(
+         processedChannels[c] = channelSamples
+       }
+ 
+-      // Calculate start position in output
+-      const startSample = Math.floor((segment.startFrame / fps) * config.sampleRate)
++      // Calculate start position in output (supporting FL-1628 sample-accurate timeline edges)
++      const startSample = hasSampleAccurateAudioEdges(segment.sampleEdges)
++        ? resolveSampleAccurateTimelineSpan({
++            startFrame: segment.startFrame,
++            durationFrames: segment.durationFrames,
++            fps,
++            outputSampleRate: config.sampleRate,
++            edges: segment.sampleEdges,
++          }).startSample
++        : Math.floor((segment.startFrame / fps) * config.sampleRate)
+ 
+       mixAudioSegmentInto(mixedSamples, { samples: processedChannels, startSample }, config)
+ 
+diff --git a/src/features/export/utils/smart-copy.ts b/src/features/export/utils/smart-copy.ts
+index 16644c2..099af10 100644
+--- a/src/features/export/utils/smart-copy.ts
++++ b/src/features/export/utils/smart-copy.ts
+@@ -82,6 +82,11 @@ function hasEqProcessing(eq: AudioEqSettings | undefined): boolean {
+ function hasItemAudioProcessing(item: VideoItem | AudioItem): boolean {
+   return (
+     item.audioChannelMap !== undefined ||
++    (Array.isArray(item.audioEffects) && item.audioEffects.some((fx) => fx.enabled)) ||
++    item.audioSourceStartSamples !== undefined ||
++    item.audioSourceEndSamples !== undefined ||
++    (item.audioStartOffsetSamples !== undefined && item.audioStartOffsetSamples !== 0) ||
++    (item.audioEndOffsetSamples !== undefined && item.audioEndOffsetSamples !== 0) ||
+     hasNonZeroField(item, [
+       'volume',
+       'audioFadeIn',
+diff --git a/src/features/project-bundle/schemas/project-schema.ts b/src/features/project-bundle/schemas/project-schema.ts
+index b1caa72..62c7ba6 100644
+--- a/src/features/project-bundle/schemas/project-schema.ts
++++ b/src/features/project-bundle/schemas/project-schema.ts
+@@ -594,6 +594,44 @@ const timelineItemSchema = z
+           new Set(map.right).size === map.right.length,
+       )
+       .optional(),
++    audioEffects: z
++      .array(
++        z.object({
++          id: z.string().min(1).max(128),
++          type: z.enum([
++            'compressor',
++            'limiter',
++            'gate',
++            'de-esser',
++            'reverb',
++            'noise-reduction',
++            'parametric-eq',
++          ]),
++          enabled: z.boolean(),
++          params: z.record(z.string(), z.unknown()),
++          keyframes: z
++            .record(
++              z.string(),
++              z
++                .array(
++                  z.object({
++                    frame: z.number().min(0),
++                    value: z.number().finite(),
++                    easing: z.enum(['linear', 'ease-in', 'ease-out', 'ease-in-out']).optional(),
++                  }),
++                )
++                .max(4096),
++            )
++            .optional(),
++        }),
++      )
++      .max(32)
++      .optional(),
++    audioSampleRate: z.number().int().min(8000).max(384000).optional(),
++    audioSourceStartSamples: z.number().int().min(0).optional(),
++    audioSourceEndSamples: z.number().int().min(0).optional(),
++    audioStartOffsetSamples: z.number().int().optional(),
++    audioEndOffsetSamples: z.number().int().optional(),
+     timeInterpolation: z.enum(['off', 'frame-blend', 'optical-flow']).optional(),
+     audioEqOutputGainDb: z.number().min(-20).max(20).optional(),
+     audioEqBand1Enabled: z.boolean().optional(),
+diff --git a/src/i18n/locales/partials/de/engine-controls.json b/src/i18n/locales/partials/de/engine-controls.json
+index a142339..51cb19e 100644
+--- a/src/i18n/locales/partials/de/engine-controls.json
++++ b/src/i18n/locales/partials/de/engine-controls.json
+@@ -168,6 +168,46 @@
+       "previousPage": "Previous angles",
+       "nextPage": "Next angles",
+       "cutNote16": "Cuts at the playhead until the next cut. Press 1–9, 0 (10), or Shift+1–6 (11–16) while an angle button has focus. Master audio is not changed."
++    },
++    "soundEffects": {
++      "title": "Sound effects",
++      "add": "Add",
++      "addEffect": "Add sound effect",
++      "empty": "Effects run from top to bottom in preview and export.",
++      "bypass": "Bypass effect",
++      "enable": "Enable effect",
++      "bypassed": "Bypassed",
++      "moveUp": "Move effect up",
++      "moveDown": "Move effect down",
++      "remove": "Remove effect",
++      "types": {
++        "compressor": "Compressor",
++        "limiter": "Limiter",
++        "gate": "Noise gate",
++        "deEsser": "De-esser",
++        "reverb": "Reverb",
++        "noiseReduction": "Noise reduction",
++        "parametricEq": "Parametric EQ"
++      },
++      "params": {
++        "threshold": "Threshold",
++        "ratio": "Ratio",
++        "attack": "Attack",
++        "release": "Release",
++        "makeup": "Makeup",
++        "ceiling": "Ceiling",
++        "lookahead": "Lookahead",
++        "hold": "Hold",
++        "range": "Range",
++        "frequency": "Frequency",
++        "maxReduction": "Max cut",
++        "roomSize": "Room size",
++        "damping": "Damping",
++        "wet": "Wet mix",
++        "amount": "Amount",
++        "floor": "Noise floor",
++        "outputGain": "Output gain"
++      }
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/en/engine-controls.json b/src/i18n/locales/partials/en/engine-controls.json
+index aa80cf8..10af372 100644
+--- a/src/i18n/locales/partials/en/engine-controls.json
++++ b/src/i18n/locales/partials/en/engine-controls.json
+@@ -168,6 +168,46 @@
+       "previousPage": "Previous angles",
+       "nextPage": "Next angles",
+       "cutNote16": "Cuts at the playhead until the next cut. Press 1–9, 0 (10), or Shift+1–6 (11–16) while an angle button has focus. Master audio is not changed."
++    },
++    "soundEffects": {
++      "title": "Sound effects",
++      "add": "Add",
++      "addEffect": "Add sound effect",
++      "empty": "Effects run from top to bottom in preview and export.",
++      "bypass": "Bypass effect",
++      "enable": "Enable effect",
++      "bypassed": "Bypassed",
++      "moveUp": "Move effect up",
++      "moveDown": "Move effect down",
++      "remove": "Remove effect",
++      "types": {
++        "compressor": "Compressor",
++        "limiter": "Limiter",
++        "gate": "Noise gate",
++        "deEsser": "De-esser",
++        "reverb": "Reverb",
++        "noiseReduction": "Noise reduction",
++        "parametricEq": "Parametric EQ"
++      },
++      "params": {
++        "threshold": "Threshold",
++        "ratio": "Ratio",
++        "attack": "Attack",
++        "release": "Release",
++        "makeup": "Makeup",
++        "ceiling": "Ceiling",
++        "lookahead": "Lookahead",
++        "hold": "Hold",
++        "range": "Range",
++        "frequency": "Frequency",
++        "maxReduction": "Max cut",
++        "roomSize": "Room size",
++        "damping": "Damping",
++        "wet": "Wet mix",
++        "amount": "Amount",
++        "floor": "Noise floor",
++        "outputGain": "Output gain"
++      }
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/es/engine-controls.json b/src/i18n/locales/partials/es/engine-controls.json
+index 681034a..9f74363 100644
+--- a/src/i18n/locales/partials/es/engine-controls.json
++++ b/src/i18n/locales/partials/es/engine-controls.json
+@@ -168,6 +168,46 @@
+       "previousPage": "Previous angles",
+       "nextPage": "Next angles",
+       "cutNote16": "Cuts at the playhead until the next cut. Press 1–9, 0 (10), or Shift+1–6 (11–16) while an angle button has focus. Master audio is not changed."
++    },
++    "soundEffects": {
++      "title": "Sound effects",
++      "add": "Add",
++      "addEffect": "Add sound effect",
++      "empty": "Effects run from top to bottom in preview and export.",
++      "bypass": "Bypass effect",
++      "enable": "Enable effect",
++      "bypassed": "Bypassed",
++      "moveUp": "Move effect up",
++      "moveDown": "Move effect down",
++      "remove": "Remove effect",
++      "types": {
++        "compressor": "Compressor",
++        "limiter": "Limiter",
++        "gate": "Noise gate",
++        "deEsser": "De-esser",
++        "reverb": "Reverb",
++        "noiseReduction": "Noise reduction",
++        "parametricEq": "Parametric EQ"
++      },
++      "params": {
++        "threshold": "Threshold",
++        "ratio": "Ratio",
++        "attack": "Attack",
++        "release": "Release",
++        "makeup": "Makeup",
++        "ceiling": "Ceiling",
++        "lookahead": "Lookahead",
++        "hold": "Hold",
++        "range": "Range",
++        "frequency": "Frequency",
++        "maxReduction": "Max cut",
++        "roomSize": "Room size",
++        "damping": "Damping",
++        "wet": "Wet mix",
++        "amount": "Amount",
++        "floor": "Noise floor",
++        "outputGain": "Output gain"
++      }
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/fr/engine-controls.json b/src/i18n/locales/partials/fr/engine-controls.json
+index b5198a0..7e09866 100644
+--- a/src/i18n/locales/partials/fr/engine-controls.json
++++ b/src/i18n/locales/partials/fr/engine-controls.json
+@@ -168,6 +168,46 @@
+       "previousPage": "Previous angles",
+       "nextPage": "Next angles",
+       "cutNote16": "Cuts at the playhead until the next cut. Press 1–9, 0 (10), or Shift+1–6 (11–16) while an angle button has focus. Master audio is not changed."
++    },
++    "soundEffects": {
++      "title": "Sound effects",
++      "add": "Add",
++      "addEffect": "Add sound effect",
++      "empty": "Effects run from top to bottom in preview and export.",
++      "bypass": "Bypass effect",
++      "enable": "Enable effect",
++      "bypassed": "Bypassed",
++      "moveUp": "Move effect up",
++      "moveDown": "Move effect down",
++      "remove": "Remove effect",
++      "types": {
++        "compressor": "Compressor",
++        "limiter": "Limiter",
++        "gate": "Noise gate",
++        "deEsser": "De-esser",
++        "reverb": "Reverb",
++        "noiseReduction": "Noise reduction",
++        "parametricEq": "Parametric EQ"
++      },
++      "params": {
++        "threshold": "Threshold",
++        "ratio": "Ratio",
++        "attack": "Attack",
++        "release": "Release",
++        "makeup": "Makeup",
++        "ceiling": "Ceiling",
++        "lookahead": "Lookahead",
++        "hold": "Hold",
++        "range": "Range",
++        "frequency": "Frequency",
++        "maxReduction": "Max cut",
++        "roomSize": "Room size",
++        "damping": "Damping",
++        "wet": "Wet mix",
++        "amount": "Amount",
++        "floor": "Noise floor",
++        "outputGain": "Output gain"
++      }
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/ja/engine-controls.json b/src/i18n/locales/partials/ja/engine-controls.json
+index e5d8a86..4f163d4 100644
+--- a/src/i18n/locales/partials/ja/engine-controls.json
++++ b/src/i18n/locales/partials/ja/engine-controls.json
+@@ -168,6 +168,46 @@
+       "previousPage": "Previous angles",
+       "nextPage": "Next angles",
+       "cutNote16": "Cuts at the playhead until the next cut. Press 1–9, 0 (10), or Shift+1–6 (11–16) while an angle button has focus. Master audio is not changed."
++    },
++    "soundEffects": {
++      "title": "Sound effects",
++      "add": "Add",
++      "addEffect": "Add sound effect",
++      "empty": "Effects run from top to bottom in preview and export.",
++      "bypass": "Bypass effect",
++      "enable": "Enable effect",
++      "bypassed": "Bypassed",
++      "moveUp": "Move effect up",
++      "moveDown": "Move effect down",
++      "remove": "Remove effect",
++      "types": {
++        "compressor": "Compressor",
++        "limiter": "Limiter",
++        "gate": "Noise gate",
++        "deEsser": "De-esser",
++        "reverb": "Reverb",
++        "noiseReduction": "Noise reduction",
++        "parametricEq": "Parametric EQ"
++      },
++      "params": {
++        "threshold": "Threshold",
++        "ratio": "Ratio",
++        "attack": "Attack",
++        "release": "Release",
++        "makeup": "Makeup",
++        "ceiling": "Ceiling",
++        "lookahead": "Lookahead",
++        "hold": "Hold",
++        "range": "Range",
++        "frequency": "Frequency",
++        "maxReduction": "Max cut",
++        "roomSize": "Room size",
++        "damping": "Damping",
++        "wet": "Wet mix",
++        "amount": "Amount",
++        "floor": "Noise floor",
++        "outputGain": "Output gain"
++      }
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/ko/engine-controls.json b/src/i18n/locales/partials/ko/engine-controls.json
+index 0872ead..2909480 100644
+--- a/src/i18n/locales/partials/ko/engine-controls.json
++++ b/src/i18n/locales/partials/ko/engine-controls.json
+@@ -168,6 +168,46 @@
+       "previousPage": "Previous angles",
+       "nextPage": "Next angles",
+       "cutNote16": "Cuts at the playhead until the next cut. Press 1–9, 0 (10), or Shift+1–6 (11–16) while an angle button has focus. Master audio is not changed."
++    },
++    "soundEffects": {
++      "title": "Sound effects",
++      "add": "Add",
++      "addEffect": "Add sound effect",
++      "empty": "Effects run from top to bottom in preview and export.",
++      "bypass": "Bypass effect",
++      "enable": "Enable effect",
++      "bypassed": "Bypassed",
++      "moveUp": "Move effect up",
++      "moveDown": "Move effect down",
++      "remove": "Remove effect",
++      "types": {
++        "compressor": "Compressor",
++        "limiter": "Limiter",
++        "gate": "Noise gate",
++        "deEsser": "De-esser",
++        "reverb": "Reverb",
++        "noiseReduction": "Noise reduction",
++        "parametricEq": "Parametric EQ"
++      },
++      "params": {
++        "threshold": "Threshold",
++        "ratio": "Ratio",
++        "attack": "Attack",
++        "release": "Release",
++        "makeup": "Makeup",
++        "ceiling": "Ceiling",
++        "lookahead": "Lookahead",
++        "hold": "Hold",
++        "range": "Range",
++        "frequency": "Frequency",
++        "maxReduction": "Max cut",
++        "roomSize": "Room size",
++        "damping": "Damping",
++        "wet": "Wet mix",
++        "amount": "Amount",
++        "floor": "Noise floor",
++        "outputGain": "Output gain"
++      }
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/pt-BR/engine-controls.json b/src/i18n/locales/partials/pt-BR/engine-controls.json
+index fadd1a0..4c0677e 100644
+--- a/src/i18n/locales/partials/pt-BR/engine-controls.json
++++ b/src/i18n/locales/partials/pt-BR/engine-controls.json
+@@ -168,6 +168,46 @@
+       "previousPage": "Previous angles",
+       "nextPage": "Next angles",
+       "cutNote16": "Cuts at the playhead until the next cut. Press 1–9, 0 (10), or Shift+1–6 (11–16) while an angle button has focus. Master audio is not changed."
++    },
++    "soundEffects": {
++      "title": "Sound effects",
++      "add": "Add",
++      "addEffect": "Add sound effect",
++      "empty": "Effects run from top to bottom in preview and export.",
++      "bypass": "Bypass effect",
++      "enable": "Enable effect",
++      "bypassed": "Bypassed",
++      "moveUp": "Move effect up",
++      "moveDown": "Move effect down",
++      "remove": "Remove effect",
++      "types": {
++        "compressor": "Compressor",
++        "limiter": "Limiter",
++        "gate": "Noise gate",
++        "deEsser": "De-esser",
++        "reverb": "Reverb",
++        "noiseReduction": "Noise reduction",
++        "parametricEq": "Parametric EQ"
++      },
++      "params": {
++        "threshold": "Threshold",
++        "ratio": "Ratio",
++        "attack": "Attack",
++        "release": "Release",
++        "makeup": "Makeup",
++        "ceiling": "Ceiling",
++        "lookahead": "Lookahead",
++        "hold": "Hold",
++        "range": "Range",
++        "frequency": "Frequency",
++        "maxReduction": "Max cut",
++        "roomSize": "Room size",
++        "damping": "Damping",
++        "wet": "Wet mix",
++        "amount": "Amount",
++        "floor": "Noise floor",
++        "outputGain": "Output gain"
++      }
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/tr/engine-controls.json b/src/i18n/locales/partials/tr/engine-controls.json
+index 9cbc85b..8f77e23 100644
+--- a/src/i18n/locales/partials/tr/engine-controls.json
++++ b/src/i18n/locales/partials/tr/engine-controls.json
+@@ -168,6 +168,46 @@
+       "previousPage": "Previous angles",
+       "nextPage": "Next angles",
+       "cutNote16": "Cuts at the playhead until the next cut. Press 1–9, 0 (10), or Shift+1–6 (11–16) while an angle button has focus. Master audio is not changed."
++    },
++    "soundEffects": {
++      "title": "Sound effects",
++      "add": "Add",
++      "addEffect": "Add sound effect",
++      "empty": "Effects run from top to bottom in preview and export.",
++      "bypass": "Bypass effect",
++      "enable": "Enable effect",
++      "bypassed": "Bypassed",
++      "moveUp": "Move effect up",
++      "moveDown": "Move effect down",
++      "remove": "Remove effect",
++      "types": {
++        "compressor": "Compressor",
++        "limiter": "Limiter",
++        "gate": "Noise gate",
++        "deEsser": "De-esser",
++        "reverb": "Reverb",
++        "noiseReduction": "Noise reduction",
++        "parametricEq": "Parametric EQ"
++      },
++      "params": {
++        "threshold": "Threshold",
++        "ratio": "Ratio",
++        "attack": "Attack",
++        "release": "Release",
++        "makeup": "Makeup",
++        "ceiling": "Ceiling",
++        "lookahead": "Lookahead",
++        "hold": "Hold",
++        "range": "Range",
++        "frequency": "Frequency",
++        "maxReduction": "Max cut",
++        "roomSize": "Room size",
++        "damping": "Damping",
++        "wet": "Wet mix",
++        "amount": "Amount",
++        "floor": "Noise floor",
++        "outputGain": "Output gain"
++      }
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/zh/engine-controls.json b/src/i18n/locales/partials/zh/engine-controls.json
+index e459e71..25ed04b 100644
+--- a/src/i18n/locales/partials/zh/engine-controls.json
++++ b/src/i18n/locales/partials/zh/engine-controls.json
+@@ -168,6 +168,46 @@
+       "previousPage": "Previous angles",
+       "nextPage": "Next angles",
+       "cutNote16": "Cuts at the playhead until the next cut. Press 1–9, 0 (10), or Shift+1–6 (11–16) while an angle button has focus. Master audio is not changed."
++    },
++    "soundEffects": {
++      "title": "Sound effects",
++      "add": "Add",
++      "addEffect": "Add sound effect",
++      "empty": "Effects run from top to bottom in preview and export.",
++      "bypass": "Bypass effect",
++      "enable": "Enable effect",
++      "bypassed": "Bypassed",
++      "moveUp": "Move effect up",
++      "moveDown": "Move effect down",
++      "remove": "Remove effect",
++      "types": {
++        "compressor": "Compressor",
++        "limiter": "Limiter",
++        "gate": "Noise gate",
++        "deEsser": "De-esser",
++        "reverb": "Reverb",
++        "noiseReduction": "Noise reduction",
++        "parametricEq": "Parametric EQ"
++      },
++      "params": {
++        "threshold": "Threshold",
++        "ratio": "Ratio",
++        "attack": "Attack",
++        "release": "Release",
++        "makeup": "Makeup",
++        "ceiling": "Ceiling",
++        "lookahead": "Lookahead",
++        "hold": "Hold",
++        "range": "Range",
++        "frequency": "Frequency",
++        "maxReduction": "Max cut",
++        "roomSize": "Room size",
++        "damping": "Damping",
++        "wet": "Wet mix",
++        "amount": "Amount",
++        "floor": "Noise floor",
++        "outputGain": "Output gain"
++      }
+     }
+   }
+ }
+diff --git a/src/runtime/composition-runtime/components/custom-decoder-buffered-audio.tsx b/src/runtime/composition-runtime/components/custom-decoder-buffered-audio.tsx
+index 529f5c1..1db8646 100644
+--- a/src/runtime/composition-runtime/components/custom-decoder-buffered-audio.tsx
++++ b/src/runtime/composition-runtime/components/custom-decoder-buffered-audio.tsx
+@@ -17,6 +17,7 @@ import {
+   rampPreviewClipEq,
+   rampPreviewClipGain,
+   rampPreviewClipPan,
++  setPreviewClipEffects,
+   type PreviewClipAudioGraph,
+ } from '../utils/preview-audio-graph'
+ 
+@@ -138,6 +139,7 @@ export const CustomDecoderBufferedAudio: React.FC<CustomDecoderBufferedAudioProp
+       resolvedAudioEqStages,
+       resolvedAudioPanStages = [],
+       resolvedAudioChannelMap: audioChannelMap,
++      resolvedAudioEffects,
+     } = useAudioPlaybackState({
+       itemId,
+       liveGainItemIds,
+@@ -689,6 +691,7 @@ export const CustomDecoderBufferedAudio: React.FC<CustomDecoderBufferedAudioProp
+       const graph = graphRef.current
+       if (!graph) return
+       rampPreviewClipEq(graph, resolvedAudioEqStages)
++      void setPreviewClipEffects(graph, resolvedAudioEffects, { fps })
+     }, [resolvedAudioEqStages])
+ 
+     useReverseShuttleAudio({
+diff --git a/src/runtime/composition-runtime/components/hooks/use-audio-playback-state.ts b/src/runtime/composition-runtime/components/hooks/use-audio-playback-state.ts
+index ac505e3..ffc37cb 100644
+--- a/src/runtime/composition-runtime/components/hooks/use-audio-playback-state.ts
++++ b/src/runtime/composition-runtime/components/hooks/use-audio-playback-state.ts
+@@ -21,6 +21,7 @@ import { useCompositionsStore } from '@/runtime/composition-runtime/deps/stores'
+ import { resolveTrackAudioPanStages } from '@/shared/utils/audio-pan'
+ import { resolveItemAudioChannelMap } from '@/shared/utils/audio-channel-map'
+ import type { AudioChannelMap } from '@/types/timeline'
++import type { AudioEffect } from '@/types/audio-effects'
+ import type { AudioPlaybackProps } from '../audio-playback-props'
+ 
+ interface AudioPlaybackState {
+@@ -34,6 +35,7 @@ interface AudioPlaybackState {
+   resolvedAudioEqStages: ResolvedAudioEqSettings[]
+   resolvedAudioPanStages: number[]
+   resolvedAudioChannelMap: AudioChannelMap | undefined
++  resolvedAudioEffects: AudioEffect[] | undefined
+ }
+ 
+ export function useTrackAudioPanStages(itemId: string, ancestorItemIds?: string[]): number[] {
+@@ -56,6 +58,25 @@ export function useItemAudioChannelMap(itemId: string): AudioChannelMap | undefi
+   )
+ }
+ 
++/** FL-1628: the clip's ordered sound effects stack. */
++export function useItemAudioEffects(itemId: string): AudioEffect[] | undefined {
++  const items = useTimelineStore((state) => state.items)
++  const compositions = useCompositionsStore((state) => state.compositions)
++  return useMemo(() => {
++    const direct = items.find((item) => item.id === itemId)
++    if (direct && (direct.type === 'video' || direct.type === 'audio')) {
++      return direct.audioEffects
++    }
++    for (const comp of compositions) {
++      const sub = comp.items.find((item) => item.id === itemId)
++      if (sub && (sub.type === 'video' || sub.type === 'audio')) {
++        return sub.audioEffects
++      }
++    }
++    return undefined
++  }, [items, compositions, itemId])
++}
++
+ export function useTrackGainStages(itemId: string, ancestors?: string[]) {
+   const items=useTimelineStore(s=>s.items), tracks=useTimelineStore(s=>s.tracks), compositions=useCompositionsStore(s=>s.compositions)
+   const fps=useTimelineSettingsStore(s=>s.fps)
+@@ -93,6 +114,7 @@ export function useAudioPlaybackState({
+ }: AudioPlaybackProps): AudioPlaybackState {
+   const resolvedAudioPanStages = useTrackAudioPanStages(itemId, liveGainItemIds)
+   const resolvedAudioChannelMap = useItemAudioChannelMap(itemId)
++  const resolvedAudioEffects = useItemAudioEffects(itemId)
+   const sequenceContext = useSequenceContext()
+   const frame = sequenceContext?.localFrame ?? 0
+   const ownerItem=useContext(KeyframesContext)?.getItem(itemId) as ({_audioOwnerTime?:{offset:number;scale:number;duration:number;fps:number}})|undefined
+@@ -200,5 +222,6 @@ export function useAudioPlaybackState({
+     resolvedAudioEqStages,
+     resolvedAudioPanStages,
+     resolvedAudioChannelMap,
++    resolvedAudioEffects,
+   }
+ }
+diff --git a/src/runtime/composition-runtime/components/pitch-corrected-audio.tsx b/src/runtime/composition-runtime/components/pitch-corrected-audio.tsx
+index 661db54..13c3c05 100644
+--- a/src/runtime/composition-runtime/components/pitch-corrected-audio.tsx
++++ b/src/runtime/composition-runtime/components/pitch-corrected-audio.tsx
+@@ -20,6 +20,7 @@ import {
+   rampPreviewClipEq,
+   rampPreviewClipGain,
+   rampPreviewClipPan,
++  setPreviewClipEffects,
+   setPreviewClipGain,
+   type PreviewClipAudioGraph,
+ } from '../utils/preview-audio-graph'
+@@ -189,6 +190,7 @@ export const NativePitchCorrectedAudio: React.FC<PitchCorrectedAudioProps> = Rea
+       resolvedVolume: finalVolume,
+       resolvedAudioEqStages,
+       resolvedAudioPanStages = [],
++      resolvedAudioEffects,
+     } = useAudioPlaybackState({
+       itemId,
+       liveGainItemIds,
+@@ -297,7 +299,8 @@ export const NativePitchCorrectedAudio: React.FC<PitchCorrectedAudioProps> = Rea
+       const graph = graphRef.current
+       if (!graph) return
+       rampPreviewClipEq(graph, resolvedAudioEqStages)
+-    }, [resolvedAudioEqStages, src])
++      void setPreviewClipEffects(graph, resolvedAudioEffects, { fps })
++    }, [resolvedAudioEqStages, resolvedAudioEffects, fps, src])
+ 
+     useEffect(() => {
+       const audio = audioRef.current
+diff --git a/src/runtime/composition-runtime/components/soundtouch-worklet-audio.tsx b/src/runtime/composition-runtime/components/soundtouch-worklet-audio.tsx
+index cc04313..1051667 100644
+--- a/src/runtime/composition-runtime/components/soundtouch-worklet-audio.tsx
++++ b/src/runtime/composition-runtime/components/soundtouch-worklet-audio.tsx
+@@ -14,6 +14,7 @@ import {
+   rampPreviewClipEq,
+   rampPreviewClipGain,
+   rampPreviewClipPan,
++  setPreviewClipEffects,
+   type PreviewClipAudioGraph,
+ } from '../utils/preview-audio-graph'
+ import {
+@@ -83,6 +84,7 @@ export const SoundTouchWorkletAudio: React.FC<SoundTouchWorkletAudioProps> = Rea
+       resolvedPitchShiftSemitones,
+       resolvedAudioEqStages,
+       resolvedAudioPanStages = [],
++      resolvedAudioEffects,
+     } = useAudioPlaybackState({
+       itemId,
+       liveGainItemIds,
+@@ -280,7 +282,8 @@ export const SoundTouchWorkletAudio: React.FC<SoundTouchWorkletAudioProps> = Rea
+       const graph = graphRef.current
+       if (!graph) return
+       rampPreviewClipEq(graph, resolvedAudioEqStages)
+-    }, [resolvedAudioEqStages])
++      void setPreviewClipEffects(graph, resolvedAudioEffects, { fps })
++    }, [resolvedAudioEqStages, resolvedAudioEffects, fps])
+ 
+     useReverseShuttleAudio({
+       graphRef,
+diff --git a/src/runtime/composition-runtime/utils/audio-effects-worklet.ts b/src/runtime/composition-runtime/utils/audio-effects-worklet.ts
+new file mode 100644
+index 0000000..7eaefdf
+--- /dev/null
++++ b/src/runtime/composition-runtime/utils/audio-effects-worklet.ts
+@@ -0,0 +1,41 @@
++/**
++ * FL-1628: Loader and factory for the preview AudioEffects AudioWorkletNode.
++ */
++import type { AudioEffect } from '@/types/audio-effects'
++import workletModuleUrl from '../worklets/audio-effects-processor.worklet.ts?worker&url'
++
++export const AUDIO_EFFECTS_PROCESSOR_NAME = 'frameleaf-audio-effects-processor'
++
++const pendingWorkletLoads = new WeakMap<AudioContext, Promise<boolean>>()
++
++export async function ensureAudioEffectsWorkletLoaded(context: AudioContext): Promise<boolean> {
++  if (!context.audioWorklet || typeof AudioWorkletNode === 'undefined') {
++    return false
++  }
++  let pending = pendingWorkletLoads.get(context)
++  if (!pending) {
++    pending = context.audioWorklet
++      .addModule(workletModuleUrl)
++      .then(() => true)
++      .catch(() => false)
++    pendingWorkletLoads.set(context, pending)
++  }
++  return pending
++}
++
++export function createAudioEffectsWorkletNode(
++  context: AudioContext,
++  effects: readonly AudioEffect[],
++  options?: { fps?: number; sampleCursor?: number },
++): AudioWorkletNode {
++  return new AudioWorkletNode(context, AUDIO_EFFECTS_PROCESSOR_NAME, {
++    numberOfInputs: 1,
++    numberOfOutputs: 1,
++    outputChannelCount: [2],
++    processorOptions: {
++      effects,
++      fps: options?.fps ?? 30,
++      sampleCursor: options?.sampleCursor ?? 0,
++    },
++  })
++}
+diff --git a/src/runtime/composition-runtime/utils/audio-scene.ts b/src/runtime/composition-runtime/utils/audio-scene.ts
+index 0ebdf24..899521c 100644
+--- a/src/runtime/composition-runtime/utils/audio-scene.ts
++++ b/src/runtime/composition-runtime/utils/audio-scene.ts
+@@ -1,5 +1,7 @@
+ import type { AudioChannelMap, AudioItem, TimelineItem, VideoItem } from '@/types/timeline'
+ import { areAudioChannelMapsEqual } from '@/shared/utils/audio-channel-map'
++import { areAudioEffectsEqual } from '@/shared/utils/audio-effects'
++import type { AudioEffect } from '@/types/audio-effects'
+ import type { ResolvedAudioEqSettings } from '@/types/audio'
+ import type { AudioCrossfadeCurve, Transition } from '@/types/transition'
+ import {
+@@ -85,6 +87,8 @@ export interface AudioSegment {
+   audioPitchCents: number
+   /** FL-1561: the clip's channel map; split halves merge only when theirs match. */
+   audioChannelMap?: AudioChannelMap
++  /** FL-1628: ordered sound effects stack; split halves merge only when theirs match. */
++  audioEffects?: AudioEffect[]
+   audioEqStages: ResolvedAudioEqSettings[]
+   clipFadeSpans?: AudioClipFadeSpan[]
+ }
+@@ -310,6 +314,7 @@ export function buildStandaloneAudioSegments(
+       audioPitchSemitones: clampAudioPitchSemitones(item.audioPitchSemitones ?? 0),
+       audioPitchCents: clampAudioPitchCents(item.audioPitchCents ?? 0),
+       ...(item.audioChannelMap ? { audioChannelMap: item.audioChannelMap } : {}),
++      ...(item.audioEffects ? { audioEffects: item.audioEffects } : {}),
+       audioEqStages: appendResolvedAudioEqSources(
+         undefined,
+         item.trackAudioEq,
+@@ -352,6 +357,7 @@ export function buildStandaloneAudioSegments(
+       active.audioPitchSemitones === segment.audioPitchSemitones &&
+       active.audioPitchCents === segment.audioPitchCents &&
+       areAudioChannelMapsEqual(active.audioChannelMap, segment.audioChannelMap) &&
++      areAudioEffectsEqual(active.audioEffects, segment.audioEffects) &&
+       areAudioEqStagesEqual(active.audioEqStages, segment.audioEqStages)
+ 
+     if (canMerge) {
+@@ -395,6 +401,7 @@ export function buildStandaloneAudioSegments(
+       audioPitchSemitones: active.audioPitchSemitones,
+       audioPitchCents: active.audioPitchCents,
+       ...(active.audioChannelMap ? { audioChannelMap: active.audioChannelMap } : {}),
++      ...(active.audioEffects ? { audioEffects: active.audioEffects } : {}),
+       audioEqStages: active.audioEqStages,
+       clipFadeSpans: active.clipFadeSpans,
+     })
+@@ -426,6 +433,7 @@ export function buildStandaloneAudioSegments(
+       audioPitchSemitones: active.audioPitchSemitones,
+       audioPitchCents: active.audioPitchCents,
+       ...(active.audioChannelMap ? { audioChannelMap: active.audioChannelMap } : {}),
++      ...(active.audioEffects ? { audioEffects: active.audioEffects } : {}),
+       audioEqStages: active.audioEqStages,
+       clipFadeSpans: active.clipFadeSpans,
+     })
+@@ -576,6 +584,7 @@ export function buildTransitionVideoAudioSegments(
+       audioPitchSemitones: clampAudioPitchSemitones(item.audioPitchSemitones ?? 0),
+       audioPitchCents: clampAudioPitchCents(item.audioPitchCents ?? 0),
+       ...(item.audioChannelMap ? { audioChannelMap: item.audioChannelMap } : {}),
++      ...(item.audioEffects ? { audioEffects: item.audioEffects } : {}),
+       audioEqStages: appendResolvedAudioEqSources(
+         undefined,
+         item.trackAudioEq,
+@@ -631,6 +640,7 @@ export function buildTransitionVideoAudioSegments(
+       active.audioPitchSemitones === segment.audioPitchSemitones &&
+       active.audioPitchCents === segment.audioPitchCents &&
+       areAudioChannelMapsEqual(active.audioChannelMap, segment.audioChannelMap) &&
++      areAudioEffectsEqual(active.audioEffects, segment.audioEffects) &&
+       areAudioEqStagesEqual(active.audioEqStages, segment.audioEqStages) &&
+       active.afterFrames === 0 &&
+       segment.beforeFrames === 0
+@@ -681,6 +691,7 @@ export function buildTransitionVideoAudioSegments(
+       audioPitchSemitones: active.audioPitchSemitones,
+       audioPitchCents: active.audioPitchCents,
+       ...(active.audioChannelMap ? { audioChannelMap: active.audioChannelMap } : {}),
++      ...(active.audioEffects ? { audioEffects: active.audioEffects } : {}),
+       audioEqStages: active.audioEqStages,
+       clipFadeSpans: active.clipFadeSpans,
+       contentStartOffsetFrames: active.contentStartOffsetFrames,
+@@ -720,6 +731,7 @@ export function buildTransitionVideoAudioSegments(
+       audioPitchSemitones: active.audioPitchSemitones,
+       audioPitchCents: active.audioPitchCents,
+       ...(active.audioChannelMap ? { audioChannelMap: active.audioChannelMap } : {}),
++      ...(active.audioEffects ? { audioEffects: active.audioEffects } : {}),
+       audioEqStages: active.audioEqStages,
+       clipFadeSpans: active.clipFadeSpans,
+       contentStartOffsetFrames: active.contentStartOffsetFrames,
+diff --git a/src/runtime/composition-runtime/utils/preview-audio-graph.ts b/src/runtime/composition-runtime/utils/preview-audio-graph.ts
+index 15a4c6e..71d33be 100644
+--- a/src/runtime/composition-runtime/utils/preview-audio-graph.ts
++++ b/src/runtime/composition-runtime/utils/preview-audio-graph.ts
+@@ -9,6 +9,12 @@ import {
+   clampAudioEqFrequencyForSampleRate,
+ } from '@/shared/utils/audio-eq'
+ import type { ResolvedAudioEqSettings } from '@/types/audio'
++import type { AudioEffect } from '@/types/audio-effects'
++import { hasActiveAudioEffects } from '@/shared/utils/audio-effects'
++import {
++  createAudioEffectsWorkletNode,
++  ensureAudioEffectsWorkletLoaded,
++} from './audio-effects-worklet'
+ 
+ export const PREVIEW_AUDIO_GAIN_RAMP_SECONDS = 0.008
+ const PREVIEW_AUDIO_EQ_RAMP_SECONDS = 0.012
+@@ -34,6 +40,8 @@ export interface PreviewClipAudioGraph {
+   sourceInputNode: GainNode
+   outputGainNode: GainNode
+   eqStageNodes: PreviewClipAudioEqStageNodes[]
++  effectsNode: AudioWorkletNode | null
++  effectsSignature: string
+   panNodes: StereoPannerNode[]
+   setTrackOwner: (clock:Clock,itemId?:string,ancestors?:readonly string[])=>void
+   dispose: () => void
+@@ -372,6 +380,12 @@ function reconnectPreviewClipAudioGraph(graph: PreviewClipAudioGraph): void {
+     previousNode = stageNodes.outputGainNode
+   }
+ 
++  if (graph.effectsNode) {
++    graph.effectsNode.disconnect()
++    previousNode.connect(graph.effectsNode)
++    previousNode = graph.effectsNode
++  }
++
+   for (const panNode of graph.panNodes) {
+     panNode.disconnect()
+     previousNode.connect(panNode)
+@@ -521,6 +535,8 @@ export function createPreviewClipAudioGraph(options?: {
+     sourceInputNode,
+     outputGainNode,
+     eqStageNodes,
++    effectsNode: null,
++    effectsSignature: '',
+     panNodes: [],
+     setTrackOwner:(clock,itemId,ancestors=[])=>{
+       const key=JSON.stringify([itemId,ancestors])
+@@ -536,6 +552,10 @@ export function createPreviewClipAudioGraph(options?: {
+       for (const stageNodes of eqStageNodes) {
+         disconnectStageInternals(stageNodes)
+       }
++      if (graph.effectsNode) {
++        graph.effectsNode.disconnect()
++        graph.effectsNode = null
++      }
+       for (const panNode of graph.panNodes) panNode.disconnect()
+       outputGainNode.disconnect()
+     },
+@@ -627,3 +647,49 @@ export function rampPreviewClipPan(
+   }
+   return true
+ }
++
++/**
++ * FL-1628: Attach, update, or remove the preview AudioEffects AudioWorkletNode
++ * running the exact same DSP stack as canvas-audio export.
++ */
++export async function setPreviewClipEffects(
++  graph: PreviewClipAudioGraph,
++  effects: readonly AudioEffect[] | undefined,
++  options?: { fps?: number; sampleCursor?: number },
++): Promise<boolean> {
++  if (!hasActiveAudioEffects(effects)) {
++    if (graph.effectsNode) {
++      graph.effectsNode.disconnect()
++      graph.effectsNode = null
++      graph.effectsSignature = ''
++      reconnectPreviewClipAudioGraph(graph)
++    }
++    return true
++  }
++
++  const signature = JSON.stringify(effects)
++  if (graph.effectsNode) {
++    if (graph.effectsSignature !== signature) {
++      graph.effectsSignature = signature
++      graph.effectsNode.port.postMessage({
++        type: 'configure',
++        effects,
++        fps: options?.fps ?? 30,
++        sampleCursor: options?.sampleCursor ?? 0,
++      })
++    } else if (options?.sampleCursor !== undefined) {
++      graph.effectsNode.port.postMessage({
++        type: 'seek',
++        sampleCursor: options.sampleCursor,
++      })
++    }
++    return true
++  }
++
++  const loaded = await ensureAudioEffectsWorkletLoaded(graph.context)
++  if (!loaded) return false
++  graph.effectsNode = createAudioEffectsWorkletNode(graph.context, effects!, options)
++  graph.effectsSignature = signature
++  reconnectPreviewClipAudioGraph(graph)
++  return true
++}
+diff --git a/src/runtime/composition-runtime/worklets/audio-effects-processor.worklet.ts b/src/runtime/composition-runtime/worklets/audio-effects-processor.worklet.ts
+new file mode 100644
+index 0000000..f1ab783
+--- /dev/null
++++ b/src/runtime/composition-runtime/worklets/audio-effects-processor.worklet.ts
+@@ -0,0 +1,92 @@
++/**
++ * FL-1628: Web Audio AudioWorkletProcessor running the exact same deterministic
++ * sound effects stack DSP as export (`shared/utils/audio-effects.ts`).
++ */
++import type { AudioEffect } from '@/types/audio-effects'
++import { createAudioEffectsProcessor, type AudioEffectsProcessor } from '@/shared/utils/audio-effects'
++
++export const AUDIO_EFFECTS_PROCESSOR_NAME = 'frameleaf-audio-effects-processor'
++
++declare abstract class AudioWorkletProcessor {
++  readonly port: MessagePort
++  abstract process(
++    inputs: Float32Array[][],
++    outputs: Float32Array[][],
++    parameters: Record<string, Float32Array>,
++  ): boolean
++}
++
++declare function registerProcessor(
++  name: string,
++  processorCtor: new (options?: AudioWorkletNodeOptions) => AudioWorkletProcessor,
++): void
++
++declare const sampleRate: number
++
++interface EffectsConfigMessage {
++  type: 'configure'
++  effects: AudioEffect[]
++  fps?: number
++  sampleCursor?: number
++}
++
++interface EffectsSeekMessage {
++  type: 'seek'
++  sampleCursor: number
++}
++
++class FrameleafAudioEffectsWorkletProcessor extends AudioWorkletProcessor {
++  private processor: AudioEffectsProcessor | null = null
++  private fps = 30
++  private sampleCursor = 0
++
++  constructor(options?: AudioWorkletNodeOptions) {
++    super()
++    const initial = options?.processorOptions as
++      | { effects?: AudioEffect[]; fps?: number; sampleCursor?: number }
++      | undefined
++    if (initial?.effects) {
++      this.fps = initial.fps ?? 30
++      this.sampleCursor = initial.sampleCursor ?? 0
++      this.processor = createAudioEffectsProcessor(initial.effects, sampleRate)
++    }
++    this.port.onmessage = (event: MessageEvent<EffectsConfigMessage | EffectsSeekMessage>) => {
++      const msg = event.data
++      if (!msg || typeof msg !== 'object') return
++      if (msg.type === 'configure') {
++        this.fps = msg.fps ?? this.fps
++        if (typeof msg.sampleCursor === 'number') this.sampleCursor = msg.sampleCursor
++        this.processor = createAudioEffectsProcessor(msg.effects ?? [], sampleRate)
++      } else if (msg.type === 'seek') {
++        if (typeof msg.sampleCursor === 'number') this.sampleCursor = msg.sampleCursor
++      }
++    }
++  }
++
++  process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
++    const input = inputs[0]
++    const output = outputs[0]
++    if (!output || output.length === 0) return true
++
++    const frameCount = output[0]?.length ?? 128
++    if (!input || input.length === 0) {
++      for (let c = 0; c < output.length; c++) output[c]!.fill(0)
++      return true
++    }
++
++    const workChannels: Float32Array[] = []
++    for (let c = 0; c < output.length; c++) {
++      const src = input[c] ?? input[0]!
++      output[c]!.set(src)
++      workChannels.push(output[c]!)
++    }
++
++    if (this.processor) {
++      this.processor.processBlock(workChannels, this.sampleCursor, this.fps)
++    }
++    this.sampleCursor += frameCount
++    return true
++  }
++}
++
++registerProcessor(AUDIO_EFFECTS_PROCESSOR_NAME, FrameleafAudioEffectsWorkletProcessor)
+diff --git a/src/shared/utils/audio-effects.test.ts b/src/shared/utils/audio-effects.test.ts
+new file mode 100644
+index 0000000..1c933ff
+--- /dev/null
++++ b/src/shared/utils/audio-effects.test.ts
+@@ -0,0 +1,253 @@
++import { describe, expect, it } from 'vitest'
++import {
++  createAudioEffectsProcessor,
++  createDefaultAudioEffect,
++  dbToLinear,
++  evaluateAudioEffectKeyframe,
++  processAudioEffectsStack,
++  resolveSampleAccurateSourceRange,
++  resolveSampleAccurateTimelineSpan,
++  validateAudioEffectsStack,
++} from './audio-effects'
++import type { AudioEffect } from '@/types/audio-effects'
++
++function sine(freqHz: number, sampleRate: number, length: number, amplitude = 0.5): Float32Array {
++  const out = new Float32Array(length)
++  for (let i = 0; i < length; i++) {
++    out[i] = amplitude * Math.sin((2 * Math.PI * freqHz * i) / sampleRate)
++  }
++  return out
++}
++
++function rms(buf: Float32Array, start = 0, end = buf.length): number {
++  let sum = 0
++  const n = Math.max(1, end - start)
++  for (let i = start; i < end; i++) {
++    const v = buf[i]!
++    sum += v * v
++  }
++  return Math.sqrt(sum / n)
++}
++
++function peak(buf: Float32Array, start = 0, end = buf.length): number {
++  let m = 0
++  for (let i = start; i < end; i++) {
++    const a = Math.abs(buf[i]!)
++    if (a > m) m = a
++  }
++  return m
++}
++
++describe('audio-effects DSP stack (FL-1628)', () => {
++  const sampleRate = 48000
++
++  it('bypassed effects leave audio bit-identical', () => {
++    const input = [sine(440, sampleRate, 1024, 0.4), sine(880, sampleRate, 1024, 0.3)]
++    const stack: AudioEffect[] = [
++      { ...createDefaultAudioEffect('compressor', 'fx-1'), enabled: false },
++      { ...createDefaultAudioEffect('limiter', 'fx-2'), enabled: false },
++      { ...createDefaultAudioEffect('reverb', 'fx-3'), enabled: false },
++    ]
++    const output = processAudioEffectsStack(input, sampleRate, stack)
++    expect(Array.from(output[0]!)).toEqual(Array.from(input[0]!))
++    expect(Array.from(output[1]!)).toEqual(Array.from(input[1]!))
++  })
++
++  it('streaming 128-sample blocks (AudioWorklet preview) matches offline export bit-for-bit', () => {
++    const length = 2048
++    const inputL = sine(1000, sampleRate, length, 0.7)
++    const inputR = sine(1000, sampleRate, length, 0.5)
++    const stack: AudioEffect[] = [
++      createDefaultAudioEffect('noise-reduction', 'nr'),
++      createDefaultAudioEffect('gate', 'gt'),
++      createDefaultAudioEffect('de-esser', 'de'),
++      createDefaultAudioEffect('compressor', 'cp'),
++      createDefaultAudioEffect('parametric-eq', 'eq'),
++      createDefaultAudioEffect('reverb', 'rv'),
++      createDefaultAudioEffect('limiter', 'lm'),
++    ]
++    // Offline export path
++    const exportOut = processAudioEffectsStack([inputL, inputR], sampleRate, stack, { fps: 30 })
++
++    // Streaming AudioWorklet path in 128-sample blocks
++    const workletL = new Float32Array(length)
++    const workletR = new Float32Array(length)
++    const proc = createAudioEffectsProcessor(stack, sampleRate)
++    for (let offset = 0; offset < length; offset += 128) {
++      const end = Math.min(length, offset + 128)
++      const blockL = inputL.slice(offset, end)
++      const blockR = inputR.slice(offset, end)
++      proc.processBlock([blockL, blockR], offset, 30)
++      workletL.set(blockL, offset)
++      workletR.set(blockR, offset)
++    }
++
++    for (let i = 0; i < length; i++) {
++      expect(workletL[i]).toBeCloseTo(exportOut[0]![i]!, 6)
++      expect(workletR[i]).toBeCloseTo(exportOut[1]![i]!, 6)
++    }
++  })
++
++  it('compressor reduces loud signals above threshold', () => {
++    const loud = sine(1000, sampleRate, 4800, 0.8) // ~ -1.9 dBFS peak
++    const comp = createDefaultAudioEffect('compressor', 'c1')
++    if (comp.type !== 'compressor') throw new Error('unexpected')
++    comp.params.thresholdDb = -20
++    comp.params.ratio = 4
++    comp.params.attackMs = 2
++    comp.params.kneeDb = 0
++    comp.params.makeupDb = 0
++
++    const [out] = processAudioEffectsStack([loud], sampleRate, [comp])
++    const inRms = rms(loud, 2400)
++    const outRms = rms(out!, 2400)
++    expect(outRms).toBeLessThan(inRms * 0.5)
++  })
++
++  it('limiter caps peaks at or below ceilingDb', () => {
++    const hot = sine(1000, sampleRate, 2400, 1.5)
++    const lim = createDefaultAudioEffect('limiter', 'l1')
++    if (lim.type !== 'limiter') throw new Error('unexpected')
++    lim.params.ceilingDb = -3 // ~ 0.7079
++    lim.params.lookaheadMs = 2
++
++    const [out] = processAudioEffectsStack([hot], sampleRate, [lim])
++    const ceilingLin = dbToLinear(-3)
++    expect(peak(out!)).toBeLessThanOrEqual(ceilingLin + 1e-5)
++  })
++
++  it('noise gate attenuates quiet signals below threshold while passing loud ones', () => {
++    const quiet = sine(440, sampleRate, 9600, 0.002) // ~ -54 dBFS
++    const loud = sine(440, sampleRate, 9600, 0.4) // ~ -8 dBFS
++    const gate = createDefaultAudioEffect('gate', 'g1')
++    if (gate.type !== 'gate') throw new Error('unexpected')
++    gate.params.thresholdDb = -30
++    gate.params.holdMs = 0
++    gate.params.releaseMs = 20
++    gate.params.rangeDb = -40
++
++    const [outQuiet] = processAudioEffectsStack([quiet], sampleRate, [gate])
++    const [outLoud] = processAudioEffectsStack([loud], sampleRate, [gate])
++
++    expect(rms(outQuiet!, 4800)).toBeLessThan(rms(quiet, 4800) * 0.2)
++    expect(rms(outLoud!, 4800)).toBeGreaterThan(rms(loud, 4800) * 0.9)
++  })
++
++  it('de-esser reduces 6.5 kHz sibilance much more than 300 Hz voice fundamental', () => {
++    const sibilant = sine(6500, sampleRate, 4800, 0.5)
++    const vocal = sine(300, sampleRate, 4800, 0.5)
++    const de = createDefaultAudioEffect('de-esser', 'd1')
++    if (de.type !== 'de-esser') throw new Error('unexpected')
++    de.params.frequencyHz = 6500
++    de.params.thresholdDb = -24
++    de.params.maxReductionDb = 12
++
++    const [outSib] = processAudioEffectsStack([sibilant], sampleRate, [de])
++    const [outVoc] = processAudioEffectsStack([vocal], sampleRate, [de])
++
++    const sibRatio = rms(outSib!, 2400) / rms(sibilant, 2400)
++    const vocRatio = rms(outVoc!, 2400) / rms(vocal, 2400)
++    expect(sibRatio).toBeLessThan(0.6)
++    expect(vocRatio).toBeGreaterThan(0.95)
++  })
++
++  it('reverb produces a decaying tail after an impulse', () => {
++    const impulse = new Float32Array(8192)
++    impulse[0] = 1.0
++    const rev = createDefaultAudioEffect('reverb', 'r1')
++    if (rev.type !== 'reverb') throw new Error('unexpected')
++    rev.params.preDelayMs = 5
++    rev.params.roomSize = 0.7
++    rev.params.wet = 0.5
++    rev.params.dry = 1.0
++
++    const [out] = processAudioEffectsStack([impulse], sampleRate, [rev])
++    expect(out![0]).toBeCloseTo(1.0, 4)
++    expect(rms(out!, 1500, 6000)).toBeGreaterThan(0.01)
++  })
++
++  it('noise reduction suppresses low-level noise floor', () => {
++    const lowNoise = sine(1000, sampleRate, 9600, 0.001) // -60 dBFS
++    const nr = createDefaultAudioEffect('noise-reduction', 'nr1')
++    if (nr.type !== 'noise-reduction') throw new Error('unexpected')
++    nr.params.amount = 0.8
++    nr.params.floorDb = -40
++
++    const [out] = processAudioEffectsStack([lowNoise], sampleRate, [nr])
++    expect(rms(out!, 4800)).toBeLessThan(rms(lowNoise, 4800) * 0.4)
++  })
++
++  it('parametric EQ boosts and cuts target frequency accurately', () => {
++    const tone = sine(1000, sampleRate, 4800, 0.25)
++    const eq = createDefaultAudioEffect('parametric-eq', 'eq1')
++    if (eq.type !== 'parametric-eq') throw new Error('unexpected')
++    eq.params.bands = [
++      { id: 'b1', enabled: true, type: 'peaking', frequencyHz: 1000, gainDb: 6, q: 1.5 },
++    ]
++    const [boosted] = processAudioEffectsStack([tone], sampleRate, [eq])
++    const gainRatio = rms(boosted!, 2400) / rms(tone, 2400)
++    expect(gainRatio).toBeCloseTo(dbToLinear(6), 1)
++  })
++
++  it('evaluates effect keyframes across clip time', () => {
++    const kfs = {
++      wet: [
++        { frame: 0, value: 0, easing: 'linear' as const },
++        { frame: 30, value: 1, easing: 'linear' as const },
++      ],
++    }
++    expect(evaluateAudioEffectKeyframe(kfs, 'wet', 0, 0.25, 0, 1)).toBe(0)
++    expect(evaluateAudioEffectKeyframe(kfs, 'wet', 15, 0.25, 0, 1)).toBeCloseTo(0.5, 5)
++    expect(evaluateAudioEffectKeyframe(kfs, 'wet', 30, 0.25, 0, 1)).toBe(1)
++  })
++
++  it('resolves sample-accurate source and timeline edges', () => {
++    const src = resolveSampleAccurateSourceRange({
++      sourceStartFrame: 0,
++      sourceFps: 30,
++      durationFrames: 30,
++      fps: 30,
++      speed: 1,
++      edges: {
++        audioSampleRate: 48000,
++        audioSourceStartSamples: 240,
++        audioSourceEndSamples: 48240,
++      },
++    })
++    expect(src.sourceStartSec).toBeCloseTo(240 / 48000, 8)
++    expect(src.sourceEndSec).toBeCloseTo(48240 / 48000, 8)
++
++    const span = resolveSampleAccurateTimelineSpan({
++      startFrame: 10,
++      durationFrames: 30,
++      fps: 30,
++      outputSampleRate: 48000,
++      edges: {
++        audioSampleRate: 48000,
++        audioStartOffsetSamples: 120,
++        audioEndOffsetSamples: -60,
++      },
++    })
++    expect(span.startSample).toBe(16000 + 120)
++    expect(span.lengthSamples).toBe(48000 - 120 - 60)
++  })
++
++  it('validates well-formed stacks and rejects invalid ones', () => {
++    const valid = [
++      createDefaultAudioEffect('compressor', 'c1'),
++      createDefaultAudioEffect('limiter', 'l1'),
++    ]
++    expect(validateAudioEffectsStack(valid)).toBe(true)
++    // Duplicate IDs rejected
++    expect(
++      validateAudioEffectsStack([
++        createDefaultAudioEffect('compressor', 'dup'),
++        createDefaultAudioEffect('limiter', 'dup'),
++      ]),
++    ).toBe(false)
++    // Out-of-range param rejected
++    const bad = createDefaultAudioEffect('limiter', 'bad')
++    if (bad.type === 'limiter') bad.params.ceilingDb = 12
++    expect(validateAudioEffectsStack([bad])).toBe(false)
++  })
++})
+diff --git a/src/shared/utils/audio-effects.ts b/src/shared/utils/audio-effects.ts
+new file mode 100644
+index 0000000..b65a50f
+--- /dev/null
++++ b/src/shared/utils/audio-effects.ts
+@@ -0,0 +1,1155 @@
++/**
++ * FL-1628: Deterministic sound effects stack DSP, validation, keyframe evaluation,
++ * and sample-accurate clip edge math.
++ *
++ * Shared between Web Audio preview (AudioWorkletProcessor) and export (canvas-audio.ts)
++ * so preview and export produce identical sample output.
++ */
++import type {
++  AudioEffect,
++  AudioEffectEasing,
++  AudioEffectKeyframe,
++  AudioEffectKeyframes,
++  AudioEffectType,
++  AudioSampleEdges,
++  CompressorParams,
++  DeEsserParams,
++  GateParams,
++  LimiterParams,
++  NoiseReductionParams,
++  ParametricEqBand,
++  ParametricEqBandType,
++  ParametricEqParams,
++  ReverbParams,
++} from '@/types/audio-effects'
++
++export const AUDIO_EFFECT_TYPES: readonly AudioEffectType[] = [
++  'compressor',
++  'limiter',
++  'gate',
++  'de-esser',
++  'reverb',
++  'noise-reduction',
++  'parametric-eq',
++] as const
++
++export const AUDIO_EFFECTS_MAX_COUNT = 32
++export const PARAMETRIC_EQ_MAX_BANDS = 8
++
++const EPS = 1e-12
++const MIN_DB = -120
++
++export function dbToLinear(db: number): number {
++  return Math.pow(10, db / 20)
++}
++
++export function linearToDb(linear: number): number {
++  const abs = Math.abs(linear)
++  if (abs <= 1e-6) return MIN_DB
++  return 20 * Math.log10(abs)
++}
++
++function clamp(v: number, min: number, max: number): number {
++  return v < min ? min : v > max ? max : v
++}
++
++function finiteOr(v: unknown, fallback: number): number {
++  return typeof v === 'number' && Number.isFinite(v) ? v : fallback
++}
++
++export const DEFAULT_COMPRESSOR_PARAMS: CompressorParams = {
++  thresholdDb: -18,
++  ratio: 4,
++  attackMs: 10,
++  releaseMs: 120,
++  kneeDb: 6,
++  makeupDb: 0,
++}
++
++export const DEFAULT_LIMITER_PARAMS: LimiterParams = {
++  ceilingDb: -1,
++  releaseMs: 50,
++  lookaheadMs: 2,
++}
++
++export const DEFAULT_GATE_PARAMS: GateParams = {
++  thresholdDb: -40,
++  ratio: 10,
++  attackMs: 5,
++  holdMs: 40,
++  releaseMs: 150,
++  rangeDb: -60,
++}
++
++export const DEFAULT_DE_ESSER_PARAMS: DeEsserParams = {
++  frequencyHz: 6500,
++  q: 2.5,
++  thresholdDb: -24,
++  maxReductionDb: 9,
++  attackMs: 2,
++  releaseMs: 60,
++}
++
++export const DEFAULT_REVERB_PARAMS: ReverbParams = {
++  roomSize: 0.45,
++  damping: 0.5,
++  preDelayMs: 15,
++  wet: 0.25,
++  dry: 1,
++}
++
++export const DEFAULT_NOISE_REDUCTION_PARAMS: NoiseReductionParams = {
++  amount: 0.5,
++  floorDb: -48,
++  highPassHz: 80,
++  lowPassHz: 14000,
++}
++
++export const DEFAULT_PARAMETRIC_EQ_BANDS: readonly ParametricEqBand[] = [
++  { id: 'low', enabled: true, type: 'low-shelf', frequencyHz: 100, gainDb: 0, q: 0.707 },
++  { id: 'low-mid', enabled: true, type: 'peaking', frequencyHz: 400, gainDb: 0, q: 1.0 },
++  { id: 'high-mid', enabled: true, type: 'peaking', frequencyHz: 2500, gainDb: 0, q: 1.0 },
++  { id: 'high', enabled: true, type: 'high-shelf', frequencyHz: 8000, gainDb: 0, q: 0.707 },
++]
++
++export const DEFAULT_PARAMETRIC_EQ_PARAMS: ParametricEqParams = {
++  outputGainDb: 0,
++  bands: DEFAULT_PARAMETRIC_EQ_BANDS.map((b) => ({ ...b })),
++}
++
++export function createDefaultAudioEffect(type: AudioEffectType, id: string): AudioEffect {
++  switch (type) {
++    case 'compressor':
++      return { id, type, enabled: true, params: { ...DEFAULT_COMPRESSOR_PARAMS } }
++    case 'limiter':
++      return { id, type, enabled: true, params: { ...DEFAULT_LIMITER_PARAMS } }
++    case 'gate':
++      return { id, type, enabled: true, params: { ...DEFAULT_GATE_PARAMS } }
++    case 'de-esser':
++      return { id, type, enabled: true, params: { ...DEFAULT_DE_ESSER_PARAMS } }
++    case 'reverb':
++      return { id, type, enabled: true, params: { ...DEFAULT_REVERB_PARAMS } }
++    case 'noise-reduction':
++      return { id, type, enabled: true, params: { ...DEFAULT_NOISE_REDUCTION_PARAMS } }
++    case 'parametric-eq':
++      return {
++        id,
++        type,
++        enabled: true,
++        params: {
++          outputGainDb: DEFAULT_PARAMETRIC_EQ_PARAMS.outputGainDb,
++          bands: DEFAULT_PARAMETRIC_EQ_BANDS.map((b) => ({ ...b })),
++        },
++      }
++  }
++}
++
++export function hasActiveAudioEffects(effects: readonly AudioEffect[] | undefined): boolean {
++  return Array.isArray(effects) && effects.some((fx) => fx && fx.enabled)
++}
++
++export function areAudioEffectsEqual(
++  left: readonly AudioEffect[] | undefined,
++  right: readonly AudioEffect[] | undefined,
++): boolean {
++  const a = left ?? []
++  const b = right ?? []
++  if (a.length !== b.length) return false
++  if (a.length === 0) return true
++  return JSON.stringify(a) === JSON.stringify(b)
++}
++
++export function hasSampleAccurateAudioEdges(edges: AudioSampleEdges | undefined): boolean {
++  if (!edges) return false
++  return (
++    edges.audioSourceStartSamples !== undefined ||
++    edges.audioSourceEndSamples !== undefined ||
++    (edges.audioStartOffsetSamples !== undefined && edges.audioStartOffsetSamples !== 0) ||
++    (edges.audioEndOffsetSamples !== undefined && edges.audioEndOffsetSamples !== 0)
++  )
++}
++
++export function getAudioSampleEdges(item: AudioSampleEdges | undefined): AudioSampleEdges | undefined {
++  if (!item || !hasSampleAccurateAudioEdges(item)) return undefined
++  return {
++    ...(item.audioSampleRate !== undefined ? { audioSampleRate: item.audioSampleRate } : {}),
++    ...(item.audioSourceStartSamples !== undefined
++      ? { audioSourceStartSamples: item.audioSourceStartSamples }
++      : {}),
++    ...(item.audioSourceEndSamples !== undefined
++      ? { audioSourceEndSamples: item.audioSourceEndSamples }
++      : {}),
++    ...(item.audioStartOffsetSamples !== undefined
++      ? { audioStartOffsetSamples: item.audioStartOffsetSamples }
++      : {}),
++    ...(item.audioEndOffsetSamples !== undefined
++      ? { audioEndOffsetSamples: item.audioEndOffsetSamples }
++      : {}),
++  }
++}
++
++/**
++ * Resolve exact source start/end times in seconds from frame fields plus optional
++ * sample-accurate edge overrides.
++ */
++export function resolveSampleAccurateSourceRange(params: {
++  sourceStartFrame: number
++  sourceFps: number
++  durationFrames: number
++  fps: number
++  speed: number
++  edges?: AudioSampleEdges
++}): { sourceStartSec: number; sourceEndSec: number } {
++  const rate = params.edges?.audioSampleRate
++  const validRate = typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? rate : 48000
++  const defaultStartSec = params.sourceStartFrame / params.sourceFps
++  const defaultDurationSec = (params.durationFrames / params.fps) * params.speed
++
++  const sourceStartSec =
++    params.edges?.audioSourceStartSamples !== undefined
++      ? Math.max(0, params.edges.audioSourceStartSamples / validRate)
++      : defaultStartSec
++  const sourceEndSec =
++    params.edges?.audioSourceEndSamples !== undefined
++      ? Math.max(sourceStartSec, params.edges.audioSourceEndSamples / validRate)
++      : sourceStartSec + defaultDurationSec
++
++  return { sourceStartSec, sourceEndSec }
++}
++
++/**
++ * Resolve exact timeline placement in output samples from frame bounds plus optional
++ * sample-accurate sub-frame start/end offsets.
++ */
++export function resolveSampleAccurateTimelineSpan(params: {
++  startFrame: number
++  durationFrames: number
++  fps: number
++  outputSampleRate: number
++  edges?: AudioSampleEdges
++}): { startSample: number; lengthSamples: number } {
++  const edgeRate =
++    params.edges?.audioSampleRate && params.edges.audioSampleRate > 0
++      ? params.edges.audioSampleRate
++      : params.outputSampleRate
++  const scale = params.outputSampleRate / edgeRate
++  const startOffset = params.edges?.audioStartOffsetSamples
++    ? Math.round(params.edges.audioStartOffsetSamples * scale)
++    : 0
++  const endOffset = params.edges?.audioEndOffsetSamples
++    ? Math.round(params.edges.audioEndOffsetSamples * scale)
++    : 0
++
++  const baseStart = Math.round((params.startFrame / params.fps) * params.outputSampleRate)
++  const baseLength = Math.round((params.durationFrames / params.fps) * params.outputSampleRate)
++  const startSample = Math.max(0, baseStart + startOffset)
++  const lengthSamples = Math.max(0, baseLength - startOffset + endOffset)
++  return { startSample, lengthSamples }
++}
++
++// ---------------------------------------------------------------------------
++// Validation
++// ---------------------------------------------------------------------------
++
++const VALID_BAND_TYPES = new Set<ParametricEqBandType>([
++  'peaking',
++  'low-shelf',
++  'high-shelf',
++  'high-pass',
++  'low-pass',
++  'notch',
++])
++
++const VALID_EASINGS = new Set<AudioEffectEasing>(['linear', 'ease-in', 'ease-out', 'ease-in-out'])
++
++export function validateAudioEffect(raw: unknown): raw is AudioEffect {
++  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
++  const fx = raw as Record<string, unknown>
++  if (typeof fx.id !== 'string' || fx.id.length === 0 || fx.id.length > 128) return false
++  if (typeof fx.enabled !== 'boolean') return false
++  if (typeof fx.type !== 'string' || !AUDIO_EFFECT_TYPES.includes(fx.type as AudioEffectType)) {
++    return false
++  }
++  if (!fx.params || typeof fx.params !== 'object' || Array.isArray(fx.params)) return false
++  const p = fx.params as Record<string, unknown>
++
++  if (fx.keyframes !== undefined) {
++    if (!fx.keyframes || typeof fx.keyframes !== 'object' || Array.isArray(fx.keyframes)) {
++      return false
++    }
++    for (const [, list] of Object.entries(fx.keyframes as Record<string, unknown>)) {
++      if (!Array.isArray(list) || list.length > 4096) return false
++      for (const kf of list) {
++        if (!kf || typeof kf !== 'object' || Array.isArray(kf)) return false
++        const entry = kf as Record<string, unknown>
++        if (typeof entry.frame !== 'number' || !Number.isFinite(entry.frame) || entry.frame < 0) {
++          return false
++        }
++        if (typeof entry.value !== 'number' || !Number.isFinite(entry.value)) return false
++        if (entry.easing !== undefined && !VALID_EASINGS.has(entry.easing as AudioEffectEasing)) {
++          return false
++        }
++      }
++    }
++  }
++
++  const inRange = (val: unknown, min: number, max: number) =>
++    typeof val === 'number' && Number.isFinite(val) && val >= min && val <= max
++
++  switch (fx.type) {
++    case 'compressor':
++      return (
++        inRange(p.thresholdDb, -60, 0) &&
++        inRange(p.ratio, 1, 20) &&
++        inRange(p.attackMs, 0.1, 200) &&
++        inRange(p.releaseMs, 10, 1000) &&
++        inRange(p.kneeDb, 0, 30) &&
++        inRange(p.makeupDb, -12, 24)
++      )
++    case 'limiter':
++      return (
++        inRange(p.ceilingDb, -24, 0) &&
++        inRange(p.releaseMs, 10, 500) &&
++        inRange(p.lookaheadMs, 0, 10)
++      )
++    case 'gate':
++      return (
++        inRange(p.thresholdDb, -80, 0) &&
++        inRange(p.ratio, 1, 20) &&
++        inRange(p.attackMs, 0.1, 100) &&
++        inRange(p.holdMs, 0, 500) &&
++        inRange(p.releaseMs, 10, 1000) &&
++        inRange(p.rangeDb, -80, 0)
++      )
++    case 'de-esser':
++      return (
++        inRange(p.frequencyHz, 2000, 12000) &&
++        inRange(p.q, 0.5, 10) &&
++        inRange(p.thresholdDb, -60, 0) &&
++        inRange(p.maxReductionDb, 0, 24) &&
++        inRange(p.attackMs, 0.1, 50) &&
++        inRange(p.releaseMs, 10, 300)
++      )
++    case 'reverb':
++      return (
++        inRange(p.roomSize, 0, 1) &&
++        inRange(p.damping, 0, 1) &&
++        inRange(p.preDelayMs, 0, 120) &&
++        inRange(p.wet, 0, 1) &&
++        inRange(p.dry, 0, 1)
++      )
++    case 'noise-reduction':
++      return (
++        inRange(p.amount, 0, 1) &&
++        inRange(p.floorDb, -80, -12) &&
++        inRange(p.highPassHz, 20, 500) &&
++        inRange(p.lowPassHz, 4000, 20000)
++      )
++    case 'parametric-eq': {
++      if (!inRange(p.outputGainDb, -24, 24)) return false
++      if (!Array.isArray(p.bands) || p.bands.length === 0 || p.bands.length > PARAMETRIC_EQ_MAX_BANDS) {
++        return false
++      }
++      for (const band of p.bands) {
++        if (!band || typeof band !== 'object' || Array.isArray(band)) return false
++        const b = band as Record<string, unknown>
++        if (typeof b.enabled !== 'boolean') return false
++        if (!VALID_BAND_TYPES.has(b.type as ParametricEqBandType)) return false
++        if (!inRange(b.frequencyHz, 20, 20000)) return false
++        if (!inRange(b.gainDb, -24, 24)) return false
++        if (!inRange(b.q, 0.1, 18)) return false
++      }
++      return true
++    }
++    default:
++      return false
++  }
++}
++
++export function validateAudioEffectsStack(raw: unknown): raw is AudioEffect[] {
++  if (!Array.isArray(raw) || raw.length > AUDIO_EFFECTS_MAX_COUNT) return false
++  const ids = new Set<string>()
++  for (const fx of raw) {
++    if (!validateAudioEffect(fx)) return false
++    if (ids.has(fx.id)) return false
++    ids.add(fx.id)
++  }
++  return true
++}
++
++// ---------------------------------------------------------------------------
++// Keyframe interpolation
++// ---------------------------------------------------------------------------
++
++function applyEasing(t: number, easing: AudioEffectEasing | undefined): number {
++  const c = clamp(t, 0, 1)
++  switch (easing) {
++    case 'ease-in':
++      return c * c
++    case 'ease-out':
++      return c * (2 - c)
++    case 'ease-in-out':
++      return c < 0.5 ? 2 * c * c : -1 + (4 - 2 * c) * c
++    default:
++      return c
++  }
++}
++
++export function evaluateAudioEffectKeyframe(
++  keyframes: AudioEffectKeyframes | undefined,
++  key: string,
++  frame: number,
++  fallback: number,
++  min: number,
++  max: number,
++): number {
++  const list = keyframes?.[key]
++  if (!list || list.length === 0) return clamp(fallback, min, max)
++  if (list.length === 1) return clamp(list[0]!.value, min, max)
++
++  // Keyframes are expected sorted by frame; handle unsorted gracefully.
++  let sorted: readonly AudioEffectKeyframe[] = list
++  for (let i = 1; i < list.length; i++) {
++    if (list[i]!.frame < list[i - 1]!.frame) {
++      sorted = [...list].sort((a, b) => a.frame - b.frame)
++      break
++    }
++  }
++
++  if (frame <= sorted[0]!.frame) return clamp(sorted[0]!.value, min, max)
++  const last = sorted[sorted.length - 1]!
++  if (frame >= last.frame) return clamp(last.value, min, max)
++
++  for (let i = 0; i < sorted.length - 1; i++) {
++    const a = sorted[i]!
++    const b = sorted[i + 1]!
++    if (frame >= a.frame && frame <= b.frame) {
++      const span = b.frame - a.frame
++      if (span <= 0) return clamp(b.value, min, max)
++      const p = applyEasing((frame - a.frame) / span, a.easing)
++      return clamp(a.value + (b.value - a.value) * p, min, max)
++    }
++  }
++  return clamp(fallback, min, max)
++}
++
++// ---------------------------------------------------------------------------
++// RBJ Biquad Filter (Direct Form II Transposed)
++// ---------------------------------------------------------------------------
++
++interface BiquadCoeffs {
++  b0: number
++  b1: number
++  b2: number
++  a1: number
++  a2: number
++}
++
++interface BiquadState {
++  z1: number
++  z2: number
++}
++
++function computeBiquadCoeffs(
++  type: ParametricEqBandType | 'bandpass',
++  frequencyHz: number,
++  gainDb: number,
++  q: number,
++  sampleRate: number,
++): BiquadCoeffs {
++  const nyquist = sampleRate * 0.49
++  const freq = clamp(frequencyHz, 10, Math.max(20, nyquist))
++  const safeQ = clamp(q, 0.1, 18)
++  const w0 = (2 * Math.PI * freq) / sampleRate
++  const cosW0 = Math.cos(w0)
++  const sinW0 = Math.sin(w0)
++  const alpha = sinW0 / (2 * safeQ)
++  const A = Math.pow(10, gainDb / 40)
++
++  let b0 = 1
++  let b1 = 0
++  let b2 = 0
++  let a0 = 1
++  let a1 = 0
++  let a2 = 0
++
++  switch (type) {
++    case 'peaking': {
++      b0 = 1 + alpha * A
++      b1 = -2 * cosW0
++      b2 = 1 - alpha * A
++      a0 = 1 + alpha / A
++      a1 = -2 * cosW0
++      a2 = 1 - alpha / A
++      break
++    }
++    case 'low-shelf': {
++      const sqrtA = Math.sqrt(A)
++      const alphaS = (sinW0 / 2) * Math.sqrt((A + 1 / A) * (1 / Math.min(safeQ, 4) - 1) + 2)
++      const twoSqrtAAlpha = 2 * sqrtA * (Number.isFinite(alphaS) ? alphaS : alpha)
++      b0 = A * (A + 1 - (A - 1) * cosW0 + twoSqrtAAlpha)
++      b1 = 2 * A * (A - 1 - (A + 1) * cosW0)
++      b2 = A * (A + 1 - (A - 1) * cosW0 - twoSqrtAAlpha)
++      a0 = A + 1 + (A - 1) * cosW0 + twoSqrtAAlpha
++      a1 = -2 * (A - 1 + (A + 1) * cosW0)
++      a2 = A + 1 + (A - 1) * cosW0 - twoSqrtAAlpha
++      break
++    }
++    case 'high-shelf': {
++      const sqrtA = Math.sqrt(A)
++      const alphaS = (sinW0 / 2) * Math.sqrt((A + 1 / A) * (1 / Math.min(safeQ, 4) - 1) + 2)
++      const twoSqrtAAlpha = 2 * sqrtA * (Number.isFinite(alphaS) ? alphaS : alpha)
++      b0 = A * (A + 1 + (A - 1) * cosW0 + twoSqrtAAlpha)
++      b1 = -2 * A * (A - 1 + (A + 1) * cosW0)
++      b2 = A * (A + 1 + (A - 1) * cosW0 - twoSqrtAAlpha)
++      a0 = A + 1 - (A - 1) * cosW0 + twoSqrtAAlpha
++      a1 = 2 * (A - 1 - (A + 1) * cosW0)
++      a2 = A + 1 - (A - 1) * cosW0 - twoSqrtAAlpha
++      break
++    }
++    case 'high-pass': {
++      b0 = (1 + cosW0) / 2
++      b1 = -(1 + cosW0)
++      b2 = (1 + cosW0) / 2
++      a0 = 1 + alpha
++      a1 = -2 * cosW0
++      a2 = 1 - alpha
++      break
++    }
++    case 'low-pass': {
++      b0 = (1 - cosW0) / 2
++      b1 = 1 - cosW0
++      b2 = (1 - cosW0) / 2
++      a0 = 1 + alpha
++      a1 = -2 * cosW0
++      a2 = 1 - alpha
++      break
++    }
++    case 'notch': {
++      b0 = 1
++      b1 = -2 * cosW0
++      b2 = 1
++      a0 = 1 + alpha
++      a1 = -2 * cosW0
++      a2 = 1 - alpha
++      break
++    }
++    case 'bandpass': {
++      b0 = alpha
++      b1 = 0
++      b2 = -alpha
++      a0 = 1 + alpha
++      a1 = -2 * cosW0
++      a2 = 1 - alpha
++      break
++    }
++  }
++
++  const invA0 = 1 / (a0 || 1)
++  return {
++    b0: b0 * invA0,
++    b1: b1 * invA0,
++    b2: b2 * invA0,
++    a1: a1 * invA0,
++    a2: a2 * invA0,
++  }
++}
++
++function stepBiquad(x: number, c: BiquadCoeffs, s: BiquadState): number {
++  const y = c.b0 * x + s.z1
++  s.z1 = c.b1 * x - c.a1 * y + s.z2
++  s.z2 = c.b2 * x - c.a2 * y
++  // Prevent subnormal drift
++  if (Math.abs(s.z1) < 1e-24) s.z1 = 0
++  if (Math.abs(s.z2) < 1e-24) s.z2 = 0
++  return y
++}
++
++function timeConstantCoeff(ms: number, sampleRate: number): number {
++  const sec = Math.max(0.0001, ms / 1000)
++  return Math.exp(-1 / (sec * sampleRate))
++}
++
++// ---------------------------------------------------------------------------
++// Stateful per-effect stage instances
++// ---------------------------------------------------------------------------
++
++interface EffectStageInstance {
++  processBlock(channels: Float32Array[], sampleStart: number, fps: number): void
++}
++
++function createCompressorStage(fx: Extract<AudioEffect, { type: 'compressor' }>, sampleRate: number): EffectStageInstance {
++  let env = 0
++  const baseAttackCoeff = timeConstantCoeff(finiteOr(fx.params.attackMs, 10), sampleRate)
++  const baseReleaseCoeff = timeConstantCoeff(finiteOr(fx.params.releaseMs, 120), sampleRate)
++  const kneeDb = clamp(finiteOr(fx.params.kneeDb, 6), 0, 30)
++
++  return {
++    processBlock(channels, sampleStart, fps) {
++      const numChannels = channels.length
++      if (numChannels === 0) return
++      const length = channels[0]!.length
++      const hasKf = fx.keyframes && Object.keys(fx.keyframes).length > 0
++
++      for (let i = 0; i < length; i++) {
++        let peak = 0
++        for (let c = 0; c < numChannels; c++) {
++          const a = Math.abs(channels[c]![i]!)
++          if (a > peak) peak = a
++        }
++
++        const coeff = peak > env ? baseAttackCoeff : baseReleaseCoeff
++        env = coeff * env + (1 - coeff) * peak
++
++        const frame = ((sampleStart + i) / sampleRate) * fps
++        const thresholdDb = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'thresholdDb', frame, fx.params.thresholdDb, -60, 0)
++          : clamp(fx.params.thresholdDb, -60, 0)
++        const ratio = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'ratio', frame, fx.params.ratio, 1, 20)
++          : clamp(fx.params.ratio, 1, 20)
++        const makeupDb = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'makeupDb', frame, fx.params.makeupDb, -12, 24)
++          : clamp(fx.params.makeupDb, -12, 24)
++
++        const envDb = linearToDb(env)
++        let overDb = envDb - thresholdDb
++        let gainReductionDb = 0
++
++        if (kneeDb > 0 && overDb > -kneeDb / 2 && overDb < kneeDb / 2) {
++          const x = overDb + kneeDb / 2
++          gainReductionDb = ((1 / ratio - 1) * x * x) / (2 * kneeDb)
++        } else if (overDb >= kneeDb / 2) {
++          gainReductionDb = (1 / ratio - 1) * overDb
++        }
++
++        const gain = dbToLinear(gainReductionDb + makeupDb)
++        for (let c = 0; c < numChannels; c++) {
++          channels[c]![i] = channels[c]![i]! * gain
++        }
++      }
++    },
++  }
++}
++
++function createLimiterStage(fx: Extract<AudioEffect, { type: 'limiter' }>, sampleRate: number): EffectStageInstance {
++  const lookaheadSamples = Math.max(0, Math.round((clamp(finiteOr(fx.params.lookaheadMs, 2), 0, 10) / 1000) * sampleRate))
++  const releaseCoeff = timeConstantCoeff(clamp(finiteOr(fx.params.releaseMs, 50), 10, 500), sampleRate)
++  let delayBuffers: Float32Array[] = []
++  let writeIdx = 0
++  let gain = 1
++
++  const ensureBuffers = (numChannels: number) => {
++    if (delayBuffers.length !== numChannels) {
++      delayBuffers = Array.from({ length: numChannels }, () => new Float32Array(Math.max(1, lookaheadSamples)))
++      writeIdx = 0
++    }
++  }
++
++  return {
++    processBlock(channels, sampleStart, fps) {
++      const numChannels = channels.length
++      if (numChannels === 0) return
++      const length = channels[0]!.length
++      const hasKf = fx.keyframes && Object.keys(fx.keyframes).length > 0
++      if (lookaheadSamples > 0) ensureBuffers(numChannels)
++
++      for (let i = 0; i < length; i++) {
++        let peak = 0
++        for (let c = 0; c < numChannels; c++) {
++          const a = Math.abs(channels[c]![i]!)
++          if (a > peak) peak = a
++        }
++
++        const frame = ((sampleStart + i) / sampleRate) * fps
++        const ceilingDb = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'ceilingDb', frame, fx.params.ceilingDb, -24, 0)
++          : clamp(fx.params.ceilingDb, -24, 0)
++        const ceilingLin = dbToLinear(ceilingDb)
++
++        const targetGain = peak > ceilingLin ? ceilingLin / (peak + EPS) : 1
++        if (targetGain < gain) {
++          gain = targetGain // Instant brickwall attack
++        } else {
++          gain = releaseCoeff * gain + (1 - releaseCoeff) * targetGain
++        }
++
++        if (lookaheadSamples > 0) {
++          const readIdx = writeIdx
++          for (let c = 0; c < numChannels; c++) {
++            const buf = delayBuffers[c]!
++            const delayed = buf[readIdx]!
++            buf[writeIdx] = channels[c]![i]!
++            channels[c]![i] = clamp(delayed * gain, -ceilingLin, ceilingLin)
++          }
++          writeIdx = (writeIdx + 1) % lookaheadSamples
++        } else {
++          for (let c = 0; c < numChannels; c++) {
++            channels[c]![i] = clamp(channels[c]![i]! * gain, -ceilingLin, ceilingLin)
++          }
++        }
++      }
++    },
++  }
++}
++
++function createGateStage(fx: Extract<AudioEffect, { type: 'gate' }>, sampleRate: number): EffectStageInstance {
++  const attackCoeff = timeConstantCoeff(clamp(finiteOr(fx.params.attackMs, 5), 0.1, 100), sampleRate)
++  const releaseCoeff = timeConstantCoeff(clamp(finiteOr(fx.params.releaseMs, 150), 10, 1000), sampleRate)
++  const holdSamples = Math.round((clamp(finiteOr(fx.params.holdMs, 40), 0, 500) / 1000) * sampleRate)
++  const ratio = clamp(finiteOr(fx.params.ratio, 10), 1, 20)
++
++  let env = 0
++  let holdRemaining = 0
++  let gain = 1
++
++  return {
++    processBlock(channels, sampleStart, fps) {
++      const numChannels = channels.length
++      if (numChannels === 0) return
++      const length = channels[0]!.length
++      const hasKf = fx.keyframes && Object.keys(fx.keyframes).length > 0
++
++      for (let i = 0; i < length; i++) {
++        let peak = 0
++        for (let c = 0; c < numChannels; c++) {
++          const a = Math.abs(channels[c]![i]!)
++          if (a > peak) peak = a
++        }
++
++        const envCoeff = peak > env ? attackCoeff : releaseCoeff
++        env = envCoeff * env + (1 - envCoeff) * peak
++
++        const frame = ((sampleStart + i) / sampleRate) * fps
++        const thresholdDb = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'thresholdDb', frame, fx.params.thresholdDb, -80, 0)
++          : clamp(fx.params.thresholdDb, -80, 0)
++        const rangeDb = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'rangeDb', frame, fx.params.rangeDb, -80, 0)
++          : clamp(fx.params.rangeDb, -80, 0)
++
++        const envDb = linearToDb(env)
++        let targetGain = 1
++        if (envDb >= thresholdDb) {
++          holdRemaining = holdSamples
++          targetGain = 1
++        } else if (holdRemaining > 0) {
++          holdRemaining--
++          targetGain = 1
++        } else {
++          const belowDb = thresholdDb - envDb
++          const attenuationDb = Math.max(rangeDb, -belowDb * (ratio - 1))
++          targetGain = dbToLinear(attenuationDb)
++        }
++
++        const smoothCoeff = targetGain > gain ? attackCoeff : releaseCoeff
++        gain = smoothCoeff * gain + (1 - smoothCoeff) * targetGain
++
++        for (let c = 0; c < numChannels; c++) {
++          channels[c]![i] = channels[c]![i]! * gain
++        }
++      }
++    },
++  }
++}
++
++function createDeEsserStage(fx: Extract<AudioEffect, { type: 'de-esser' }>, sampleRate: number): EffectStageInstance {
++  const attackCoeff = timeConstantCoeff(clamp(finiteOr(fx.params.attackMs, 2), 0.1, 50), sampleRate)
++  const releaseCoeff = timeConstantCoeff(clamp(finiteOr(fx.params.releaseMs, 60), 10, 300), sampleRate)
++  const q = clamp(finiteOr(fx.params.q, 2.5), 0.5, 10)
++
++  let sidechainStates: BiquadState[] = []
++  let bandStates: BiquadState[] = []
++  let env = 0
++
++  const ensureStates = (numChannels: number) => {
++    while (sidechainStates.length < numChannels) sidechainStates.push({ z1: 0, z2: 0 })
++    while (bandStates.length < numChannels) bandStates.push({ z1: 0, z2: 0 })
++  }
++
++  return {
++    processBlock(channels, sampleStart, fps) {
++      const numChannels = channels.length
++      if (numChannels === 0) return
++      ensureStates(numChannels)
++      const length = channels[0]!.length
++      const hasKf = fx.keyframes && Object.keys(fx.keyframes).length > 0
++
++      let lastFreq = -1
++      let bpCoeffs = computeBiquadCoeffs('bandpass', fx.params.frequencyHz, 0, q, sampleRate)
++
++      for (let i = 0; i < length; i++) {
++        const frame = ((sampleStart + i) / sampleRate) * fps
++        const frequencyHz = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'frequencyHz', frame, fx.params.frequencyHz, 2000, 12000)
++          : clamp(fx.params.frequencyHz, 2000, 12000)
++        const thresholdDb = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'thresholdDb', frame, fx.params.thresholdDb, -60, 0)
++          : clamp(fx.params.thresholdDb, -60, 0)
++        const maxReductionDb = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'maxReductionDb', frame, fx.params.maxReductionDb, 0, 24)
++          : clamp(fx.params.maxReductionDb, 0, 24)
++
++        if (Math.abs(frequencyHz - lastFreq) > 1e-3) {
++          bpCoeffs = computeBiquadCoeffs('bandpass', frequencyHz, 0, q, sampleRate)
++          lastFreq = frequencyHz
++        }
++
++        let scPeak = 0
++        for (let c = 0; c < numChannels; c++) {
++          const sc = stepBiquad(channels[c]![i]!, bpCoeffs, sidechainStates[c]!)
++          const a = Math.abs(sc)
++          if (a > scPeak) scPeak = a
++        }
++
++        const coeff = scPeak > env ? attackCoeff : releaseCoeff
++        env = coeff * env + (1 - coeff) * scPeak
++
++        const scDb = linearToDb(env)
++        const excessDb = Math.max(0, scDb - thresholdDb)
++        const reductionDb = Math.min(maxReductionDb, excessDb)
++        const cutAmount = 1 - dbToLinear(-reductionDb)
++
++        for (let c = 0; c < numChannels; c++) {
++          const x = channels[c]![i]!
++          const sibilantBand = stepBiquad(x, bpCoeffs, bandStates[c]!)
++          channels[c]![i] = x - sibilantBand * cutAmount
++        }
++      }
++    },
++  }
++}
++
++function createReverbStage(fx: Extract<AudioEffect, { type: 'reverb' }>, sampleRate: number): EffectStageInstance {
++  // Deterministic Freeverb-inspired comb + allpass network scaled to sampleRate.
++  const scale = sampleRate / 44100
++  const baseCombDelays = [1116, 1188, 1277, 1356]
++  const baseAllpassDelays = [556, 441]
++  const stereoSpread = Math.max(1, Math.round(23 * scale))
++  const preDelaySamples = Math.max(0, Math.round((clamp(finiteOr(fx.params.preDelayMs, 15), 0, 120) / 1000) * sampleRate))
++
++  interface CombFilter {
++    buf: Float32Array
++    idx: number
++    store: number
++  }
++  interface AllpassFilter {
++    buf: Float32Array
++    idx: number
++  }
++  interface ChannelReverb {
++    preDelay: Float32Array
++    preIdx: number
++    combs: CombFilter[]
++    allpasses: AllpassFilter[]
++  }
++
++  const channelReverbs: ChannelReverb[] = []
++  const ensureChannels = (numChannels: number) => {
++    while (channelReverbs.length < numChannels) {
++      const ch = channelReverbs.length
++      const spread = (ch % 2) * stereoSpread
++      channelReverbs.push({
++        preDelay: new Float32Array(Math.max(1, preDelaySamples)),
++        preIdx: 0,
++        combs: baseCombDelays.map((d) => ({
++          buf: new Float32Array(Math.max(8, Math.round(d * scale) + spread)),
++          idx: 0,
++          store: 0,
++        })),
++        allpasses: baseAllpassDelays.map((d) => ({
++          buf: new Float32Array(Math.max(8, Math.round(d * scale) + spread)),
++          idx: 0,
++        })),
++      })
++    }
++  }
++
++  return {
++    processBlock(channels, sampleStart, fps) {
++      const numChannels = channels.length
++      if (numChannels === 0) return
++      ensureChannels(numChannels)
++      const length = channels[0]!.length
++      const hasKf = fx.keyframes && Object.keys(fx.keyframes).length > 0
++
++      for (let i = 0; i < length; i++) {
++        const frame = ((sampleStart + i) / sampleRate) * fps
++        const roomSize = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'roomSize', frame, fx.params.roomSize, 0, 1)
++          : clamp(fx.params.roomSize, 0, 1)
++        const damping = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'damping', frame, fx.params.damping, 0, 1)
++          : clamp(fx.params.damping, 0, 1)
++        const wet = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'wet', frame, fx.params.wet, 0, 1)
++          : clamp(fx.params.wet, 0, 1)
++        const dry = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'dry', frame, fx.params.dry, 0, 1)
++          : clamp(fx.params.dry, 0, 1)
++
++        const feedback = 0.28 + roomSize * 0.68
++        const damp1 = damping * 0.4
++        const damp2 = 1 - damp1
++
++        for (let c = 0; c < numChannels; c++) {
++          const rev = channelReverbs[c]!
++          const drySample = channels[c]![i]!
++          let input = drySample
++          if (preDelaySamples > 0) {
++            input = rev.preDelay[rev.preIdx]!
++            rev.preDelay[rev.preIdx] = drySample
++            rev.preIdx = (rev.preIdx + 1) % preDelaySamples
++          }
++
++          let acc = 0
++          for (let k = 0; k < rev.combs.length; k++) {
++            const comb = rev.combs[k]!
++            const output = comb.buf[comb.idx]!
++            comb.store = output * damp2 + comb.store * damp1
++            if (Math.abs(comb.store) < 1e-24) comb.store = 0
++            comb.buf[comb.idx] = input * 0.25 + comb.store * feedback
++            comb.idx = (comb.idx + 1) % comb.buf.length
++            acc += output
++          }
++
++          let diffused = acc
++          for (let k = 0; k < rev.allpasses.length; k++) {
++            const ap = rev.allpasses[k]!
++            const bufOut = ap.buf[ap.idx]!
++            ap.buf[ap.idx] = diffused + bufOut * 0.5
++            diffused = bufOut - diffused
++            ap.idx = (ap.idx + 1) % ap.buf.length
++          }
++
++          channels[c]![i] = drySample * dry + diffused * wet
++        }
++      }
++    },
++  }
++}
++
++function createNoiseReductionStage(
++  fx: Extract<AudioEffect, { type: 'noise-reduction' }>,
++  sampleRate: number,
++): EffectStageInstance {
++  const attackCoeff = timeConstantCoeff(10, sampleRate)
++  const releaseCoeff = timeConstantCoeff(80, sampleRate)
++  let hpStates: BiquadState[] = []
++  let lpStates: BiquadState[] = []
++  let env = 0
++
++  const ensureStates = (numChannels: number) => {
++    while (hpStates.length < numChannels) hpStates.push({ z1: 0, z2: 0 })
++    while (lpStates.length < numChannels) lpStates.push({ z1: 0, z2: 0 })
++  }
++
++  return {
++    processBlock(channels, sampleStart, fps) {
++      const numChannels = channels.length
++      if (numChannels === 0) return
++      ensureStates(numChannels)
++      const length = channels[0]!.length
++      const hasKf = fx.keyframes && Object.keys(fx.keyframes).length > 0
++
++      let lastHp = -1
++      let lastLp = -1
++      let hpCoeffs = computeBiquadCoeffs('high-pass', fx.params.highPassHz, 0, 0.707, sampleRate)
++      let lpCoeffs = computeBiquadCoeffs('low-pass', fx.params.lowPassHz, 0, 0.707, sampleRate)
++
++      for (let i = 0; i < length; i++) {
++        const frame = ((sampleStart + i) / sampleRate) * fps
++        const amount = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'amount', frame, fx.params.amount, 0, 1)
++          : clamp(fx.params.amount, 0, 1)
++        const floorDb = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'floorDb', frame, fx.params.floorDb, -80, -12)
++          : clamp(fx.params.floorDb, -80, -12)
++        const highPassHz = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'highPassHz', frame, fx.params.highPassHz, 20, 500)
++          : clamp(fx.params.highPassHz, 20, 500)
++        const lowPassHz = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'lowPassHz', frame, fx.params.lowPassHz, 4000, 20000)
++          : clamp(fx.params.lowPassHz, 4000, 20000)
++
++        if (Math.abs(highPassHz - lastHp) > 1e-3) {
++          hpCoeffs = computeBiquadCoeffs('high-pass', highPassHz, 0, 0.707, sampleRate)
++          lastHp = highPassHz
++        }
++        if (Math.abs(lowPassHz - lastLp) > 1e-3) {
++          lpCoeffs = computeBiquadCoeffs('low-pass', lowPassHz, 0, 0.707, sampleRate)
++          lastLp = lowPassHz
++        }
++
++        let peak = 0
++        for (let c = 0; c < numChannels; c++) {
++          let s = channels[c]![i]!
++          if (highPassHz > 20.5) s = stepBiquad(s, hpCoeffs, hpStates[c]!)
++          if (lowPassHz < 19950) s = stepBiquad(s, lpCoeffs, lpStates[c]!)
++          channels[c]![i] = s
++          const a = Math.abs(s)
++          if (a > peak) peak = a
++        }
++
++        const coeff = peak > env ? attackCoeff : releaseCoeff
++        env = coeff * env + (1 - coeff) * peak
++
++        const envDb = linearToDb(env)
++        let gain = 1
++        if (amount > 0 && envDb < floorDb + 12) {
++          // Soft-knee downward suppression below floorDb + 12 dB
++          const t = clamp((floorDb + 12 - envDb) / 24, 0, 1)
++          const maxAttenDb = -36 * amount
++          gain = dbToLinear(maxAttenDb * t * t)
++        }
++
++        for (let c = 0; c < numChannels; c++) {
++          channels[c]![i] = channels[c]![i]! * gain
++        }
++      }
++    },
++  }
++}
++
++function createParametricEqStage(
++  fx: Extract<AudioEffect, { type: 'parametric-eq' }>,
++  sampleRate: number,
++): EffectStageInstance {
++  const bands = fx.params.bands
++  let states: BiquadState[][] = []
++
++  const ensureStates = (numChannels: number) => {
++    while (states.length < bands.length) states.push([])
++    for (let b = 0; b < bands.length; b++) {
++      while (states[b]!.length < numChannels) states[b]!.push({ z1: 0, z2: 0 })
++    }
++  }
++
++  return {
++    processBlock(channels, sampleStart, fps) {
++      const numChannels = channels.length
++      if (numChannels === 0) return
++      ensureStates(numChannels)
++      const length = channels[0]!.length
++      const hasKf = fx.keyframes && Object.keys(fx.keyframes).length > 0
++
++      // Precompute static coefficients if no keyframes exist on band parameters.
++      const staticCoeffs: Array<BiquadCoeffs | null> = bands.map((band) => {
++        if (!band.enabled) return null
++        if (
++          (band.type === 'peaking' || band.type === 'low-shelf' || band.type === 'high-shelf') &&
++          Math.abs(band.gainDb) < 1e-5 &&
++          !hasKf
++        ) {
++          return null
++        }
++        return computeBiquadCoeffs(band.type, band.frequencyHz, band.gainDb, band.q, sampleRate)
++      })
++
++      for (let i = 0; i < length; i++) {
++        const frame = ((sampleStart + i) / sampleRate) * fps
++        const outputGainDb = hasKf
++          ? evaluateAudioEffectKeyframe(fx.keyframes, 'outputGainDb', frame, fx.params.outputGainDb, -24, 24)
++          : clamp(fx.params.outputGainDb, -24, 24)
++        const outGain = dbToLinear(outputGainDb)
++
++        for (let b = 0; b < bands.length; b++) {
++          const band = bands[b]!
++          if (!band.enabled) continue
++
++          let coeffs = staticCoeffs[b]
++          if (hasKf) {
++            const gainKey = `band.${b}.gainDb`
++            const freqKey = `band.${b}.frequencyHz`
++            if (fx.keyframes?.[gainKey] || fx.keyframes?.[freqKey]) {
++              const g = evaluateAudioEffectKeyframe(fx.keyframes, gainKey, frame, band.gainDb, -24, 24)
++              const f = evaluateAudioEffectKeyframe(fx.keyframes, freqKey, frame, band.frequencyHz, 20, 20000)
++              coeffs = computeBiquadCoeffs(band.type, f, g, band.q, sampleRate)
++            }
++          }
++          if (!coeffs) continue
++
++          const bandChannelStates = states[b]!
++          for (let c = 0; c < numChannels; c++) {
++            channels[c]![i] = stepBiquad(channels[c]![i]!, coeffs, bandChannelStates[c]!)
++          }
++        }
++
++        if (Math.abs(outGain - 1) > 1e-6) {
++          for (let c = 0; c < numChannels; c++) {
++            channels[c]![i] = channels[c]![i]! * outGain
++          }
++        }
++      }
++    },
++  }
++}
++
++// ---------------------------------------------------------------------------
++// Public streaming & offline processor API
++// ---------------------------------------------------------------------------
++
++export interface AudioEffectsProcessor {
++  processBlock(channels: Float32Array[], sampleStart: number, fps?: number): void
++}
++
++export function createAudioEffectsProcessor(
++  effects: readonly AudioEffect[],
++  sampleRate: number,
++): AudioEffectsProcessor {
++  const safeRate = Math.max(8000, Math.round(sampleRate))
++  const stages: EffectStageInstance[] = []
++
++  for (const fx of effects) {
++    if (!fx || !fx.enabled) continue
++    switch (fx.type) {
++      case 'compressor':
++        stages.push(createCompressorStage(fx, safeRate))
++        break
++      case 'limiter':
++        stages.push(createLimiterStage(fx, safeRate))
++        break
++      case 'gate':
++        stages.push(createGateStage(fx, safeRate))
++        break
++      case 'de-esser':
++        stages.push(createDeEsserStage(fx, safeRate))
++        break
++      case 'reverb':
++        stages.push(createReverbStage(fx, safeRate))
++        break
++      case 'noise-reduction':
++        stages.push(createNoiseReductionStage(fx, safeRate))
++        break
++      case 'parametric-eq':
++        stages.push(createParametricEqStage(fx, safeRate))
++        break
++    }
++  }
++
++  return {
++    processBlock(channels: Float32Array[], sampleStart: number, fps: number = 30): void {
++      if (stages.length === 0 || channels.length === 0) return
++      for (const stage of stages) {
++        stage.processBlock(channels, sampleStart, fps)
++      }
++    },
++  }
++}
++
++/**
++ * Process planar Float32Array[] audio buffers through an ordered sound effects stack.
++ * Returns newly allocated Float32Array[] planes without mutating the input buffers.
++ */
++export function processAudioEffectsStack(
++  channels: readonly Float32Array[],
++  sampleRate: number,
++  effects: readonly AudioEffect[] | undefined,
++  options?: { fps?: number; clipStartSample?: number },
++): Float32Array[] {
++  const copied = channels.map((ch) => new Float32Array(ch))
++  if (!hasActiveAudioEffects(effects)) return copied
++  const processor = createAudioEffectsProcessor(effects!, sampleRate)
++  processor.processBlock(copied, options?.clipStartSample ?? 0, options?.fps ?? 30)
++  return copied
++}
+diff --git a/src/types/audio-effects.ts b/src/types/audio-effects.ts
+new file mode 100644
+index 0000000..e672730
+--- /dev/null
++++ b/src/types/audio-effects.ts
+@@ -0,0 +1,130 @@
++/**
++ * FL-1628: Ordered sound effects stack and sample-accurate audio edges on video/audio clips.
++ */
++
++export type AudioEffectType =
++  | 'compressor'
++  | 'limiter'
++  | 'gate'
++  | 'de-esser'
++  | 'reverb'
++  | 'noise-reduction'
++  | 'parametric-eq'
++
++export type AudioEffectEasing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out'
++
++export interface AudioEffectKeyframe {
++  frame: number
++  value: number
++  easing?: AudioEffectEasing
++}
++
++export type AudioEffectKeyframes = Record<string, AudioEffectKeyframe[]>
++
++export interface CompressorParams {
++  thresholdDb: number // -60..0 (default -18)
++  ratio: number // 1..20 (default 4)
++  attackMs: number // 0.1..200 (default 10)
++  releaseMs: number // 10..1000 (default 120)
++  kneeDb: number // 0..30 (default 6)
++  makeupDb: number // -12..24 (default 0)
++}
++
++export interface LimiterParams {
++  ceilingDb: number // -24..0 (default -1)
++  releaseMs: number // 10..500 (default 50)
++  lookaheadMs: number // 0..10 (default 2)
++}
++
++export interface GateParams {
++  thresholdDb: number // -80..0 (default -40)
++  ratio: number // 1..20 (default 10)
++  attackMs: number // 0.1..100 (default 5)
++  holdMs: number // 0..500 (default 40)
++  releaseMs: number // 10..1000 (default 150)
++  rangeDb: number // -80..0 (default -60)
++}
++
++export interface DeEsserParams {
++  frequencyHz: number // 2000..12000 (default 6500)
++  q: number // 0.5..10 (default 2.5)
++  thresholdDb: number // -60..0 (default -24)
++  maxReductionDb: number // 0..24 (default 9)
++  attackMs: number // 0.1..50 (default 2)
++  releaseMs: number // 10..300 (default 60)
++}
++
++export interface ReverbParams {
++  roomSize: number // 0..1 (default 0.45)
++  damping: number // 0..1 (default 0.5)
++  preDelayMs: number // 0..120 (default 15)
++  wet: number // 0..1 (default 0.25)
++  dry: number // 0..1 (default 1)
++}
++
++export interface NoiseReductionParams {
++  amount: number // 0..1 (default 0.5)
++  floorDb: number // -80..-12 (default -48)
++  highPassHz: number // 20..500 (default 80)
++  lowPassHz: number // 4000..20000 (default 14000)
++}
++
++export type ParametricEqBandType =
++  | 'peaking'
++  | 'low-shelf'
++  | 'high-shelf'
++  | 'high-pass'
++  | 'low-pass'
++  | 'notch'
++
++export interface ParametricEqBand {
++  id?: string
++  enabled: boolean
++  type: ParametricEqBandType
++  frequencyHz: number // 20..20000
++  gainDb: number // -24..24
++  q: number // 0.1..18
++}
++
++export interface ParametricEqParams {
++  outputGainDb: number // -24..24 (default 0)
++  bands: ParametricEqBand[] // 1..8 bands
++}
++
++export interface AudioEffectBase<TType extends AudioEffectType, TParams> {
++  id: string
++  type: TType
++  enabled: boolean
++  params: TParams
++  keyframes?: AudioEffectKeyframes
++}
++
++export type CompressorAudioEffect = AudioEffectBase<'compressor', CompressorParams>
++export type LimiterAudioEffect = AudioEffectBase<'limiter', LimiterParams>
++export type GateAudioEffect = AudioEffectBase<'gate', GateParams>
++export type DeEsserAudioEffect = AudioEffectBase<'de-esser', DeEsserParams>
++export type ReverbAudioEffect = AudioEffectBase<'reverb', ReverbParams>
++export type NoiseReductionAudioEffect = AudioEffectBase<'noise-reduction', NoiseReductionParams>
++export type ParametricEqAudioEffect = AudioEffectBase<'parametric-eq', ParametricEqParams>
++
++export type AudioEffect =
++  | CompressorAudioEffect
++  | LimiterAudioEffect
++  | GateAudioEffect
++  | DeEsserAudioEffect
++  | ReverbAudioEffect
++  | NoiseReductionAudioEffect
++  | ParametricEqAudioEffect
++
++/**
++ * Sample-accurate clip edge overrides (FL-1628).
++ * When present on a video or audio item, these refine clip source/timeline boundaries
++ * to exact sample resolution rather than video frame boundaries.
++ */
++export interface AudioSampleEdges {
++  audioSampleRate?: number
++  audioSourceStartSamples?: number
++  audioSourceEndSamples?: number
++  audioStartOffsetSamples?: number
++  audioEndOffsetSamples?: number
++}
+diff --git a/src/types/project.ts b/src/types/project.ts
+index 2d60948..02d9e15 100644
+--- a/src/types/project.ts
++++ b/src/types/project.ts
+@@ -200,6 +200,12 @@ export interface ProjectTimeline {
+       audioPitchSemitones?: number
+       audioPitchCents?: number
+       audioChannelMap?: import('./timeline').AudioChannelMap
++      audioEffects?: import('./audio-effects').AudioEffect[]
++      audioSampleRate?: number
++      audioSourceStartSamples?: number
++      audioSourceEndSamples?: number
++      audioStartOffsetSamples?: number
++      audioEndOffsetSamples?: number
+       timeInterpolation?: import('./timeline').TimeInterpolationMode
+       audioEqOutputGainDb?: number
+       audioEqBand1Enabled?: boolean
+diff --git a/src/types/timeline.ts b/src/types/timeline.ts
+index 630d700..d812d93 100644
+--- a/src/types/timeline.ts
++++ b/src/types/timeline.ts
+@@ -125,6 +125,14 @@ type BaseTimelineItem = {
+   audioPitchCents?: number // Fine pitch offset in cents (-100..100)
+   /** FL-1561: source planes summed into the clip's left and right outputs; absent: as they are. */
+   audioChannelMap?: AudioChannelMap
++  /** FL-1628: ordered stack of clip sound effects, rendered identically in preview and export. */
++  audioEffects?: import('./audio-effects').AudioEffect[]
++  /** FL-1628: sample-accurate clip edge overrides. */
++  audioSampleRate?: number
++  audioSourceStartSamples?: number
++  audioSourceEndSamples?: number
++  audioStartOffsetSamples?: number
++  audioEndOffsetSamples?: number
+   audioEqEnabled?: boolean // Master clip EQ on/off (default: true)
+   audioEqOutputGainDb?: number // Post-EQ output trim in dB
+   audioEqBand1Enabled?: boolean // Outer left EQ band on/off

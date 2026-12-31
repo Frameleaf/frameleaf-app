@@ -514,6 +514,143 @@ export const ENGINE_CONTROLS_STRINGS = {
     host: 'frameleaf_studio_controls_effect_edge_preserve',
     engine: 'effects.params.edgePreserve',
   },
+  // FL-1628: Sound effects stack on sound clips.
+  controlsSoundEffectsTitle: {
+    host: 'frameleaf_studio_controls_sound_effects_title',
+    engine: 'engineControls.soundEffects.title',
+  },
+  controlsSoundEffectsAdd: {
+    host: 'frameleaf_studio_controls_sound_effects_add',
+    engine: 'engineControls.soundEffects.add',
+  },
+  controlsSoundEffectsAddEffect: {
+    host: 'frameleaf_studio_controls_sound_effects_add_effect',
+    engine: 'engineControls.soundEffects.addEffect',
+  },
+  controlsSoundEffectsEmpty: {
+    host: 'frameleaf_studio_controls_sound_effects_empty',
+    engine: 'engineControls.soundEffects.empty',
+  },
+  controlsSoundEffectsBypass: {
+    host: 'frameleaf_studio_controls_sound_effects_bypass',
+    engine: 'engineControls.soundEffects.bypass',
+  },
+  controlsSoundEffectsEnable: {
+    host: 'frameleaf_studio_controls_sound_effects_enable',
+    engine: 'engineControls.soundEffects.enable',
+  },
+  controlsSoundEffectsBypassed: {
+    host: 'frameleaf_studio_controls_sound_effects_bypassed',
+    engine: 'engineControls.soundEffects.bypassed',
+  },
+  controlsSoundEffectsMoveUp: {
+    host: 'frameleaf_studio_controls_sound_effects_move_up',
+    engine: 'engineControls.soundEffects.moveUp',
+  },
+  controlsSoundEffectsMoveDown: {
+    host: 'frameleaf_studio_controls_sound_effects_move_down',
+    engine: 'engineControls.soundEffects.moveDown',
+  },
+  controlsSoundEffectsRemove: {
+    host: 'frameleaf_studio_controls_sound_effects_remove',
+    engine: 'engineControls.soundEffects.remove',
+  },
+  controlsSoundEffectsTypeCompressor: {
+    host: 'frameleaf_studio_controls_sound_effects_type_compressor',
+    engine: 'engineControls.soundEffects.types.compressor',
+  },
+  controlsSoundEffectsTypeLimiter: {
+    host: 'frameleaf_studio_controls_sound_effects_type_limiter',
+    engine: 'engineControls.soundEffects.types.limiter',
+  },
+  controlsSoundEffectsTypeGate: {
+    host: 'frameleaf_studio_controls_sound_effects_type_gate',
+    engine: 'engineControls.soundEffects.types.gate',
+  },
+  controlsSoundEffectsTypeDeEsser: {
+    host: 'frameleaf_studio_controls_sound_effects_type_de_esser',
+    engine: 'engineControls.soundEffects.types.deEsser',
+  },
+  controlsSoundEffectsTypeReverb: {
+    host: 'frameleaf_studio_controls_sound_effects_type_reverb',
+    engine: 'engineControls.soundEffects.types.reverb',
+  },
+  controlsSoundEffectsTypeNoiseReduction: {
+    host: 'frameleaf_studio_controls_sound_effects_type_noise_reduction',
+    engine: 'engineControls.soundEffects.types.noiseReduction',
+  },
+  controlsSoundEffectsTypeParametricEq: {
+    host: 'frameleaf_studio_controls_sound_effects_type_parametric_eq',
+    engine: 'engineControls.soundEffects.types.parametricEq',
+  },
+  controlsSoundEffectsParamThreshold: {
+    host: 'frameleaf_studio_controls_sound_effects_param_threshold',
+    engine: 'engineControls.soundEffects.params.threshold',
+  },
+  controlsSoundEffectsParamRatio: {
+    host: 'frameleaf_studio_controls_sound_effects_param_ratio',
+    engine: 'engineControls.soundEffects.params.ratio',
+  },
+  controlsSoundEffectsParamAttack: {
+    host: 'frameleaf_studio_controls_sound_effects_param_attack',
+    engine: 'engineControls.soundEffects.params.attack',
+  },
+  controlsSoundEffectsParamRelease: {
+    host: 'frameleaf_studio_controls_sound_effects_param_release',
+    engine: 'engineControls.soundEffects.params.release',
+  },
+  controlsSoundEffectsParamMakeup: {
+    host: 'frameleaf_studio_controls_sound_effects_param_makeup',
+    engine: 'engineControls.soundEffects.params.makeup',
+  },
+  controlsSoundEffectsParamCeiling: {
+    host: 'frameleaf_studio_controls_sound_effects_param_ceiling',
+    engine: 'engineControls.soundEffects.params.ceiling',
+  },
+  controlsSoundEffectsParamLookahead: {
+    host: 'frameleaf_studio_controls_sound_effects_param_lookahead',
+    engine: 'engineControls.soundEffects.params.lookahead',
+  },
+  controlsSoundEffectsParamHold: {
+    host: 'frameleaf_studio_controls_sound_effects_param_hold',
+    engine: 'engineControls.soundEffects.params.hold',
+  },
+  controlsSoundEffectsParamRange: {
+    host: 'frameleaf_studio_controls_sound_effects_param_range',
+    engine: 'engineControls.soundEffects.params.range',
+  },
+  controlsSoundEffectsParamFrequency: {
+    host: 'frameleaf_studio_controls_sound_effects_param_frequency',
+    engine: 'engineControls.soundEffects.params.frequency',
+  },
+  controlsSoundEffectsParamMaxReduction: {
+    host: 'frameleaf_studio_controls_sound_effects_param_max_reduction',
+    engine: 'engineControls.soundEffects.params.maxReduction',
+  },
+  controlsSoundEffectsParamRoomSize: {
+    host: 'frameleaf_studio_controls_sound_effects_param_room_size',
+    engine: 'engineControls.soundEffects.params.roomSize',
+  },
+  controlsSoundEffectsParamDamping: {
+    host: 'frameleaf_studio_controls_sound_effects_param_damping',
+    engine: 'engineControls.soundEffects.params.damping',
+  },
+  controlsSoundEffectsParamWet: {
+    host: 'frameleaf_studio_controls_sound_effects_param_wet',
+    engine: 'engineControls.soundEffects.params.wet',
+  },
+  controlsSoundEffectsParamAmount: {
+    host: 'frameleaf_studio_controls_sound_effects_param_amount',
+    engine: 'engineControls.soundEffects.params.amount',
+  },
+  controlsSoundEffectsParamFloor: {
+    host: 'frameleaf_studio_controls_sound_effects_param_floor',
+    engine: 'engineControls.soundEffects.params.floor',
+  },
+  controlsSoundEffectsParamOutputGain: {
+    host: 'frameleaf_studio_controls_sound_effects_param_output_gain',
+    engine: 'engineControls.soundEffects.params.outputGain',
+  },
 } as const satisfies Record<string, { host: string; engine: string; values?: readonly string[] }>;
 
 export type EngineControlsString = keyof typeof ENGINE_CONTROLS_STRINGS;
