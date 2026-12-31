@@ -611,7 +611,7 @@ describe('Settings in Frameleaf 2.0', () => {
 
       const handled = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
       handled.preventDefault();
-      window.dispatchEvent(handled);
+      globalThis.dispatchEvent(handled);
       expect(sidebarStore.isOpen).toBe(true);
 
       const drawerButton = document.querySelector<HTMLElement>('.cc-nav button, .cc-nav a');

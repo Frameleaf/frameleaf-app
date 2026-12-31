@@ -1219,7 +1219,7 @@
         document.activeElement instanceof Element && document.activeElement.closest('.cc-nav') !== null;
       sidebarStore.isOpen = false;
       if (focusInsideDrawer) {
-        const trigger = document.getElementById('top-menu-button');
+        const trigger = document.querySelector('#top-menu-button');
         if (trigger instanceof HTMLElement) {
           trigger.focus();
         }
