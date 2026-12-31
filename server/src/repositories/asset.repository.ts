@@ -319,6 +319,10 @@ const cloneTimelineHighlights = (items: TimelineHighlightItem[]): TimelineHighli
 export class AssetRepository {
   private readonly smartAlbums: SmartAlbumRepository;
   private readonly calendarPageCache = new Map<string, CalendarMonths>();
+  private readonly calendarPageInFlight = new Map<
+    string,
+    Promise<{ items: TimeBucketItem[]; snapshot?: { snapshot: string; takenAt: number } }>
+  >();
   private readonly calendarSnapshots = new Map<string, { snapshot: string; takenAt: number }>();
   private timelineWatchedTables?: Promise<Set<string>>;
   private readonly timelinePlanWatchedCache = new Map<string, boolean>();
@@ -2332,55 +2336,110 @@ export class AssetRepository {
           .toArray();
       }
 
-      const fingerprintQuery = sql<{ timeBucket: string; fingerprint: string }>`
-        select ("timeBucket" at time zone 'UTC')::date::text as "timeBucket",
-          count(*) || ':' || sum(hashtextextended(id::text, 0)) || ':' || max("updateId"::text) as fingerprint
-        from (${visible.select(['asset.id', 'asset.updateId'])}) visible
-        group by "timeBucket"
-        order by "timeBucket" ${direction}
-      `;
-      const snapshot = await this.timelineSnapshot(fingerprintQuery);
-      const { rows: months } = await fingerprintQuery.execute(this.db);
-      const cached = inMemory ?? (storedKey ? await this.readTimelineSummary(storedKey) : undefined);
-      const stale = months.filter(
-        ({ timeBucket, fingerprint }) => cached?.get(timeBucket)?.fingerprint !== fingerprint,
-      );
-      const ranked = stale.length > 0 ? await rank(stale.map(({ timeBucket }) => timeBucket)) : [];
-      const fresh = Map.groupBy(ranked, (page) => page.timeBucket);
-      const staleMonths = new Set(stale.map(({ timeBucket }) => timeBucket));
-
-      const next: CalendarMonths = new Map(
-        months.map(({ timeBucket }) => {
-          if (!staleMonths.has(timeBucket)) {
-            return [timeBucket, cached!.get(timeBucket)!];
-          }
-          const rows = fresh.get(timeBucket) ?? [];
-          const bucketPages = rows.map(({ fingerprint: _fp, ...page }) => page);
-          return [timeBucket, { fingerprint: rows[0]?.fingerprint ?? '', pages: bucketPages }];
-        }),
-      );
-
-      setBoundedLru(this.calendarPageCache, key, next, CALENDAR_PAGE_CACHE_SIZE, (oldKey) => {
-        this.calendarSnapshots.delete(oldKey);
-      });
-      if (snapshot) {
-        this.calendarSnapshots.set(key, snapshot);
-      } else {
-        this.calendarSnapshots.delete(key);
+      const inFlight = this.calendarPageInFlight.get(key);
+      if (inFlight) {
+        const joined = await inFlight;
+        if (
+          !options.datesToCheck &&
+          joined.snapshot &&
+          (await this.timelineUnchangedSince(joined.snapshot)) !== undefined
+        ) {
+          return joined.items;
+        }
       }
 
-      if (storedKey && auth && (stale.length > 0 || cached?.keys().some((timeBucket) => !next.has(timeBucket)))) {
-        const rankedMap = new Map(stale.map(({ timeBucket }) => [timeBucket, next.get(timeBucket)!]));
-        await this.storeTimelineSummary(storedKey, auth.user.id, rankedMap, next.keys().toArray()).catch(() => {});
-        this.recordTimelineSummaryTouch(storedKey, Date.now());
-      } else if (storedKey) {
-        await this.touchTimelineSummary(storedKey, !inMemory).catch(() => {});
-      }
+      const load = (async (): Promise<{
+        items: TimeBucketItem[];
+        snapshot?: { snapshot: string; takenAt: number };
+      }> => {
+        const fingerprintQuery = sql<{ timeBucket: string; fingerprint: string }>`
+          select ("timeBucket" at time zone 'UTC')::date::text as "timeBucket",
+            count(*) || ':' || sum(hashtextextended(id::text, 0)) || ':' || max("updateId"::text) as fingerprint
+          from (${visible.select(['asset.id', 'asset.updateId'])}) visible
+          group by "timeBucket"
+          order by "timeBucket" ${direction}
+        `;
+        const cached = inMemory ?? (storedKey ? await this.readTimelineSummary(storedKey) : undefined);
+        const snapshot = await this.timelineSnapshot(fingerprintQuery);
 
-      return next
-        .values()
-        .flatMap(({ pages: bucketPages }) => bucketPages)
-        .toArray();
+        let next: CalendarMonths;
+        let rankedMonths: string[];
+
+        if (!cached || cached.size === 0) {
+          // Cold first load: rank all months in a single pass without a separate fingerprint scan
+          // or a `::text = any(...)` month filter that defeats index usage on the bucket date.
+          const ranked = await rank();
+          const fresh = Map.groupBy(ranked, (page) => page.timeBucket);
+          rankedMonths = fresh.keys().toArray();
+          next = new Map(
+            fresh.entries().map(([timeBucket, rows]) => {
+              const bucketPages = rows.map(({ fingerprint: _fp, ...page }) => page);
+              return [timeBucket, { fingerprint: rows[0]?.fingerprint ?? '', pages: bucketPages }];
+            }),
+          );
+        } else {
+          const { rows: months } = await fingerprintQuery.execute(this.db);
+          const stale = months.filter(
+            ({ timeBucket, fingerprint }) => cached.get(timeBucket)?.fingerprint !== fingerprint,
+          );
+          const ranked =
+            stale.length === 0
+              ? []
+              : stale.length === months.length
+                ? await rank()
+                : await rank(stale.map(({ timeBucket }) => timeBucket));
+          const fresh = Map.groupBy(ranked, (page) => page.timeBucket);
+          const staleMonths = new Set(stale.map(({ timeBucket }) => timeBucket));
+          rankedMonths = stale.map(({ timeBucket }) => timeBucket);
+
+          next = new Map(
+            months.map(({ timeBucket }) => {
+              if (!staleMonths.has(timeBucket)) {
+                return [timeBucket, cached.get(timeBucket)!];
+              }
+              const rows = fresh.get(timeBucket) ?? [];
+              const bucketPages = rows.map(({ fingerprint: _fp, ...page }) => page);
+              return [timeBucket, { fingerprint: rows[0]?.fingerprint ?? '', pages: bucketPages }];
+            }),
+          );
+        }
+
+        setBoundedLru(this.calendarPageCache, key, next, CALENDAR_PAGE_CACHE_SIZE, (oldKey) => {
+          this.calendarSnapshots.delete(oldKey);
+        });
+        if (snapshot) {
+          this.calendarSnapshots.set(key, snapshot);
+        } else {
+          this.calendarSnapshots.delete(key);
+        }
+
+        if (
+          storedKey &&
+          auth &&
+          (rankedMonths.length > 0 || cached?.keys().some((timeBucket) => !next.has(timeBucket)))
+        ) {
+          const rankedMap = new Map(rankedMonths.map((timeBucket) => [timeBucket, next.get(timeBucket)!]));
+          await this.storeTimelineSummary(storedKey, auth.user.id, rankedMap, next.keys().toArray()).catch(() => {});
+          this.recordTimelineSummaryTouch(storedKey, Date.now());
+        } else if (storedKey) {
+          await this.touchTimelineSummary(storedKey, !inMemory).catch(() => {});
+        }
+
+        const items = next
+          .values()
+          .flatMap(({ pages: bucketPages }) => bucketPages)
+          .toArray();
+        return { items, snapshot };
+      })();
+
+      this.calendarPageInFlight.set(key, load);
+      try {
+        return (await load).items;
+      } finally {
+        if (this.calendarPageInFlight.get(key) === load) {
+          this.calendarPageInFlight.delete(key);
+        }
+      }
     }
 
     return this.db

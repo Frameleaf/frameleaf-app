@@ -229,10 +229,22 @@ const timelineVisibility = (options: AssetBuilderOptions) => {
 const datesToCheckPredicate = (datesToCheck: TimelineDatesToCheck) =>
   datesToCheck === TimelineDatesToCheck.Only ? hasDateToCheck() : hasGoodDate();
 
-const isFavoriteFilter = (auth: AuthDto | undefined, isFavorite: boolean) =>
-  auth && !auth.sharedLink
-    ? sql<boolean>`(${favoriteFor(auth.user.id)}) = ${isFavorite}`
-    : sql<boolean>`(${auth?.sharedLink ? sql`false` : sql`asset."isFavorite"`}) = ${isFavorite}`;
+const isSharedFavoriteOf = (viewerId: string, alias = 'asset') =>
+  sql<boolean>`${sql.ref(`${alias}.id`)} IN (SELECT af."assetId" FROM public.asset_favorite af WHERE af."userId" = ${viewerId}::uuid)`;
+
+const isFavoriteFilter = (auth: AuthDto | undefined, isFavorite: boolean) => {
+  if (auth && !auth.sharedLink) {
+    if (isFavorite) {
+      return sql<boolean>`((asset."ownerId" = ${auth.user.id}::uuid AND asset."isFavorite" = true)
+        OR ${isSharedFavoriteOf(auth.user.id)})`;
+    }
+    return sql<boolean>`NOT (${favoriteFor(auth.user.id)})`;
+  }
+  if (auth?.sharedLink) {
+    return isFavorite ? sql<boolean>`false` : sql<boolean>`true`;
+  }
+  return sql<boolean>`asset."isFavorite" = ${isFavorite}`;
+};
 
 const widensToSharedAlbums = (options: TimeBucketOptions) =>
   (Boolean(options.personId) || filterNamesPeople(options.filter)) &&
@@ -350,7 +362,13 @@ export const buildTimelineAssetsQuery = (
           options.isFavorite === true &&
           options.withSharedFavorites !== false &&
           !options.isTrashed
-          ? eb.or([isOwner, eb.and([favoriteFor(auth.user.id), inSharedAlbum(eb, auth.user.id)])])
+          ? eb.or([
+              isOwner,
+              eb.and([
+                options.userIds!.includes(auth.user.id) ? isSharedFavoriteOf(auth.user.id) : favoriteFor(auth.user.id),
+                inSharedAlbum(eb, auth.user.id),
+              ]),
+            ])
           : isOwner;
       }),
     )
@@ -645,7 +663,15 @@ export const executeTimelineAssetColumns = (
               options.isFavorite === true &&
               options.withSharedFavorites !== false &&
               !options.isTrashed
-              ? eb.or([isOwner, eb.and([favoriteFor(auth.user.id), inSharedAlbum(eb, auth.user.id)])])
+              ? eb.or([
+                  isOwner,
+                  eb.and([
+                    options.userIds!.includes(auth.user.id)
+                      ? isSharedFavoriteOf(auth.user.id)
+                      : favoriteFor(auth.user.id),
+                    inSharedAlbum(eb, auth.user.id),
+                  ]),
+                ])
               : isOwner;
           }),
         )

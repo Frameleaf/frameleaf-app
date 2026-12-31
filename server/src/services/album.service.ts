@@ -235,21 +235,38 @@ export class AlbumService extends BaseService {
     await this.albumRepository.updateThumbnails();
   }
 
+  /** In-flight `loadDirectory` calls keyed by viewer and scope so concurrent tree/hierarchy reads share one query set. */
+  private readonly directoryInFlight = new Map<
+    string,
+    Promise<{
+      tree: AlbumTreeResponseDto;
+      positions: Map<string, number>;
+      snapshot?: { snapshot: string; takenAt: number };
+    }>
+  >();
+
   /**
    * FL-1297: the numbers an album list shows, read from the stored summaries of this viewer variant
    * (`albumViewerKey`), so listing never aggregates. An album with no row yet is reported as pending
    * and counted by the refresh this starts.
    */
-  private async readStoredMetadata(albumIds: string[], options: AlbumReadOptions) {
+  private async readStoredMetadata(
+    albumIds: string[],
+    options: AlbumReadOptions,
+    { deferRefresh = false }: { deferRefresh?: boolean } = {},
+  ) {
     const viewerKey = albumViewerKey(options);
     const rows = await this.albumSummaryRepository.getByIds(viewerKey, albumIds);
     const stored = new Map(rows.map((row) => [row.albumId, row]));
-    this.refreshSummariesInBackground(viewerKey, albumIds, options, stored);
+    const startRefresh = () => this.refreshSummariesInBackground(viewerKey, albumIds, options, stored);
+    if (!deferRefresh) {
+      startRefresh();
+    }
     const metadata: Record<string, AlbumAssetCount> = {};
     for (const row of rows) {
       metadata[row.albumId] = row as AlbumAssetCount;
     }
-    return { metadata, pending: new Set(albumIds.filter((id) => !stored.has(id))) };
+    return { metadata, pending: new Set(albumIds.filter((id) => !stored.has(id))), startRefresh };
   }
 
   private touchSummaryRefreshViewer(viewerKey: string): Map<string, number> {
@@ -632,7 +649,7 @@ export class AlbumService extends BaseService {
     const ids = albums.map((album) => album.id);
     const [stored, smartBackedIds, ruleAlbumIds, rules, recovered, bookmarkCounts, origins, folderSources, spaces] =
       await Promise.all([
-        this.readStoredMetadata(ids, privacyOptions),
+        this.readStoredMetadata(ids, privacyOptions, { deferRefresh: true }),
         this.smartAlbumRepository.getSmartBackedAlbumKinds(ids),
         this.classificationRepository.getRuleAlbumIds(ids),
         this.classificationRepository.getRules(auth.user.id),
@@ -643,10 +660,12 @@ export class AlbumService extends BaseService {
         this.spaceContents(albums),
       ]);
     const ruleByAlbum = new Map(rules.map((rule) => [rule.albumId, rule.id]));
-    const { metadata: albumMetadata, pending } = stored;
+    const { metadata: albumMetadata, pending, startRefresh } = stored;
     const safeAlbums = await this.hideNsfwAlbumThumbnails(auth, albums, privacyOptions, albumMetadata);
 
     const readable = await this.readableParents(auth, safeAlbums);
+    // Start background summary recomputation after foreground directory queries finish so it does not contend with them.
+    startRefresh();
     // A parent the directory doesn't list can't be named by its children.
     for (const id of hiddenPartnerAlbums) {
       readable.delete(id);
@@ -680,21 +699,23 @@ export class AlbumService extends BaseService {
   private async spaceContents(
     albums: { id: string; kind: AlbumKind | string }[],
   ): Promise<Map<string, { fields: { spaceAlbumCount: number; spaceAlbumAssetCount: number }; cover: string | null }>> {
-    const result = new Map<
-      string,
-      { fields: { spaceAlbumCount: number; spaceAlbumAssetCount: number }; cover: string | null }
-    >();
-    for (const album of albums) {
-      if (!isSharedSpace(album)) {
-        continue;
-      }
-      const linked = await readSpaceLinkedContent(this.albumUserRepository, album.id, SPACE_CONTENT_OPTIONS);
-      result.set(album.id, {
-        fields: { spaceAlbumCount: linked.albumCount, spaceAlbumAssetCount: linked.assetCount },
-        cover: linked.coverAssetId,
-      });
+    const spaces = albums.filter((album) => isSharedSpace(album));
+    if (spaces.length === 0) {
+      return new Map();
     }
-    return result;
+    const entries = await Promise.all(
+      spaces.map(async (album) => {
+        const linked = await readSpaceLinkedContent(this.albumUserRepository, album.id, SPACE_CONTENT_OPTIONS);
+        return [
+          album.id,
+          {
+            fields: { spaceAlbumCount: linked.albumCount, spaceAlbumAssetCount: linked.assetCount },
+            cover: linked.coverAssetId,
+          },
+        ] as const;
+      }),
+    );
+    return new Map(entries);
   }
 
   /** FL-2301: a shared space with no cover of its own shows one from the albums linked into it. */
@@ -707,27 +728,50 @@ export class AlbumService extends BaseService {
     dto: AlbumViewDto & Pick<AlbumTreeQueryDto, 'sharedOnly'>,
   ): Promise<{ tree: AlbumTreeResponseDto; positions: Map<string, number> }> {
     const privacyOptions = this.nsfwOptions(auth);
-    const hiddenPartnerAlbums = await this.hiddenPartnerAlbumIds(auth.user.id);
-    const albums: MapAlbumDto[] = await this.albumRepository.getAll(auth.user.id, {
-      libraryScope: dto.libraryScope ?? LibraryScope.Personal,
-      ...(dto.sharedOnly && { sharedOnly: true }),
-      ...(hiddenPartnerAlbums.length > 0 ? { excludeIds: hiddenPartnerAlbums } : {}),
-    });
-    if (albums.length === 0) {
-      return { tree: buildAlbumTree([]), positions: new Map() };
+    const scope = dto.libraryScope ?? LibraryScope.Personal;
+    const key = `${auth.user.id}:${albumViewerKey(privacyOptions)}:${scope}:${Boolean(dto.sharedOnly)}`;
+    const existing = this.directoryInFlight.get(key);
+    if (existing) {
+      const joined = await existing;
+      if (joined.snapshot && (await this.assetRepository.timelineUnchangedSince(joined.snapshot)) !== undefined) {
+        return { tree: joined.tree, positions: joined.positions };
+      }
     }
 
-    // Every group comes back in the person's own custom order (FL-52); the client's "Custom order"
-    // sort shows it as is, the other sorts re-sort it.
-    const [items, positions] = await Promise.all([
-      this.enrichDirectoryAlbums(auth, albums, privacyOptions, hiddenPartnerAlbums),
-      this.albumRepository.getPositions(auth.user.id),
-    ]);
-    const tree = orderAlbumTree(
-      buildAlbumTree(await this.withBoardsCovers(items, dto, auth.hiddenContent, positions)),
-      positions,
-    );
-    return { tree, positions };
+    const load = (async () => {
+      const snapshot = (await this.assetRepository.currentSnapshot().catch(() => {})) || undefined;
+      const hiddenPartnerAlbums = await this.hiddenPartnerAlbumIds(auth.user.id);
+      const albums: MapAlbumDto[] = await this.albumRepository.getAll(auth.user.id, {
+        libraryScope: scope,
+        ...(dto.sharedOnly && { sharedOnly: true }),
+        ...(hiddenPartnerAlbums.length > 0 ? { excludeIds: hiddenPartnerAlbums } : {}),
+      });
+      if (albums.length === 0) {
+        return { tree: buildAlbumTree([]), positions: new Map<string, number>(), snapshot };
+      }
+
+      // Every group comes back in the person's own custom order (FL-52); the client's "Custom order"
+      // sort shows it as is, the other sorts re-sort it.
+      const [items, positions] = await Promise.all([
+        this.enrichDirectoryAlbums(auth, albums, privacyOptions, hiddenPartnerAlbums),
+        this.albumRepository.getPositions(auth.user.id),
+      ]);
+      const tree = orderAlbumTree(
+        buildAlbumTree(await this.withBoardsCovers(items, dto, auth.hiddenContent, positions)),
+        positions,
+      );
+      return { tree, positions, snapshot };
+    })();
+
+    this.directoryInFlight.set(key, load);
+    try {
+      const { tree, positions } = await load;
+      return { tree, positions };
+    } finally {
+      if (this.directoryInFlight.get(key) === load) {
+        this.directoryInFlight.delete(key);
+      }
+    }
   }
 
   /** FL-2493: up to four pictures for each Boards collection's cover, all of them from one query. */
@@ -771,7 +815,7 @@ export class AlbumService extends BaseService {
     const ids = rows.map(({ id }) => id);
     const [stored, smartBackedIds, ruleAlbumIds, rules, positions, bookmarkCounts, readable, hiddenIds] =
       await Promise.all([
-        this.readStoredMetadata(ids, this.nsfwOptions(auth)),
+        this.readStoredMetadata(ids, this.nsfwOptions(auth), { deferRefresh: true }),
         this.smartAlbumRepository.getSmartBackedAlbumKinds(ids),
         this.classificationRepository.getRuleAlbumIds(ids),
         this.classificationRepository.getRules(auth.user.id),
@@ -780,6 +824,7 @@ export class AlbumService extends BaseService {
         this.readableParents(auth, rows),
         this.smartAlbumRepository.getHiddenAlbumIds(auth.user.id),
       ]);
+    stored.startRefresh();
     // A parent the directory doesn't list can't be named by its children.
     for (const id of hiddenPartnerAlbums) {
       readable.delete(id);

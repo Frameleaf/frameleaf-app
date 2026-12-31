@@ -1160,10 +1160,24 @@ export class SearchRepository {
             .where('asset.deletedAt', 'is', null)
             .$call((qb) => withHiddenContentFilter(qb, options)),
         )
-        .selectFrom('matched')
-        .innerJoin('landmark', 'landmark.id', 'matched.landmarkId')
-        .innerJoin('asset_exif', 'asset_exif.assetId', 'matched.assetId')
-        .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'matched.assetId')
+        .with('ranked', (qb) =>
+          qb
+            .selectFrom('matched')
+            .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'matched.assetId')
+            .select([
+              'matched.assetId',
+              'matched.landmarkId',
+              'matched.inference',
+              'matched.localDateTime',
+              'matched.position',
+              sql<number>`row_number() over (partition by matched."landmarkId" order by ${bestLandmarkCover})`.as(
+                'coverRank',
+              ),
+            ]),
+        )
+        .selectFrom('ranked')
+        .innerJoin('landmark', 'landmark.id', 'ranked.landmarkId')
+        .innerJoin('asset_exif', 'asset_exif.assetId', 'ranked.assetId')
         .select([
           'landmark.id',
           'landmark.name',
@@ -1174,25 +1188,25 @@ export class SearchRepository {
         ])
         .select((eb) => [
           eb.fn.countAll<number>().as('assetCount'),
-          eb.fn.min('matched.localDateTime').as('firstTakenAt'),
-          eb.fn.max('matched.localDateTime').as('lastTakenAt'),
+          eb.fn.min('ranked.localDateTime').as('firstTakenAt'),
+          eb.fn.max('ranked.localDateTime').as('lastTakenAt'),
           sql<
             string[]
-          >`(array_agg(matched."assetId" order by ${bestLandmarkCover}))[1:${sql.lit(LANDMARK_COVER_CANDIDATES)}]`.as(
+          >`array_agg(ranked."assetId" order by ranked."coverRank") filter (where ranked."coverRank" <= ${sql.lit(LANDMARK_COVER_CANDIDATES)})`.as(
             'coverAssetIds',
+          ),
+          sql<string | null>`mode() within group (order by asset_exif.city) filter (where ranked.inference is null)`.as(
+            'city',
           ),
           sql<
             string | null
-          >`mode() within group (order by asset_exif.city) filter (where matched.inference is null)`.as('city'),
+          >`mode() within group (order by asset_exif.state) filter (where ranked.inference is null)`.as('state'),
           sql<
             string | null
-          >`mode() within group (order by asset_exif.state) filter (where matched.inference is null)`.as('state'),
-          sql<
-            string | null
-          >`mode() within group (order by asset_exif.country) filter (where matched.inference is null)`.as('country'),
+          >`mode() within group (order by asset_exif.country) filter (where ranked.inference is null)`.as('country'),
         ])
         .groupBy('landmark.id')
-        .having(sql<boolean>`bool_or(matched.position = 1) or landmark."radiusM" > ${LANDMARK_WIDE_RADIUS_M}`)
+        .having(sql<boolean>`bool_or(ranked.position = 1) or landmark."radiusM" > ${LANDMARK_WIDE_RADIUS_M}`)
         .orderBy('assetCount', 'desc')
         .orderBy('landmark.id')
         .execute();

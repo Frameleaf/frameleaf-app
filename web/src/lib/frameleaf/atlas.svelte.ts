@@ -164,7 +164,41 @@ class Atlas {
         // Only an extra: the page reads well without it.
         .catch(() => {});
     void namedPlaces.load();
+    // Load towns first without contending against the other heavy full-library place queries.
+    // Paint towns immediately when non-empty; when empty, wait for visited landmarks before
+    // setting `loaded = true` so the page never flashes an empty state while landmarks load.
+    let townsReady = false;
+    try {
+      const towns = await getMapTowns();
+      if (current()) {
+        this.towns = towns.map((town) => townItem(town));
+        this.failed = false;
+        townsReady = true;
+        if (this.towns.length > 0) {
+          this.loaded = true;
+        }
+      }
+    } catch {
+      if (current()) {
+        this.failed = true;
+      }
+    }
+    if (!current()) {
+      return;
+    }
+    const landmarksDone = put(getVisitedLandmarks(), (visited) => (this.#visited = visited ?? [])).then(() => {
+      if (!current()) {
+        return;
+      }
+      if (townsReady) {
+        this.loaded = true;
+        for (const id of left) {
+          this.gone.delete(id);
+        }
+      }
+    });
     const extras = [
+      landmarksDone,
       put(getMapAttractions({ take: NEARBY }), (found) => (this.nearby = (found ?? []).map((item) => nearItem(item)))),
     ];
     if (page) {
@@ -172,24 +206,6 @@ class Atlas {
         put(getMapHighlights(), (highlights) => (this.highlights = highlights)),
         put(getMapThenAndNow({ take: 1 }), (pairs) => (this.pair = pairs?.[0])),
       );
-    }
-    try {
-      const [towns] = await Promise.all([
-        getMapTowns(),
-        put(getVisitedLandmarks(), (visited) => (this.#visited = visited ?? [])),
-      ]);
-      if (current()) {
-        this.towns = towns.map((town) => townItem(town));
-        this.loaded = true;
-        this.failed = false;
-        for (const id of left) {
-          this.gone.delete(id);
-        }
-      }
-    } catch {
-      if (current()) {
-        this.failed = true;
-      }
     }
     await Promise.all(extras);
   }

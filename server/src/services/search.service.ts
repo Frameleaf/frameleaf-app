@@ -411,12 +411,53 @@ export class SearchService extends BaseService {
     return result;
   }
 
+  private readonly statisticsReads = costReusedRead(
+    async (options: AssetSearchOptions) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      return { snapshot, result: await this.searchRepository.searchStatistics(options) };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
+  private readonly facetReads = costReusedRead(
+    async ({
+      legacy,
+      v3,
+      facetOptions,
+    }: {
+      legacy?: AssetSearchOptions;
+      v3?: {
+        options: AssetSearchBuilderV3Options;
+        scope: AssetSearchScope;
+      };
+      facetOptions: SearchFacetOptions;
+    }) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      const result = v3
+        ? await this.searchRepository.searchFacetsV3(v3.options, v3.scope, facetOptions)
+        : await this.searchRepository.searchFacets(legacy!, facetOptions);
+      return { snapshot, result };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
   async searchStatistics(auth: AuthDto, dto: StatisticsSearchDto): Promise<SearchStatisticsResponseDto> {
     if (isNewShapeRequest(dto)) {
       return this.searchStatisticsV3(auth, dto);
     }
     const legacyOpts = this.getLegacyStatisticsOptions(auth, dto);
-    return this.searchRepository.searchStatistics(legacyOpts);
+    // OCR completion writes `ocr_search` / `asset_job_status`, which are outside `timeline_change`.
+    if (legacyOpts.ocr) {
+      return this.searchRepository.searchStatistics(legacyOpts);
+    }
+    const { result } = await this.statisticsReads(legacyOpts);
+    return result;
   }
 
   /**
@@ -448,17 +489,39 @@ export class SearchService extends BaseService {
       library: { collapseStacks, withPartners },
     };
 
+    // Facets reading untracked tables (`user_place`, `person_category`, `asset_community`, `ocr_search`) bypass snapshot reuse.
+    const untrackedFacets = new Set([
+      SearchFacetField.NamedPlaces,
+      SearchFacetField.PersonCategories,
+      SearchFacetField.Community,
+      SearchFacetField.Landmarks,
+    ]);
+    const readsUntrackedFacet = Boolean(body.ocr) || facets.some((facet) => untrackedFacets.has(facet));
+
     // the total comes from the facet statement itself: one scan of the matched assets, not two
     let result: SearchFacetResult;
     if (isNewShapeRequest(body)) {
       const { filter, scope } = await this.resolveSearchScopeV3(auth, body);
-      result = await this.searchRepository.searchFacetsV3(
-        { filter, ...getPrivacyQueryOptions(auth, body.suppressedOnly), imageEnrichment: body.imageEnrichment },
-        scope,
-        facetOptions,
-      );
+      const v3Options = {
+        filter,
+        ...getPrivacyQueryOptions(auth, body.suppressedOnly),
+        imageEnrichment: body.imageEnrichment,
+      };
+      if (readsUntrackedFacet) {
+        result = await this.searchRepository.searchFacetsV3(v3Options, scope, facetOptions);
+      } else {
+        ({ result } = await this.facetReads({
+          v3: { options: v3Options, scope },
+          facetOptions,
+        }));
+      }
     } else {
-      result = await this.searchRepository.searchFacets(this.getLegacyStatisticsOptions(auth, body), facetOptions);
+      const legacy = this.getLegacyStatisticsOptions(auth, body);
+      if (readsUntrackedFacet) {
+        result = await this.searchRepository.searchFacets(legacy, facetOptions);
+      } else {
+        ({ result } = await this.facetReads({ legacy, facetOptions }));
+      }
     }
     const { total, rows } = result;
 
@@ -1187,16 +1250,44 @@ export class SearchService extends BaseService {
     return pending > 0 ? SearchMatchStatus.Preparing : SearchMatchStatus.Ready;
   }
 
+  private readonly assetsByCityReads = costReusedRead(
+    async ({ userIds, options }: { userIds: string[]; options: ReturnType<typeof getHiddenContentQueryOptions> }) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      return { snapshot, rows: await this.searchRepository.getAssetsByCity(userIds, options) };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
+  private readonly cityAssetCountReads = costReusedRead(
+    async ({ userIds, options }: { userIds: string[]; options: ReturnType<typeof getHiddenContentQueryOptions> }) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      return { snapshot, rows: await this.searchRepository.getCityAssetCounts(userIds, options) };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
   async getAssetsByCity(auth: AuthDto): Promise<AssetResponseDto[]> {
     const scopedUserIds = this.getUserIdsToSearch(auth);
-    const grouped = await this.searchRepository.getAssetsByCity(scopedUserIds, getHiddenContentQueryOptions(auth));
+    const { rows: grouped } = await this.assetsByCityReads({
+      userIds: scopedUserIds,
+      options: getHiddenContentQueryOptions(auth),
+    });
     return this.mapItems(auth, grouped, {});
   }
 
   async getCityAssetCounts(auth: AuthDto): Promise<SearchCityCountResponseDto[]> {
     // same owners as getAssetsByCity: partners who hide their locations contribute nothing
     const userIds = this.getUserIdsToSearch(auth);
-    const rows = await this.searchRepository.getCityAssetCounts(userIds, getHiddenContentQueryOptions(auth));
+    const { rows } = await this.cityAssetCountReads({
+      userIds,
+      options: getHiddenContentQueryOptions(auth),
+    });
     return rows.map(({ city, count }) => ({ city, count: Number(count) }));
   }
 

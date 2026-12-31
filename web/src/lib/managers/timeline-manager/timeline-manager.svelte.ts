@@ -11,6 +11,7 @@ import {
   TimelineDatesToCheck,
   type AssetResponseDto,
   type TimeBucketsResponseDto,
+  type TimelineDatesToCheckResponseDto,
 } from '@frameleaf/sdk';
 import { clamp, debounce, isEqual, omit } from 'lodash-es';
 import { t } from 'svelte-i18n';
@@ -233,6 +234,7 @@ export class TimelineManager extends VirtualScrollManager {
 
   #projectionGeneration = 0;
   #summaryGeneration = 0;
+  #datesToCheckLoadId = 0;
   #assetMutationSequence = 0;
   #assetMutationRevisions = new Map<string, number>();
   #viewAccessRevision = sessionAccess.revision;
@@ -927,20 +929,35 @@ export class TimelineManager extends VirtualScrollManager {
     };
 
     this.#datesToCheckApart = this.#sortsByCaptureDate;
-    const [initialBuckets, toCheck] = await Promise.all([fetchBuckets(), fetchDatesToCheck()]);
-    let buckets = initialBuckets;
+    const datesToCheckLoadId = ++this.#datesToCheckLoadId;
+    const isCurrentLoad = () =>
+      !signal.aborted &&
+      revision === sessionAccess.revision &&
+      requestedOptions === this.#requestedOptions &&
+      (refreshing ? startSummary === this.#summaryGeneration : startProjection === this.#projectionGeneration);
 
-    if (toCheck === null && this.#datesToCheckApart && requestedOptions === this.#requestedOptions) {
-      this.#datesToCheckApart = false;
+    let buckets: TimeBucketsResponseDto[];
+    let toCheck: TimelineDatesToCheckResponseDto | null = null;
+    if (this.#datesToCheckApart) {
+      const [initialBuckets, checked] = await Promise.all([fetchBuckets(), fetchDatesToCheck()]);
+      buckets = initialBuckets;
+      toCheck = checked;
+      if (toCheck === null && requestedOptions === this.#requestedOptions) {
+        this.#datesToCheckApart = false;
+        buckets = await fetchBuckets();
+      }
+    } else {
+      // Non-capture-date views only use `datesToCheck` for the header badge count, so do not block first paint on it.
+      const pendingDatesToCheck = fetchDatesToCheck();
       buckets = await fetchBuckets();
+      void pendingDatesToCheck.then((checked) => {
+        if (datesToCheckLoadId === this.#datesToCheckLoadId && isCurrentLoad()) {
+          this.datesToCheckCount = checked?.count ?? 0;
+        }
+      });
     }
 
-    if (
-      signal.aborted ||
-      revision !== sessionAccess.revision ||
-      requestedOptions !== this.#requestedOptions ||
-      (refreshing ? startSummary !== this.#summaryGeneration : startProjection !== this.#projectionGeneration)
-    ) {
+    if (!isCurrentLoad()) {
       return;
     }
 
