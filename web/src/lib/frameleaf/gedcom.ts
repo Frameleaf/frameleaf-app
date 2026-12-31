@@ -51,7 +51,6 @@ export const gedcomExportUrl = () => `${getBaseUrl()}/people/gedcom`;
 
 export const downloadFamilyTreeGedcom = async (): Promise<void> => {
   const response = await fetch(gedcomExportUrl(), {
-    method: 'GET',
     credentials: 'include',
   });
   if (!response.ok) {

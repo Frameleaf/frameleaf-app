@@ -170,7 +170,7 @@
       const started = await startImportSignIn({
         provider: 'smugmug',
         importSignInStartDto: {
-          ...(connection ? { connectionId: connection.id } : {}),
+          ...(connection && { connectionId: connection.id }),
           apiKey: trimmedKey,
           apiSecret: trimmedSecret,
           lockPrivate,

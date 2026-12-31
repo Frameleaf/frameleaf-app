@@ -65,7 +65,7 @@
         asked = false;
       }
       const validIds = new Set(next.items.map((item) => item.assetId));
-      selected = new Set([...selected].filter((id) => validIds.has(id)));
+      selected = selected.intersection(validIds);
     } catch {
       if (read === reads) {
         status = status === 'loading' ? 'error' : status;

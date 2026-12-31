@@ -53,7 +53,9 @@ export const listStudioProjectSequences = (graph: unknown, fallbackMainName = 'M
 
   for (const id of tabIds) {
     const comp = compositions.find((entry) => entry.id === id && entry.editorKind !== 'composite-2d');
-    if (!comp) continue;
+    if (!comp) {
+      continue;
+    }
     const name = typeof comp.name === 'string' && comp.name.trim().length > 0 ? comp.name.trim() : id;
     sequences.push({
       id,
@@ -76,7 +78,9 @@ export const listStudioProjectSequences = (graph: unknown, fallbackMainName = 'M
 export const isEmptyStudioSequenceExport = (graph: unknown, sequenceId = 'main'): boolean => {
   const root = isRecord(graph) ? graph : null;
   const timeline = isRecord(root?.timeline) ? root.timeline : null;
-  if (!timeline) return true;
+  if (!timeline) {
+    return true;
+  }
   if (!sequenceId || sequenceId === 'main') {
     return asArray(timeline.items).length === 0;
   }
@@ -94,7 +98,9 @@ export const nextStudioSequenceName = (
   const taken = new Set(sequences.map((seq) => seq.name.trim().toLowerCase()));
   for (let n = sequences.length + 1; n < sequences.length + 500; n++) {
     const candidate = formatName(n);
-    if (!taken.has(candidate.trim().toLowerCase())) return candidate;
+    if (!taken.has(candidate.trim().toLowerCase())) {
+      return candidate;
+    }
   }
   return formatName(sequences.length + 1);
 };
@@ -102,13 +108,23 @@ export const nextStudioSequenceName = (
 const ensureTimelineGraph = (graph: unknown): Record<string, unknown> => {
   const cloned = isRecord(graph) ? (structuredClone(graph) as Record<string, unknown>) : {};
   const meta = isRecord(cloned.metadata) ? cloned.metadata : {};
-  if (typeof meta.width !== 'number') meta.width = 1920;
-  if (typeof meta.height !== 'number') meta.height = 1080;
-  if (typeof meta.fps !== 'number') meta.fps = 30;
+  if (typeof meta.width !== 'number') {
+    meta.width = 1920;
+  }
+  if (typeof meta.height !== 'number') {
+    meta.height = 1080;
+  }
+  if (typeof meta.fps !== 'number') {
+    meta.fps = 30;
+  }
   cloned.metadata = meta;
   const timeline = isRecord(cloned.timeline) ? cloned.timeline : {};
-  if (!Array.isArray(timeline.tracks)) timeline.tracks = [];
-  if (!Array.isArray(timeline.items)) timeline.items = [];
+  if (!Array.isArray(timeline.tracks)) {
+    timeline.tracks = [];
+  }
+  if (!Array.isArray(timeline.items)) {
+    timeline.items = [];
+  }
   cloned.timeline = timeline;
   return cloned;
 };
@@ -192,7 +208,9 @@ export const setActiveSequenceInGraph = (graph: unknown, sequenceId: string): Re
 export const renameSequenceInGraph = (graph: unknown, sequenceId: string, name: string): Record<string, unknown> => {
   const trimmed = name.trim();
   const next = ensureTimelineGraph(graph);
-  if (!trimmed) return next;
+  if (!trimmed) {
+    return next;
+  }
   const timeline = next.timeline as Record<string, unknown>;
   if (sequenceId === 'main') {
     timeline.mainSequenceName = trimmed;
@@ -235,7 +253,9 @@ export const duplicateSequenceInGraph = (
     };
   } else {
     const found = compositions.find((entry) => entry.id === sequenceId && entry.editorKind !== 'composite-2d');
-    if (!found || !tabIds.includes(sequenceId)) return null;
+    if (!found || !tabIds.includes(sequenceId)) {
+      return null;
+    }
     source = found;
   }
 
@@ -267,8 +287,8 @@ export const duplicateSequenceInGraph = (
       ...structuredClone(tr),
       id: makeId(),
       trackId: trackMap.get(String(tr.trackId)) ?? tr.trackId,
-      ...(tr.leftClipId !== undefined ? { leftClipId: itemMap.get(String(tr.leftClipId)) ?? tr.leftClipId } : {}),
-      ...(tr.rightClipId !== undefined ? { rightClipId: itemMap.get(String(tr.rightClipId)) ?? tr.rightClipId } : {}),
+      ...(tr.leftClipId !== undefined && { leftClipId: itemMap.get(String(tr.leftClipId)) ?? tr.leftClipId }),
+      ...(tr.rightClipId !== undefined && { rightClipId: itemMap.get(String(tr.rightClipId)) ?? tr.rightClipId }),
     }));
   const keyframes = asArray(source.keyframes)
     .filter(isRecord)
@@ -276,10 +296,11 @@ export const duplicateSequenceInGraph = (
   const markers = asArray(source.markers)
     .filter(isRecord)
     .map((marker) => ({ ...structuredClone(marker), id: makeId() }));
-  const durationInFrames = items.reduce(
-    (max, item) => Math.max(max, Number(item.from ?? 0) + Number(item.durationInFrames ?? 0)),
-    0,
-  );
+  let durationInFrames = 0;
+
+  for (const item of items) {
+    durationInFrames = Math.max(durationInFrames, Number(item.from ?? 0) + Number(item.durationInFrames ?? 0));
+  }
   const copyName = name?.trim() || `${String(source.name ?? 'Main')} copy`;
   const duplicate = {
     id,
@@ -291,11 +312,11 @@ export const duplicateSequenceInGraph = (
     durationInFrames,
     tracks,
     items,
-    ...(transitions.length > 0 ? { transitions } : {}),
-    ...(keyframes.length > 0 ? { keyframes } : {}),
-    ...(markers.length > 0 ? { markers } : {}),
-    ...(source.inPoint !== undefined ? { inPoint: source.inPoint } : {}),
-    ...(source.outPoint !== undefined ? { outPoint: source.outPoint } : {}),
+    ...(transitions.length > 0 && { transitions }),
+    ...(keyframes.length > 0 && { keyframes }),
+    ...(markers.length > 0 && { markers }),
+    ...(source.inPoint !== undefined && { inPoint: source.inPoint }),
+    ...(source.outPoint !== undefined && { outPoint: source.outPoint }),
   };
 
   timeline.compositions = [...compositions, duplicate];
@@ -312,13 +333,23 @@ export const removeSequenceFromGraph = (graph: unknown, sequenceId: string): Rec
   const tabIds = asArray(timeline.topLevelSequenceIds).filter((entry): entry is string => typeof entry === 'string');
 
   if (sequenceId === 'main') {
-    if (tabIds.length === 0) return null;
+    if (tabIds.length === 0) {
+      return null;
+    }
     const [promotedId, ...restTabs] = tabIds;
     const promoted = compositions.find((entry) => entry.id === promotedId && entry.editorKind !== 'composite-2d');
-    if (!promoted) return null;
-    if (typeof promoted.width === 'number') meta.width = promoted.width;
-    if (typeof promoted.height === 'number') meta.height = promoted.height;
-    if (typeof promoted.fps === 'number') meta.fps = promoted.fps;
+    if (!promoted) {
+      return null;
+    }
+    if (typeof promoted.width === 'number') {
+      meta.width = promoted.width;
+    }
+    if (typeof promoted.height === 'number') {
+      meta.height = promoted.height;
+    }
+    if (typeof promoted.fps === 'number') {
+      meta.fps = promoted.fps;
+    }
     timeline.tracks = asArray(promoted.tracks)
       .filter(isRecord)
       .map((track) => ({
@@ -327,35 +358,64 @@ export const removeSequenceFromGraph = (graph: unknown, sequenceId: string): Rec
         items: [],
       }));
     timeline.items = structuredClone(asArray(promoted.items));
-    if (asArray(promoted.transitions).length > 0) timeline.transitions = structuredClone(promoted.transitions);
-    else delete timeline.transitions;
-    if (asArray(promoted.keyframes).length > 0) timeline.keyframes = structuredClone(promoted.keyframes);
-    else delete timeline.keyframes;
-    if (asArray(promoted.markers).length > 0) timeline.markers = structuredClone(promoted.markers);
-    else delete timeline.markers;
-    if (promoted.inPoint !== undefined) timeline.inPoint = promoted.inPoint;
-    else delete timeline.inPoint;
-    if (promoted.outPoint !== undefined) timeline.outPoint = promoted.outPoint;
-    else delete timeline.outPoint;
+    if (asArray(promoted.transitions).length > 0) {
+      timeline.transitions = structuredClone(promoted.transitions);
+    } else {
+      delete timeline.transitions;
+    }
+    if (asArray(promoted.keyframes).length > 0) {
+      timeline.keyframes = structuredClone(promoted.keyframes);
+    } else {
+      delete timeline.keyframes;
+    }
+    if (asArray(promoted.markers).length > 0) {
+      timeline.markers = structuredClone(promoted.markers);
+    } else {
+      delete timeline.markers;
+    }
+    if (promoted.inPoint !== undefined) {
+      timeline.inPoint = promoted.inPoint;
+    } else {
+      delete timeline.inPoint;
+    }
+    if (promoted.outPoint !== undefined) {
+      timeline.outPoint = promoted.outPoint;
+    } else {
+      delete timeline.outPoint;
+    }
     timeline.mainSequenceName = typeof promoted.name === 'string' ? promoted.name : promotedId;
-    if (restTabs.length > 0) timeline.topLevelSequenceIds = restTabs;
-    else delete timeline.topLevelSequenceIds;
+    if (restTabs.length > 0) {
+      timeline.topLevelSequenceIds = restTabs;
+    } else {
+      delete timeline.topLevelSequenceIds;
+    }
     const remaining = compositions.filter((entry) => entry.id !== promotedId);
-    if (remaining.length > 0) timeline.compositions = remaining;
-    else delete timeline.compositions;
+    if (remaining.length > 0) {
+      timeline.compositions = remaining;
+    } else {
+      delete timeline.compositions;
+    }
     if (timeline.activeSequenceId === promotedId || timeline.activeSequenceId === 'main') {
       delete timeline.activeSequenceId;
     }
     return next;
   }
 
-  if (!tabIds.includes(sequenceId)) return null;
+  if (!tabIds.includes(sequenceId)) {
+    return null;
+  }
   const nextTabs = tabIds.filter((id) => id !== sequenceId);
-  if (nextTabs.length > 0) timeline.topLevelSequenceIds = nextTabs;
-  else delete timeline.topLevelSequenceIds;
+  if (nextTabs.length > 0) {
+    timeline.topLevelSequenceIds = nextTabs;
+  } else {
+    delete timeline.topLevelSequenceIds;
+  }
   const remaining = compositions.filter((entry) => entry.id !== sequenceId);
-  if (remaining.length > 0) timeline.compositions = remaining;
-  else delete timeline.compositions;
+  if (remaining.length > 0) {
+    timeline.compositions = remaining;
+  } else {
+    delete timeline.compositions;
+  }
   if (timeline.activeSequenceId === sequenceId) {
     delete timeline.activeSequenceId;
   }

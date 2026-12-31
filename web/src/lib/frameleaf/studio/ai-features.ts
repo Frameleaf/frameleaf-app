@@ -6,11 +6,7 @@ const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : [
 const collectItems = (graph: unknown): Array<Record<string, unknown>> => {
   const root = asRecord(graph);
   const timeline = asRecord(root.timeline ?? root);
-  const items: Array<Record<string, unknown>> = [];
-
-  for (const item of asArray(timeline.items)) {
-    items.push(asRecord(item));
-  }
+  const items: Array<Record<string, unknown>> = Array.from(asArray(timeline.items), (item) => asRecord(item));
   for (const track of asArray(timeline.tracks)) {
     for (const item of asArray(asRecord(track).items)) {
       items.push(asRecord(item));
@@ -21,8 +17,12 @@ const collectItems = (graph: unknown): Array<Record<string, unknown>> => {
     for (const comp of asArray(compositions)) {
       const rec = asRecord(comp);
       const id = typeof rec.id === 'string' ? rec.id : '';
-      if (id && visited.has(id)) continue;
-      if (id) visited.add(id);
+      if (id && visited.has(id)) {
+        continue;
+      }
+      if (id) {
+        visited.add(id);
+      }
       for (const item of asArray(rec.items)) {
         items.push(asRecord(item));
       }
@@ -69,9 +69,11 @@ export const studioGraphUsesAi = (graph: unknown): boolean => {
     }
     for (const effect of asArray(item.effects)) {
       const rec = asRecord(effect);
-      if (rec.enabled === false) continue;
+      if (rec.enabled === false) {
+        continue;
+      }
       const kind = String(rec.type ?? rec.kind ?? rec.id ?? '').toLowerCase();
-      if (kind === 'cutout' || kind === 'subject-cutout' || kind === 'background-removal') {
+      if (['cutout', 'subject-cutout', 'background-removal'].includes(kind)) {
         return true;
       }
     }

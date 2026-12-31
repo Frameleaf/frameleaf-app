@@ -175,7 +175,9 @@ export const uploadStudioProjectImportResumable = async (
         break;
       } catch (error) {
         lastError = error;
-        if (signal?.aborted || attempt === RESUMABLE_MAX_RETRIES) break;
+        if (signal?.aborted || attempt === RESUMABLE_MAX_RETRIES) {
+          break;
+        }
         const statusRes = await fetchImpl(sessionUrl, { method: 'GET', credentials: 'include', signal }).catch(
           () => null,
         );

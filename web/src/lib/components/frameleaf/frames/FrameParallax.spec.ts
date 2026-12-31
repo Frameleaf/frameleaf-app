@@ -23,8 +23,8 @@ describe('FrameParallax (FL-1029)', () => {
       enabled: false,
       reducedMotion: false,
     });
-    const wrapper = container.querySelector('.fr-parallax')!;
-    expect(wrapper.getAttribute('data-parallax-mode')).toBe('static');
+    const wrapper = container.querySelector<HTMLElement>('.fr-parallax')!;
+    expect(wrapper.dataset.parallaxMode).toBe('static');
     expect(container.querySelector('canvas')).toBeNull();
     expect(container.querySelector('img.fr-photo')).not.toHaveClass('fr-ken-burns');
   });
@@ -36,8 +36,8 @@ describe('FrameParallax (FL-1029)', () => {
       enabled: true,
       reducedMotion: true,
     });
-    const wrapper = container.querySelector('.fr-parallax')!;
-    expect(wrapper.getAttribute('data-parallax-mode')).toBe('static');
+    const wrapper = container.querySelector<HTMLElement>('.fr-parallax')!;
+    expect(wrapper.dataset.parallaxMode).toBe('static');
     expect(container.querySelector('canvas')).toBeNull();
     expect(container.querySelector('img.fr-photo')).not.toHaveClass('fr-ken-burns');
   });
@@ -49,8 +49,8 @@ describe('FrameParallax (FL-1029)', () => {
       enabled: true,
       reducedMotion: false,
     });
-    const wrapper = container.querySelector('.fr-parallax')!;
-    expect(wrapper.getAttribute('data-parallax-mode')).toBe('ken-burns');
+    const wrapper = container.querySelector<HTMLElement>('.fr-parallax')!;
+    expect(wrapper.dataset.parallaxMode).toBe('ken-burns');
     expect(container.querySelector('img.fr-photo')).toHaveClass('fr-ken-burns');
   });
 

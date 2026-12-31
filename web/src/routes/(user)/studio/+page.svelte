@@ -1681,7 +1681,7 @@
     if (!pendingDeliveries) {
       deliveryResults = [];
     }
-    if (!projectSequenceState.sequences.some((s) => s.id === exportSequenceId)) {
+    if (projectSequenceState.sequences.every((s) => s.id !== exportSequenceId)) {
       exportSequenceId = projectSequenceState.activeSequenceId;
     }
     videoExportOpen = true;
