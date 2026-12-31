@@ -173,6 +173,7 @@ import { PasskeyService } from 'src/services/passkey.service.js';
 import { PersonCategoryService } from 'src/services/person-category.service.js';
 import { PersonLinkService } from 'src/services/person-link.service.js';
 import { PersonRelationshipService } from 'src/services/person-relationship.service.js';
+import { GedcomService } from 'src/services/gedcom.service.js';
 import { PersonResetService } from 'src/services/person-reset.service.js';
 import { PersonService } from 'src/services/person.service.js';
 import { PetRecognitionService } from 'src/services/pet-recognition.service.js';
@@ -418,6 +419,7 @@ const searchDiscoveryAndAiServices = [
   PersonCategoryService,
   PersonLinkService,
   PersonRelationshipService,
+  GedcomService,
   PersonService,
   PersonResetService,
   PetRecognitionService,

@@ -270,6 +270,7 @@ import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
 import { PersonMergeCandidateTable } from 'src/schema/tables/person-merge-candidate.table.js';
 import { PersonProfileTable } from 'src/schema/tables/person-profile.table.js';
 import { PersonRelationshipTable } from 'src/schema/tables/person-relationship.table.js';
+import { TreePersonTable } from 'src/schema/tables/tree-person.table.js';
 import { PersonResetTable } from 'src/schema/tables/person-reset.table.js';
 import { PersonSplitCandidateTable } from 'src/schema/tables/person-split-candidate.table.js';
 import { PersonSummaryStateTable } from 'src/schema/tables/person-summary-state.table.js';
@@ -701,6 +702,7 @@ export class ImmichDatabase {
     PersonSummaryTable,
     PersonSummaryStateTable,
     PersonRelationshipTable,
+    TreePersonTable,
     PersonSplitCandidateTable,
     PersonGroupAuditTable,
     PetAuditTable,

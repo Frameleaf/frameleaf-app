@@ -6,6 +6,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import { validate as isUuid } from 'uuid';
 import type { MergeDetails } from 'src/repositories/person-reset.repository.js';
 import type { FaceFolderExclusionTables } from 'src/schema/tables/face-folder-exclusion.table.js';
+import type { TreePersonTables } from 'src/schema/tables/tree-person.table.js';
 import type { LifeDatePrecision } from 'src/utils/date.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { PersonRelationshipEdge, StoredRelationship } from 'src/utils/person-relationship.js';
@@ -2579,12 +2580,47 @@ export class PersonRepository {
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
-  getRelationships(ownerId: string): Promise<PersonRelationshipEdge[]> {
-    return this.db
+  async getRelationships(ownerId: string): Promise<PersonRelationshipEdge[]> {
+    const rows = await this.db
       .selectFrom('person_relationship')
       .select([
         'person_relationship.personGroupId',
         'person_relationship.relatedPersonGroupId',
+        'person_relationship.kind',
+        'person_relationship.parentRole',
+      ])
+      .where('person_relationship.ownerId', '=', ownerId)
+      .where('person_relationship.personGroupId', 'is not', null)
+      .where('person_relationship.relatedPersonGroupId', 'is not', null)
+      .orderBy('person_relationship.createdAt')
+      .orderBy('person_relationship.id')
+      .execute();
+    return rows.map((row) => ({
+      personGroupId: row.personGroupId!,
+      relatedPersonGroupId: row.relatedPersonGroupId!,
+      kind: row.kind,
+      parentRole: row.parentRole,
+    }));
+  }
+
+  /** FL-985: all relationships for an owner, including those joining face-less `tree_person` rows. */
+  async getAllFamilyRelationships(ownerId: string): Promise<
+    Array<{
+      personGroupId: string | null;
+      treePersonId: string | null;
+      relatedPersonGroupId: string | null;
+      relatedTreePersonId: string | null;
+      kind: string;
+      parentRole: string | null;
+    }>
+  > {
+    return this.db
+      .selectFrom('person_relationship')
+      .select([
+        'person_relationship.personGroupId',
+        'person_relationship.treePersonId',
+        'person_relationship.relatedPersonGroupId',
+        'person_relationship.relatedTreePersonId',
         'person_relationship.kind',
         'person_relationship.parentRole',
       ])
@@ -2599,19 +2635,169 @@ export class PersonRepository {
     if (edges.length === 0) {
       return [];
     }
-    return this.db
+    const rows = await this.db
       .insertInto('person_relationship')
       .values(
         edges.map(({ personGroupId, relatedPersonGroupId, kind, parentRole }) => ({
           ownerId,
           personGroupId,
           relatedPersonGroupId,
+          treePersonId: null,
+          relatedTreePersonId: null,
           kind,
           parentRole,
         })),
       )
       .onConflict((oc) => oc.doNothing())
       .returning(['id', 'personGroupId', 'relatedPersonGroupId', 'kind', 'parentRole'])
+      .execute();
+    return rows.map((row) => ({
+      id: row.id,
+      personGroupId: row.personGroupId!,
+      relatedPersonGroupId: row.relatedPersonGroupId!,
+      kind: row.kind,
+      parentRole: row.parentRole,
+    }));
+  }
+
+  /** FL-985: insert relationships where either side may be a library person or a `tree_person`. */
+  async createFamilyRelationships(
+    ownerId: string,
+    edges: Array<{
+      personGroupId: string | null;
+      treePersonId: string | null;
+      relatedPersonGroupId: string | null;
+      relatedTreePersonId: string | null;
+      kind: string;
+      parentRole: string | null;
+    }>,
+  ): Promise<number> {
+    if (edges.length === 0) {
+      return 0;
+    }
+    const inserted = await this.db
+      .insertInto('person_relationship')
+      .values(
+        edges.map((edge) => ({
+          ownerId,
+          personGroupId: edge.personGroupId,
+          treePersonId: edge.treePersonId,
+          relatedPersonGroupId: edge.relatedPersonGroupId,
+          relatedTreePersonId: edge.relatedTreePersonId,
+          kind: edge.kind,
+          parentRole: edge.parentRole,
+        })),
+      )
+      .onConflict((oc) => oc.doNothing())
+      .returning('id')
+      .execute();
+    return inserted.length;
+  }
+
+  private get treePersonDb() {
+    return this.db.withTables<TreePersonTables>();
+  }
+
+  /** FL-985: read an owner's face-less tree people (all of them, or a specific id subset). */
+  getTreePeople(ownerId: string, ids?: string[]) {
+    if (ids && ids.length === 0) {
+      return Promise.resolve([]);
+    }
+    let query = this.treePersonDb
+      .selectFrom('tree_person')
+      .select([
+        'tree_person.id',
+        'tree_person.ownerId',
+        'tree_person.name',
+        'tree_person.birthDate',
+        'tree_person.birthDatePrecision',
+        'tree_person.deathDate',
+        'tree_person.deathDatePrecision',
+        'tree_person.gedcomId',
+        'tree_person.updatedAt',
+      ])
+      .where('tree_person.ownerId', '=', ownerId);
+    if (ids) {
+      query = query.where('tree_person.id', 'in', ids);
+    }
+    return query.orderBy('tree_person.createdAt').orderBy('tree_person.id').execute();
+  }
+
+  /** FL-985: create or update a tree person matched by `(ownerId, gedcomId)` so re-imports never duplicate. */
+  async upsertTreePerson(
+    ownerId: string,
+    data: {
+      name: string;
+      birthDate: string | null;
+      birthDatePrecision: string | null;
+      deathDate: string | null;
+      deathDatePrecision: string | null;
+      gedcomId: string | null;
+    },
+  ): Promise<{ id: string; created: boolean }> {
+    if (data.gedcomId) {
+      const existing = await this.treePersonDb
+        .selectFrom('tree_person')
+        .select(['id'])
+        .where('ownerId', '=', ownerId)
+        .where('gedcomId', '=', data.gedcomId)
+        .executeTakeFirst();
+      if (existing) {
+        await this.treePersonDb
+          .updateTable('tree_person')
+          .set({
+            name: data.name,
+            birthDate: data.birthDate,
+            birthDatePrecision: data.birthDatePrecision,
+            deathDate: data.deathDate,
+            deathDatePrecision: data.deathDatePrecision,
+            updatedAt: new Date(),
+          })
+          .where('ownerId', '=', ownerId)
+          .where('id', '=', existing.id)
+          .execute();
+        return { id: existing.id, created: false };
+      }
+    }
+    const inserted = await this.treePersonDb
+      .insertInto('tree_person')
+      .values({
+        ownerId,
+        name: data.name,
+        birthDate: data.birthDate,
+        birthDatePrecision: data.birthDatePrecision,
+        deathDate: data.deathDate,
+        deathDatePrecision: data.deathDatePrecision,
+        gedcomId: data.gedcomId,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    return { id: inserted.id, created: true };
+  }
+
+  /** FL-985: all library people for an owner (for GEDCOM export and import match proposal). */
+  getAllPeopleForGedcom(ownerId: string) {
+    return this.db
+      .selectFrom('person')
+      .leftJoin('person_profile', (join) =>
+        join
+          .onRef('person_profile.ownerId', '=', 'person.ownerId')
+          .onRef('person_profile.personId', '=', 'person.personGroupId'),
+      )
+      .select([
+        'person.personGroupId',
+        'person.name',
+        'person.birthDate',
+        'person.thumbnailPath',
+        'person.isHidden',
+        'person.updatedAt',
+        'person_profile.deathDate',
+        'person_profile.birthDatePrecision',
+        'person_profile.deathDatePrecision',
+      ])
+      .where('person.ownerId', '=', ownerId)
+      .orderBy('person.name')
+      .orderBy('person.personGroupId')
       .execute();
   }
 

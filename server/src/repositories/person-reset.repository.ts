@@ -132,6 +132,8 @@ export class PersonResetRepository {
             'relatedPersonGroupId', edge."relatedPersonGroupId", 'kind', edge.kind, 'parentRole', edge."parentRole"))
           FROM person_relationship edge
           WHERE edge."ownerId" = person."ownerId"
+            AND edge."personGroupId" IS NOT NULL
+            AND edge."relatedPersonGroupId" IS NOT NULL
             AND person."personGroupId" IN (edge."personGroupId", edge."relatedPersonGroupId")), '[]'),
         'partnerLinks', COALESCE((
           SELECT jsonb_agg(jsonb_build_object('sourcePersonGroupId', link."sourcePersonGroupId", 'kind', link.kind,
@@ -366,6 +368,8 @@ export class PersonResetRepository {
     const { rows: edges } = await sql<PersonRelationshipEdge>`
       SELECT "personGroupId", "relatedPersonGroupId", kind, "parentRole" FROM person_relationship
       WHERE "ownerId" = ${ownerId}::uuid
+        AND "personGroupId" IS NOT NULL
+        AND "relatedPersonGroupId" IS NOT NULL
     `.execute(this.db);
     for (const edge of relationships) {
       if (refuseRelationship(edges, edge)) {
