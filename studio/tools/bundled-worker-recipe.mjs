@@ -221,7 +221,7 @@ const checkCompositions = (graph) => {
 /** The transitions the engine draws with WebGPU (`route: gpu` in spec/index.json); it draws the rest without it. */
 export const GPU_TRANSITIONS = new Set([
   'fade', 'wipe', 'slide', 'flip', 'clockWipe', 'iris', 'dissolve', 'additiveDissolve', 'blurDissolve',
-  'dipToColorDissolve', 'nonAdditiveDissolve', 'smoothCut', 'sparkles', 'glitch', 'pixelate', 'chromatic',
+  'dipToColorDissolve', 'nonAdditiveDissolve', 'smoothCut', 'sparkles', 'glitch', 'gradientWipe', 'pixelate', 'chromatic',
   'radialBlur', 'liquidDistort', 'lensWarpZoom', 'lightLeakBurn', 'filmGateSlip', 'filmDissolve', 'crossZoom',
   'cubeSpin', 'pagePeel',
 ]);
