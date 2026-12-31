@@ -1667,9 +1667,8 @@ export class SearchService extends BaseService {
       return filter;
     }
 
-    const collectDescendants = (roots: string[]) => [
-      ...new Set(roots.flatMap((rootId) => descendantsByRoot.get(rootId) ?? [])),
-    ];
+    const collectDescendants = (roots: string[]) =>
+      [...new Set(roots.flatMap((rootId) => descendantsByRoot.get(rootId) ?? []))].toSorted();
 
     const rewriteBranch = <T extends SearchFilter | NonNullable<SearchFilter['or']>[number]>(branch: T): T => {
       const subtree = branch.albumSubtreeIds;
