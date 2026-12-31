@@ -3852,6 +3852,8 @@ from
   "person_relationship"
 where
   "person_relationship"."ownerId" = $1
+  and "person_relationship"."personGroupId" is not null
+  and "person_relationship"."relatedPersonGroupId" is not null
 order by
   "person_relationship"."createdAt",
   "person_relationship"."id"

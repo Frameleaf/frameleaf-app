@@ -139,10 +139,13 @@ import type {
   StudioExportListResponseDto,
   StudioExportVersionDto,
   StudioFontCatalogDto,
+  StudioImportImageSequenceCreateDto,
   StudioImportPublicationCancelDto,
   StudioImportPublicationDto,
   StudioImportPublicationPageDto,
   StudioImportPublicationRegisterDto,
+  StudioImportResumableCreateDto,
+  StudioImportResumableDto,
   StudioMediaFactsDto,
   StudioMovieCreateDto,
   StudioMovieDto,
@@ -2580,6 +2583,23 @@ export function importStudioProjectFile({
   })));
 }
 
+/** Assemble numbered DPX, EXR or TIFF frames into one Studio image-sequence clip */
+export function assembleStudioImageSequence({
+  id, studioImportImageSequenceCreateDto,
+}: {
+  id: string;
+  studioImportImageSequenceCreateDto: StudioImportImageSequenceCreateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 201;
+    data: StudioProjectImportDto;
+  }>(`/studio/projects/${encodeURIComponent(id)}/imports/image-sequence`, jsonRequest({
+    ...opts,
+    method: "POST",
+    body: studioImportImageSequenceCreateDto,
+  })));
+}
+
 /** Discover Studio import publications */
 export function getStudioImportPublications({
   cursor, id, state,
@@ -2628,6 +2648,87 @@ export function getStudioImportPublication({
     data: StudioImportPublicationDto;
   }>(`/studio/projects/${encodeURIComponent(id)}/imports/publications/${encodeURIComponent(publicationId)}`, {
     ...opts,
+  }));
+}
+
+/** Start a resumable Studio project import upload */
+export function createStudioImportResumableUpload({
+  id, studioImportResumableCreateDto,
+}: {
+  id: string;
+  studioImportResumableCreateDto: StudioImportResumableCreateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 201;
+    data: StudioImportResumableDto;
+  }>(`/studio/projects/${encodeURIComponent(id)}/imports/resumable`, jsonRequest({
+    ...opts,
+    method: "POST",
+    body: studioImportResumableCreateDto,
+  })));
+}
+
+/** Inspect a resumable Studio project import upload */
+export function getStudioImportResumableUpload({
+  id, uploadId,
+}: {
+  id: string;
+  uploadId: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: StudioImportResumableDto;
+  }>(`/studio/projects/${encodeURIComponent(id)}/imports/resumable/${encodeURIComponent(uploadId)}`, {
+    ...opts,
+  }));
+}
+
+/** Abort a resumable Studio project import upload */
+export function abortStudioImportResumableUpload({
+  id, uploadId,
+}: {
+  id: string;
+  uploadId: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchText(`/studio/projects/${encodeURIComponent(id)}/imports/resumable/${encodeURIComponent(uploadId)}`, {
+    ...opts,
+    method: "DELETE",
+  }));
+}
+
+/** Append a binary chunk to a resumable Studio project import upload */
+export function appendStudioImportResumableChunk({
+  uploadOffset, id, uploadId,
+}: {
+  uploadOffset: number;
+  id: string;
+  uploadId: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: StudioImportResumableDto;
+  }>(`/studio/projects/${encodeURIComponent(id)}/imports/resumable/${encodeURIComponent(uploadId)}`, {
+    ...opts,
+    method: "PATCH",
+    headers: mergeHeaders(opts?.headers, {
+      "Upload-Offset": uploadOffset,
+    }),
+  }));
+}
+
+/** Complete a resumable Studio project import upload */
+export function completeStudioImportResumableUpload({
+  id, uploadId,
+}: {
+  id: string;
+  uploadId: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 201;
+    data: StudioProjectImportDto;
+  }>(`/studio/projects/${encodeURIComponent(id)}/imports/resumable/${encodeURIComponent(uploadId)}/complete`, {
+    ...opts,
+    method: "POST",
   }));
 }
 

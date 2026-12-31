@@ -8,6 +8,7 @@ import { AssetFileType, ImageFormat, JobName, SystemMetadataKey } from 'src/enum
 import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { MediaService } from 'src/services/media.service.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
+import * as jxlVariant from 'src/utils/jxl-variant.js';
 import { JXL_MIME_TYPE, JXL_VARIANT_FORMAT } from 'src/utils/jxl-variant.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
@@ -200,7 +201,16 @@ describe('JPEG XL preview negotiation and lifecycle (FL-1031)', () => {
       ]);
       mocks.assetFile.upsertVariant.mockResolvedValue(undefined);
 
-      await sut.handleNightlyJxlVariants();
+      const encodeSpy = vi.spyOn(jxlVariant, 'encodeJxlVariant').mockResolvedValue({
+        path: `${previewPath}.jxl`,
+        size: 512,
+        sourceSize: 2048,
+      });
+      try {
+        await sut.handleNightlyJxlVariants();
+      } finally {
+        encodeSpy.mockRestore();
+      }
 
       expect(mocks.assetFile.upsertVariant).toHaveBeenCalledWith(
         expect.objectContaining({

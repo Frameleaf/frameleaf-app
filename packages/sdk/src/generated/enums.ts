@@ -4606,6 +4606,12 @@ export enum PersonCorrectionAction {
   PartnerMerge = "partner-merge",
 }
 
+export enum Action4 {
+  Match = "match",
+  Create = "create",
+  Skip = "skip",
+}
+
 /** "same": merge the two people now (the named one survives, or `personId` when both or neither are named); "different": never suggest this pair again; "later": skip it for 30 days; "ignore": stop suggesting `personId` with anyone */
 export enum PersonMergeVerdict {
   Same = "same",
@@ -5410,7 +5416,7 @@ export enum Pricing {
   Bundle = "bundle",
 }
 
-export enum Action4 {
+export enum Action5 {
   Settle = "settle",
   Refund = "refund",
   Cancel = "cancel",

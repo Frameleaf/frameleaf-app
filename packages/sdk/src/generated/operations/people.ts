@@ -22,6 +22,9 @@ import type {
   FaceFolderExclusionPreviewResponseDto,
   FaceFolderExclusionResponseDto,
   FamilyTreeResponseDto,
+  GedcomImportApplyDto,
+  GedcomImportApplyResponseDto,
+  GedcomImportPreviewResponseDto,
   MergePersonDto,
   MergeSuggestionsResponseDto,
   PeoplePickerResponseDto,
@@ -287,6 +290,44 @@ export function getFamilyTree({
     })}`, {
     ...opts,
   }));
+}
+
+/** Export family tree as GEDCOM */
+export function exportFamilyTreeGedcom(opts?: RequestOpts) {
+  return unwrap(fetchBlob<{
+    status: 200;
+    data: Blob;
+  }>("/people/gedcom", {
+    ...opts,
+  }));
+}
+
+/** Upload a GEDCOM file for import review */
+export function importFamilyTreeGedcom(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: GedcomImportPreviewResponseDto;
+  }>("/people/gedcom", {
+    ...opts,
+    method: "POST",
+  }));
+}
+
+/** Apply a reviewed GEDCOM import */
+export function applyFamilyTreeGedcomImport({
+  importId, gedcomImportApplyDto,
+}: {
+  importId: string;
+  gedcomImportApplyDto: GedcomImportApplyDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: GedcomImportApplyResponseDto;
+  }>(`/people/gedcom/${encodeURIComponent(importId)}/apply`, jsonRequest({
+    ...opts,
+    method: "POST",
+    body: gedcomImportApplyDto,
+  })));
 }
 
 /** Merge people */

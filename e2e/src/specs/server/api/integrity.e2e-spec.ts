@@ -529,7 +529,10 @@ describe('/admin/integrity API', () => {
         .post(`/admin/integrity/report/${items[0].id}/dismiss`)
         .set(bearer(adminSession));
       expect(dismissed.status).toBe(200);
-      await request(app).delete('/assets').set(bearer(memberA)).send({ ids: [memberAAsset.id] });
+      await request(app)
+        .delete('/assets')
+        .set(bearer(memberA))
+        .send({ ids: [memberAAsset.id] });
     });
 
     it('detects truncated files as checksum mismatches', { concurrent: false }, async () => {
@@ -582,7 +585,10 @@ describe('/admin/integrity API', () => {
         .post(`/admin/integrity/report/${items[0].id}/dismiss`)
         .set(bearer(adminSession));
       expect(dismissed.status).toBe(200);
-      await request(app).delete('/assets').set(bearer(memberB)).send({ ids: [memberBAsset.id] });
+      await request(app)
+        .delete('/assets')
+        .set(bearer(memberB))
+        .send({ ids: [memberBAsset.id] });
     });
   });
 

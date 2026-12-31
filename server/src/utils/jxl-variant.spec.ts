@@ -1,9 +1,15 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
 import { acceptsJxl, encodeJxlVariant, jxlVariantPath } from 'src/utils/jxl-variant.js';
+
+const hasJxlEncoder =
+  Boolean(
+    (sharp as unknown as { format?: Record<string, { output?: { file?: boolean } }> }).format?.jxl?.output?.file,
+  ) || spawnSync('cjxl', ['--version'], { stdio: 'ignore' }).status === 0;
 
 describe('jxl-variant (FL-1031)', () => {
   const dirs: string[] = [];
@@ -41,7 +47,7 @@ describe('jxl-variant (FL-1031)', () => {
   });
 
   describe('encodeJxlVariant', () => {
-    it('encodes a smaller sibling .jxl file from a JPEG preview', async () => {
+    it.runIf(hasJxlEncoder)('encodes a smaller sibling .jxl file from a JPEG preview', async () => {
       const dir = await mkdtemp(join(tmpdir(), 'frameleaf-jxl-test-'));
       dirs.push(dir);
       const jpegPath = join(dir, 'preview.jpeg');
