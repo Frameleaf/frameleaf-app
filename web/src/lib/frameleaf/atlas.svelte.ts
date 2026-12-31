@@ -164,20 +164,10 @@ class Atlas {
         // Only an extra: the page reads well without it.
         .catch(() => {});
     void namedPlaces.load();
-    const extras = [
-      put(getMapAttractions({ take: NEARBY }), (found) => (this.nearby = (found ?? []).map((item) => nearItem(item)))),
-    ];
-    if (page) {
-      extras.push(
-        put(getMapHighlights(), (highlights) => (this.highlights = highlights)),
-        put(getMapThenAndNow({ take: 1 }), (pairs) => (this.pair = pairs?.[0])),
-      );
-    }
+    // Load towns first without contending against the other heavy full-library place queries,
+    // and never hold `this.loaded` on visited landmarks.
     try {
-      const [towns] = await Promise.all([
-        getMapTowns(),
-        put(getVisitedLandmarks(), (visited) => (this.#visited = visited ?? [])),
-      ]);
+      const towns = await getMapTowns();
       if (current()) {
         this.towns = towns.map((town) => townItem(town));
         this.loaded = true;
@@ -190,6 +180,19 @@ class Atlas {
       if (current()) {
         this.failed = true;
       }
+    }
+    if (!current()) {
+      return;
+    }
+    const extras = [
+      put(getVisitedLandmarks(), (visited) => (this.#visited = visited ?? [])),
+      put(getMapAttractions({ take: NEARBY }), (found) => (this.nearby = (found ?? []).map((item) => nearItem(item)))),
+    ];
+    if (page) {
+      extras.push(
+        put(getMapHighlights(), (highlights) => (this.highlights = highlights)),
+        put(getMapThenAndNow({ take: 1 }), (pairs) => (this.pair = pairs?.[0])),
+      );
     }
     await Promise.all(extras);
   }

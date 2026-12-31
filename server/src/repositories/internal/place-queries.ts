@@ -556,11 +556,20 @@ export const getTowns = async (
       sql<string | null>`nullif(asset_exif.country, '')`.as('country'),
     ])
     .select(sql<boolean>`asset."dateAccuracy" is null and ${hasGoodDate('asset')}`.as('dated'));
+  // O(1)-memory binary max-key matching `bestLandmarkCover` (scored first, landscape/square first, highest score, newest, id)
+  // so GROUPING SETS never buffers or sorts every asset ID in a city into an array.
+  const townCoverKey = sql<Buffer>`(
+    (case when asset_best_photo_score.score is not null then E'\\x01'::bytea else E'\\x00'::bytea end)
+    || (case when coalesce(matched.width::float / nullif(matched.height, 0), 1.5) >= 0.9 then E'\\x01'::bytea else E'\\x00'::bytea end)
+    || int4send(greatest(0, least(1000000, round(coalesce(asset_best_photo_score.score, 0) * 1000000)::int)))
+    || set_byte(timestamptz_send(matched."localDateTime"), 0, get_byte(timestamptz_send(matched."localDateTime"), 0) # 128)
+    || uuid_send(matched."assetId")
+  )`;
   const { rows } = await sql<TownRow>`
     with matched as materialized (${photos}),
     town as (
       select city, state, country, asset_community.name as community, count(*)::int as "assetCount",
-        (array_agg(matched."assetId" order by ${bestLandmarkCover}))[1] as "coverAssetId",
+        encode(substring(max(${townCoverKey}) from 15 for 16), 'hex')::uuid as "coverAssetId",
         max("localDateTime") filter (where dated) as last
       from matched
       left join asset_community on asset_community."assetId" = matched."assetId"

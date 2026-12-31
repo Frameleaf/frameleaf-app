@@ -59508,6 +59508,45 @@
           "synchronize": true
         },
         {
+          "name": "asset_owner_favorite_idx",
+          "definition": "CREATE INDEX asset_owner_favorite_idx ON public.asset USING btree (\"ownerId\", \"localDateTime\") WHERE ((\"isFavorite\" = true) AND (\"deletedAt\" IS NULL))",
+          "tableName": "asset",
+          "columnNames": [
+            "ownerId",
+            "localDateTime"
+          ],
+          "using": "btree",
+          "where": "((\"isFavorite\" = true) AND (\"deletedAt\" IS NULL))",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_owner_archive_idx",
+          "definition": "CREATE INDEX asset_owner_archive_idx ON public.asset USING btree (\"ownerId\", \"localDateTime\") WHERE ((visibility = 'archive'::asset_visibility_enum) AND (\"deletedAt\" IS NULL))",
+          "tableName": "asset",
+          "columnNames": [
+            "ownerId",
+            "localDateTime"
+          ],
+          "using": "btree",
+          "where": "((visibility = 'archive'::asset_visibility_enum) AND (\"deletedAt\" IS NULL))",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_owner_locked_idx",
+          "definition": "CREATE INDEX asset_owner_locked_idx ON public.asset USING btree (\"ownerId\", \"localDateTime\") WHERE ((visibility = 'locked'::asset_visibility_enum) AND (\"deletedAt\" IS NULL))",
+          "tableName": "asset",
+          "columnNames": [
+            "ownerId",
+            "localDateTime"
+          ],
+          "using": "btree",
+          "where": "((visibility = 'locked'::asset_visibility_enum) AND (\"deletedAt\" IS NULL))",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "asset_duplicateId_idx",
           "definition": "CREATE INDEX \"asset_duplicateId_idx\" ON public.asset USING btree (\"duplicateId\") WHERE (\"duplicateId\" IS NOT NULL)",
           "tableName": "asset",

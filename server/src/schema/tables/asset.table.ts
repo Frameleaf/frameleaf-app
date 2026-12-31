@@ -173,6 +173,24 @@ const OWNER_DELETED_AT_INDEX: sql.IndexOptions = {
   where: '"deletedAt" IS NOT NULL',
 };
 
+const OWNER_FAVORITE_INDEX: sql.IndexOptions = {
+  name: 'asset_owner_favorite_idx',
+  columns: ['ownerId', 'localDateTime'],
+  where: '"isFavorite" = true AND "deletedAt" IS NULL',
+};
+
+const OWNER_ARCHIVE_INDEX: sql.IndexOptions = {
+  name: 'asset_owner_archive_idx',
+  columns: ['ownerId', 'localDateTime'],
+  where: `visibility = 'archive' AND "deletedAt" IS NULL`,
+};
+
+const OWNER_LOCKED_INDEX: sql.IndexOptions = {
+  name: 'asset_owner_locked_idx',
+  columns: ['ownerId', 'localDateTime'],
+  where: `visibility = 'locked' AND "deletedAt" IS NULL`,
+};
+
 const STATUS_NON_ACTIVE_INDEX: sql.IndexOptions = {
   name: 'asset_status_non_active_idx',
   columns: ['status', 'ownerId', 'id'],
@@ -231,6 +249,9 @@ const PHYSICAL_ORIGINAL_FILE_INDEX: sql.IndexOptions = {
 @sql.Index(TIMELINE_ACTIVE_INDEX)
 @sql.Index(NSFW_PARTIAL_INDEX)
 @sql.Index(OWNER_DELETED_AT_INDEX)
+@sql.Index(OWNER_FAVORITE_INDEX)
+@sql.Index(OWNER_ARCHIVE_INDEX)
+@sql.Index(OWNER_LOCKED_INDEX)
 @sql.Index(STATUS_NON_ACTIVE_INDEX)
 @sql.Index(DUPLICATE_ID_INDEX)
 @sql.Index(STACK_ID_INDEX)

@@ -927,20 +927,34 @@ export class TimelineManager extends VirtualScrollManager {
     };
 
     this.#datesToCheckApart = this.#sortsByCaptureDate;
-    const [initialBuckets, toCheck] = await Promise.all([fetchBuckets(), fetchDatesToCheck()]);
-    let buckets = initialBuckets;
+    const isCurrentLoad = () =>
+      !signal.aborted &&
+      revision === sessionAccess.revision &&
+      requestedOptions === this.#requestedOptions &&
+      (refreshing ? startSummary === this.#summaryGeneration : startProjection === this.#projectionGeneration);
 
-    if (toCheck === null && this.#datesToCheckApart && requestedOptions === this.#requestedOptions) {
-      this.#datesToCheckApart = false;
+    let buckets: TimeBucketsResponseDto[];
+    let toCheck: TimelineDatesToCheckResponseDto | null = null;
+    if (this.#datesToCheckApart) {
+      const [initialBuckets, checked] = await Promise.all([fetchBuckets(), fetchDatesToCheck()]);
+      buckets = initialBuckets;
+      toCheck = checked;
+      if (toCheck === null && requestedOptions === this.#requestedOptions) {
+        this.#datesToCheckApart = false;
+        buckets = await fetchBuckets();
+      }
+    } else {
+      // Non-capture-date views only use `datesToCheck` for the header badge count, so do not block first paint on it.
+      const pendingDatesToCheck = fetchDatesToCheck();
       buckets = await fetchBuckets();
+      void pendingDatesToCheck.then((checked) => {
+        if (isCurrentLoad()) {
+          this.datesToCheckCount = checked?.count ?? 0;
+        }
+      });
     }
 
-    if (
-      signal.aborted ||
-      revision !== sessionAccess.revision ||
-      requestedOptions !== this.#requestedOptions ||
-      (refreshing ? startSummary !== this.#summaryGeneration : startProjection !== this.#projectionGeneration)
-    ) {
+    if (!isCurrentLoad()) {
       return;
     }
 

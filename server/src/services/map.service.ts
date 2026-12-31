@@ -23,6 +23,7 @@ import {
   MapStatisticsResponseDto,
 } from 'src/dtos/map.dto.js';
 import { Permission } from 'src/enum.js';
+import { costReusedRead } from 'src/queue/coalesced-task.js';
 import { MAP_SINGLES_LIMIT, type MapArea, type MapMarkerSearchOptions } from 'src/repositories/map.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { isGranted } from 'src/utils/access.js';
@@ -149,11 +150,66 @@ export class MapService extends BaseService {
     }));
   }
 
+  private readonly townReads = costReusedRead(
+    async ({ ownerId, options }: { ownerId: string; options: ReturnType<typeof getHiddenContentQueryOptions> }) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      return { snapshot, rows: await this.mapRepository.getTowns(ownerId, options) };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
+  private readonly highlightReads = costReusedRead(
+    async ({
+      ownerId,
+      options,
+      home,
+    }: {
+      ownerId: string;
+      options: ReturnType<typeof getHiddenContentQueryOptions>;
+      home?: { latitude: number; longitude: number };
+    }) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      return { snapshot, rows: await this.mapRepository.getPlaceHighlights(ownerId, options, home) };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
+  private readonly thenAndNowReads = costReusedRead(
+    async ({
+      ownerId,
+      options,
+      scope,
+      take,
+    }: {
+      ownerId: string;
+      options: ReturnType<typeof getHiddenContentQueryOptions>;
+      scope: PlaceScope | undefined;
+      take: number;
+    }) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      return { snapshot, rows: await this.mapRepository.getThenAndNow(ownerId, options, scope, take) };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
   /** The highest photo, the farthest from home and the newest place. */
   async getHighlights(auth: AuthDto): Promise<MapHighlightsResponseDto> {
     const places = await this.getNamedPlaces(auth);
     const home = places.find(({ name }) => isHomeName(name));
-    const rows = await this.mapRepository.getPlaceHighlights(auth.user.id, getHiddenContentQueryOptions(auth), home);
+    const { rows } = await this.highlightReads({
+      ownerId: auth.user.id,
+      options: getHiddenContentQueryOptions(auth),
+      home: home ? { latitude: home.latitude, longitude: home.longitude } : undefined,
+    });
     const localized = await this.localizeMarkerPlaces(auth, rows);
     const find = (kind: HighlightRow['kind']) => localized.find((row) => row.kind === kind);
     const photo = ({ id, kind: _, value: __, localDateTime, ...row }: (typeof localized)[number]) => ({
@@ -184,7 +240,10 @@ export class MapService extends BaseService {
 
   /** The towns the viewer has photos in, and the communities inside them. */
   async getTowns(auth: AuthDto): Promise<MapTownResponseDto[]> {
-    const rows = await this.mapRepository.getTowns(auth.user.id, getHiddenContentQueryOptions(auth));
+    const { rows } = await this.townReads({
+      ownerId: auth.user.id,
+      options: getHiddenContentQueryOptions(auth),
+    });
     const localized = await this.localizeMarkerPlaces(
       auth,
       rows.map((row) => ({ ...row, id: row.coverAssetId })),
@@ -223,12 +282,12 @@ export class MapService extends BaseService {
   /** Pairs of photos of the same spot, years apart. */
   async getThenAndNow(auth: AuthDto, { take, ...choice }: MapThenAndNowDto): Promise<MapThenAndNowResponseDto[]> {
     const place = await this.resolvePlace(auth, choice);
-    const rows = await this.mapRepository.getThenAndNow(
-      auth.user.id,
-      getHiddenContentQueryOptions(auth),
-      place?.scope,
+    const { rows } = await this.thenAndNowReads({
+      ownerId: auth.user.id,
+      options: getHiddenContentQueryOptions(auth),
+      scope: place?.scope,
       take,
-    );
+    });
     const localized = await this.localizeMarkerPlaces(auth, rows);
     return localized.map(({ id, nowAt, thenId, thenAt, distance, ...row }) => ({
       ...row,
