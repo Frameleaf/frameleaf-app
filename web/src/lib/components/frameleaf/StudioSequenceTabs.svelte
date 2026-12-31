@@ -27,7 +27,7 @@
   let {
     sequences,
     activeSequenceId,
-    mode = 'everyday',
+    mode = 'basic',
     disabled = false,
     onSelect,
     onAdd,
@@ -50,11 +50,14 @@
 
   let editingId = $state<string | null>(null);
   let draftName = $state('');
-  let menuOpenId = $state<string | null>(null);
+
+  const focusInput = (node: HTMLInputElement) => {
+    node.focus();
+    node.select();
+  };
 
   const startRename = (sequence: StudioSequenceTab) => {
     if (disabled || !onRename) return;
-    menuOpenId = null;
     editingId = sequence.id;
     draftName = sequence.name;
   };
@@ -92,7 +95,7 @@
     class="fl-studio-sequence-list"
     role="tablist"
     aria-label={$t('frameleaf_studio_sequences_label')}
-    use:rovingFocus={{ itemSelector: '[role="tab"]', orientation: 'horizontal' }}
+    use:rovingFocus
   >
     {#each sequences as sequence (sequence.id)}
       {@const active = sequence.id === activeSequenceId}
@@ -104,7 +107,7 @@
             type="text"
             aria-label={$t('frameleaf_studio_sequence_rename_label')}
             bind:value={draftName}
-            autofocus
+            use:focusInput
             onblur={commitRename}
             onkeydown={(event) => {
               if (event.key === 'Enter') {
@@ -136,61 +139,30 @@
           </button>
           {#if !disabled && (onRename || onDuplicate || onExport || onRemove)}
             <span class="fl-studio-sequence-menu">
-              <Menu
-                open={menuOpenId === sequence.id}
-                onOpenChange={(open) => {
-                  menuOpenId = open ? sequence.id : menuOpenId === sequence.id ? null : menuOpenId;
-                }}
-                label={$t('frameleaf_studio_sequence_more', { values: { name: sequence.name } })}
-              >
-                {#snippet trigger(props)}
-                  <button
-                    type="button"
-                    class="fl-studio-sequence-more"
-                    aria-label={$t('frameleaf_studio_sequence_more', { values: { name: sequence.name } })}
-                    aria-haspopup={props['aria-haspopup']}
-                    aria-expanded={props['aria-expanded']}
-                    onclick={props.onclick}
-                  >
-                    <Icon icon={mdiDotsHorizontal} size={ICON_SIZE.sm} />
-                  </button>
+              <Menu label={$t('frameleaf_studio_sequence_more', { values: { name: sequence.name } })}>
+                {#snippet trigger()}
+                  <Icon icon={mdiDotsHorizontal} size={ICON_SIZE.sm} />
                 {/snippet}
                 {#if onRename}
-                  <MenuItem onclick={() => startRename(sequence)}>
+                  <MenuItem onSelect={() => startRename(sequence)}>
                     <Icon icon={mdiPencilOutline} size={ICON_SIZE.sm} />
                     {$t('frameleaf_studio_sequence_rename')}
                   </MenuItem>
                 {/if}
                 {#if onDuplicate}
-                  <MenuItem
-                    onclick={() => {
-                      menuOpenId = null;
-                      onDuplicate(sequence.id);
-                    }}
-                  >
+                  <MenuItem onSelect={() => onDuplicate(sequence.id)}>
                     <Icon icon={mdiContentCopy} size={ICON_SIZE.sm} />
                     {$t('frameleaf_studio_sequence_duplicate')}
                   </MenuItem>
                 {/if}
                 {#if onExport}
-                  <MenuItem
-                    onclick={() => {
-                      menuOpenId = null;
-                      onExport(sequence.id);
-                    }}
-                  >
+                  <MenuItem onSelect={() => onExport(sequence.id)}>
                     <Icon icon={mdiExportVariant} size={ICON_SIZE.sm} />
                     {$t('frameleaf_studio_sequence_export')}
                   </MenuItem>
                 {/if}
                 {#if onRemove}
-                  <MenuItem
-                    disabled={sequences.length <= 1}
-                    onclick={() => {
-                      menuOpenId = null;
-                      onRemove(sequence.id);
-                    }}
-                  >
+                  <MenuItem disabled={sequences.length <= 1} onSelect={() => onRemove(sequence.id)}>
                     <Icon icon={mdiTrashCanOutline} size={ICON_SIZE.sm} />
                     {$t('frameleaf_studio_sequence_remove')}
                   </MenuItem>
@@ -278,7 +250,9 @@
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
-    transition: background-color 140ms ease, color 140ms ease;
+    transition:
+      background-color 140ms ease,
+      color 140ms ease;
   }
 
   .fl-studio-sequence-tab:hover:not(:disabled) {
@@ -304,26 +278,31 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .fl-studio-sequence-more {
+  .fl-studio-sequence-menu :global(.fl-control) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 26px;
     height: 26px;
+    min-height: 26px;
+    padding: 0;
     border: 0;
     border-radius: var(--fl-shape-button, 8px);
     background: transparent;
     color: var(--fl-muted);
     cursor: pointer;
     opacity: 0.7;
-    transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
+    transition:
+      background-color 140ms ease,
+      color 140ms ease,
+      opacity 140ms ease;
   }
 
-  .fl-studio-sequence-item:is(:hover, .active, :focus-within) .fl-studio-sequence-more {
+  .fl-studio-sequence-item:is(:hover, .active, :focus-within) .fl-studio-sequence-menu :global(.fl-control) {
     opacity: 1;
   }
 
-  .fl-studio-sequence-more:hover {
+  .fl-studio-sequence-menu :global(.fl-control:hover) {
     background: var(--fl-raised);
     color: var(--fl-text);
   }

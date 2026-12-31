@@ -20,7 +20,8 @@ export const SEND_BACK_TARGETS: Record<SendBackTarget, { editor?: string; file?:
 /** The OpenTimelineIO archive that also holds the media. */
 export const sendBackArchiveName = (fileName: string) => `${fileName.replace(/\.otio$/i, '')}.otioz`;
 
-export type SendBackGroupCode = 'titles' | 'effects' | 'grades' | 'picture_moves' | 'nests' | 'upper_tracks' | 'edl_cuts';
+export type SendBackGroupCode =
+  'titles' | 'effects' | 'grades' | 'picture_moves' | 'nests' | 'upper_tracks' | 'edl_cuts';
 export type SendBackGroup = { code: SendBackGroupCode; clips: string[] };
 
 type Note = { code: string; clips: string[] };

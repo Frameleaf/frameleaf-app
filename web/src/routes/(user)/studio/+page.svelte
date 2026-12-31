@@ -1635,7 +1635,7 @@
 
   const stageSequenceGraph = (nextGraph: Record<string, unknown>) => {
     dirty = true;
-    session.stageDraft(nextGraph);
+    session.stage(nextGraph);
   };
 
   const onSelectSequence = (sequenceId: string) => {

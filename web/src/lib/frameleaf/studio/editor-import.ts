@@ -96,7 +96,8 @@ export const selectAppleLibraryFiles = (
   }
   const firstRel = meta[0]?.webkitRelativePath || '';
   const rootFolder = firstRel.split('/')[0] || '';
-  const isImovie = /\.imovielibrary$/i.test(rootFolder) || files.some((f) => /\.imovielibrary\//i.test(f.webkitRelativePath));
+  const isImovie =
+    /\.imovielibrary$/i.test(rootFolder) || files.some((f) => /\.imovielibrary\//i.test(f.webkitRelativePath));
   const name = /\.(?:fcpbundle|imovielibrary)$/i.test(rootFolder)
     ? rootFolder
     : `${rootFolder || (isImovie ? 'iMovie Library' : 'Final Cut Pro Library')}.${isImovie ? 'imovielibrary' : 'fcpbundle'}`;
@@ -181,7 +182,7 @@ export const packAppleLibraryArchive = async (name: string, files: readonly File
   ev.setUint32(12, centralSize, true);
   ev.setUint32(16, offset, true);
 
-  return new File([...localParts, ...centralParts, eocd], name, { type: 'application/zip' });
+  return new File([...localParts, ...centralParts, eocd] as BlobPart[], name, { type: 'application/zip' });
 };
 
 /**

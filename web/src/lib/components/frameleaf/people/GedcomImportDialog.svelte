@@ -101,9 +101,7 @@
   );
   const includedNewCount = $derived(unmatchedPeople.filter((indi) => !skippedNewIds.has(indi.gedcomId)).length);
   const totalConfirmed = $derived(
-    matchedCount +
-      proposedMatches.filter((indi) => matchChoices[indi.gedcomId] === 'new').length +
-      includedNewCount,
+    matchedCount + proposedMatches.filter((indi) => matchChoices[indi.gedcomId] === 'new').length + includedNewCount,
   );
 
   const yearsOf = (indi: GedcomImportIndividual): string => {
@@ -302,7 +300,10 @@
 
                 <span class="ged-target">
                   {#if target}
-                    <PersonAvatar person={{ id: target.id, name: target.name, updatedAt: target.updatedAt }} size={36} />
+                    <PersonAvatar
+                      person={{ id: target.id, name: target.name, updatedAt: target.updatedAt }}
+                      size={36}
+                    />
                   {:else if selected === row.suggestedPersonId && row.suggestedPersonId && row.suggestedPersonHasThumbnail}
                     <PersonAvatar
                       person={{
@@ -320,7 +321,9 @@
 
                   <select
                     class="ged-select"
-                    aria-label={$t('frameleaf_gedcom_match_for', { values: { name: row.name || $t('unnamed_person') } })}
+                    aria-label={$t('frameleaf_gedcom_match_for', {
+                      values: { name: row.name || $t('unnamed_person') },
+                    })}
                     value={selected}
                     onchange={(event) => {
                       const value = (event.currentTarget as HTMLSelectElement).value;
@@ -393,7 +396,9 @@
                     <small>
                       {#if years}{years}{/if}
                       {#if person.existingTreePersonId}
-                        {#if years} · {/if}{$t('frameleaf_gedcom_already_in_tree')}
+                        {#if years}
+                          ·
+                        {/if}{$t('frameleaf_gedcom_already_in_tree')}
                       {/if}
                     </small>
                   </span>
@@ -474,8 +479,8 @@
   }
   .ged-alert-detail {
     color: var(--fl-danger);
-    font-family: var(--fl-font-mono, ui-monospace, monospace);
     font-size: var(--fl-font-small);
+    font-variant-numeric: tabular-nums;
   }
 
   .ged-drop {
@@ -553,7 +558,7 @@
   .ged-section-head h3 {
     margin: 0;
     color: var(--fl-text);
-    font-size: var(--fl-font-body);
+    font-size: var(--fl-font-size);
     font-weight: 600;
   }
   .ged-section-head p {

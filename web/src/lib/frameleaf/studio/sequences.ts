@@ -118,7 +118,10 @@ const makeId = (): string =>
     ? crypto.randomUUID()
     : `seq-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
-export const addSequenceToGraph = (graph: unknown, name: string): { graph: Record<string, unknown>; sequenceId: string } => {
+export const addSequenceToGraph = (
+  graph: unknown,
+  name: string,
+): { graph: Record<string, unknown>; sequenceId: string } => {
   const trimmed = name.trim();
   const next = ensureTimelineGraph(graph);
   const meta = next.metadata as Record<string, unknown>;
@@ -133,8 +136,34 @@ export const addSequenceToGraph = (graph: unknown, name: string): { graph: Recor
     height: Number(meta.height ?? 1080),
     durationInFrames: 0,
     tracks: [
-      { id: makeId(), name: 'V1', kind: 'video', height: 80, locked: false, syncLock: true, visible: true, muted: false, solo: false, volume: 0, order: 0, items: [] },
-      { id: makeId(), name: 'A1', kind: 'audio', height: 64, locked: false, syncLock: true, visible: true, muted: false, solo: false, volume: 0, order: 1, items: [] },
+      {
+        id: makeId(),
+        name: 'V1',
+        kind: 'video',
+        height: 80,
+        locked: false,
+        syncLock: true,
+        visible: true,
+        muted: false,
+        solo: false,
+        volume: 0,
+        order: 0,
+        items: [],
+      },
+      {
+        id: makeId(),
+        name: 'A1',
+        kind: 'audio',
+        height: 64,
+        locked: false,
+        syncLock: true,
+        visible: true,
+        muted: false,
+        solo: false,
+        volume: 0,
+        order: 1,
+        items: [],
+      },
     ],
     items: [],
   };
@@ -189,7 +218,10 @@ export const duplicateSequenceInGraph = (
   let source: Record<string, unknown>;
   if (sequenceId === 'main') {
     source = {
-      name: typeof timeline.mainSequenceName === 'string' && timeline.mainSequenceName.trim() ? timeline.mainSequenceName.trim() : 'Main',
+      name:
+        typeof timeline.mainSequenceName === 'string' && timeline.mainSequenceName.trim()
+          ? timeline.mainSequenceName.trim()
+          : 'Main',
       fps: Number(meta.fps ?? 30),
       width: Number(meta.width ?? 1920),
       height: Number(meta.height ?? 1080),
@@ -214,10 +246,15 @@ export const duplicateSequenceInGraph = (
     .map((track) => {
       const nextId = makeId();
       trackMap.set(String(track.id), nextId);
-      return { ...structuredClone(track), id: nextId, syncLock: (track.syncLock as boolean | undefined) ?? true, items: [] };
+      return {
+        ...structuredClone(track),
+        id: nextId,
+        syncLock: (track.syncLock as boolean | undefined) ?? true,
+        items: [],
+      };
     });
   const itemMap = new Map<string, string>();
-  const items = asArray(source.items)
+  const items: Record<string, unknown>[] = asArray(source.items)
     .filter(isRecord)
     .map((item) => {
       const nextId = makeId();
@@ -284,7 +321,11 @@ export const removeSequenceFromGraph = (graph: unknown, sequenceId: string): Rec
     if (typeof promoted.fps === 'number') meta.fps = promoted.fps;
     timeline.tracks = asArray(promoted.tracks)
       .filter(isRecord)
-      .map((track) => ({ ...structuredClone(track), syncLock: (track.syncLock as boolean | undefined) ?? true, items: [] }));
+      .map((track) => ({
+        ...structuredClone(track),
+        syncLock: (track.syncLock as boolean | undefined) ?? true,
+        items: [],
+      }));
     timeline.items = structuredClone(asArray(promoted.items));
     if (asArray(promoted.transitions).length > 0) timeline.transitions = structuredClone(promoted.transitions);
     else delete timeline.transitions;

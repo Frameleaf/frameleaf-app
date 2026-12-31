@@ -110,6 +110,7 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
   files: [{ name: 'frameleaf_files_pledge' }, { name: 'frameleaf_files_auto_phones_name', server: true }],
   'couldnt-process': named('frameleaf_processing_failure_files'),
   dates: named('frameleaf_date_doctor_recent'),
+  rotation: named('frameleaf_rotation_section_title'),
   'tidy-up': named('frameleaf_tidy_what', 'frameleaf_tidy_how_strict'),
   'tidy-up-review': named('frameleaf_tidy_review_title'),
   // FL-940: Nothing lost is found by what people fear ("deleted", "missing", "who deleted").

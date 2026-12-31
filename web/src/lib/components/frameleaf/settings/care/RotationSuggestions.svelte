@@ -211,19 +211,16 @@
   {#if status === 'error'}
     <p class="fl-rot-error">{$t('frameleaf_rotation_load_failed')}</p>
   {:else if items.length > 0}
-    <Section
-      title={$t('frameleaf_rotation_section_title')}
-      description={$t('frameleaf_rotation_section_description')}
-    >
+    <Section title={$t('frameleaf_rotation_section_title')} description={$t('frameleaf_rotation_section_description')}>
       <div class="fl-rot-toolbar">
         <SegmentedControl
           value={previewMode}
-          aria-label={$t('frameleaf_rotation_preview_fixed')}
+          label={$t('frameleaf_rotation_preview_fixed')}
           options={[
             { value: 'fixed', label: $t('frameleaf_rotation_preview_fixed') },
             { value: 'original', label: $t('frameleaf_rotation_preview_original') },
           ]}
-          onchange={(next) => (previewMode = next === 'original' ? 'original' : 'fixed')}
+          onChange={(next) => (previewMode = next === 'original' ? 'original' : 'fixed')}
         />
 
         <div class="fl-rot-bulk">

@@ -59,7 +59,10 @@ const setup = (applyResult?: (graph: unknown) => StudioCommandApplication) => {
 describe('studio engine commands (FL-92)', () => {
   it('handles every declared engine graph command while preserving external admission semantics', () => {
     for (const id of studioEngineCommandIds) {
-      expect(studioCommandDefinition(id)).toMatchObject({ mutatesGraph: true, undoable: id !== 'media.relink' });
+      expect(studioCommandDefinition(id)).toMatchObject({
+        mutatesGraph: true,
+        undoable: id !== 'media.relink' && id !== 'sequence.setActive',
+      });
     }
   });
 
