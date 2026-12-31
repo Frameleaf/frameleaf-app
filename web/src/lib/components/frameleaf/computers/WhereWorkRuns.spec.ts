@@ -610,4 +610,38 @@ describe('Where work runs (FL-364)', () => {
       expect(fallbackBtn).toHaveAttribute('aria-pressed', 'true');
     });
   });
+
+  it('renders 6+ computers cleanly in the wrapping destination picker with an active destination badge (FL-2528)', async () => {
+    const extraNames = ['Office PC', 'Studio Mac', 'Render Rig', 'Basement Node', 'Garage GPU', 'Living Room Mini'];
+    const extras = extraNames.map((name, index) => ({
+      ...office,
+      id: `lan-${index + 1}`,
+      name,
+    }));
+    sdkMock.listMlDestinations.mockResolvedValue([server, ...extras] as never);
+    sdkMock.getWorkerInventory.mockResolvedValue({
+      entries: [
+        entry({}),
+        ...extras.map((item) =>
+          entry({ id: item.id, name: item.name, kind: 'lan', capabilities: ['clip', 'facial-recognition'] }),
+        ),
+      ],
+      machineLearningEnabled: true,
+    } as never);
+
+    render(WhereWorkRuns, { part: 'everyday' });
+
+    const group = await choices('Descriptions & tags');
+    for (const name of extraNames) {
+      expect(within(group).getByRole('radio', { name })).toBeInTheDocument();
+    }
+    const row = group.closest('li.work')!;
+    expect(row.querySelector(':scope .work-current')?.textContent?.trim()).toBe('This server');
+
+    await fireEvent.click(within(group).getByRole('radio', { name: 'Studio Mac' }));
+    await waitFor(() => {
+      expect(within(group).getByRole('radio', { name: 'Studio Mac' })).toHaveAttribute('aria-checked', 'true');
+      expect(row.querySelector(':scope .work-current')?.textContent?.trim()).toBe('Studio Mac');
+    });
+  });
 });
