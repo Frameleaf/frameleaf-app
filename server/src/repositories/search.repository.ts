@@ -210,6 +210,7 @@ type BaseAssetSearchOptions = SearchDateOptions &
 export interface SearchLockedOwnerOptions {
   lockedOwnerId?: string;
   hideLockedMotion?: boolean;
+  sharedSpaceLockedAlbumIds?: string[];
 }
 
 export type AssetSearchOptions = Omit<BaseAssetSearchOptions, 'visibility'> &

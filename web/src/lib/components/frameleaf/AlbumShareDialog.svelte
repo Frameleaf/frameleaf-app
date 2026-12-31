@@ -13,6 +13,7 @@
   import OnEvents from '$lib/components/OnEvents.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
+  import { withPinIfAsked } from '$lib/frameleaf/locked-access';
   import { isLinkExpired, relativeTime } from '$lib/frameleaf/shared-link-badges';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -31,10 +32,12 @@
     getAlbumDescendantCount,
     getAllSharedLinks,
     getSharedSpaceMembers,
+    getSharedSpaceSync,
     removeSharedLink,
     removeSharedSpaceInvitation,
     searchUsers,
     SharedLinkType,
+    updateSharedSpaceSync,
     type AlbumGroupResponseDto,
     type AlbumResponseDto,
     type SharedLinkResponseDto,
@@ -126,6 +129,62 @@
   const isOwner = $derived(
     album.albumUsers.some(({ user, role }) => user.id === currentUserId && role === AlbumUserRole.Owner),
   );
+  const isSpaceContributor = $derived(
+    album.kind === AlbumKind.Space &&
+      album.albumUsers.some(
+        ({ user, role }) =>
+          user.id === currentUserId && (role === AlbumUserRole.Owner || role === AlbumUserRole.Editor),
+      ),
+  );
+  let spaceShareLocked = $state(false);
+  let spaceShareLockedLoaded = $state(false);
+  const loadSpaceSync = async () => {
+    if (!isSpaceContributor) {
+      spaceShareLocked = false;
+      spaceShareLockedLoaded = false;
+      return;
+    }
+    const id = album.id;
+    try {
+      const response = await getSharedSpaceSync({ id });
+      if (id === album.id) {
+        spaceShareLocked = response.shareLockedItems;
+        spaceShareLockedLoaded = true;
+      }
+    } catch {
+      if (id === album.id) {
+        spaceShareLockedLoaded = false;
+      }
+    }
+  };
+  const setSpaceShareLocked = async (shareLockedItems: boolean) => {
+    busy = true;
+    try {
+      const updated = await withPinIfAsked(async () => {
+        const response = await updateSharedSpaceSync({
+          id: album.id,
+          sharedSpaceSyncUpdateDto: { shareLockedItems },
+        });
+        spaceShareLocked = response.shareLockedItems;
+      });
+      if (!updated) {
+        return;
+      }
+      toastManager.primary(
+        $t(
+          shareLockedItems
+            ? 'frameleaf_spaces_sync_share_locked_enabled_status'
+            : 'frameleaf_spaces_sync_share_locked_disabled_status',
+          { values: { name: album.albumName || $t('unnamed_album') } },
+        ),
+      );
+      await reread();
+    } catch (error) {
+      handleError(error, $t('frameleaf_spaces_sync_error'));
+    } finally {
+      busy = false;
+    }
+  };
   const members = $derived(album.albumUsers);
   /**
    * A shared space's unanswered invitations are not album users, so they come from the space's own
@@ -319,6 +378,7 @@
       void loadCandidates();
       void loadLinks();
       void loadInvited();
+      void loadSpaceSync();
       void loadDescendantCount();
       // FL-998: a space's owner can also add people from linked households.
       const nextHousehold =
@@ -741,6 +801,31 @@
               <HouseholdMemberRows share={household} />
             {/if}
           </ul>
+          {#if isSpaceContributor && spaceShareLockedLoaded}
+            <div class="sub-albums-toggle">
+              <span>
+                <strong>{$t('frameleaf_spaces_sync_share_locked')}</strong>
+                <small id="{dialogIds}-space-share-locked-hint">
+                  {spaceShareLocked
+                    ? $t('frameleaf_spaces_sync_share_locked_on', {
+                        values: { name: album.albumName || $t('unnamed_album') },
+                      })
+                    : $t('frameleaf_spaces_sync_share_locked_off', {
+                        values: { name: album.albumName || $t('unnamed_album') },
+                      })}
+                </small>
+              </span>
+              <Toggle
+                label={$t('frameleaf_spaces_sync_share_locked')}
+                bind:checked={() => spaceShareLocked, () => {}}
+                disabled={busy}
+                onLabel={$t('enabled')}
+                offLabel={$t('disabled')}
+                describedBy="{dialogIds}-space-share-locked-hint"
+                onChange={(value) => void setSpaceShareLocked(value)}
+              />
+            </div>
+          {/if}
         </section>
       {/if}
 

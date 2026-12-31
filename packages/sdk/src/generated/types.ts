@@ -27850,7 +27850,9 @@ export type SharedSpaceSyncResponseDto = {
   copies: SharedSpaceCopySummaryDto;
   /** Whether this shared space is currently syncing into your library */
   enabled: boolean;
-  /** Whether your Locked items in this space are allowed to sync to other syncing members */
+  /** Whether any other contributor in this space allows their Locked items (viewable once you unlock with your own PIN) */
+  lockedItemsShared: boolean;
+  /** Whether your Locked items in this space are allowed for other members (in the space and when syncing, behind each member’s own PIN) */
   shareLockedItems: boolean;
   /** Whether linked albums in this space also sync into your library */
   syncAlbums: boolean;
@@ -27890,7 +27892,7 @@ export type SharedSpaceCopyCleanupDto = {
 export type SharedSpaceSyncUpdateDto = {
   /** Whether to sync this shared space into your own library */
   enabled?: boolean;
-  /** Whether your Locked items in this space may sync to other syncing members (staying Locked behind their own PIN) */
+  /** Whether your Locked items in this space are visible to other members in this space and when syncing (staying Locked behind each member’s own PIN) */
   shareLockedItems?: boolean;
   /** Whether to also copy and keep linked albums in this space up to date in your library */
   syncAlbums?: boolean;

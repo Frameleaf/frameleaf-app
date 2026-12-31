@@ -222,7 +222,7 @@ const selectAlbumSharedLinks = (eb: ExpressionBuilder<DB, 'album'>) =>
     eb.selectFrom('shared_link').selectAll('shared_link').whereRef('shared_link.albumId', '=', 'album.id'),
   ).as('sharedLinks');
 
-const selectAlbumAssets = (options: AlbumInfoOptions) => (eb: ExpressionBuilder<DB, 'album'>) =>
+const selectAlbumAssets = (options: AlbumInfoOptions, albumId?: string) => (eb: ExpressionBuilder<DB, 'album'>) =>
   eb
     .selectFrom((inner) =>
       inner
@@ -235,8 +235,17 @@ const selectAlbumAssets = (options: AlbumInfoOptions) => (eb: ExpressionBuilder<
         .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
         .whereRef('album_asset.albumId', '=', 'album.id')
         .where('asset.deletedAt', 'is', null)
-        .$call((qb) => withAlbumVisibility(qb, options.lockedOwnerId))
-        .$call((qb) => withHiddenContentFilter(qb, options))
+        .$call((qb) =>
+          withAlbumVisibility(qb, options.lockedOwnerId, options.lockedOwnerId && albumId ? [albumId] : undefined),
+        )
+        .$call((qb) =>
+          withHiddenContentFilter(
+            qb,
+            options.lockedOwnerId && albumId
+              ? { ...options, sharedSpaceLockedAlbumIds: [albumId], sharedSpaceLockedViewerId: options.lockedOwnerId }
+              : options,
+          ),
+        )
         .orderBy('asset.fileCreatedAt', 'desc')
         .as('asset'),
     )
@@ -319,7 +328,7 @@ export class AlbumRepository {
       .where('album.deletedAt', 'is', null)
       .select(selectAlbumUsers(authUserId))
       .select(selectAlbumSharedLinks)
-      .$if(options.withAssets, (qb) => qb.select(selectAlbumAssets(options)))
+      .$if(options.withAssets, (qb) => qb.select(selectAlbumAssets(options, id)))
       .$narrowType<{ assets: NotNull }>()
       .executeTakeFirst();
 

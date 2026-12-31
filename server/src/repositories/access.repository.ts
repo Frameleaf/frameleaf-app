@@ -235,12 +235,28 @@ class AlbumAccess extends ScopedAccess {
 class AssetAccess extends ScopedAccess {
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID_SET] })
   @ChunkedSet({ paramIndex: 1 })
-  async checkAlbumAccess(userId: string, assetIds: Set<string>, hideNsfwAssets?: AccessPrivacy) {
+  async checkAlbumAccess(
+    userId: string,
+    assetIds: Set<string>,
+    hideNsfwAssets?: AccessPrivacy,
+    hasElevatedPermission?: boolean,
+  ) {
     if (assetIds.size === 0) {
       return new Set<string>();
     }
     const options = resolvePrivacyOptions(hideNsfwAssets);
     const hiddenContent = getHiddenContentFilter(options);
+    const spaceSharedLocked = sql<boolean>`(
+      album.kind = ${sql.lit(AlbumKind.Space)}
+      and exists (
+        select 1 from public.shared_space_locked_sync ssls
+        where ssls."spaceId" = album.id and ssls."userId" = asset."ownerId"
+      )
+      and not exists (
+        select 1 from public.user_guardian ug
+        where ug."childId" = asset."ownerId" and ug."guardianId" = ${asUuid(userId)}
+      )
+    )`;
     const assets = await this.db
       .with('target', (qb) => qb.selectNoFrom(sql`array[${sql.join([...assetIds])}]::uuid[]`.as('ids')))
       .selectFrom('album')
@@ -265,10 +281,16 @@ class AssetAccess extends ScopedAccess {
       )
       .where('user.id', '=', userId)
       .where('album.deletedAt', 'is', null)
-      // Locked media remains in albums but is never reachable via album membership (owner elevated path only).
-      .where(isNotLocked('asset'))
-      // FL-446: another member's item matching its owner's Locked rules reaches partners only.
-      .where(sql<boolean>`not ${hiddenFromOthers(userId, 'asset')}`)
+      // Locked media (and another member's Locked-rule items) stay blocked unless the viewer unlocked their
+      // own PIN session AND the owner opted in to sharing Locked items in this shared space.
+      .$if(!hasElevatedPermission, (qb) =>
+        qb.where(isNotLocked('asset')).where(sql<boolean>`not ${hiddenFromOthers(userId, 'asset')}`),
+      )
+      .$if(Boolean(hasElevatedPermission), (qb) =>
+        qb.where(
+          sql<boolean>`((${isNotLocked('asset')} and not ${hiddenFromOthers(userId, 'asset')}) or ${spaceSharedLocked})`,
+        ),
+      )
       // FL-967: paired print backs remain private to their owner.
       .where(sql<boolean>`not ${isPrintBack('asset')}`)
       .$call((qb) => withHiddenContentFilter(qb, options))

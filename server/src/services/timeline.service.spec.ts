@@ -418,6 +418,8 @@ function suiteBlock_1() {
         {
           albumId: 'album-id',
           lockedOwnerId: elevated.user.id,
+          sharedSpaceLockedAlbumIds: ['album-id'],
+          sharedSpaceLockedViewerId: elevated.user.id,
           revealLockedOwnerId: elevated.user.id,
           othersRulesViewerId: elevated.user.id,
         },

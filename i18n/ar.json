@@ -23412,6 +23412,8 @@
   "frameleaf_spaces_left": "غادرت {name}",
   "frameleaf_spaces_links": "الروابط",
   "frameleaf_spaces_links_count": "الروابط، {count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, zero {غير مشارَك مع أحد} one {مشارَك مع شخص واحد (#)} two {مشارَك مع شخصين} few {مشارَك مع # أشخاص} many {مشارَك مع # شخصًا} other {مشارَك مع # شخص}}. إدارة الأعضاء",
   "frameleaf_spaces_member_pending": "تم إرسال الدعوة",
   "frameleaf_spaces_member_removed": "تمت إزالة {name}",

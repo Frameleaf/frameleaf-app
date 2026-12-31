@@ -23412,6 +23412,8 @@
   "frameleaf_spaces_left": "Anda telah meninggalkan {name}",
   "frameleaf_spaces_links": "Pautan",
   "frameleaf_spaces_links_count": "Pautan, {count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, one {Dikongsi dengan # orang} other {Dikongsi dengan # orang}}. Urus ahli",
   "frameleaf_spaces_member_pending": "Jemputan dihantar",
   "frameleaf_spaces_member_removed": "{name} dialih keluar",

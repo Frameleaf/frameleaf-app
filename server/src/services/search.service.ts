@@ -379,12 +379,16 @@ export class SearchService extends BaseService {
 
     const currentPage = dto.page ?? 1;
     const pageSize = dto.size || DEFAULT_METADATA_PAGE_SIZE;
+    const lockedOwnerId = auth.desktopOfflineGrant ? undefined : getLockedOwnerId(auth);
+    const sharedSpaceLockedAlbumIds =
+      lockedOwnerId && !auth.sharedLink && dto.albumIds?.length ? dto.albumIds : undefined;
     const queryOptions: AssetSearchOptions = {
       ...filters,
       checksum: parsedChecksum,
       ...getPrivacyQueryOptions(auth, suppressedOnly),
       visibility: visibilityGuard,
-      lockedOwnerId: auth.desktopOfflineGrant ? undefined : getLockedOwnerId(auth),
+      lockedOwnerId,
+      ...(sharedSpaceLockedAlbumIds && { sharedSpaceLockedAlbumIds }),
       hideLockedMotion: true,
       userIds: scopedUserIds,
       viewingUserId: auth.user.id,

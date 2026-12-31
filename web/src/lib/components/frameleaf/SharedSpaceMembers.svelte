@@ -194,6 +194,7 @@
         enabled: false,
         syncAlbums: true,
         shareLockedItems: false,
+        lockedItemsShared: false,
         backfill: null,
         copies: { assetCount: 0, albumCount: 0, lockedCount: 0, editedCount: 0, cleanup: null },
       },

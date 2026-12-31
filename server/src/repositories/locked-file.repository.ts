@@ -473,13 +473,16 @@ export class LockedFileRepository {
         JOIN public."user" u ON u.id = p."sharedWithId"
         WHERE p."sharedById" = ${asUuid(ownerId)} AND u."deletedAt" IS NULL
         UNION
-        SELECT s."userId" AS recipient_id
+        SELECT au."userId" AS recipient_id
         FROM public.shared_space_locked_sync ssls
-        JOIN public.shared_space_sync s
-          ON s."spaceId" = ssls."spaceId"
-          AND s.state <> 'stopped'
-          AND s."userId" <> ssls."userId"
-        JOIN public."user" u ON u.id = s."userId"
+        JOIN public.album space_album
+          ON space_album.id = ssls."spaceId"
+          AND space_album.kind = 'space'
+          AND space_album."deletedAt" IS NULL
+        JOIN public.album_user au
+          ON au."albumId" = ssls."spaceId"
+          AND au."userId" <> ssls."userId"
+        JOIN public."user" u ON u.id = au."userId"
         WHERE ssls."userId" = ${asUuid(ownerId)} AND u."deletedAt" IS NULL
       ) recipients
       -- FL-2023: a child's guardians never get the child's Locked items, so no key entry for them

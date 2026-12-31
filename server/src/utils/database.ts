@@ -74,6 +74,7 @@ import {
   isDefaultVisible,
   isLocked,
   isNotLocked,
+  isSpaceSharedLocked,
   isTimelineVisible,
   lockedAssetIdExists,
   notLockedOrOwnedBy,
@@ -231,17 +232,25 @@ export function isNotLockedAsset<QDB, TB extends keyof QDB>(_eb: ExpressionBuild
   return isNotLocked(alias);
 }
 
-export function withAlbumVisibility<O>(qb: SelectQueryBuilder<DB, 'asset', O>, lockedOwnerId?: string) {
+export function withAlbumVisibility<O>(
+  qb: SelectQueryBuilder<DB, 'asset', O>,
+  lockedOwnerId?: string,
+  sharedSpaceIds?: string[],
+) {
   if (!lockedOwnerId) {
     return withDefaultVisibility(qb);
   }
   return qb
     .where('asset.visibility', 'in', [sql.lit(AssetVisibility.Archive), sql.lit(AssetVisibility.Timeline)])
-    .where(notLockedOrOwnedBy(lockedOwnerId, 'asset'));
+    .where(notLockedOrOwnedBy(lockedOwnerId, 'asset', sharedSpaceIds));
 }
 
-export function withLockedOwnerScope<O>(qb: SelectQueryBuilder<DB, 'asset', O>, lockedOwnerId?: string) {
-  return qb.where(notLockedOrOwnedBy(lockedOwnerId, 'asset'));
+export function withLockedOwnerScope<O>(
+  qb: SelectQueryBuilder<DB, 'asset', O>,
+  lockedOwnerId?: string,
+  sharedSpaceIds?: string[],
+) {
+  return qb.where(notLockedOrOwnedBy(lockedOwnerId, 'asset', sharedSpaceIds));
 }
 
 export function lockedOwnerScope<QDB, TB extends keyof QDB>(
@@ -718,7 +727,7 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
         : q.where(visibilityIs(options.visibility!, 'asset', options.revealLockedOwnerId)),
     )
     .$if(options.visibility === undefined || options.visibility === AssetVisibility.Locked, (q) =>
-      withLockedOwnerScope(q, options.lockedOwnerId),
+      withLockedOwnerScope(q, options.lockedOwnerId, options.sharedSpaceLockedAlbumIds),
     )
     .$if(Boolean(options.hideLockedMotion) && allowsHiddenRows(options.visibility), (q) =>
       q.where((eb) => eb.not(isMotionOfLockedStill(eb, options.lockedOwnerId))),
@@ -765,7 +774,11 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
         : q.where((eb) => excludeOthersTrash(eb, options.viewingUserId!)),
     )
     .$if(!options.userIds && Boolean(options.albumIds?.length), (q) =>
-      q.where(sql<boolean>`not ${hiddenFromOthers(options.sharedLink ? null : options.viewingUserId, 'asset')}`),
+      q.where(
+        options.lockedOwnerId && options.sharedSpaceLockedAlbumIds?.length
+          ? sql<boolean>`(not ${hiddenFromOthers(options.sharedLink ? null : options.viewingUserId, 'asset')} or ${isSpaceSharedLocked(options.lockedOwnerId, options.sharedSpaceLockedAlbumIds, 'asset')})`
+          : sql<boolean>`not ${hiddenFromOthers(options.sharedLink ? null : options.viewingUserId, 'asset')}`,
+      ),
     )
     .$if(Boolean(options.encodedVideoPath), (q) =>
       q
@@ -2025,7 +2038,13 @@ export function withHiddenContentFilter<QDB, TB extends keyof QDB, O>(
 ) {
   const othersViewer = options?.othersRulesViewerId;
   const scoped =
-    othersViewer === undefined ? qb : qb.where(sql<boolean>`not ${hiddenFromOthers(othersViewer, assetAlias)}`);
+    othersViewer === undefined
+      ? qb
+      : options?.sharedSpaceLockedViewerId && options?.sharedSpaceLockedAlbumIds?.length
+        ? qb.where(
+            sql<boolean>`(not ${hiddenFromOthers(othersViewer, assetAlias)} or ${isSpaceSharedLocked(options.sharedSpaceLockedViewerId, options.sharedSpaceLockedAlbumIds, assetAlias)})`,
+          )
+        : qb.where(sql<boolean>`not ${hiddenFromOthers(othersViewer, assetAlias)}`);
   const filter = getHiddenContentFilter(options);
   if (!filter) {
     return scoped;

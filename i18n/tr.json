@@ -23412,6 +23412,8 @@
   "frameleaf_spaces_left": "{name} alanından ayrıldınız",
   "frameleaf_spaces_links": "Bağlantılar",
   "frameleaf_spaces_links_count": "Bağlantılar, {count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, one {# kişiyle paylaşıldı} other {# kişiyle paylaşıldı}}. Üyeleri yönet",
   "frameleaf_spaces_member_pending": "Davet gönderildi",
   "frameleaf_spaces_member_removed": "{name} kaldırıldı",

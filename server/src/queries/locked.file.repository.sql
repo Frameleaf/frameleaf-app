@@ -275,13 +275,15 @@ FROM
       AND u."deletedAt" IS NULL
     UNION
     SELECT
-      s."userId" AS recipient_id
+      au."userId" AS recipient_id
     FROM
       public.shared_space_locked_sync ssls
-      JOIN public.shared_space_sync s ON s."spaceId" = ssls."spaceId"
-      AND s.state <> 'stopped'
-      AND s."userId" <> ssls."userId"
-      JOIN public."user" u ON u.id = s."userId"
+      JOIN public.album space_album ON space_album.id = ssls."spaceId"
+      AND space_album.kind = 'space'
+      AND space_album."deletedAt" IS NULL
+      JOIN public.album_user au ON au."albumId" = ssls."spaceId"
+      AND au."userId" <> ssls."userId"
+      JOIN public."user" u ON u.id = au."userId"
     WHERE
       ssls."userId" = $2::uuid
       AND u."deletedAt" IS NULL

@@ -226,10 +226,17 @@ export class TimelineService extends BaseService {
       dto.albumId || dto.personId || filterNamesPeople(dto.filter) || dto.isFavorite === true,
     );
 
+    const lockedVisibility = dto.albumId ? getLockedVisibilityOptions(auth) : {};
+    const sharedSpaceLocked =
+      dto.albumId && lockedVisibility.lockedOwnerId && !auth.sharedLink && dto.visibility !== AssetVisibility.Locked
+        ? { sharedSpaceLockedAlbumIds: [dto.albumId], sharedSpaceLockedViewerId: lockedVisibility.lockedOwnerId }
+        : {};
+
     return {
       ...restOptions,
       ...getPrivacyQueryOptions(auth, suppressedOnly),
-      ...(dto.albumId && getLockedVisibilityOptions(auth)),
+      ...lockedVisibility,
+      ...sharedSpaceLocked,
       ...(dto.albumId &&
         auth.sharedLink?.includeSubAlbums && {
           subAlbumsOf: auth.user.id,

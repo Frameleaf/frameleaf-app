@@ -1,4 +1,4 @@
-import { AlbumKind, getAlbumInfo, getSharedSpaceMembers, isHttpError } from '@frameleaf/sdk';
+import { AlbumKind, getAlbumInfo, getSharedSpaceMembers, getSharedSpaceSync, isHttpError } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
 import { redirect } from '@sveltejs/kit';
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
@@ -30,16 +30,20 @@ export const load: AlbumDetailLoad = async (event) => {
     await railSession.loadAlbums(albumSearchContext(new URL(event.url.href), albumInfo).filter.libraryScope);
   }
 
-  const pendingCount =
+  const [pendingCount, spaceSync] =
     albumInfo.kind === AlbumKind.Space
-      ? await getSharedSpaceMembers({ id: albumInfo.id })
-          .then((response) => response.members.filter((member) => member.pending).length)
-          .catch(() => 0)
-      : 0;
+      ? await Promise.all([
+          getSharedSpaceMembers({ id: albumInfo.id })
+            .then((response) => response.members.filter((member) => member.pending).length)
+            .catch(() => 0),
+          getSharedSpaceSync({ id: albumInfo.id }).catch(() => null),
+        ])
+      : [0, null];
 
   return {
     album: albumInfo,
     pendingInvites: pendingCount,
+    spaceSync,
     meta: { title: albumInfo.albumName },
   };
 };

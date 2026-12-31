@@ -23412,6 +23412,8 @@
   "frameleaf_spaces_left": "{name} から退出しました",
   "frameleaf_spaces_links": "リンク",
   "frameleaf_spaces_links_count": "リンク、{count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, one {# 人と共有中} other {# 人と共有中}}。メンバーを管理",
   "frameleaf_spaces_member_pending": "招待を送信しました",
   "frameleaf_spaces_member_removed": "{name} を削除しました",

@@ -23412,6 +23412,8 @@
   "frameleaf_spaces_left": "{name} را ترک کردید",
   "frameleaf_spaces_links": "پیوندها",
   "frameleaf_spaces_links_count": "پیوندها، {count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, one {اشتراک‌گذاری‌شده با # نفر} other {اشتراک‌گذاری‌شده با # نفر}}. مدیریت اعضا",
   "frameleaf_spaces_member_pending": "دعوت‌نامه ارسال شد",
   "frameleaf_spaces_member_removed": "{name} حذف شد",

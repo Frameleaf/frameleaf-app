@@ -23412,6 +23412,8 @@
   "frameleaf_spaces_left": "మీరు {name} నుండి నిష్క్రమించారు",
   "frameleaf_spaces_links": "లింక్‌లు",
   "frameleaf_spaces_links_count": "లింక్‌లు, {count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, one {# వ్యక్తితో భాగస్వామ్యం చేయబడింది} other {# వ్యక్తులతో భాగస్వామ్యం చేయబడింది}}. సభ్యులను నిర్వహించండి",
   "frameleaf_spaces_member_pending": "ఆహ్వానం పంపబడింది",
   "frameleaf_spaces_member_removed": "{name} తీసివేయబడ్డారు",

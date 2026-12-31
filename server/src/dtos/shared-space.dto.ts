@@ -611,7 +611,7 @@ const SharedSpaceSyncUpdateSchema = z
       .boolean()
       .optional()
       .describe(
-        'Whether your Locked items in this space may sync to other syncing members (staying Locked behind their own PIN)',
+        'Whether your Locked items in this space are visible to other members in this space and when syncing (staying Locked behind each member’s own PIN)',
       ),
   })
   .meta({ id: 'SharedSpaceSyncUpdateDto' });
@@ -622,7 +622,14 @@ const SharedSpaceSyncResponseSchema = z
     syncAlbums: z.boolean().describe('Whether linked albums in this space also sync into your library'),
     shareLockedItems: z
       .boolean()
-      .describe('Whether your Locked items in this space are allowed to sync to other syncing members'),
+      .describe(
+        'Whether your Locked items in this space are allowed for other members (in the space and when syncing, behind each member’s own PIN)',
+      ),
+    lockedItemsShared: z
+      .boolean()
+      .describe(
+        'Whether any other contributor in this space allows their Locked items (viewable once you unlock with your own PIN)',
+      ),
     backfill: SharedSpaceSyncBackfillSchema.nullable().describe('Sync backfill progress, if enabled'),
     copies: SharedSpaceCopySummarySchema.describe('Synced copies currently in your library from this space'),
   })

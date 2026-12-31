@@ -37,6 +37,12 @@ export type HiddenContentQueryOptions = {
    * every member sees alike (a shared space's panels, `everyOwnersRules`).
    */
   othersRulesViewerId?: string | null;
+  /**
+   * When reading a shared space in an elevated (PIN-unlocked) session, allows another member's
+   * Locked-rule items if that member opted in to sharing Locked items in one of these spaces.
+   */
+  sharedSpaceLockedAlbumIds?: string[];
+  sharedSpaceLockedViewerId?: string;
 };
 
 export const emptySuppressionPreferences = (): SuppressionPreferences => ({

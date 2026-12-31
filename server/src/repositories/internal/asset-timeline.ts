@@ -298,7 +298,7 @@ export const buildTimelineAssetsQuery = (
     .$if(Boolean(options.imageEnrichment), (qb) => withImageEnrichmentFilter(qb, options.imageEnrichment!))
     .$if(options.visibility === undefined, (qb) =>
       options.lockedOwnerId
-        ? withAlbumVisibility(qb, options.lockedOwnerId)
+        ? withAlbumVisibility(qb, options.lockedOwnerId, options.sharedSpaceLockedAlbumIds)
         : withDefaultVisibility(qb, options.revealLockedOwnerId),
     )
     .$if(Boolean(options.visibility), (qb) => qb.where(timelineVisibility(options)))

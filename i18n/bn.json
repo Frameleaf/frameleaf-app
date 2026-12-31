@@ -23412,6 +23412,8 @@
   "frameleaf_spaces_left": "আপনি {name} ছেড়ে গেছেন",
   "frameleaf_spaces_links": "লিংকসমূহ",
   "frameleaf_spaces_links_count": "লিঙ্ক, {count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, one {# জনের সাথে শেয়ার করা হয়েছে} other {# জনের সাথে শেয়ার করা হয়েছে}}। সদস্যদের পরিচালনা করুন",
   "frameleaf_spaces_member_pending": "আমন্ত্রণ পাঠানো হয়েছে",
   "frameleaf_spaces_member_removed": "{name}-কে সরানো হয়েছে",
