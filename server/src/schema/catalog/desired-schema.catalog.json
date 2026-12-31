@@ -48483,184 +48483,6 @@
       "synchronize": true
     },
     {
-      "name": "person_relationship",
-      "columns": [
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "id",
-          "tableName": "person_relationship",
-          "nullable": false,
-          "isArray": false,
-          "default": "uuid_generate_v4()",
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "ownerId",
-          "tableName": "person_relationship",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "personGroupId",
-          "tableName": "person_relationship",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "relatedPersonGroupId",
-          "tableName": "person_relationship",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "kind",
-          "tableName": "person_relationship",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "text",
-          "primary": false,
-          "name": "parentRole",
-          "tableName": "person_relationship",
-          "nullable": true,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "timestamp with time zone",
-          "primary": false,
-          "name": "createdAt",
-          "tableName": "person_relationship",
-          "nullable": false,
-          "isArray": false,
-          "default": "now()",
-          "synchronize": true
-        }
-      ],
-      "indexes": [
-        {
-          "name": "person_relationship_pair_uq",
-          "definition": "CREATE UNIQUE INDEX person_relationship_pair_uq ON public.person_relationship USING btree (\"ownerId\", LEAST(\"personGroupId\", \"relatedPersonGroupId\"), GREATEST(\"personGroupId\", \"relatedPersonGroupId\"))",
-          "tableName": "person_relationship",
-          "columnNames": [
-            "ownerId"
-          ],
-          "expression": "LEAST(\"personGroupId\", \"relatedPersonGroupId\"), GREATEST(\"personGroupId\", \"relatedPersonGroupId\")",
-          "using": "btree",
-          "unique": true,
-          "synchronize": true
-        },
-        {
-          "name": "person_relationship_ownerId_relatedPersonGroupId_idx",
-          "definition": "CREATE INDEX \"person_relationship_ownerId_relatedPersonGroupId_idx\" ON public.person_relationship USING btree (\"ownerId\", \"relatedPersonGroupId\")",
-          "tableName": "person_relationship",
-          "columnNames": [
-            "ownerId",
-            "relatedPersonGroupId"
-          ],
-          "using": "btree",
-          "unique": false,
-          "synchronize": true
-        }
-      ],
-      "triggers": [],
-      "constraints": [
-        {
-          "type": "check",
-          "name": "person_relationship_kind_chk",
-          "definition": "CHECK ((kind = ANY (ARRAY['parent'::text, 'partner'::text, 'sibling'::text])))",
-          "tableName": "person_relationship",
-          "expression": "((kind = ANY (ARRAY['parent'::text, 'partner'::text, 'sibling'::text])))",
-          "synchronize": true
-        },
-        {
-          "type": "check",
-          "name": "person_relationship_not_self_chk",
-          "definition": "CHECK ((\"personGroupId\" <> \"relatedPersonGroupId\"))",
-          "tableName": "person_relationship",
-          "expression": "((\"personGroupId\" <> \"relatedPersonGroupId\"))",
-          "synchronize": true
-        },
-        {
-          "type": "check",
-          "name": "person_relationship_parentRole_chk",
-          "definition": "CHECK ((((kind = 'parent'::text) AND (\"parentRole\" = ANY (ARRAY['mother'::text, 'father'::text, 'parent'::text]))) OR ((kind <> 'parent'::text) AND (\"parentRole\" IS NULL))))",
-          "tableName": "person_relationship",
-          "expression": "((((kind = 'parent'::text) AND (\"parentRole\" = ANY (ARRAY['mother'::text, 'father'::text, 'parent'::text]))) OR ((kind <> 'parent'::text) AND (\"parentRole\" IS NULL))))",
-          "synchronize": true
-        },
-        {
-          "type": "check",
-          "name": "person_relationship_order_chk",
-          "definition": "CHECK (((kind = 'parent'::text) OR (\"personGroupId\" < \"relatedPersonGroupId\")))",
-          "tableName": "person_relationship",
-          "expression": "(((kind = 'parent'::text) OR (\"personGroupId\" < \"relatedPersonGroupId\")))",
-          "synchronize": true
-        },
-        {
-          "type": "primary-key",
-          "name": "person_relationship_pkey",
-          "definition": "PRIMARY KEY (id)",
-          "tableName": "person_relationship",
-          "columnNames": [
-            "id"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "person_relationship_ownerId_personGroupId_fkey",
-          "definition": "FOREIGN KEY (\"ownerId\", \"personGroupId\") REFERENCES person(\"ownerId\", \"personGroupId\") ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "person_relationship",
-          "columnNames": [
-            "ownerId",
-            "personGroupId"
-          ],
-          "referenceTableName": "person",
-          "referenceColumnNames": [
-            "ownerId",
-            "personGroupId"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "person_relationship_ownerId_relatedPersonGroupId_fkey",
-          "definition": "FOREIGN KEY (\"ownerId\", \"relatedPersonGroupId\") REFERENCES person(\"ownerId\", \"personGroupId\") ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "person_relationship",
-          "columnNames": [
-            "ownerId",
-            "relatedPersonGroupId"
-          ],
-          "referenceTableName": "person",
-          "referenceColumnNames": [
-            "ownerId",
-            "personGroupId"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
-          "synchronize": true
-        }
-      ],
-      "synchronize": true
-    },
-    {
       "name": "household_share",
       "columns": [
         {
@@ -68530,6 +68352,883 @@
           "columnNames": [
             "path"
           ],
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "asset_depth_map",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetId",
+          "tableName": "asset_depth_map",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "path",
+          "tableName": "asset_depth_map",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "width",
+          "tableName": "asset_depth_map",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "height",
+          "tableName": "asset_depth_map",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "modelVersion",
+          "tableName": "asset_depth_map",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "asset_depth_map",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "asset_depth_map_createdAt_idx",
+          "definition": "CREATE INDEX \"asset_depth_map_createdAt_idx\" ON public.asset_depth_map USING btree (\"createdAt\")",
+          "tableName": "asset_depth_map",
+          "columnNames": [
+            "createdAt"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "asset_depth_map_pkey",
+          "definition": "PRIMARY KEY (\"assetId\")",
+          "tableName": "asset_depth_map",
+          "columnNames": [
+            "assetId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "asset_depth_map_assetId_fkey",
+          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "asset_depth_map",
+          "columnNames": [
+            "assetId"
+          ],
+          "referenceTableName": "asset",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "asset_rotation_suggestion",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetId",
+          "tableName": "asset_rotation_suggestion",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "degrees",
+          "tableName": "asset_rotation_suggestion",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "double precision",
+          "primary": false,
+          "name": "confidence",
+          "tableName": "asset_rotation_suggestion",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 53,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "dismissedAt",
+          "tableName": "asset_rotation_suggestion",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "asset_rotation_suggestion",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "updatedAt",
+          "tableName": "asset_rotation_suggestion",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "IDX_asset_rotation_suggestion_active",
+          "definition": "CREATE INDEX \"IDX_asset_rotation_suggestion_active\" ON public.asset_rotation_suggestion USING btree (\"assetId\") WHERE (\"dismissedAt\" IS NULL)",
+          "tableName": "asset_rotation_suggestion",
+          "columnNames": [
+            "assetId"
+          ],
+          "using": "btree",
+          "where": "(\"dismissedAt\" IS NULL)",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "check",
+          "name": "asset_rotation_suggestion_degrees_check",
+          "definition": "CHECK ((degrees = ANY (ARRAY[90, 180, 270])))",
+          "tableName": "asset_rotation_suggestion",
+          "expression": "((degrees = ANY (ARRAY[90, 180, 270])))",
+          "synchronize": true
+        },
+        {
+          "type": "primary-key",
+          "name": "asset_rotation_suggestion_pkey",
+          "definition": "PRIMARY KEY (\"assetId\")",
+          "tableName": "asset_rotation_suggestion",
+          "columnNames": [
+            "assetId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "asset_rotation_suggestion_assetId_fkey",
+          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "asset_rotation_suggestion",
+          "columnNames": [
+            "assetId"
+          ],
+          "referenceTableName": "asset",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "smart_search_text",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetId",
+          "tableName": "smart_search_text",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "vector",
+          "primary": false,
+          "name": "embedding",
+          "tableName": "smart_search_text",
+          "nullable": false,
+          "isArray": false,
+          "length": 768,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "modelKey",
+          "tableName": "smart_search_text",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "smart_search_text_embedding_idx",
+          "definition": "CREATE INDEX smart_search_text_embedding_idx ON public.smart_search_text USING hnsw (embedding vector_cosine_ops) WITH (ef_construction='128', m='16')",
+          "tableName": "smart_search_text",
+          "columnNames": [
+            "embedding"
+          ],
+          "using": "hnsw",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "smart_search_text_pkey",
+          "definition": "PRIMARY KEY (\"assetId\")",
+          "tableName": "smart_search_text",
+          "columnNames": [
+            "assetId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "smart_search_text_assetId_fkey",
+          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "smart_search_text",
+          "columnNames": [
+            "assetId"
+          ],
+          "referenceTableName": "asset",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "asset_file_variant",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "id",
+          "tableName": "asset_file_variant",
+          "nullable": false,
+          "isArray": false,
+          "default": "uuidv7()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetFileId",
+          "tableName": "asset_file_variant",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "format",
+          "tableName": "asset_file_variant",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "path",
+          "tableName": "asset_file_variant",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "bigint",
+          "primary": false,
+          "name": "size",
+          "tableName": "asset_file_variant",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 64,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "bigint",
+          "primary": false,
+          "name": "sourceSize",
+          "tableName": "asset_file_variant",
+          "nullable": true,
+          "isArray": false,
+          "numericPrecision": 64,
+          "numericScale": 0,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "asset_file_variant",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "updatedAt",
+          "tableName": "asset_file_variant",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "asset_file_variant_format_idx",
+          "definition": "CREATE INDEX asset_file_variant_format_idx ON public.asset_file_variant USING btree (format)",
+          "tableName": "asset_file_variant",
+          "columnNames": [
+            "format"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [
+        {
+          "name": "asset_file_variant_updatedAt",
+          "definition": "CREATE TRIGGER \"asset_file_variant_updatedAt\" BEFORE UPDATE ON public.asset_file_variant FOR EACH ROW EXECUTE FUNCTION updated_at()",
+          "tableName": "asset_file_variant",
+          "functionName": "updated_at",
+          "synchronize": true,
+          "actions": [
+            "update"
+          ],
+          "timing": "before",
+          "scope": "row"
+        }
+      ],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "asset_file_variant_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "asset_file_variant",
+          "columnNames": [
+            "id"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "unique",
+          "name": "asset_file_variant_assetFileId_format_uq",
+          "definition": "UNIQUE (\"assetFileId\", format)",
+          "tableName": "asset_file_variant",
+          "columnNames": [
+            "assetFileId",
+            "format"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "asset_file_variant_assetFileId_fkey",
+          "definition": "FOREIGN KEY (\"assetFileId\") REFERENCES asset_file(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "asset_file_variant",
+          "columnNames": [
+            "assetFileId"
+          ],
+          "referenceTableName": "asset_file",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "tree_person",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "id",
+          "tableName": "tree_person",
+          "nullable": false,
+          "isArray": false,
+          "default": "uuid_generate_v4()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "ownerId",
+          "tableName": "tree_person",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "name",
+          "tableName": "tree_person",
+          "nullable": false,
+          "isArray": false,
+          "default": "''::text",
+          "synchronize": true
+        },
+        {
+          "type": "date",
+          "primary": false,
+          "name": "birthDate",
+          "tableName": "tree_person",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "birthDatePrecision",
+          "tableName": "tree_person",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "date",
+          "primary": false,
+          "name": "deathDate",
+          "tableName": "tree_person",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "deathDatePrecision",
+          "tableName": "tree_person",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "gedcomId",
+          "tableName": "tree_person",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "tree_person",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "updatedAt",
+          "tableName": "tree_person",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "tree_person_ownerId_gedcomId_uq",
+          "definition": "CREATE UNIQUE INDEX \"tree_person_ownerId_gedcomId_uq\" ON public.tree_person USING btree (\"ownerId\", \"gedcomId\") WHERE (\"gedcomId\" IS NOT NULL)",
+          "tableName": "tree_person",
+          "columnNames": [
+            "ownerId",
+            "gedcomId"
+          ],
+          "using": "btree",
+          "where": "(\"gedcomId\" IS NOT NULL)",
+          "unique": true,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "tree_person_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "tree_person",
+          "columnNames": [
+            "id"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "unique",
+          "name": "tree_person_ownerId_id_uq",
+          "definition": "UNIQUE (\"ownerId\", id)",
+          "tableName": "tree_person",
+          "columnNames": [
+            "ownerId",
+            "id"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "tree_person_ownerId_fkey",
+          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "tree_person",
+          "columnNames": [
+            "ownerId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "person_relationship",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "id",
+          "tableName": "person_relationship",
+          "nullable": false,
+          "isArray": false,
+          "default": "uuid_generate_v4()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "ownerId",
+          "tableName": "person_relationship",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "personGroupId",
+          "tableName": "person_relationship",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "relatedPersonGroupId",
+          "tableName": "person_relationship",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "kind",
+          "tableName": "person_relationship",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "parentRole",
+          "tableName": "person_relationship",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "person_relationship",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "treePersonId",
+          "tableName": "person_relationship",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "relatedTreePersonId",
+          "tableName": "person_relationship",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "person_relationship_pair_uq",
+          "definition": "CREATE UNIQUE INDEX person_relationship_pair_uq ON public.person_relationship USING btree (\"ownerId\", LEAST(COALESCE(\"personGroupId\", \"treePersonId\"), COALESCE(\"relatedPersonGroupId\", \"relatedTreePersonId\")), GREATEST(COALESCE(\"personGroupId\", \"treePersonId\"), COALESCE(\"relatedPersonGroupId\", \"relatedTreePersonId\")))",
+          "tableName": "person_relationship",
+          "columnNames": [
+            "ownerId"
+          ],
+          "expression": "LEAST(COALESCE(\"personGroupId\", \"treePersonId\"), COALESCE(\"relatedPersonGroupId\", \"relatedTreePersonId\")), GREATEST(COALESCE(\"personGroupId\", \"treePersonId\"), COALESCE(\"relatedPersonGroupId\", \"relatedTreePersonId\"))",
+          "using": "btree",
+          "unique": true,
+          "synchronize": true
+        },
+        {
+          "name": "person_relationship_ownerId_treePersonId_idx",
+          "definition": "CREATE INDEX \"person_relationship_ownerId_treePersonId_idx\" ON public.person_relationship USING btree (\"ownerId\", \"treePersonId\")",
+          "tableName": "person_relationship",
+          "columnNames": [
+            "ownerId",
+            "treePersonId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "person_relationship_ownerId_relatedPersonGroupId_idx",
+          "definition": "CREATE INDEX \"person_relationship_ownerId_relatedPersonGroupId_idx\" ON public.person_relationship USING btree (\"ownerId\", \"relatedPersonGroupId\")",
+          "tableName": "person_relationship",
+          "columnNames": [
+            "ownerId",
+            "relatedPersonGroupId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "person_relationship_ownerId_relatedTreePersonId_idx",
+          "definition": "CREATE INDEX \"person_relationship_ownerId_relatedTreePersonId_idx\" ON public.person_relationship USING btree (\"ownerId\", \"relatedTreePersonId\")",
+          "tableName": "person_relationship",
+          "columnNames": [
+            "ownerId",
+            "relatedTreePersonId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "check",
+          "name": "person_relationship_kind_chk",
+          "definition": "CHECK ((kind = ANY (ARRAY['parent'::text, 'partner'::text, 'sibling'::text])))",
+          "tableName": "person_relationship",
+          "expression": "((kind = ANY (ARRAY['parent'::text, 'partner'::text, 'sibling'::text])))",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "person_relationship_parentRole_chk",
+          "definition": "CHECK ((((kind = 'parent'::text) AND (\"parentRole\" = ANY (ARRAY['mother'::text, 'father'::text, 'parent'::text]))) OR ((kind <> 'parent'::text) AND (\"parentRole\" IS NULL))))",
+          "tableName": "person_relationship",
+          "expression": "((((kind = 'parent'::text) AND (\"parentRole\" = ANY (ARRAY['mother'::text, 'father'::text, 'parent'::text]))) OR ((kind <> 'parent'::text) AND (\"parentRole\" IS NULL))))",
+          "synchronize": true
+        },
+        {
+          "type": "primary-key",
+          "name": "person_relationship_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "person_relationship",
+          "columnNames": [
+            "id"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "person_relationship_ownerId_personGroupId_fkey",
+          "definition": "FOREIGN KEY (\"ownerId\", \"personGroupId\") REFERENCES person(\"ownerId\", \"personGroupId\") ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "person_relationship",
+          "columnNames": [
+            "ownerId",
+            "personGroupId"
+          ],
+          "referenceTableName": "person",
+          "referenceColumnNames": [
+            "ownerId",
+            "personGroupId"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "person_relationship_ownerId_relatedPersonGroupId_fkey",
+          "definition": "FOREIGN KEY (\"ownerId\", \"relatedPersonGroupId\") REFERENCES person(\"ownerId\", \"personGroupId\") ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "person_relationship",
+          "columnNames": [
+            "ownerId",
+            "relatedPersonGroupId"
+          ],
+          "referenceTableName": "person",
+          "referenceColumnNames": [
+            "ownerId",
+            "personGroupId"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "person_relationship_ownerId_treePersonId_fkey",
+          "definition": "FOREIGN KEY (\"ownerId\", \"treePersonId\") REFERENCES tree_person(\"ownerId\", id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "person_relationship",
+          "columnNames": [
+            "ownerId",
+            "treePersonId"
+          ],
+          "referenceTableName": "tree_person",
+          "referenceColumnNames": [
+            "ownerId",
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "person_relationship_ownerId_relatedTreePersonId_fkey",
+          "definition": "FOREIGN KEY (\"ownerId\", \"relatedTreePersonId\") REFERENCES tree_person(\"ownerId\", id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "person_relationship",
+          "columnNames": [
+            "ownerId",
+            "relatedTreePersonId"
+          ],
+          "referenceTableName": "tree_person",
+          "referenceColumnNames": [
+            "ownerId",
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "person_relationship_side_chk",
+          "definition": "CHECK (((\"personGroupId\" IS NOT NULL) <> (\"treePersonId\" IS NOT NULL)))",
+          "tableName": "person_relationship",
+          "expression": "(((\"personGroupId\" IS NOT NULL) <> (\"treePersonId\" IS NOT NULL)))",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "person_relationship_related_side_chk",
+          "definition": "CHECK (((\"relatedPersonGroupId\" IS NOT NULL) <> (\"relatedTreePersonId\" IS NOT NULL)))",
+          "tableName": "person_relationship",
+          "expression": "(((\"relatedPersonGroupId\" IS NOT NULL) <> (\"relatedTreePersonId\" IS NOT NULL)))",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "person_relationship_not_self_chk",
+          "definition": "CHECK ((COALESCE(\"personGroupId\", \"treePersonId\") <> COALESCE(\"relatedPersonGroupId\", \"relatedTreePersonId\")))",
+          "tableName": "person_relationship",
+          "expression": "((COALESCE(\"personGroupId\", \"treePersonId\") <> COALESCE(\"relatedPersonGroupId\", \"relatedTreePersonId\")))",
+          "synchronize": true
+        },
+        {
+          "type": "check",
+          "name": "person_relationship_order_chk",
+          "definition": "CHECK (((kind = 'parent'::text) OR (COALESCE(\"personGroupId\", \"treePersonId\") < COALESCE(\"relatedPersonGroupId\", \"relatedTreePersonId\"))))",
+          "tableName": "person_relationship",
+          "expression": "(((kind = 'parent'::text) OR (COALESCE(\"personGroupId\", \"treePersonId\") < COALESCE(\"relatedPersonGroupId\", \"relatedTreePersonId\"))))",
           "synchronize": true
         }
       ],
