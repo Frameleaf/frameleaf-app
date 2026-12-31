@@ -851,7 +851,7 @@ describe('iCloud exact identity adoption', () => {
       },
     );
     void moving.catch(() => {});
-    const key = createHash('sha1').update(fixture.originalPath).digest().readBigUInt64BE(0);
+    const key = createHash('sha256').update(fixture.originalPath).digest().readBigUInt64BE(0);
     try {
       await expect
         .poll(
@@ -3928,7 +3928,7 @@ describe('iCloud exact identity adoption', () => {
               void moving.catch(() => {});
               await expect.poll(() => moveEntered, { timeout: 2500 }).toBe(true);
               publish.resolve();
-              const key = createHash('sha1').update(asset.originalPath).digest().readBigUInt64BE(0);
+              const key = createHash('sha256').update(asset.originalPath).digest().readBigUInt64BE(0);
               const blocked = () =>
                 sql<{ pid: number; assetRows: boolean }>`SELECT waiting.pid,
                 EXISTS (SELECT 1 FROM pg_locks asset_lock WHERE asset_lock.pid=waiting.pid

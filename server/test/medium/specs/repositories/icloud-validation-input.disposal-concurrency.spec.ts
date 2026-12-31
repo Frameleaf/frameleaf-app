@@ -503,7 +503,7 @@ describe('validation input SQL disposal concurrency', () => {
   }
 
   async function waitForPathFence(pid: number, blocker: number, path: string) {
-    const key = createHash('sha1').update(path).digest().readBigInt64BE(0).toString();
+    const key = createHash('sha256').update(path).digest().readBigInt64BE(0).toString();
     const deadline = performance.now() + 4000;
     do {
       const {

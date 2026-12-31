@@ -63,7 +63,7 @@ const collectVersionPaths = (record: Pick<VideoEditVersion, 'masterPath' | 'prox
 };
 
 const advisoryLockKeyForPath = (filePath: string): string =>
-  createHash('sha1').update(filePath).digest().readBigInt64BE(0).toString();
+  createHash('sha256').update(filePath).digest().readBigInt64BE(0).toString();
 
 @Injectable()
 export class AssetEditRepository {
