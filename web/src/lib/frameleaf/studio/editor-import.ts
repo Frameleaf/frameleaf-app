@@ -95,7 +95,7 @@ export const selectAppleLibraryFiles = (
     return null;
   }
   const firstRel = meta[0]?.webkitRelativePath || '';
-  const rootFolder = firstRel.split('/')[0] || '';
+  const rootFolder = firstRel.split('/', 1)[0] || '';
   const isImovie =
     /\.imovielibrary$/i.test(rootFolder) || files.some((f) => /\.imovielibrary\//i.test(f.webkitRelativePath));
   const name = /\.(?:fcpbundle|imovielibrary)$/i.test(rootFolder)
@@ -110,7 +110,7 @@ const CRC32_TABLE = (() => {
   for (let i = 0; i < 256; i++) {
     let c = i;
     for (let k = 0; k < 8; k++) {
-      c = (c & 1) === 1 ? 0xedb8_8320 ^ (c >>> 1) : c >>> 1;
+      c = (c & 1) === 1 ? 0xed_b8_83_20 ^ (c >>> 1) : c >>> 1;
     }
     table[i] = c >>> 0;
   }
@@ -118,11 +118,11 @@ const CRC32_TABLE = (() => {
 })();
 
 const crc32Bytes = (bytes: Uint8Array): number => {
-  let crc = 0xffff_ffff;
+  let crc = 0xff_ff_ff_ff;
   for (const byte of bytes) {
     crc = CRC32_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
   }
-  return (crc ^ 0xffff_ffff) >>> 0;
+  return (crc ^ 0xff_ff_ff_ff) >>> 0;
 };
 
 /**
@@ -143,9 +143,9 @@ export const packAppleLibraryArchive = async (name: string, files: readonly File
 
     const local = new Uint8Array(30);
     const lv = new DataView(local.buffer);
-    lv.setUint32(0, 0x0403_4b50, true);
+    lv.setUint32(0, 0x04_03_4b_50, true);
     lv.setUint16(4, 20, true);
-    lv.setUint16(6, 0x0800, true);
+    lv.setUint16(6, 0x08_00, true);
     lv.setUint16(8, 0, true);
     lv.setUint32(14, crc, true);
     lv.setUint32(18, data.length, true);
@@ -155,10 +155,10 @@ export const packAppleLibraryArchive = async (name: string, files: readonly File
 
     const central = new Uint8Array(46);
     const cv = new DataView(central.buffer);
-    cv.setUint32(0, 0x0201_4b50, true);
+    cv.setUint32(0, 0x02_01_4b_50, true);
     cv.setUint16(4, 20, true);
     cv.setUint16(6, 20, true);
-    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(8, 0x08_00, true);
     cv.setUint16(10, 0, true);
     cv.setUint32(16, crc, true);
     cv.setUint32(20, data.length, true);
@@ -176,7 +176,7 @@ export const packAppleLibraryArchive = async (name: string, files: readonly File
   }
   const eocd = new Uint8Array(22);
   const ev = new DataView(eocd.buffer);
-  ev.setUint32(0, 0x0605_4b50, true);
+  ev.setUint32(0, 0x06_05_4b_50, true);
   ev.setUint16(8, files.length, true);
   ev.setUint16(10, files.length, true);
   ev.setUint32(12, centralSize, true);

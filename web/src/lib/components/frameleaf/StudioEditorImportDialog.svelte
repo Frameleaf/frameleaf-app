@@ -164,17 +164,27 @@
 
   const choose = (files: File[]) => {
     const choice = chooseEditorImportFiles(files);
-    if (choice.kind === 'bundle') {
-      open = false;
-      onBundle(choice.bundle);
-    } else if (choice.kind === 'library') {
-      project = null;
-      library = { name: choice.name, files: choice.files, size: choice.size };
-      sidecars = choice.sidecars;
-    } else if (choice.kind === 'project') {
-      library = null;
-      project = choice.project;
-      sidecars = choice.sidecars;
+    switch (choice.kind) {
+      case 'bundle': {
+        open = false;
+        onBundle(choice.bundle);
+        break;
+      }
+      case 'library': {
+        project = null;
+        library = { name: choice.name, files: choice.files, size: choice.size };
+        sidecars = choice.sidecars;
+        break;
+      }
+      case 'project': {
+        library = null;
+        project = choice.project;
+        sidecars = choice.sidecars;
+        break;
+      }
+      case 'none': {
+        break;
+      }
     }
   };
   const onFiles = (event: Event) => {

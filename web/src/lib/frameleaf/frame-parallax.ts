@@ -106,10 +106,12 @@ export class FrameBudget {
     }
     this.#lastTick = now;
 
-    if (this.#targetFps === TARGET_FPS_LOW && this.#lastDraw !== undefined) {
-      if (now - this.#lastDraw < LOW_FPS_INTERVAL_MS - 1) {
-        return false;
-      }
+    if (
+      this.#targetFps === TARGET_FPS_LOW &&
+      this.#lastDraw !== undefined &&
+      now - this.#lastDraw < LOW_FPS_INTERVAL_MS - 1
+    ) {
+      return false;
     }
     this.#lastDraw = now;
     return true;
@@ -142,8 +144,8 @@ export const loadDepthImage = async (
       const image = await new Promise<HTMLImageElement>((resolve, reject) => {
         const img = new Image();
         img.decoding = 'async';
-        img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error('Depth map decode failed'));
+        img.addEventListener('load', () => resolve(img));
+        img.addEventListener('error', () => reject(new Error('Depth map decode failed')));
         img.src = objectUrl;
       });
       if (options.signal?.aborted) {
@@ -268,7 +270,7 @@ export class WebGL2ParallaxRenderer {
   }
 
   static create(canvas: HTMLCanvasElement): WebGL2ParallaxRenderer | null {
-    let gl: WebGL2RenderingContext | null = null;
+    let gl: WebGL2RenderingContext | null;
     try {
       gl = canvas.getContext('webgl2', {
         alpha: false,

@@ -1281,8 +1281,9 @@ export function revertAssetDevelop({
 
 /** View a rendered develop file */
 export function viewAssetDevelopFile({
-  dynamicRange, format, id, kind, revisionId,
+  addContentCredentials, dynamicRange, format, id, kind, revisionId,
 }: {
+  addContentCredentials?: boolean;
   dynamicRange?: "auto" | "sdr" | "hdr";
   format?: "sdr-jpeg" | "hdr-jpeg" | "hdr-heic";
   id: string;
@@ -1293,6 +1294,7 @@ export function viewAssetDevelopFile({
     status: 200;
     data: Blob;
   }>(`/assets/${encodeURIComponent(id)}/develop/revisions/${encodeURIComponent(revisionId)}/file${encodeQuery({
+      addContentCredentials,
       dynamicRange,
       format,
       kind,

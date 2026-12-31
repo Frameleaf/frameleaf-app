@@ -9,7 +9,7 @@ describe('SmugMug connect form (FL-1047)', () => {
   beforeAll(() => addMessages('dev', en));
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.spyOn(window, 'open').mockReturnValue({
+    vi.spyOn(globalThis, 'open').mockReturnValue({
       opener: null,
       location: { replace: vi.fn() },
       close: vi.fn(),

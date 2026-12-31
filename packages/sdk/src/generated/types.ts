@@ -7,6 +7,7 @@ import type {
   Action2,
   Action3,
   Action4,
+  Action5,
   AdminAuditAction,
   AlbumChangeRunKind,
   AlbumChangeRunStatus,
@@ -3260,9 +3261,16 @@ export type AdminConfigClipDto = {
   enabled: boolean;
   /** Name of the model to use */
   modelName: string;
+  multilingualText?: AdminConfigMultilingualTextDto;
   wildlife?: AdminConfigWildlifeDto;
   zeroShotTagging: AdminConfigZeroShotTaggingDto;
-  multilingualText: AdminConfigMultilingualTextDto;
+};
+
+export type AdminConfigMultilingualTextDto = {
+  /** Search descriptions, read text, and spoken words in any language */
+  enabled: boolean;
+  /** Multilingual text-embedding model served from the Frameleaf model mirror */
+  modelName?: string;
 };
 
 export type AdminConfigWildlifeDto = {
@@ -20103,6 +20111,73 @@ export type FamilyTreeNodeDto = {
   updatedAt?: string;
 };
 
+export type GedcomImportPreviewResponseDto = {
+  /** Uploaded GEDCOM file name */
+  fileName: string;
+  /** Identifier of this pending GEDCOM import session */
+  importId: string;
+  /** Individuals with proposed matches for review */
+  individuals: GedcomImportIndividualDto[];
+  /** Total individuals parsed from the file */
+  peopleCount: number;
+  /** Total relationships parsed from the file */
+  relationshipCount: number;
+};
+
+export type GedcomImportIndividualDto = {
+  /** Date of birth parsed from BIRT/DATE, when present */
+  birthDate?: string | null;
+  /** Date precision: month, year, about, or null for exact day */
+  birthDatePrecision?: string | null;
+  /** Date of passing parsed from DEAT/DATE, when present */
+  deathDate?: string | null;
+  /** Date precision: month, year, about, or null for exact day */
+  deathDatePrecision?: string | null;
+  /** Existing tree_person ID already matched by gedcomId from an earlier import */
+  existingTreePersonId: string | null;
+  /** GEDCOM individual cross-reference identifier (e.g. @I1@) */
+  gedcomId: string;
+  /** Confidence of the proposed library match: high, low, or none */
+  matchConfidence: string;
+  /** Individual display name parsed from the GEDCOM file */
+  name: string;
+  /** Whether the proposed matching library person has a face photo */
+  suggestedPersonHasThumbnail: boolean;
+  /** Proposed matching library person ID, or null when no library match was found */
+  suggestedPersonId: string | null;
+  /** Display name of the proposed matching library person */
+  suggestedPersonName: string | null;
+  /** Updated timestamp of the proposed matching library person (for avatar cache busting) */
+  suggestedPersonUpdatedAt: string | null;
+};
+
+export type GedcomImportApplyDto = {
+  /** Confirmed disposition for each individual */
+  decisions: GedcomImportDecisionDto[];
+};
+
+export type GedcomImportDecisionDto = {
+  /** "match" links to an existing library person, "create" adds/updates a tree person, "skip" omits */
+  action: Action4;
+  /** GEDCOM individual identifier from the preview */
+  gedcomId: string;
+  /** Target library person ID when action is "match" */
+  personId?: string;
+};
+
+export type GedcomImportApplyResponseDto = {
+  /** New face-less tree people created */
+  createdTreePeopleCount: number;
+  /** Individuals linked to existing library people */
+  matchedCount: number;
+  /** New family relationships created */
+  relationshipsAddedCount: number;
+  /** Existing tree people matched by gedcomId without duplicating */
+  reusedTreePeopleCount: number;
+  /** Individuals skipped by the user */
+  skippedCount: number;
+};
+
 export type MergePersonDto = {
   /** FL-2385: the caller checked that the faces are all one person. Needed once more than 20 people would stand merged into one person in total; without it such a merge answers 409 with reason `merge-needs-confirmation` */
   confirmed?: boolean;
@@ -23497,7 +23572,7 @@ export type PhotographyOrderCreateDto = {
 };
 
 export type PhotographyPaymentDto = {
-  action: Action4;
+  action: Action5;
   expectedRevision: string | null;
   reference: string;
 };
@@ -25613,6 +25688,58 @@ export type RenderWorkerRemoteReferenceDto = {
   requestedAt: string;
 };
 
+export type RotationSuggestionListResponseDto = {
+  /** Pending sideways/upside-down photo suggestions */
+  items: RotationSuggestionItemDto[];
+  /** Whether a rotation scan is currently queued or running */
+  scanning: boolean;
+  /** Total number of pending suggestions */
+  total: number;
+};
+
+export type RotationSuggestionItemDto = {
+  /** Asset ID */
+  assetId: string;
+  /** Detection confidence score (0 to 1) */
+  confidence: number;
+  /** When the rotation suggestion was detected */
+  createdAt: string;
+  /** Clockwise rotation in degrees needed to make the photo upright */
+  degrees: number;
+  /** When the photo was taken */
+  fileCreatedAt: string;
+  /** Displayed height in pixels */
+  height: number | null;
+  /** Original file name of the photo */
+  originalFileName: string;
+  /** Thumbhash placeholder for the photo */
+  thumbhash: string | null;
+  /** Displayed width in pixels */
+  width: number | null;
+};
+
+export type RotationSuggestionActionDto = {
+  /** Asset IDs to apply or dismiss */
+  assetIds: string[];
+};
+
+export type RotationSuggestionApplyResponseDto = {
+  /** Asset IDs whose rotation edit was saved */
+  applied: string[];
+  /** Asset IDs that could not be rotated or had no suggestion */
+  skipped: string[];
+};
+
+export type RotationSuggestionDismissResponseDto = {
+  /** Number of suggestions dismissed */
+  dismissed: number;
+};
+
+export type AssetRotationSuggestionResponseDto = {
+  /** Pending rotation suggestion for this photo, if any */
+  suggestion: RotationSuggestionItemDto | null;
+};
+
 export type SamePhotoAnsweredListResponseDto = {
   batches: SamePhotoBatchSummaryDto[];
   items: SamePhotoDecisionDto[];
@@ -26239,6 +26366,21 @@ export type MetadataSearchDto = {
   withPeople?: boolean;
   /** Include stacked assets */
   withStacked?: boolean;
+};
+
+export type MultilingualSearchStatusResponseDto = {
+  /** Search in any language is turned on for this server */
+  enabled: boolean;
+  /** Items indexed for multilingual text search so far */
+  indexed: number;
+  /** Configured multilingual text-embedding model */
+  modelName: string;
+  /** Still catching up across existing descriptions, read text, and transcripts */
+  running: boolean;
+  /** Total items with text to index */
+  total: number;
+  /** Waiting for the next overnight quiet-hours window to continue */
+  waitingForQuietHours: boolean;
 };
 
 export type PlacesResponseDto = {
@@ -28145,28 +28287,6 @@ export type StudioEditorImportDto = {
   step: StudioEditorImportStep;
 };
 
-export type StudioEditorImportMatchLow = {
-  atSeconds: number;
-  clip: string;
-  reasonCode?: string | null;
-  score: number;
-};
-
-export type StudioEditorImportStandIn = {
-  atSeconds: number;
-  clip: string;
-  what: string;
-};
-
-export type StudioEditorImportMatchCheck = {
-  clips: number;
-  close: number;
-  low: StudioEditorImportMatchLow[];
-  movieName: string;
-  standIns: StudioEditorImportStandIn[];
-  unavailable?: boolean;
-};
-
 export type StudioEditorImportBuildDto = {
   fileName: string;
   /** Frame-by-frame match against the uploaded movie of the original, and stand-ins placed (FL-1565) */
@@ -28179,6 +28299,28 @@ export type StudioEditorImportBuildDto = {
   projectId: string;
   source: StudioEditorImportSource;
   timeline: number;
+};
+
+export type StudioEditorImportMatchCheck = {
+  clips: number;
+  close: number;
+  low: StudioEditorImportMatchLow[];
+  movieName: string;
+  standIns: StudioEditorImportStandIn[];
+  unavailable?: boolean;
+};
+
+export type StudioEditorImportMatchLow = {
+  atSeconds: number;
+  clip: string;
+  reasonCode?: string | null;
+  score: number;
+};
+
+export type StudioEditorImportStandIn = {
+  atSeconds: number;
+  clip: string;
+  what: string;
 };
 
 export type StudioEditorImportMediaTotals = {
@@ -28945,6 +29087,8 @@ export type StudioExportBatchVariantDto = {
   /** Absent renders the whole main timeline */
   range?: StudioExportRangeDto;
   resolution: StudioExportResolution;
+  /** Sequence to export (`main` or a top-level sequence id); defaults to `main` (FL-1622) */
+  sequenceId?: string;
   shape: StudioDeliveryShape;
   /** Defaults to `burn` */
   subtitleMode?: StudioExportSubtitleMode;
@@ -29012,6 +29156,8 @@ export type StudioExportCreateDto = {
   /** Idempotency key; a repeated submit answers with the first export */
   requestKey?: string;
   resolution: StudioExportResolution;
+  /** Sequence to export (`main` or a top-level sequence id); defaults to `main` (FL-1622) */
+  sequenceId?: string;
   /** Defaults to `original`. Landscape, vertical and square exports are SDR video at 720p to 2160p; the project is not changed */
   shape?: StudioExportRequestShape;
   smoothMotion?: StudioExportSmoothMotionDto;
@@ -29148,6 +29294,28 @@ export type StudioProjectImportCreateDto = {
   publicationId?: string;
 };
 
+export type StudioImportImageSequenceCreateDto = {
+  frameRate: {
+    /** Frame rate denominator */
+    den: number;
+    /** Frame rate numerator */
+    num: number;
+  };
+  /** Ordered or unordered numbered frames to decode as one clip */
+  frames: ({
+    /** Frame sequence number */
+    frameNumber: number;
+    /** Project import id of this numbered DPX, EXR or TIFF frame */
+    importId: string;
+  })[];
+  /** The media id the editor gave the assembled image-sequence clip */
+  id: string;
+  /** Display name for the image-sequence clip */
+  name: string;
+  /** Already registered publication id */
+  publicationId?: string;
+};
+
 export type StudioImportPublicationPageDto = {
   items: StudioImportPublicationDto[];
   nextCursor: string | null;
@@ -29166,6 +29334,40 @@ export type StudioImportPublicationDto = {
 export type StudioImportPublicationRegisterDto = {
   importId: string;
   publicationId: string;
+};
+
+export type StudioImportResumableCreateDto = {
+  /** Optional declared MIME type hint */
+  contentType?: string;
+  /** Original file name */
+  fileName: string;
+  /** The media id the editor gave this file */
+  importId: string;
+  /** Processing provenance JSON, encoded exactly once */
+  processingProvenance?: string;
+  /** Already registered publication id; required with provenance */
+  publicationId?: string;
+  /** Exact total byte size of the file to upload (up to 64 GiB) */
+  sizeBytes: number;
+};
+
+export type StudioImportResumableDto = {
+  /** Recommended chunk size in bytes */
+  chunkSizeBytes: number;
+  /** When an unfinished session expires */
+  expiresAt: string;
+  /** Original file name */
+  fileName: string;
+  /** Import id once completed */
+  importId: string;
+  /** Project id */
+  projectId: string;
+  /** Contiguous bytes durably received so far */
+  receivedBytes: number;
+  /** Declared total size in bytes */
+  sizeBytes: number;
+  /** Resumable upload session id */
+  uploadId: string;
 };
 
 export type StudioImportPublicationCancelDto = {
@@ -31873,6 +32075,8 @@ export type AssetDevelopCleanup = {
 };
 
 export type AssetDevelopFileQueryDto = {
+  /** FL-913: whether to embed C2PA Content Credentials on AI still exports (defaults to true for AI outputs; pass false to omit). */
+  addContentCredentials?: boolean;
   dynamicRange?: DynamicRange2;
   /** Explicit full-resolution still export. Overrides dynamicRange and requires download permission. Original downloads use the existing original endpoint; motion is never included in a still export. */
   format?: Format2;
@@ -34610,78 +34814,4 @@ export type WorkflowSearchDto = {
   name?: string;
   /** Workflow trigger type */
   trigger?: WorkflowTrigger;
-};
-
-export type AssetRotationSuggestionResponseDto = {
-  /** Pending rotation suggestion for this photo, if any */
-  suggestion: RotationSuggestionItemDto | null;
-};
-
-export type RotationSuggestionActionDto = {
-  /** Asset IDs to apply or dismiss */
-  assetIds: string[];
-};
-
-export type RotationSuggestionApplyResponseDto = {
-  /** Asset IDs whose rotation edit was saved */
-  applied: string[];
-  /** Asset IDs that could not be rotated or had no suggestion */
-  skipped: string[];
-};
-
-export type RotationSuggestionDismissResponseDto = {
-  /** Number of suggestions dismissed */
-  dismissed: number;
-};
-
-export type RotationSuggestionItemDto = {
-  /** Asset ID */
-  assetId: string;
-  /** Detection confidence score (0 to 1) */
-  confidence: number;
-  /** When the rotation suggestion was detected */
-  createdAt: string;
-  /** Clockwise rotation in degrees needed to make the photo upright */
-  degrees: number;
-  /** When the photo was taken */
-  fileCreatedAt: string;
-  /** Displayed height in pixels */
-  height: number | null;
-  /** Original file name of the photo */
-  originalFileName: string;
-  /** Thumbhash placeholder for the photo */
-  thumbhash: string | null;
-  /** Displayed width in pixels */
-  width: number | null;
-};
-
-export type RotationSuggestionListResponseDto = {
-  /** Pending sideways/upside-down photo suggestions */
-  items: RotationSuggestionItemDto[];
-  /** Whether a rotation scan is currently queued or running */
-  scanning: boolean;
-  /** Total number of pending suggestions */
-  total: number;
-};
-
-export type AdminConfigMultilingualTextDto = {
-  /** Search descriptions, read text, and spoken words in any language */
-  enabled: boolean;
-  /** Multilingual text-embedding model served from the Frameleaf model mirror */
-  modelName: string;
-};
-
-export type MultilingualSearchStatusResponseDto = {
-  /** Search in any language is turned on for this server */
-  enabled: boolean;
-  /** Items indexed for multilingual text search so far */
-  indexed: number;
-  /** Configured multilingual text-embedding model */
-  modelName: string;
-  /** Still catching up across existing descriptions, read text, and transcripts */
-  running: boolean;
-  /** Total items with text to index */
-  total: number;
-  /** Waiting for the next overnight quiet-hours window to continue */
-  waitingForQuietHours: boolean;
 };

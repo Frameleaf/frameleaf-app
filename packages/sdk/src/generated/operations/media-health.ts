@@ -534,6 +534,70 @@ export function getSummary({
   }));
 }
 
+/** List rotation suggestions */
+export function getRotationSuggestions(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: RotationSuggestionListResponseDto;
+  }>("/rotation-suggestions", {
+    ...opts,
+  }));
+}
+
+/** Apply rotation suggestions */
+export function applyRotationSuggestions({
+  rotationSuggestionActionDto,
+}: {
+  rotationSuggestionActionDto: RotationSuggestionActionDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: RotationSuggestionApplyResponseDto;
+  }>("/rotation-suggestions/apply", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: rotationSuggestionActionDto,
+  })));
+}
+
+/** Dismiss rotation suggestions */
+export function dismissRotationSuggestions({
+  rotationSuggestionActionDto,
+}: {
+  rotationSuggestionActionDto: RotationSuggestionActionDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: RotationSuggestionDismissResponseDto;
+  }>("/rotation-suggestions/dismiss", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: rotationSuggestionActionDto,
+  })));
+}
+
+/** Scan library for sideways photos */
+export function scanRotationSuggestions(opts?: RequestOpts) {
+  return unwrap(fetchText("/rotation-suggestions/scan", {
+    ...opts,
+    method: "POST",
+  }));
+}
+
+/** Get rotation suggestion for a photo */
+export function getAssetRotationSuggestion({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: AssetRotationSuggestionResponseDto;
+  }>(`/rotation-suggestions/${encodeURIComponent(id)}`, {
+    ...opts,
+  }));
+}
+
 /** List answered Same Photo? decisions */
 export function getSamePhotoAnswered({
   skip, take,
@@ -666,70 +730,6 @@ export function getSamePhotoSummary(opts?: RequestOpts) {
     data: SamePhotoSummaryResponseDto;
   }>("/same-photo/summary", {
     ...opts,
-  }));
-}
-
-/** List rotation suggestions */
-export function getRotationSuggestions(opts?: RequestOpts) {
-  return unwrap(fetchJson<{
-    status: 200;
-    data: RotationSuggestionListResponseDto;
-  }>("/rotation-suggestions", {
-    ...opts,
-  }));
-}
-
-/** Get rotation suggestion for a photo */
-export function getAssetRotationSuggestion({
-  id,
-}: {
-  id: string;
-}, opts?: RequestOpts) {
-  return unwrap(fetchJson<{
-    status: 200;
-    data: AssetRotationSuggestionResponseDto;
-  }>(`/rotation-suggestions/${encodeURIComponent(id)}`, {
-    ...opts,
-  }));
-}
-
-/** Apply rotation suggestions */
-export function applyRotationSuggestions({
-  rotationSuggestionActionDto,
-}: {
-  rotationSuggestionActionDto: RotationSuggestionActionDto;
-}, opts?: RequestOpts) {
-  return unwrap(fetchJson<{
-    status: 200;
-    data: RotationSuggestionApplyResponseDto;
-  }>("/rotation-suggestions/apply", jsonRequest({
-    ...opts,
-    method: "POST",
-    body: rotationSuggestionActionDto,
-  })));
-}
-
-/** Dismiss rotation suggestions */
-export function dismissRotationSuggestions({
-  rotationSuggestionActionDto,
-}: {
-  rotationSuggestionActionDto: RotationSuggestionActionDto;
-}, opts?: RequestOpts) {
-  return unwrap(fetchJson<{
-    status: 200;
-    data: RotationSuggestionDismissResponseDto;
-  }>("/rotation-suggestions/dismiss", jsonRequest({
-    ...opts,
-    method: "POST",
-    body: rotationSuggestionActionDto,
-  })));
-}
-
-/** Scan library for sideways photos */
-export function scanRotationSuggestions(opts?: RequestOpts) {
-  return unwrap(fetchText("/rotation-suggestions/scan", {
-    ...opts,
-    method: "POST",
   }));
 }
 

@@ -23305,6 +23305,15 @@
         "operationId": "viewAssetDevelopFile",
         "parameters": [
           {
+            "name": "addContentCredentials",
+            "required": false,
+            "in": "query",
+            "description": "FL-913: whether to embed C2PA Content Credentials on AI still exports (defaults to true for AI outputs; pass false to omit).",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "dynamicRange",
             "required": false,
             "in": "query",
@@ -39869,6 +39878,62 @@
         "x-frameleaf-permission": "activity.read"
       }
     },
+    "/frames/assets/{id}/depth": {
+      "get": {
+        "description": "Returns the 8-bit 256-px-long-edge PNG depth map for a photo in a frame feed, served to the owner session or a paired frame token whose feed includes the photo. Locked items never have a depth map.",
+        "operationId": "getFrameAssetDepth",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-frameleaf-frame-token",
+            "in": "header",
+            "description": "The frame token (when called by a paired frame instead of an owner session)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Read a frame photo depth map",
+        "tags": [
+          "Memories"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
     "/frames/devices": {
       "get": {
         "description": "The household’s paired frames, oldest first: name, what kind of device, who paired it and when, and when it last asked for photos.",
@@ -56222,6 +56287,165 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/people/gedcom": {
+      "get": {
+        "description": "Export the caller's people, tree people and family relationships as a UTF-8 GEDCOM 5.5.1 file for genealogy software.",
+        "operationId": "exportFamilyTreeGedcom",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Export family tree as GEDCOM",
+        "tags": [
+          "People"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "person.read",
+        "x-frameleaf-state": "Alpha"
+      },
+      "post": {
+        "description": "Parse an uploaded GEDCOM 5.5.1 file, propose matches against existing people by name and birth date, and return a review set before anything is added.",
+        "operationId": "importFamilyTreeGedcom",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GedcomImportPreviewResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Upload a GEDCOM file for import review",
+        "tags": [
+          "People"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "person.update",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/people/gedcom/{importId}/apply": {
+      "post": {
+        "description": "Create confirmed family relationships and face-less tree people from a previously uploaded GEDCOM review set.",
+        "operationId": "applyFamilyTreeGedcomImport",
+        "parameters": [
+          {
+            "name": "importId",
+            "required": true,
+            "in": "path",
+            "description": "Pending GEDCOM import session ID",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GedcomImportApplyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GedcomImportApplyResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Apply a reviewed GEDCOM import",
+        "tags": [
+          "People"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "person.update",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/people/merge": {
       "post": {
         "description": "Merge an ordered list of people together into a single person. The final name and birth date are always the first defined value, following the order. Also automatically merges people for other users in the cluster group, skipping people that would result in overriding a previously set name or birth date.",
@@ -69885,6 +70109,260 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/rotation-suggestions": {
+      "get": {
+        "description": "Pending sideways or upside-down photos detected in your library, ready for one-tap rotation fixes.",
+        "operationId": "getRotationSuggestions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotationSuggestionListResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List rotation suggestions",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/rotation-suggestions/apply": {
+      "post": {
+        "description": "Saves a non-destructive Rotate edit for each selected photo. Original files are never modified and every fix is undoable via edit history.",
+        "operationId": "applyRotationSuggestions",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotationSuggestionActionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotationSuggestionApplyResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Apply rotation suggestions",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.edit.create",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/rotation-suggestions/dismiss": {
+      "post": {
+        "description": "Dismisses rotation suggestions for the selected photos so they are not suggested again.",
+        "operationId": "dismissRotationSuggestions",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotationSuggestionActionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotationSuggestionDismissResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Dismiss rotation suggestions",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.update",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/rotation-suggestions/scan": {
+      "post": {
+        "description": "Queues orientation detection across eligible photos without EXIF orientation or existing edits.",
+        "operationId": "scanRotationSuggestions",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Scan library for sideways photos",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/rotation-suggestions/{id}": {
+      "get": {
+        "description": "Returns the pending rotation suggestion for a single photo, if one has been detected.",
+        "operationId": "getAssetRotationSuggestion",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetRotationSuggestionResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get rotation suggestion for a photo",
+        "tags": [
+          "Media Health"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/same-photo/answered": {
       "get": {
         "description": "Active confirmations, rejections, and strong-match batches for the signed-in account, each with Undo.",
@@ -71852,6 +72330,47 @@
         ],
         "x-frameleaf-permission": "asset.read",
         "x-frameleaf-state": "Stable"
+      }
+    },
+    "/search/multilingual-status": {
+      "get": {
+        "description": "Whether searching descriptions, read text, and transcripts in any language is enabled, and how far background indexing has progressed.",
+        "operationId": "getMultilingualSearchStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MultilingualSearchStatusResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get multilingual text search status",
+        "tags": [
+          "Search"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read"
       }
     },
     "/search/person": {
@@ -74679,6 +75198,12 @@
                 }
               },
               "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jxl": {
                 "schema": {
                   "format": "binary",
                   "type": "string"
@@ -79106,7 +79631,7 @@
     },
     "/studio/editor-imports/uploads": {
       "post": {
-        "description": "Keeps a Final Cut Pro XML (.fcpxml, or a .fcpxmld bundle as a ZIP archive), Final Cut Pro 7 XML (.xml, which Premiere Pro and DaVinci Resolve also export), OpenTimelineIO (.otio, .otioz, or .otiod as a ZIP archive) or EDL (.edl) file for an import, a CDL (.cdl, .cc, .ccc) or LUT (.cube) file to apply to the clips it names, or a movie exported from the other editor (.mov, .mp4, .m4v, .mxf) to compare the import with. Uploads are kept for 24 hours.",
+        "description": "Keeps a Final Cut Pro or iMovie library (.fcpbundle, .imovielibrary as a ZIP archive of its databases), Final Cut Pro XML (.fcpxml, or a .fcpxmld bundle as a ZIP archive), Final Cut Pro 7 XML (.xml, which Premiere Pro and DaVinci Resolve also export), OpenTimelineIO (.otio, .otioz, or .otiod as a ZIP archive) or EDL (.edl) file for an import, a CDL (.cdl, .cc, .ccc) or LUT (.cube) file to apply to the clips it names, or a movie exported from the other editor (.mov, .mp4, .m4v, .mxf) to compare the import with. Uploads are kept for 24 hours.",
         "operationId": "uploadStudioEditorImportFile",
         "parameters": [],
         "requestBody": {
@@ -81892,6 +82417,72 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/studio/projects/{id}/imports/image-sequence": {
+      "post": {
+        "description": "Validates numbered DPX, OpenEXR or TIFF project imports and decodes them at the exact rational frame rate into one project-kept clip for preview and export.",
+        "operationId": "assembleStudioImageSequence",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioImportImageSequenceCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioProjectImportDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Assemble numbered DPX, EXR or TIFF frames into one Studio image-sequence clip",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/studio/projects/{id}/imports/publications": {
       "get": {
         "description": "Owner-only receipts, at most100 per page; pass nextCursor explicitly to continue.",
@@ -82079,6 +82670,342 @@
           }
         ],
         "summary": "Read a Studio import publication",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/studio/projects/{id}/imports/resumable": {
+      "post": {
+        "description": "Creates a resumable upload session for project-kept media up to 64 GiB (above the 2 GiB single-request cap).",
+        "operationId": "createStudioImportResumableUpload",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioImportResumableCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioImportResumableDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Start a resumable Studio project import upload",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/studio/projects/{id}/imports/resumable/{uploadId}": {
+      "delete": {
+        "description": "Discards an unfinished resumable upload session and removes its staged bytes.",
+        "operationId": "abortStudioImportResumableUpload",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Project id",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "uploadId",
+            "required": true,
+            "in": "path",
+            "description": "Resumable upload session id",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Abort a resumable Studio project import upload",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      },
+      "get": {
+        "description": "Returns the exact byte offset durably received so a disconnected client can resume.",
+        "operationId": "getStudioImportResumableUpload",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Project id",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "uploadId",
+            "required": true,
+            "in": "path",
+            "description": "Resumable upload session id",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioImportResumableDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Inspect a resumable Studio project import upload",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      },
+      "patch": {
+        "description": "Writes a contiguous binary chunk at Upload-Offset (up to 64 MiB per request) and returns the updated byte offset.",
+        "operationId": "appendStudioImportResumableChunk",
+        "parameters": [
+          {
+            "name": "Upload-Offset",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Project id",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "uploadId",
+            "required": true,
+            "in": "path",
+            "description": "Resumable upload session id",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioImportResumableDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Append a binary chunk to a resumable Studio project import upload",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/studio/projects/{id}/imports/resumable/{uploadId}/complete": {
+      "post": {
+        "description": "Verifies the assembled bytes, sniffs the media type, computes SHA-256 and durably publishes the import into the project.",
+        "operationId": "completeStudioImportResumableUpload",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Project id",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "uploadId",
+            "required": true,
+            "in": "path",
+            "description": "Resumable upload session id",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioProjectImportDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Complete a resumable Studio project import upload",
         "tags": [
           "Studio projects"
         ],
@@ -82960,7 +83887,7 @@
         "x-frameleaf-state": "Beta"
       },
       "post": {
-        "description": "Owner only. Writes the saved project as Final Cut Pro 7 XML (Premiere Pro), OpenTimelineIO (DaVinci Resolve), Final Cut Pro XML or an edit decision list. Files are named by their file name; the other editor finds them on its own disk. The project is not changed.",
+        "description": "Owner only. Writes the saved project as Final Cut Pro 7 XML (Premiere Pro), OpenTimelineIO (DaVinci Resolve), Final Cut Pro XML, AAF (Media Composer, Pro Tools) or an edit decision list. Files are named by their file name; the other editor finds them on its own disk. The project is not changed.",
         "operationId": "downloadStudioSendBack",
         "parameters": [
           {
@@ -96719,294 +97646,6 @@
         ],
         "x-frameleaf-permission": "workflow.read"
       }
-    },
-    "/rotation-suggestions": {
-      "get": {
-        "description": "Pending sideways or upside-down photos detected in your library, ready for one-tap rotation fixes.",
-        "operationId": "getRotationSuggestions",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RotationSuggestionListResponseDto"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          },
-          {
-            "api_key": []
-          }
-        ],
-        "summary": "List rotation suggestions",
-        "tags": [
-          "Media Health"
-        ],
-        "x-frameleaf-history": [
-          {
-            "version": "v3.5.0",
-            "state": "Added"
-          },
-          {
-            "version": "v3.5.0",
-            "state": "Alpha"
-          }
-        ],
-        "x-frameleaf-permission": "asset.read",
-        "x-frameleaf-state": "Alpha"
-      }
-    },
-    "/rotation-suggestions/{id}": {
-      "get": {
-        "description": "Returns the pending rotation suggestion for a single photo, if one has been detected.",
-        "operationId": "getAssetRotationSuggestion",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AssetRotationSuggestionResponseDto"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          },
-          {
-            "api_key": []
-          }
-        ],
-        "summary": "Get rotation suggestion for a photo",
-        "tags": [
-          "Media Health"
-        ],
-        "x-frameleaf-history": [
-          {
-            "version": "v3.5.0",
-            "state": "Added"
-          },
-          {
-            "version": "v3.5.0",
-            "state": "Alpha"
-          }
-        ],
-        "x-frameleaf-permission": "asset.read",
-        "x-frameleaf-state": "Alpha"
-      }
-    },
-    "/rotation-suggestions/apply": {
-      "post": {
-        "description": "Saves a non-destructive Rotate edit for each selected photo. Original files are never modified and every fix is undoable via edit history.",
-        "operationId": "applyRotationSuggestions",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RotationSuggestionActionDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RotationSuggestionApplyResponseDto"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          },
-          {
-            "api_key": []
-          }
-        ],
-        "summary": "Apply rotation suggestions",
-        "tags": [
-          "Media Health"
-        ],
-        "x-frameleaf-history": [
-          {
-            "version": "v3.5.0",
-            "state": "Added"
-          },
-          {
-            "version": "v3.5.0",
-            "state": "Alpha"
-          }
-        ],
-        "x-frameleaf-permission": "asset.edit.create",
-        "x-frameleaf-state": "Alpha"
-      }
-    },
-    "/rotation-suggestions/dismiss": {
-      "post": {
-        "description": "Dismisses rotation suggestions for the selected photos so they are not suggested again.",
-        "operationId": "dismissRotationSuggestions",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RotationSuggestionActionDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RotationSuggestionDismissResponseDto"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          },
-          {
-            "api_key": []
-          }
-        ],
-        "summary": "Dismiss rotation suggestions",
-        "tags": [
-          "Media Health"
-        ],
-        "x-frameleaf-history": [
-          {
-            "version": "v3.5.0",
-            "state": "Added"
-          },
-          {
-            "version": "v3.5.0",
-            "state": "Alpha"
-          }
-        ],
-        "x-frameleaf-permission": "asset.update",
-        "x-frameleaf-state": "Alpha"
-      }
-    },
-    "/rotation-suggestions/scan": {
-      "post": {
-        "description": "Queues orientation detection across eligible photos without EXIF orientation or existing edits.",
-        "operationId": "scanRotationSuggestions",
-        "parameters": [],
-        "responses": {
-          "204": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          },
-          {
-            "api_key": []
-          }
-        ],
-        "summary": "Scan library for sideways photos",
-        "tags": [
-          "Media Health"
-        ],
-        "x-frameleaf-history": [
-          {
-            "version": "v3.5.0",
-            "state": "Added"
-          },
-          {
-            "version": "v3.5.0",
-            "state": "Alpha"
-          }
-        ],
-        "x-frameleaf-permission": "asset.read",
-        "x-frameleaf-state": "Alpha"
-      }
-    },
-    "/search/multilingual-status": {
-      "get": {
-        "description": "Whether searching descriptions, read text, and transcripts in any language is enabled, and how far background indexing has progressed.",
-        "operationId": "getMultilingualSearchStatus",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MultilingualSearchStatusResponseDto"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "cookie": []
-          },
-          {
-            "api_key": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get multilingual text search status",
-        "tags": [
-          "Search"
-        ],
-        "x-frameleaf-permission": "asset.read"
-      }
     }
   },
   "info": {
@@ -98033,6 +98672,13 @@
             "description": "Name of the model to use",
             "type": "string"
           },
+          "multilingualText": {
+            "$ref": "#/components/schemas/AdminConfigMultilingualTextDto",
+            "default": {
+              "enabled": false,
+              "modelName": "embeddinggemma-300m"
+            }
+          },
           "wildlife": {
             "$ref": "#/components/schemas/AdminConfigWildlifeDto",
             "default": {
@@ -98042,16 +98688,12 @@
           },
           "zeroShotTagging": {
             "$ref": "#/components/schemas/AdminConfigZeroShotTaggingDto"
-          },
-          "multilingualText": {
-            "$ref": "#/components/schemas/AdminConfigMultilingualTextDto"
           }
         },
         "required": [
           "enabled",
           "modelName",
-          "zeroShotTagging",
-          "multilingualText"
+          "zeroShotTagging"
         ],
         "type": "object"
       },
@@ -100046,6 +100688,24 @@
         },
         "required": [
           "faces"
+        ],
+        "type": "object"
+      },
+      "AdminConfigMultilingualTextDto": {
+        "properties": {
+          "enabled": {
+            "description": "Search descriptions, read text, and spoken words in any language",
+            "type": "boolean"
+          },
+          "modelName": {
+            "default": "embeddinggemma-300m",
+            "description": "Multilingual text-embedding model served from the Frameleaf model mirror",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled"
         ],
         "type": "object"
       },
@@ -105829,14 +106489,12 @@
           },
           "jxlAverageBytesSaved": {
             "description": "Average bytes saved per JPEG XL preview or thumbnail variant compared to its primary copy (admin only)",
-            "format": "int64",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
           "jxlTotalBytesSaved": {
             "description": "Total bytes saved across all JPEG XL preview and thumbnail variants (admin only)",
-            "format": "int64",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -108965,6 +109623,10 @@
       },
       "AssetDevelopFileQueryDto": {
         "properties": {
+          "addContentCredentials": {
+            "description": "FL-913: whether to embed C2PA Content Credentials on AI still exports (defaults to true for AI outputs; pass false to omit).",
+            "type": "boolean"
+          },
           "dynamicRange": {
             "enum": [
               "auto",
@@ -114017,6 +114679,23 @@
           "expired"
         ],
         "type": "string"
+      },
+      "AssetRotationSuggestionResponseDto": {
+        "properties": {
+          "suggestion": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RotationSuggestionItemDto"
+              }
+            ],
+            "description": "Pending rotation suggestion for this photo, if any",
+            "nullable": true
+          }
+        },
+        "required": [
+          "suggestion"
+        ],
+        "type": "object"
       },
       "AssetSafetyDto": {
         "properties": {
@@ -139043,6 +139722,211 @@
         ],
         "type": "object"
       },
+      "GedcomImportApplyDto": {
+        "properties": {
+          "decisions": {
+            "description": "Confirmed disposition for each individual",
+            "items": {
+              "$ref": "#/components/schemas/GedcomImportDecisionDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "decisions"
+        ],
+        "type": "object"
+      },
+      "GedcomImportApplyResponseDto": {
+        "properties": {
+          "createdTreePeopleCount": {
+            "description": "New face-less tree people created",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "matchedCount": {
+            "description": "Individuals linked to existing library people",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "relationshipsAddedCount": {
+            "description": "New family relationships created",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reusedTreePeopleCount": {
+            "description": "Existing tree people matched by gedcomId without duplicating",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skippedCount": {
+            "description": "Individuals skipped by the user",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "createdTreePeopleCount",
+          "matchedCount",
+          "relationshipsAddedCount",
+          "reusedTreePeopleCount",
+          "skippedCount"
+        ],
+        "type": "object"
+      },
+      "GedcomImportDecisionDto": {
+        "properties": {
+          "action": {
+            "description": "\"match\" links to an existing library person, \"create\" adds/updates a tree person, \"skip\" omits",
+            "enum": [
+              "match",
+              "create",
+              "skip"
+            ],
+            "type": "string"
+          },
+          "gedcomId": {
+            "description": "GEDCOM individual identifier from the preview",
+            "minLength": 1,
+            "type": "string"
+          },
+          "personId": {
+            "description": "Target library person ID when action is \"match\"",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "gedcomId"
+        ],
+        "type": "object"
+      },
+      "GedcomImportIndividualDto": {
+        "properties": {
+          "birthDate": {
+            "description": "Date of birth parsed from BIRT/DATE, when present",
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "birthDatePrecision": {
+            "description": "Date precision: month, year, about, or null for exact day",
+            "nullable": true,
+            "type": "string"
+          },
+          "deathDate": {
+            "description": "Date of passing parsed from DEAT/DATE, when present",
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "deathDatePrecision": {
+            "description": "Date precision: month, year, about, or null for exact day",
+            "nullable": true,
+            "type": "string"
+          },
+          "existingTreePersonId": {
+            "description": "Existing tree_person ID already matched by gedcomId from an earlier import",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "gedcomId": {
+            "description": "GEDCOM individual cross-reference identifier (e.g. @I1@)",
+            "type": "string"
+          },
+          "matchConfidence": {
+            "description": "Confidence of the proposed library match: high, low, or none",
+            "type": "string"
+          },
+          "name": {
+            "description": "Individual display name parsed from the GEDCOM file",
+            "type": "string"
+          },
+          "suggestedPersonHasThumbnail": {
+            "description": "Whether the proposed matching library person has a face photo",
+            "type": "boolean"
+          },
+          "suggestedPersonId": {
+            "description": "Proposed matching library person ID, or null when no library match was found",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "suggestedPersonName": {
+            "description": "Display name of the proposed matching library person",
+            "nullable": true,
+            "type": "string"
+          },
+          "suggestedPersonUpdatedAt": {
+            "description": "Updated timestamp of the proposed matching library person (for avatar cache busting)",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "existingTreePersonId",
+          "gedcomId",
+          "matchConfidence",
+          "name",
+          "suggestedPersonHasThumbnail",
+          "suggestedPersonId",
+          "suggestedPersonName",
+          "suggestedPersonUpdatedAt"
+        ],
+        "type": "object"
+      },
+      "GedcomImportPreviewResponseDto": {
+        "properties": {
+          "fileName": {
+            "description": "Uploaded GEDCOM file name",
+            "type": "string"
+          },
+          "importId": {
+            "description": "Identifier of this pending GEDCOM import session",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "individuals": {
+            "description": "Individuals with proposed matches for review",
+            "items": {
+              "$ref": "#/components/schemas/GedcomImportIndividualDto"
+            },
+            "type": "array"
+          },
+          "peopleCount": {
+            "description": "Total individuals parsed from the file",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "relationshipCount": {
+            "description": "Total relationships parsed from the file",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fileName",
+          "importId",
+          "individuals",
+          "peopleCount",
+          "relationshipCount"
+        ],
+        "type": "object"
+      },
       "GetAlbumInfoDto": {
         "properties": {
           "suppressedOnly": {
@@ -163137,6 +164021,47 @@
         },
         "required": [
           "collectionId"
+        ],
+        "type": "object"
+      },
+      "MultilingualSearchStatusResponseDto": {
+        "properties": {
+          "enabled": {
+            "description": "Search in any language is turned on for this server",
+            "type": "boolean"
+          },
+          "indexed": {
+            "description": "Items indexed for multilingual text search so far",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "modelName": {
+            "description": "Configured multilingual text-embedding model",
+            "type": "string"
+          },
+          "running": {
+            "description": "Still catching up across existing descriptions, read text, and transcripts",
+            "type": "boolean"
+          },
+          "total": {
+            "description": "Total items with text to index",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waitingForQuietHours": {
+            "description": "Waiting for the next overnight quiet-hours window to continue",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "indexed",
+          "modelName",
+          "running",
+          "total",
+          "waitingForQuietHours"
         ],
         "type": "object"
       },
@@ -198674,6 +199599,163 @@
         ],
         "type": "object"
       },
+      "RotationSuggestionActionDto": {
+        "properties": {
+          "assetIds": {
+            "description": "Asset IDs to apply or dismiss",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "assetIds"
+        ],
+        "type": "object"
+      },
+      "RotationSuggestionApplyResponseDto": {
+        "properties": {
+          "applied": {
+            "description": "Asset IDs whose rotation edit was saved",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "description": "Asset IDs that could not be rotated or had no suggestion",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "RotationSuggestionDismissResponseDto": {
+        "properties": {
+          "dismissed": {
+            "description": "Number of suggestions dismissed",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dismissed"
+        ],
+        "type": "object"
+      },
+      "RotationSuggestionItemDto": {
+        "properties": {
+          "assetId": {
+            "description": "Asset ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "confidence": {
+            "description": "Detection confidence score (0 to 1)",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "createdAt": {
+            "description": "When the rotation suggestion was detected",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+            "type": "string"
+          },
+          "degrees": {
+            "description": "Clockwise rotation in degrees needed to make the photo upright",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "fileCreatedAt": {
+            "description": "When the photo was taken",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+            "type": "string"
+          },
+          "height": {
+            "description": "Displayed height in pixels",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "originalFileName": {
+            "description": "Original file name of the photo",
+            "type": "string"
+          },
+          "thumbhash": {
+            "description": "Thumbhash placeholder for the photo",
+            "nullable": true,
+            "type": "string"
+          },
+          "width": {
+            "description": "Displayed width in pixels",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assetId",
+          "confidence",
+          "createdAt",
+          "degrees",
+          "fileCreatedAt",
+          "height",
+          "originalFileName",
+          "thumbhash",
+          "width"
+        ],
+        "type": "object"
+      },
+      "RotationSuggestionListResponseDto": {
+        "properties": {
+          "items": {
+            "description": "Pending sideways/upside-down photo suggestions",
+            "items": {
+              "$ref": "#/components/schemas/RotationSuggestionItemDto"
+            },
+            "type": "array"
+          },
+          "scanning": {
+            "description": "Whether a rotation scan is currently queued or running",
+            "type": "boolean"
+          },
+          "total": {
+            "description": "Total number of pending suggestions",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "scanning",
+          "total"
+        ],
+        "type": "object"
+      },
       "RunningJobsResponseDto": {
         "properties": {
           "allPaused": {
@@ -209707,6 +210789,73 @@
         ],
         "type": "string"
       },
+      "StudioEditorImportMatchCheck": {
+        "properties": {
+          "clips": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "close": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "low": {
+            "items": {
+              "$ref": "#/components/schemas/StudioEditorImportMatchLow"
+            },
+            "type": "array"
+          },
+          "movieName": {
+            "type": "string"
+          },
+          "standIns": {
+            "items": {
+              "$ref": "#/components/schemas/StudioEditorImportStandIn"
+            },
+            "type": "array"
+          },
+          "unavailable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "clips",
+          "close",
+          "low",
+          "movieName",
+          "standIns"
+        ],
+        "type": "object"
+      },
+      "StudioEditorImportMatchLow": {
+        "properties": {
+          "atSeconds": {
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "clip": {
+            "type": "string"
+          },
+          "reasonCode": {
+            "nullable": true,
+            "type": "string"
+          },
+          "score": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "atSeconds",
+          "clip",
+          "score"
+        ],
+        "type": "object"
+      },
       "StudioEditorImportMedia": {
         "properties": {
           "assetId": {
@@ -209972,6 +211121,27 @@
         ],
         "type": "string"
       },
+      "StudioEditorImportStandIn": {
+        "properties": {
+          "atSeconds": {
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "clip": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "atSeconds",
+          "clip",
+          "what"
+        ],
+        "type": "object"
+      },
       "StudioEditorImportStartDto": {
         "properties": {
           "albumName": {
@@ -210059,92 +211229,6 @@
           "done"
         ],
         "type": "string"
-      },
-      "StudioEditorImportMatchCheck": {
-        "properties": {
-          "clips": {
-            "minimum": 0,
-            "type": "integer"
-          },
-          "close": {
-            "minimum": 0,
-            "type": "integer"
-          },
-          "low": {
-            "items": {
-              "$ref": "#/components/schemas/StudioEditorImportMatchLow"
-            },
-            "type": "array"
-          },
-          "movieName": {
-            "type": "string"
-          },
-          "standIns": {
-            "items": {
-              "$ref": "#/components/schemas/StudioEditorImportStandIn"
-            },
-            "type": "array"
-          },
-          "unavailable": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "clips",
-          "close",
-          "low",
-          "movieName",
-          "standIns"
-        ],
-        "type": "object"
-      },
-      "StudioEditorImportMatchLow": {
-        "properties": {
-          "atSeconds": {
-            "format": "double",
-            "minimum": 0,
-            "type": "number"
-          },
-          "clip": {
-            "type": "string"
-          },
-          "reasonCode": {
-            "nullable": true,
-            "type": "string"
-          },
-          "score": {
-            "maximum": 100,
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "atSeconds",
-          "clip",
-          "score"
-        ],
-        "type": "object"
-      },
-      "StudioEditorImportStandIn": {
-        "properties": {
-          "atSeconds": {
-            "format": "double",
-            "minimum": 0,
-            "type": "number"
-          },
-          "clip": {
-            "type": "string"
-          },
-          "what": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "atSeconds",
-          "clip",
-          "what"
-        ],
-        "type": "object"
       },
       "StudioEditorImportTimeline": {
         "properties": {
@@ -210333,6 +211417,10 @@
       "StudioExportBatchVariantDto": {
         "additionalProperties": false,
         "properties": {
+          "addContentCredentials": {
+            "description": "Embed C2PA Content Credentials on AI exports. Defaults to true when the timeline uses AI features; set false to omit.",
+            "type": "boolean"
+          },
           "audio": {
             "$ref": "#/components/schemas/StudioExportAudio",
             "description": "Defaults to `preserve`; a stereo downmix happens only when asked for"
@@ -210366,6 +211454,11 @@
           "resolution": {
             "$ref": "#/components/schemas/StudioExportResolution"
           },
+          "sequenceId": {
+            "description": "Sequence to export (`main` or a top-level sequence id); defaults to `main` (FL-1622)",
+            "pattern": "^[\\w.:-]{1,128}$",
+            "type": "string"
+          },
           "shape": {
             "$ref": "#/components/schemas/StudioDeliveryShape"
           },
@@ -210394,6 +211487,10 @@
       "StudioExportCreateDto": {
         "additionalProperties": false,
         "properties": {
+          "addContentCredentials": {
+            "description": "Embed C2PA Content Credentials on AI exports. Defaults to true when the timeline uses AI features; set false to omit.",
+            "type": "boolean"
+          },
           "audio": {
             "$ref": "#/components/schemas/StudioExportAudio",
             "description": "Defaults to `preserve`; a stereo downmix happens only when asked for"
@@ -210445,6 +211542,11 @@
           },
           "resolution": {
             "$ref": "#/components/schemas/StudioExportResolution"
+          },
+          "sequenceId": {
+            "description": "Sequence to export (`main` or a top-level sequence id); defaults to `main` (FL-1622)",
+            "pattern": "^[\\w.:-]{1,128}$",
+            "type": "string"
           },
           "shape": {
             "$ref": "#/components/schemas/StudioExportRequestShape",
@@ -210683,6 +211785,10 @@
       },
       "StudioExportSettingsDto": {
         "properties": {
+          "addContentCredentials": {
+            "description": "Whether C2PA Content Credentials were requested for this export (defaults to true for AI outputs)",
+            "type": "boolean"
+          },
           "audio": {
             "$ref": "#/components/schemas/StudioExportAudio",
             "description": "Absent on exports made before audio was a choice"
@@ -211131,6 +212237,86 @@
         ],
         "type": "string"
       },
+      "StudioImportImageSequenceCreateDto": {
+        "additionalProperties": false,
+        "properties": {
+          "frameRate": {
+            "additionalProperties": false,
+            "properties": {
+              "den": {
+                "description": "Frame rate denominator",
+                "maximum": 10000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "num": {
+                "description": "Frame rate numerator",
+                "maximum": 240000,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "num",
+              "den"
+            ],
+            "type": "object"
+          },
+          "frames": {
+            "description": "Ordered or unordered numbered frames to decode as one clip",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "frameNumber": {
+                  "description": "Frame sequence number",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "importId": {
+                  "description": "Project import id of this numbered DPX, EXR or TIFF frame",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "importId",
+                "frameNumber"
+              ],
+              "type": "object"
+            },
+            "maxItems": 10000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "id": {
+            "description": "The media id the editor gave the assembled image-sequence clip",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "name": {
+            "description": "Display name for the image-sequence clip",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "publicationId": {
+            "description": "Already registered publication id",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "frameRate",
+          "frames",
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "StudioImportPublicationCancelDto": {
         "additionalProperties": false,
         "properties": {
@@ -211247,6 +212433,112 @@
           "aborted"
         ],
         "type": "string"
+      },
+      "StudioImportResumableCreateDto": {
+        "additionalProperties": false,
+        "properties": {
+          "contentType": {
+            "description": "Optional declared MIME type hint",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "fileName": {
+            "description": "Original file name",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "importId": {
+            "description": "The media id the editor gave this file",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "processingProvenance": {
+            "description": "Processing provenance JSON, encoded exactly once",
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "publicationId": {
+            "description": "Already registered publication id; required with provenance",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "Exact total byte size of the file to upload (up to 64 GiB)",
+            "maximum": 68719476736,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fileName",
+          "importId",
+          "sizeBytes"
+        ],
+        "type": "object"
+      },
+      "StudioImportResumableDto": {
+        "additionalProperties": false,
+        "properties": {
+          "chunkSizeBytes": {
+            "description": "Recommended chunk size in bytes",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "expiresAt": {
+            "description": "When an unfinished session expires",
+            "format": "date-time",
+            "type": "string"
+          },
+          "fileName": {
+            "description": "Original file name",
+            "type": "string"
+          },
+          "importId": {
+            "description": "Import id once completed",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Project id",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "receivedBytes": {
+            "description": "Contiguous bytes durably received so far",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sizeBytes": {
+            "description": "Declared total size in bytes",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "uploadId": {
+            "description": "Resumable upload session id",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chunkSizeBytes",
+          "expiresAt",
+          "fileName",
+          "importId",
+          "projectId",
+          "receivedBytes",
+          "sizeBytes",
+          "uploadId"
+        ],
+        "type": "object"
       },
       "StudioMediaColorTransfer": {
         "description": "The Studio media record's colorTransfer (graph protocol 3.5), from the stored picture stream: hdr for any Dolby Vision profile, whatever its transfer; otherwise pq for H.273 transfer 16 and hlg for 18; sdr for anything else, for a still, and when nothing is known",
@@ -229674,226 +230966,6 @@
           "kind",
           "monthCount",
           "year"
-        ],
-        "type": "object"
-      },
-      "AssetRotationSuggestionResponseDto": {
-        "properties": {
-          "suggestion": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/RotationSuggestionItemDto"
-              }
-            ],
-            "description": "Pending rotation suggestion for this photo, if any",
-            "nullable": true
-          }
-        },
-        "required": [
-          "suggestion"
-        ],
-        "type": "object"
-      },
-      "RotationSuggestionActionDto": {
-        "properties": {
-          "assetIds": {
-            "description": "Asset IDs to apply or dismiss",
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "maxItems": 200,
-            "minItems": 1,
-            "type": "array"
-          }
-        },
-        "required": [
-          "assetIds"
-        ],
-        "type": "object"
-      },
-      "RotationSuggestionApplyResponseDto": {
-        "properties": {
-          "applied": {
-            "description": "Asset IDs whose rotation edit was saved",
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "skipped": {
-            "description": "Asset IDs that could not be rotated or had no suggestion",
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "applied",
-          "skipped"
-        ],
-        "type": "object"
-      },
-      "RotationSuggestionDismissResponseDto": {
-        "properties": {
-          "dismissed": {
-            "description": "Number of suggestions dismissed",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "dismissed"
-        ],
-        "type": "object"
-      },
-      "RotationSuggestionItemDto": {
-        "properties": {
-          "assetId": {
-            "description": "Asset ID",
-            "format": "uuid",
-            "type": "string"
-          },
-          "confidence": {
-            "description": "Detection confidence score (0 to 1)",
-            "format": "double",
-            "maximum": 1,
-            "minimum": 0,
-            "type": "number"
-          },
-          "createdAt": {
-            "description": "When the rotation suggestion was detected",
-            "format": "date-time",
-            "type": "string"
-          },
-          "degrees": {
-            "description": "Clockwise rotation in degrees needed to make the photo upright",
-            "type": "integer"
-          },
-          "fileCreatedAt": {
-            "description": "When the photo was taken",
-            "format": "date-time",
-            "type": "string"
-          },
-          "height": {
-            "description": "Displayed height in pixels",
-            "minimum": 1,
-            "nullable": true,
-            "type": "integer"
-          },
-          "originalFileName": {
-            "description": "Original file name of the photo",
-            "type": "string"
-          },
-          "thumbhash": {
-            "description": "Thumbhash placeholder for the photo",
-            "nullable": true,
-            "type": "string"
-          },
-          "width": {
-            "description": "Displayed width in pixels",
-            "minimum": 1,
-            "nullable": true,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "assetId",
-          "degrees",
-          "confidence",
-          "originalFileName",
-          "thumbhash",
-          "fileCreatedAt",
-          "width",
-          "height",
-          "createdAt"
-        ],
-        "type": "object"
-      },
-      "RotationSuggestionListResponseDto": {
-        "properties": {
-          "items": {
-            "description": "Pending sideways/upside-down photo suggestions",
-            "items": {
-              "$ref": "#/components/schemas/RotationSuggestionItemDto"
-            },
-            "type": "array"
-          },
-          "scanning": {
-            "description": "Whether a rotation scan is currently queued or running",
-            "type": "boolean"
-          },
-          "total": {
-            "description": "Total number of pending suggestions",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "scanning"
-        ],
-        "type": "object"
-      },
-      "AdminConfigMultilingualTextDto": {
-        "properties": {
-          "enabled": {
-            "description": "Search descriptions, read text, and spoken words in any language",
-            "type": "boolean"
-          },
-          "modelName": {
-            "default": "embeddinggemma-300m",
-            "description": "Multilingual text-embedding model served from the Frameleaf model mirror",
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "enabled",
-          "modelName"
-        ],
-        "type": "object"
-      },
-      "MultilingualSearchStatusResponseDto": {
-        "properties": {
-          "enabled": {
-            "description": "Search in any language is turned on for this server",
-            "type": "boolean"
-          },
-          "indexed": {
-            "description": "Items indexed for multilingual text search so far",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "modelName": {
-            "description": "Configured multilingual text-embedding model",
-            "type": "string"
-          },
-          "running": {
-            "description": "Still catching up across existing descriptions, read text, and transcripts",
-            "type": "boolean"
-          },
-          "total": {
-            "description": "Total items with text to index",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "waitingForQuietHours": {
-            "description": "Waiting for the next overnight quiet-hours window to continue",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "enabled",
-          "modelName",
-          "running",
-          "waitingForQuietHours",
-          "indexed",
-          "total"
         ],
         "type": "object"
       }

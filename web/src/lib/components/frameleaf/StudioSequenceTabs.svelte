@@ -57,13 +57,17 @@
   };
 
   const startRename = (sequence: StudioSequenceTab) => {
-    if (disabled || !onRename) return;
+    if (disabled || !onRename) {
+      return;
+    }
     editingId = sequence.id;
     draftName = sequence.name;
   };
 
   const commitRename = () => {
-    if (!editingId) return;
+    if (!editingId) {
+      return;
+    }
     const id = editingId;
     const next = draftName.trim();
     editingId = null;
@@ -83,7 +87,7 @@
       parts.push(`${sequence.width}×${sequence.height}`);
     }
     if (sequence.fps) {
-      const rounded = Number.isInteger(sequence.fps) ? String(sequence.fps) : sequence.fps.toFixed(2);
+      const rounded = Number.isSafeInteger(sequence.fps) ? String(sequence.fps) : sequence.fps.toFixed(2);
       parts.push(`${rounded} fps`);
     }
     return parts.join(' · ');

@@ -49,6 +49,24 @@ import type {
   MemoryUpdateDto,
 } from '../types.js';
 
+/** Read a frame photo depth map */
+export function getFrameAssetDepth({
+  id, xFrameleafFrameToken,
+}: {
+  id: string;
+  xFrameleafFrameToken?: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchBlob<{
+    status: 200;
+    data: Blob;
+  }>(`/frames/assets/${encodeURIComponent(id)}/depth`, {
+    ...opts,
+    headers: mergeHeaders(opts?.headers, {
+      "x-frameleaf-frame-token": xFrameleafFrameToken,
+    }),
+  }));
+}
+
 /** List paired frames */
 export function getFrameDevices(opts?: RequestOpts) {
   return unwrap(fetchJson<{

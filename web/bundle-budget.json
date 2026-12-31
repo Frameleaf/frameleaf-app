@@ -32,7 +32,7 @@
     "/(user)/photography/develop": 699855,
     "/(user)/photos/[[assetId=id]]": 961505,
     "/(user)/places": 681728,
-    "/(user)/prints": 716582,
+    "/(user)/prints": 731146,
     "/(user)/pro/[[photos=photos]]/[[assetId=id]]": 931681,
     "/(user)/raw-support": 662289,
     "/(user)/recently-added/[[assetId=id]]": 954352,
@@ -96,9 +96,9 @@
     "/auth/choose-password": 493703,
     "/auth/login": 522418,
     "/auth/logout": 490269,
-    "/auth/onboarding": 561300,
+    "/auth/onboarding": 573200,
     "/auth/pin-prompt": 496100,
-    "/auth/register": 543276,
+    "/auth/register": 555162,
     "/auth/request-account": 490146,
     "/frame": 496984,
     "/link": 486002,
@@ -111,12 +111,12 @@
     "messages/automations": 16734,
     "messages/boards": 8117,
     "messages/clients": 30324,
-    "messages/core": 260979,
+    "messages/core": 267674,
     "messages/prints": 9985,
     "messages/rest": 29035,
-    "messages/settings": 334734,
+    "messages/settings": 343128,
     "messages/setup": 7827,
-    "messages/studio": 16954
+    "messages/studio": 17775
   },
   "raises": [
     {
@@ -1407,6 +1407,22 @@
       "removed": 0,
       "routes": {
         "messages/setup": 300
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 54260,
+      "date": "2026-12-31",
+      "raised": 6,
+      "reason": "FL-2499: sync bundle limits after recent web and i18n merges on main",
+      "removed": 0,
+      "routes": {
+        "/(user)/prints": 14564,
+        "/auth/onboarding": 11900,
+        "/auth/register": 11886,
+        "messages/core": 6695,
+        "messages/settings": 8394,
+        "messages/studio": 821
       }
     }
   ]
