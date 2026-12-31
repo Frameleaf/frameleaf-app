@@ -1,0 +1,16 @@
+[
+  {
+    "name": "embeddinggemma-300m",
+    "repository": "google/embeddinggemma-300m",
+    "revision": "v1.6.4-embeddinggemma-300m",
+    "dim": 768,
+    "maxLength": 2048,
+    "license": "gemma",
+    "basis": "EmbeddingGemma 300M by Google DeepMind (Gemma Terms of Use), ONNX export mirrored by Frameleaf with release pin (FL-1052).",
+    "files": {
+      "textual/model.onnx": "",
+      "textual/tokenizer.json": "",
+      "textual/config.json": ""
+    }
+  }
+]

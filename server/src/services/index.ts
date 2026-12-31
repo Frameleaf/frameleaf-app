@@ -275,6 +275,7 @@ import { VideoMomentIndexService } from 'src/services/video-moment-index.service
 import { VideoUnderstandingService } from 'src/services/video-understanding.service.js';
 import { ViewService } from 'src/services/view.service.js';
 import { WildlifeService } from 'src/services/wildlife.service.js';
+import { MultilingualSearchService } from 'src/services/multilingual-search.service.js';
 import { WorkerInventoryService } from 'src/services/worker-inventory.service.js';
 import { WorkflowExecutionService } from 'src/services/workflow-execution.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
@@ -432,6 +433,7 @@ const searchDiscoveryAndAiServices = [
   VideoMomentIndexService,
   VideoUnderstandingService,
   WildlifeService,
+  MultilingualSearchService,
   ZeroShotTaggingService,
 ] as const;
 

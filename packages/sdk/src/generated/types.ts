@@ -3260,6 +3260,7 @@ export type AdminConfigClipDto = {
   modelName: string;
   wildlife?: AdminConfigWildlifeDto;
   zeroShotTagging: AdminConfigZeroShotTaggingDto;
+  multilingualText: AdminConfigMultilingualTextDto;
 };
 
 export type AdminConfigWildlifeDto = {
@@ -34653,4 +34654,26 @@ export type RotationSuggestionListResponseDto = {
   scanning: boolean;
   /** Total number of pending suggestions */
   total: number;
+};
+
+export type AdminConfigMultilingualTextDto = {
+  /** Search descriptions, read text, and spoken words in any language */
+  enabled: boolean;
+  /** Multilingual text-embedding model served from the Frameleaf model mirror */
+  modelName: string;
+};
+
+export type MultilingualSearchStatusResponseDto = {
+  /** Search in any language is turned on for this server */
+  enabled: boolean;
+  /** Items indexed for multilingual text search so far */
+  indexed: number;
+  /** Configured multilingual text-embedding model */
+  modelName: string;
+  /** Still catching up across existing descriptions, read text, and transcripts */
+  running: boolean;
+  /** Total items with text to index */
+  total: number;
+  /** Waiting for the next overnight quiet-hours window to continue */
+  waitingForQuietHours: boolean;
 };

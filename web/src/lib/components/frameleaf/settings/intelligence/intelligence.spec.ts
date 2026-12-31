@@ -52,6 +52,7 @@ const config = () =>
         enabled: true,
         modelName: 'ViT-B-16-SigLIP-384__webli',
         zeroShotTagging: { enabled: true, minSimilarity: 0.25, maxTags: 6 },
+        multilingualText: { enabled: false, modelName: 'embeddinggemma-300m' },
       },
       duplicateDetection: {},
       facialRecognition: { enabled: true, modelName: 'buffalo_l', minScore: 0.7, maxDistance: 0.5, minFaces: 3 },
@@ -110,9 +111,11 @@ const config = () =>
     },
   }) as unknown as AdminConfigDto;
 
-const useDraft = () => {
+const useDraft = (mutate?: (c: AdminConfigDto) => void) => {
+  const initial = config();
+  mutate?.(initial);
   const store = new SystemConfigDraftStore(
-    { config: config(), revision: 'r1' },
+    { config: initial, revision: 'r1' },
     { defaults: config(), load: vi.fn(), save: vi.fn() },
   );
   draft.store = store;
@@ -288,6 +291,29 @@ describe('Visual search', () => {
     expect(sdkMock.redoBestPhotos).toHaveBeenCalledWith({ libraryBestPhotosRedoDto: { when: 'tonight' } });
     expect(await screen.findByText('Best Photos will be recalculated tonight.')).toBeInTheDocument();
     expect(screen.queryByText('Best Photos can pick better now')).not.toBeInTheDocument();
+  });
+
+  it('shows Search in any language off by default and displays backfill progress in plain words (FL-1052)', async () => {
+    const store = useDraft((c) => {
+      c.machineLearning.clip.multilingualText = { enabled: true, modelName: 'embeddinggemma-300m' };
+    });
+    sdkMock.getMultilingualSearchStatus.mockResolvedValue({
+      enabled: true,
+      modelName: 'embeddinggemma-300m',
+      running: true,
+      waitingForQuietHours: false,
+      indexed: 120,
+      total: 400,
+    });
+    render(VisualSearch);
+
+    const toggle = screen.getByRole('switch', { name: 'Search in any language' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(await screen.findByText('Preparing multilingual search')).toBeInTheDocument();
+    expect(screen.getByText('120 of 400 items ready. You can keep using Frameleaf.')).toBeInTheDocument();
+
+    await fireEvent.click(toggle);
+    expect(store.draft.machineLearning.clip.multilingualText?.enabled).toBe(false);
   });
 });
 

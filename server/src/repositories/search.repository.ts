@@ -253,7 +253,13 @@ export type SmartSearchOptions = SearchDateOptions &
   SearchImageEnrichmentOptions &
   SearchLockedOwnerOptions & { visibility?: AssetVisibility | 'not-locked'; viewingUserId?: string };
 
-export type SmartRankOptions = { embedding: string; query?: string; queryAssetId?: string; line?: SearchLine };
+export type SmartRankOptions = {
+  embedding: string;
+  textEmbedding?: string;
+  query?: string;
+  queryAssetId?: string;
+  line?: SearchLine;
+};
 export type OcrSearchOptions = SearchDateOptions & SearchOcrOptions;
 export type LargeAssetSearchOptions = AssetSearchOptions & { minFileSize?: number };
 type SearchSuggestionPrivacyOptions = HiddenContentQueryOptions;
@@ -1253,6 +1259,136 @@ export class SearchRepository {
 
   async deleteDescriptionEmbedding(assetId: string): Promise<void> {
     await this.db.deleteFrom('smart_search_description').where('assetId', '=', assetId).execute();
+  }
+
+  /** FL-1052: store a 768-d multilingual text embedding (EmbeddingGemma) for description + OCR + transcript. */
+  async upsertSmartSearchTextEmbedding(assetId: string, embedding: string, modelKey: string): Promise<void> {
+    await sql`
+      INSERT INTO public.smart_search_text ("assetId", embedding, "modelKey")
+      VALUES (${assetId}::uuid, ${embedding}::vector(768), ${modelKey})
+      ON CONFLICT ("assetId") DO UPDATE
+        SET embedding = EXCLUDED.embedding,
+            "modelKey" = EXCLUDED."modelKey"
+    `.execute(this.db);
+  }
+
+  async deleteSmartSearchTextEmbedding(assetId: string): Promise<void> {
+    await sql`DELETE FROM public.smart_search_text WHERE "assetId" = ${assetId}::uuid`.execute(this.db);
+  }
+
+  async getAssetMultilingualTextSource(assetId: string): Promise<{
+    assetId: string;
+    ownerId: string;
+    description: string | null;
+    ocrText: string | null;
+    transcript: string | null;
+  } | null> {
+    const { rows } = await sql<{
+      assetId: string;
+      ownerId: string;
+      description: string | null;
+      ocrText: string | null;
+      transcript: string | null;
+    }>`
+      SELECT
+        a.id AS "assetId",
+        a."ownerId" AS "ownerId",
+        nullif(trim(e.description), '') AS description,
+        nullif(trim(o.text), '') AS "ocrText",
+        nullif(trim(
+          coalesce(
+            (
+              SELECT string_agg(array_to_string(sw.tokens, ' '), ' ' ORDER BY sw.sequence)
+              FROM public.speech_window sw
+              WHERE sw."assetId" = a.id
+            ),
+            (
+              SELECT string_agg(vm.transcript, ' ' ORDER BY vm."startMs")
+              FROM public.video_moment vm
+              WHERE vm."assetId" = a.id AND vm.transcript IS NOT NULL
+            )
+          )
+        ), '') AS transcript
+      FROM public.asset a
+      LEFT JOIN public.asset_exif e ON e."assetId" = a.id
+      LEFT JOIN public.ocr_search o ON o."assetId" = a.id
+      WHERE a.id = ${assetId}::uuid
+        AND a."deletedAt" IS NULL
+    `.execute(this.db);
+    return rows[0] ?? null;
+  }
+
+  async countMultilingualTextCandidates(): Promise<number> {
+    const { rows } = await sql<{ total: string }>`
+      SELECT count(*)::text AS total
+      FROM public.asset a
+      LEFT JOIN public.asset_exif e ON e."assetId" = a.id
+      LEFT JOIN public.ocr_search o ON o."assetId" = a.id
+      WHERE a."deletedAt" IS NULL
+        AND (
+          nullif(trim(e.description), '') IS NOT NULL
+          OR nullif(trim(o.text), '') IS NOT NULL
+          OR EXISTS (SELECT 1 FROM public.speech_window sw WHERE sw."assetId" = a.id)
+          OR EXISTS (SELECT 1 FROM public.video_moment vm WHERE vm."assetId" = a.id AND vm.transcript IS NOT NULL)
+        )
+    `.execute(this.db);
+    return Number(rows[0]?.total ?? 0);
+  }
+
+  async getMultilingualTextBatch(
+    cursor: string | null,
+    limit: number,
+  ): Promise<
+    Array<{
+      assetId: string;
+      ownerId: string;
+      description: string | null;
+      ocrText: string | null;
+      transcript: string | null;
+    }>
+  > {
+    const cursorFilter = cursor ? sql`AND a.id > ${cursor}::uuid` : sql``;
+    const { rows } = await sql<{
+      assetId: string;
+      ownerId: string;
+      description: string | null;
+      ocrText: string | null;
+      transcript: string | null;
+    }>`
+      SELECT
+        a.id AS "assetId",
+        a."ownerId" AS "ownerId",
+        nullif(trim(e.description), '') AS description,
+        nullif(trim(o.text), '') AS "ocrText",
+        nullif(trim(
+          coalesce(
+            (
+              SELECT string_agg(array_to_string(sw.tokens, ' '), ' ' ORDER BY sw.sequence)
+              FROM public.speech_window sw
+              WHERE sw."assetId" = a.id
+            ),
+            (
+              SELECT string_agg(vm.transcript, ' ' ORDER BY vm."startMs")
+              FROM public.video_moment vm
+              WHERE vm."assetId" = a.id AND vm.transcript IS NOT NULL
+            )
+          )
+        ), '') AS transcript
+      FROM public.asset a
+      LEFT JOIN public.asset_exif e ON e."assetId" = a.id
+      LEFT JOIN public.ocr_search o ON o."assetId" = a.id
+      WHERE a."deletedAt" IS NULL
+        ${cursorFilter}
+        AND (
+          nullif(trim(e.description), '') IS NOT NULL
+          OR nullif(trim(o.text), '') IS NOT NULL
+          OR EXISTS (SELECT 1 FROM public.speech_window sw WHERE sw."assetId" = a.id)
+          OR EXISTS (SELECT 1 FROM public.video_moment vm WHERE vm."assetId" = a.id AND vm.transcript IS NOT NULL)
+        )
+      ORDER BY a.id ASC
+      LIMIT ${limit}
+    `.execute(this.db);
+    return rows;
   }
 
   // --------------------------------------------------------------------------

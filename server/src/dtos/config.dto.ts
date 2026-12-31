@@ -471,9 +471,21 @@ const AdminConfigWildlifeSchema = z
   })
   .meta({ id: 'AdminConfigWildlifeDto' });
 
+const AdminConfigMultilingualTextSchema = z
+  .object({
+    enabled: z.boolean().describe('Search descriptions, read text, and spoken words in any language'),
+    modelName: z
+      .string()
+      .min(1)
+      .default('embeddinggemma-300m')
+      .describe('Multilingual text-embedding model served from the Frameleaf model mirror'),
+  })
+  .meta({ id: 'AdminConfigMultilingualTextDto' });
+
 export const CLIPConfigSchema = AdminConfigMachineLearningModelSchema.extend({
   zeroShotTagging: AdminConfigZeroShotTaggingSchema,
   wildlife: AdminConfigWildlifeSchema.default({ enabled: false, scope: 'all' }),
+  multilingualText: AdminConfigMultilingualTextSchema.default({ enabled: false, modelName: 'embeddinggemma-300m' }),
 }).meta({ id: 'AdminConfigClipDto' });
 
 export const DuplicateDetectionConfigSchema = AdminConfigMachineLearningTaskSchema.extend({
@@ -1897,6 +1909,10 @@ export const defaults = Object.freeze<SystemConfig>({
       wildlife: {
         enabled: false,
         scope: 'all',
+      },
+      multilingualText: {
+        enabled: false,
+        modelName: 'embeddinggemma-300m',
       },
     },
     duplicateDetection: {

@@ -102,6 +102,7 @@ export interface BoundingBox {
 export enum ModelTask {
   FACIAL_RECOGNITION = 'facial-recognition',
   SEARCH = 'clip',
+  TEXT_EMBEDDING = 'text-embedding',
   OCR = 'ocr',
   IMAGE_DESCRIPTION = 'image-description-tagging',
   NSFW_DETECTION = 'nsfw-detection',
@@ -249,10 +250,17 @@ export interface DetectedPet {
   embedding: string;
 }
 
+export type TextEmbeddingRequest = {
+  [ModelTask.TEXT_EMBEDDING]: {
+    [ModelType.TEXTUAL]: { modelName: string; options: { mode: 'query' | 'document' } };
+  };
+};
+
 export type MachineLearningRequest =
   | PetRecognitionRequest
   | ClipVisualRequest
   | ClipTextualRequest
+  | TextEmbeddingRequest
   | FacialRecognitionRequest
   | OcrRequest
   | ImageDescriptionRequest
@@ -4347,6 +4355,20 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       throw new Error('desktop_clip_index_changed');
     }
     return response[ModelTask.SEARCH];
+  }
+
+  /** FL-1052: encode a query or asset text bundle with the optional multilingual text-embedding model. */
+  async encodeMultilingualText(
+    selection: MlSelection,
+    text: string,
+    { modelName, mode }: { modelName: string; mode: 'query' | 'document' },
+  ): Promise<string> {
+    if (selection.endpoint.cloud) {
+      throw new CloudJobsUnavailableError('multilingual search text');
+    }
+    const request = { [ModelTask.TEXT_EMBEDDING]: { [ModelType.TEXTUAL]: { modelName, options: { mode } } } };
+    const response = await this.predict<{ [ModelTask.TEXT_EMBEDDING]: string }>(selection, { text }, request);
+    return response[ModelTask.TEXT_EMBEDDING];
   }
 
   async ocr(

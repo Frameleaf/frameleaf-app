@@ -34,6 +34,7 @@ import type {
   LibraryItemSearchDto,
   LibraryItemSearchResponseDto,
   MetadataSearchDto,
+  MultilingualSearchStatusResponseDto,
   PersonResponseDto,
   PlacesResponseDto,
   RandomSearchDto,
@@ -821,6 +822,16 @@ export function getWildlifeSummary(opts?: RequestOpts) {
     status: 200;
     data: WildlifeSummaryDto;
   }>("/wildlife/summary", {
+    ...opts,
+  }));
+}
+
+/** Get multilingual text search status */
+export function getMultilingualSearchStatus(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: MultilingualSearchStatusResponseDto;
+  }>("/search/multilingual-status", {
     ...opts,
   }));
 }
