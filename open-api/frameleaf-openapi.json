@@ -133733,7 +133733,8 @@
         "enum": [
           "keepers",
           "keep-all",
-          "stack"
+          "stack",
+          "trash-all"
         ],
         "type": "string"
       },

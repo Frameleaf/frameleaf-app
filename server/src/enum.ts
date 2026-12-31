@@ -2852,6 +2852,7 @@ export enum DuplicateDecisionKind {
   Keepers = 'keepers',
   KeepAll = 'keep-all',
   Stack = 'stack',
+  TrashAll = 'trash-all',
 }
 
 export const DuplicateDecisionKindSchema = defineEnumSchema(

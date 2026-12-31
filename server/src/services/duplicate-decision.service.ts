@@ -571,7 +571,12 @@ export class DuplicateDecisionService {
         operationId,
         decision: group.decision,
         memberIds: group.memberIds,
-        keepAssetIds: group.decision === DuplicateDecisionKind.KeepAll ? group.memberIds : group.keepAssetIds,
+        keepAssetIds:
+          group.decision === DuplicateDecisionKind.KeepAll
+            ? group.memberIds
+            : group.decision === DuplicateDecisionKind.TrashAll
+              ? []
+              : group.keepAssetIds,
         trashAssetIds,
         state: { before },
       });
@@ -624,7 +629,12 @@ export class DuplicateDecisionService {
 
   /** Whether a recorded decision is the same one this group asks for. */
   private samePlan(decision: DuplicateDecision, group: DuplicateGroupDecision): boolean {
-    const keep = group.decision === DuplicateDecisionKind.KeepAll ? group.memberIds : group.keepAssetIds;
+    const keep =
+      group.decision === DuplicateDecisionKind.KeepAll
+        ? group.memberIds
+        : group.decision === DuplicateDecisionKind.TrashAll
+          ? []
+          : group.keepAssetIds;
     return (
       decision.decision === group.decision &&
       sameSet(decision.memberIds, group.memberIds) &&
@@ -691,7 +701,8 @@ export class DuplicateDecisionService {
     }
 
     switch (decision.decision) {
-      case DuplicateDecisionKind.Keepers: {
+      case DuplicateDecisionKind.Keepers:
+      case DuplicateDecisionKind.TrashAll: {
         const problem = await this.applyKeepers(auth, decision, current);
         if (problem) {
           return problem;
@@ -847,7 +858,9 @@ export class DuplicateDecisionService {
       return refusedAll(ids, error);
     }
 
-    if (!claim || decision.decision !== DuplicateDecisionKind.Keepers) await this.repository.markUndone(decision.id);
+    const restoresTrash =
+      decision.decision === DuplicateDecisionKind.Keepers || decision.decision === DuplicateDecisionKind.TrashAll;
+    if (!claim || !restoresTrash) await this.repository.markUndone(decision.id);
     return ok(ids);
   }
 
@@ -904,18 +917,20 @@ export class DuplicateDecisionService {
       }
     }
 
-    if (decision.decision === DuplicateDecisionKind.Keepers) {
+    if (decision.decision === DuplicateDecisionKind.Keepers || decision.decision === DuplicateDecisionKind.TrashAll) {
       const states = await this.repository.getAssetStates(decision.trashAssetIds);
       const inTrash = states.filter((state: DuplicateAssetState) => state.status === AssetStatus.Trashed);
       const ids = inTrash.map(({ id }) => id);
       if (claim) {
         await this.trash.restoreDuplicateUndo(auth, { ids }, claim);
-        return; // Recorded Keepers restoration, relink and completion committed together.
+        return; // Recorded restoration, relink and completion committed together.
       }
       if (ids.length > 0) {
         await this.trash.restoreAssets(auth, { ids });
       }
-      await this.restoreKeepers(auth, decision);
+      if (decision.decision === DuplicateDecisionKind.Keepers) {
+        await this.restoreKeepers(auth, decision);
+      }
     }
 
     await this.repository.relink(auth.user.id, decision.memberIds, decision.duplicateId);

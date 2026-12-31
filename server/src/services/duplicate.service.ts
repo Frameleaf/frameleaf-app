@@ -565,28 +565,31 @@ export class DuplicateService extends BaseService {
       }
     }
 
-    const editedTrash = await this.assetDevelopRepository.getAssetIdsWithHistory(trashAssetIds);
-    const hasLivePhoto = existingGroup.assets.some((asset) => asset.livePhotoVideoId);
-    const motionTransferId =
-      keepAssetIds.length === 1 && hasLivePhoto
-        ? await this.duplicateRepository.findMotionTransfer(auth.user.id, keepAssetIds[0], trashAssetIds)
-        : undefined;
+    let motionTransferId: string | undefined;
+    if (keepAssetIds.length > 0) {
+      const editedTrash = await this.assetDevelopRepository.getAssetIdsWithHistory(trashAssetIds);
+      const hasLivePhoto = existingGroup.assets.some((asset) => asset.livePhotoVideoId);
+      motionTransferId =
+        keepAssetIds.length === 1 && hasLivePhoto
+          ? await this.duplicateRepository.findMotionTransfer(auth.user.id, keepAssetIds[0], trashAssetIds)
+          : undefined;
 
-    const prospectiveAssets = existingGroup.assets.map((asset) =>
-      motionTransferId && keepAssetIds.includes(asset.id) ? { ...asset, livePhotoVideoId: motionTransferId } : asset,
-    );
-    const damagedIds = await this.duplicateRepository.getDamagedIds([...memberIds]);
-    const disposalReasons = duplicateDisposalReasons(prospectiveAssets, keepAssetIds, editedTrash, damagedIds);
-    if (disposalReasons.length > 0) {
-      const errorMessage = disposalReasons.includes('damaged-keeper')
-        ? DUPLICATE_DISPOSAL_REFUSALS.damagedKeeper
-        : DUPLICATE_DISPOSAL_REFUSALS.protectedCopy;
-      return {
-        id: duplicateId,
-        success: false,
-        error: BulkIdErrorReason.VALIDATION,
-        errorMessage,
-      };
+      const prospectiveAssets = existingGroup.assets.map((asset) =>
+        motionTransferId && keepAssetIds.includes(asset.id) ? { ...asset, livePhotoVideoId: motionTransferId } : asset,
+      );
+      const damagedIds = await this.duplicateRepository.getDamagedIds([...memberIds]);
+      const disposalReasons = duplicateDisposalReasons(prospectiveAssets, keepAssetIds, editedTrash, damagedIds);
+      if (disposalReasons.length > 0) {
+        const errorMessage = disposalReasons.includes('damaged-keeper')
+          ? DUPLICATE_DISPOSAL_REFUSALS.damagedKeeper
+          : DUPLICATE_DISPOSAL_REFUSALS.protectedCopy;
+        return {
+          id: duplicateId,
+          success: false,
+          error: BulkIdErrorReason.VALIDATION,
+          errorMessage,
+        };
+      }
     }
 
     // Whichever copies stay, a private note on one that goes is not lost with it. Several stay as they are, so a note
