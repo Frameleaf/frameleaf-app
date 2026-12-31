@@ -106,7 +106,12 @@ describe('access Set contracts', () => {
 
       expect([...result]).toEqual(['b', 'c', 'a']);
       expect(mocks.asset.checkOwnerAccess).toHaveBeenCalledWith(auth.user.id, ids, true, true);
-      expect(mocks.asset.checkAlbumAccess).toHaveBeenCalledWith(auth.user.id, new Set(['a', 'c', 'denied']), true);
+      expect(mocks.asset.checkAlbumAccess).toHaveBeenCalledWith(
+        auth.user.id,
+        new Set(['a', 'c', 'denied']),
+        true,
+        true,
+      );
       expect(mocks.asset.checkItemShareAccess).toHaveBeenCalledWith(auth.user.id, new Set(['a', 'denied']), true);
       expect([...ids]).toEqual(['a', 'b', 'c', 'denied']);
       expect([...owned]).toEqual(['b']);

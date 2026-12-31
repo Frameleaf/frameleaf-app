@@ -23410,6 +23410,8 @@
   "frameleaf_spaces_left": "Вы покинули пространство {name}",
   "frameleaf_spaces_links": "Ссылки",
   "frameleaf_spaces_links_count": "Ссылки, {count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, one {Общий доступ для # человека} few {Общий доступ для # человек} many {Общий доступ для # человек} other {Общий доступ для # человека}}. Управление участниками",
   "frameleaf_spaces_member_pending": "Приглашение отправлено",
   "frameleaf_spaces_member_removed": "Удалено: {name}",

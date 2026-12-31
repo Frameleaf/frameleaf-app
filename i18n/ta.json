@@ -23410,6 +23410,8 @@
   "frameleaf_spaces_left": "நீங்கள் {name}-இலிருந்து வெளியேறினீர்கள்",
   "frameleaf_spaces_links": "இணைப்புகள்",
   "frameleaf_spaces_links_count": "இணைப்புகள், {count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, one {# நபருடன் பகிரப்பட்டது} other {# நபர்களுடன் பகிரப்பட்டது}}. உறுப்பினர்களை நிர்வகிக்கவும்",
   "frameleaf_spaces_member_pending": "அழைப்பு அனுப்பப்பட்டது",
   "frameleaf_spaces_member_removed": "{name} நீக்கப்பட்டார்",

@@ -1744,10 +1744,11 @@ export class AlbumService extends BaseService {
         this.partnerOriginRepository.getSpaceLockedSyncUserIds(id),
         this.partnerOriginRepository.getSyncedSpaceUserIds(id),
       ]);
+      const recipientIds = [...new Set([...album.albumUsers.map(({ user }) => user.id), ...syncedUsers])];
       await stopSharedSpaceSync({ partnerOrigin: this.partnerOriginRepository }, id);
       await this.partnerOriginRepository.deleteSpaceLockedSync(id);
       for (const ownerId of lockedOwners) {
-        for (const recipientId of syncedUsers) {
+        for (const recipientId of recipientIds) {
           if (ownerId !== recipientId) {
             await this.lockedEncryption?.onPartnershipEnded(ownerId, recipientId);
           }
@@ -2279,7 +2280,7 @@ export class AlbumService extends BaseService {
         { partnerOrigin: this.partnerOriginRepository, lockedEncryption: this.lockedEncryption },
         id,
         targetUserId,
-        syncMembers,
+        { ...syncMembers, memberIds: album.albumUsers.map(({ user }) => user.id) },
       );
       const eventType =
         auth.user.id === targetUserId ? SharedSpaceEventType.MemberLeft : SharedSpaceEventType.MemberRemoved;
@@ -2353,7 +2354,8 @@ export class AlbumService extends BaseService {
       if (wasLockedOwner) {
         await this.partnerOriginRepository.deleteSpaceLockedSync(id, userId);
         const syncedUsers = await this.partnerOriginRepository.getSyncedSpaceUserIds(id);
-        for (const recipientId of syncedUsers) {
+        const recipientIds = [...new Set([...album.albumUsers.map(({ user }) => user.id), ...syncedUsers])];
+        for (const recipientId of recipientIds) {
           if (recipientId !== userId) {
             await this.lockedEncryption?.onPartnershipEnded(userId, recipientId);
           }

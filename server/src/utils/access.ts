@@ -138,6 +138,10 @@ const queryOwnedAssetFiles = (access: AccessRepository, auth: AuthDto, ids: Set<
 
 const queryAlbumAssets = (access: AccessRepository, auth: AuthDto, ids: Set<string>): Promise<Set<string>> => {
   const privacy = resolvePrivacyFilter(auth);
+  const elevated = Boolean(auth.session?.hasElevatedPermission);
+  if (elevated) {
+    return access.asset.checkAlbumAccess(auth.user.id, ids, privacy, true);
+  }
   return privacy
     ? access.asset.checkAlbumAccess(auth.user.id, ids, privacy)
     : access.asset.checkAlbumAccess(auth.user.id, ids);

@@ -18,6 +18,7 @@
   import SharedSpaceAddMatching from '$lib/components/frameleaf/SharedSpaceAddMatching.svelte';
   import SharedSpaceMap from '$lib/components/frameleaf/SharedSpaceMap.svelte';
   import HouseholdSpaceStatus from '$lib/components/frameleaf/households/HouseholdSpaceStatus.svelte';
+  import SharedSpaceLockedNotice from '$lib/components/frameleaf/SharedSpaceLockedNotice.svelte';
   import SharedSpaceMembers from '$lib/components/frameleaf/SharedSpaceMembers.svelte';
   import SharedSpaceNewSince from '$lib/components/frameleaf/SharedSpaceNewSince.svelte';
   import SharedSpacePeople from '$lib/components/frameleaf/SharedSpacePeople.svelte';
@@ -413,6 +414,13 @@
         assetViewerManager.showAssetViewer(false);
         void goto(Route.sharing());
       },
+      // Unlocking or locking the PIN session reveals or hides Locked items shared in this space.
+      SessionAccessChanged: () => {
+        void spacePhotos.reload();
+        if (shownPlace) {
+          void photos.reload();
+        }
+      },
     }),
   );
 
@@ -623,6 +631,10 @@
         {#if contributor}
           <SharedSpaceAddMatching {space} {albums} bind:open={addMatchingOpen} />
         {/if}
+        <SharedSpaceLockedNotice
+          lockedItemsShared={Boolean(sync?.lockedItemsShared)}
+          onUnlocked={() => void spacePhotos.reload()}
+        />
         <SharedSpaceTimeline
           {space}
           {photos}

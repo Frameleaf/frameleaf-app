@@ -125,21 +125,20 @@ export const endSpaceMemberSync = async (
   }: { partnerOrigin: PartnerOriginRepository; lockedEncryption?: LockedEncryptionService },
   spaceId: string,
   userId: string,
-  before: { lockedOwners: string[]; syncedUsers: string[] },
+  before: { lockedOwners: string[]; syncedUsers: string[]; memberIds?: string[] },
 ) => {
   // their sync and Locked choice went with the membership; rows found now are from joining again, and stay
   await partnerOrigin.stopSpaceFollowing(spaceId, userId);
   // the albums they linked left with them: the other members' copies of those stop too
   await stopRemovedSpaceContentFollowing({ partnerOrigin }, spaceId);
-  if (before.syncedUsers.includes(userId)) {
-    for (const ownerId of before.lockedOwners) {
-      if (ownerId !== userId) {
-        await lockedEncryption?.onPartnershipEnded(ownerId, userId);
-      }
+  for (const ownerId of before.lockedOwners) {
+    if (ownerId !== userId) {
+      await lockedEncryption?.onPartnershipEnded(ownerId, userId);
     }
   }
   if (before.lockedOwners.includes(userId)) {
-    for (const recipientId of before.syncedUsers) {
+    const recipients = [...new Set([...before.syncedUsers, ...(before.memberIds ?? [])])];
+    for (const recipientId of recipients) {
       if (recipientId !== userId) {
         await lockedEncryption?.onPartnershipEnded(userId, recipientId);
       }

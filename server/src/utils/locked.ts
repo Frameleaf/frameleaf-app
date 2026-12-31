@@ -1,6 +1,6 @@
 import { Expression, sql } from 'kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import { AssetLockReason, AssetVisibility } from 'src/enum.js';
+import { AlbumKind, AssetLockReason, AssetVisibility } from 'src/enum.js';
 
 /**
  * The one Locked predicate (owner decision, September 22, 2026, FL-34).
@@ -45,14 +45,50 @@ export const lockedForReason = (reasons: AssetLockReason[], assetAlias = 'asset'
       )`;
 
 /**
- * Locked media is its owner's alone, and only in an elevated session: the asset is not locked, or it
- * belongs to `lockedOwnerId`. Pass the viewer as `lockedOwnerId` only when their session is elevated
- * (`getLockedOwnerId`); without it no locked asset matches, whoever owns it.
+ * True when `asset`'s owner opted in to sharing their Locked items in one of `spaceIds`
+ * (a shared space, `album.kind = 'space'`), `viewerId` is an accepted member of that space,
+ * and `viewerId` is not a guardian of the owner (FL-2023).
  */
-export const notLockedOrOwnedBy = (lockedOwnerId: string | undefined, assetAlias = 'asset') =>
-  lockedOwnerId
-    ? sql<boolean>`(${isNotLocked(assetAlias)} or ${assetRef(assetAlias, 'ownerId')} = ${lockedOwnerId}::uuid)`
-    : isNotLocked(assetAlias);
+export const isSpaceSharedLocked = (viewerId: string, spaceIds: string[], assetAlias = 'asset') =>
+  spaceIds.length === 0
+    ? sql<boolean>`false`
+    : sql<boolean>`(
+        exists (
+          select 1 from public.shared_space_locked_sync ssls
+          inner join public.album space_album on space_album.id = ssls."spaceId"
+            and space_album.kind = ${sql.lit(AlbumKind.Space)}
+            and space_album."deletedAt" is null
+          inner join public.album_user space_member on space_member."albumId" = space_album.id
+            and space_member."userId" = ${viewerId}::uuid
+          where ssls."spaceId" = any(${`{${spaceIds}}`}::uuid[])
+            and ssls."userId" = ${assetRef(assetAlias, 'ownerId')}
+        )
+        and not exists (
+          select 1 from public.user_guardian ug
+          where ug."childId" = ${assetRef(assetAlias, 'ownerId')}
+            and ug."guardianId" = ${viewerId}::uuid
+        )
+      )`;
+
+/**
+ * Locked media is its owner's alone, and only in an elevated session: the asset is not locked, or it
+ * belongs to `lockedOwnerId` — or, when reading a shared space in an elevated session (`sharedSpaceIds`),
+ * its owner opted in to sharing Locked items in that space. Pass the viewer as `lockedOwnerId` only
+ * when their session is elevated (`getLockedOwnerId`); without it no locked asset matches, whoever owns it.
+ */
+export const notLockedOrOwnedBy = (
+  lockedOwnerId: string | undefined,
+  assetAlias = 'asset',
+  sharedSpaceIds?: string[],
+) => {
+  if (!lockedOwnerId) {
+    return isNotLocked(assetAlias);
+  }
+  if (sharedSpaceIds?.length) {
+    return sql<boolean>`(${isNotLocked(assetAlias)} or ${assetRef(assetAlias, 'ownerId')} = ${lockedOwnerId}::uuid or ${isSpaceSharedLocked(lockedOwnerId, sharedSpaceIds, assetAlias)})`;
+  }
+  return sql<boolean>`(${isNotLocked(assetAlias)} or ${assetRef(assetAlias, 'ownerId')} = ${lockedOwnerId}::uuid)`;
+};
 
 /**
  * The locks every ordinary view reveals to the owner's elevated session: every reason. Owner decisions,

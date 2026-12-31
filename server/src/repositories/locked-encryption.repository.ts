@@ -78,11 +78,14 @@ export class LockedEncryptionRepository {
         SELECT le."userId" AS owner_id
         FROM public.locked_encryption le
         JOIN public.shared_space_locked_sync ssls ON ssls."userId" = le."userId"
-        JOIN public.shared_space_sync s
-          ON s."spaceId" = ssls."spaceId"
-          AND s."userId" = ${asUuid(partnerId)}
-          AND s.state <> 'stopped'
-          AND s."userId" <> le."userId"
+        JOIN public.album space_album
+          ON space_album.id = ssls."spaceId"
+          AND space_album.kind = 'space'
+          AND space_album."deletedAt" IS NULL
+        JOIN public.album_user au
+          ON au."albumId" = ssls."spaceId"
+          AND au."userId" = ${asUuid(partnerId)}
+          AND au."userId" <> le."userId"
         JOIN public."user" u ON u.id = le."userId"
         WHERE u."deletedAt" IS NULL
       ) owners

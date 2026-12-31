@@ -19,6 +19,7 @@
   import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
   import ResultsAssetViewer from '$lib/components/frameleaf/ResultsAssetViewer.svelte';
   import ResultsView from '$lib/components/frameleaf/ResultsView.svelte';
+  import SharedSpaceLockedNotice from '$lib/components/frameleaf/SharedSpaceLockedNotice.svelte';
   import SpaceMediaComments from '$lib/components/frameleaf/SpaceMediaComments.svelte';
   import SurfaceTheme from '$lib/components/frameleaf/Theme.svelte';
   import PageShell from '$lib/components/layouts/UserPageLayout.svelte';
@@ -1154,6 +1155,9 @@
         {#key currentAlbumId}
           <AlbumPeopleChips albumId={currentAlbumId} refreshKey={currentAlbum.assetCount} />
         {/key}
+        {#if currentAlbum.kind === AlbumKind.Space}
+          <SharedSpaceLockedNotice lockedItemsShared={Boolean(data.spaceSync?.lockedItemsShared)} />
+        {/if}
         <div class="fl-album-suggestions">{@render tripSuggestionsBlock()}</div>
       {/snippet}
 

@@ -23410,6 +23410,8 @@
   "frameleaf_spaces_left": "您已離開 {name}",
   "frameleaf_spaces_links": "連結",
   "frameleaf_spaces_links_count": "連結，{count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, other {已與 # 人共享}}。管理成員",
   "frameleaf_spaces_member_pending": "已傳送邀請",
   "frameleaf_spaces_member_removed": "已移除 {name}",

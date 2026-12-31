@@ -536,4 +536,46 @@ describe('AlbumShareDialog', () => {
       expect(sdkMock.getMyUserGroups).not.toHaveBeenCalled();
     });
   });
+
+  it('lets a shared space contributor allow their Locked items directly from the share dialog', async () => {
+    sdkMock.searchUsers.mockResolvedValue([jamie]);
+    sdkMock.getSharedSpaceMembers.mockResolvedValue({
+      members: [{ user: me, role: AlbumUserRole.Owner, pending: false }],
+    } as never);
+    sdkMock.getSharedSpaceSync.mockResolvedValue({
+      enabled: false,
+      syncAlbums: true,
+      shareLockedItems: false,
+      lockedItemsShared: false,
+      backfill: null,
+      copies: { assetCount: 0, albumCount: 0, lockedCount: 0, editedCount: 0, cleanup: null },
+    } as never);
+    sdkMock.updateSharedSpaceSync.mockResolvedValue({
+      enabled: false,
+      syncAlbums: true,
+      shareLockedItems: true,
+      lockedItemsShared: false,
+      backfill: null,
+      copies: { assetCount: 0, albumCount: 0, lockedCount: 0, editedCount: 0, cleanup: null },
+    } as never);
+
+    const space = albumFactory.build({
+      id: 'space-1',
+      albumName: 'Family Space',
+      kind: AlbumKind.Space,
+      albumUsers: [{ user: me, role: AlbumUserRole.Owner }],
+    });
+    render(AlbumShareDialog, { album: space, open: true, onChanged: vi.fn(), onLeave: vi.fn() });
+
+    const toggle = await screen.findByRole('switch', { name: 'Allow my Locked items in this space' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(sdkMock.updateSharedSpaceSync).toHaveBeenCalledWith({
+        id: 'space-1',
+        sharedSpaceSyncUpdateDto: { shareLockedItems: true },
+      }),
+    );
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+  });
 });

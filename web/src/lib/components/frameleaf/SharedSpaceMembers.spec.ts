@@ -113,6 +113,7 @@ beforeEach(() => {
     enabled: false,
     syncAlbums: true,
     shareLockedItems: false,
+    lockedItemsShared: false,
     backfill: null,
     copies: { assetCount: 0, albumCount: 0, lockedCount: 0, editedCount: 0, cleanup: null },
   });
@@ -470,6 +471,7 @@ describe('SharedSpaceMembers', () => {
         enabled: true,
         syncAlbums: true,
         shareLockedItems: false,
+        lockedItemsShared: false,
         backfill: { state: 'done' as never, total: 5, done: 5 },
         copies: { assetCount: 5, albumCount: 2, lockedCount: 0, editedCount: 0, cleanup: null },
       });
@@ -496,6 +498,7 @@ describe('SharedSpaceMembers', () => {
         enabled: true,
         syncAlbums: false,
         shareLockedItems: false,
+        lockedItemsShared: false,
         backfill: { state: 'done' as never, total: 5, done: 5 },
         copies: { assetCount: 5, albumCount: 2, lockedCount: 0, editedCount: 0, cleanup: null },
       });
@@ -515,6 +518,7 @@ describe('SharedSpaceMembers', () => {
         enabled: true,
         syncAlbums: true,
         shareLockedItems: true,
+        lockedItemsShared: false,
         backfill: null,
         copies: { assetCount: 0, albumCount: 0, lockedCount: 0, editedCount: 0, cleanup: null },
       };
@@ -542,6 +546,7 @@ describe('SharedSpaceMembers', () => {
         enabled: false,
         syncAlbums: true,
         shareLockedItems: false,
+        lockedItemsShared: false,
         backfill: null,
         copies: {
           assetCount: 4,
@@ -558,6 +563,7 @@ describe('SharedSpaceMembers', () => {
           enabled: true,
           syncAlbums: true,
           shareLockedItems: false,
+          lockedItemsShared: false,
           backfill: { state: 'done' as never, total: 4, done: 4 },
           copies: { assetCount: 4, albumCount: 1, lockedCount: 0, editedCount: 0, cleanup: null },
         },
@@ -577,6 +583,7 @@ describe('SharedSpaceMembers', () => {
         enabled: false,
         syncAlbums: true,
         shareLockedItems: true,
+        lockedItemsShared: false,
         backfill: null,
         copies: { assetCount: 0, albumCount: 0, lockedCount: 0, editedCount: 0, cleanup: null },
       });

@@ -428,6 +428,12 @@ export class SharedSpaceService extends BaseService {
       throw new NotFoundException('Shared space not found');
     }
     const userIds = joined.albumUsers.map(({ user }) => user.id);
+    const lockedOwners = (await this.partnerOriginRepository.getSpaceLockedSyncUserIds(id)).filter(
+      (ownerId) => ownerId !== auth.user.id,
+    );
+    for (const ownerId of lockedOwners) {
+      await this.lockedEncryption.onPartnershipStarted(ownerId, auth.user.id);
+    }
     await this.eventRepository.emit('AlbumUpdate', { id, userIds, recipientIds: [] });
 
     // the stored cover is the owner's: the new member gets the one they can open, as the album routes answer
@@ -704,9 +710,15 @@ export class SharedSpaceService extends BaseService {
         const syncedRecipients = (await this.partnerOriginRepository.getSyncedSpaceUserIds(id)).filter(
           (recipientId) => recipientId !== auth.user.id,
         );
+        const memberRecipients = space.albumUsers
+          .map(({ user }) => user.id)
+          .filter((recipientId) => recipientId !== auth.user.id);
+        const encryptionRecipients = [...new Set([...memberRecipients, ...syncedRecipients])];
         if (dto.shareLockedItems) {
-          for (const recipientId of syncedRecipients) {
+          for (const recipientId of encryptionRecipients) {
             await this.lockedEncryption.onPartnershipStarted(auth.user.id, recipientId);
+          }
+          for (const recipientId of syncedRecipients) {
             const uncopied = await this.partnerOriginRepository.getSpaceUncopiedAssetIdsForOwner(
               id,
               auth.user.id,
@@ -722,7 +734,7 @@ export class SharedSpaceService extends BaseService {
             }
           }
         } else {
-          for (const recipientId of syncedRecipients) {
+          for (const recipientId of encryptionRecipients) {
             await this.lockedEncryption.onPartnershipEnded(auth.user.id, recipientId);
           }
         }
@@ -827,16 +839,19 @@ export class SharedSpaceService extends BaseService {
   }
 
   private async buildSyncResponse(userId: string, spaceId: string): Promise<SharedSpaceSyncResponseDto> {
-    const [sync, copies, shareLockedItems] = await Promise.all([
+    const [sync, copies, lockedOwnerIds] = await Promise.all([
       this.partnerOriginRepository.getSpaceSync(spaceId, userId),
       this.partnerOriginRepository.getSpaceCopySummary(userId, spaceId),
-      this.partnerOriginRepository.isSpaceLockedSyncEnabled(spaceId, userId),
+      this.partnerOriginRepository.getSpaceLockedSyncUserIds(spaceId),
     ]);
     const enabled = Boolean(sync && sync.state !== PartnerBackfillState.Stopped);
+    const shareLockedItems = lockedOwnerIds.includes(userId);
+    const lockedItemsShared = lockedOwnerIds.some((id) => id !== userId);
     return {
       enabled,
       syncAlbums: sync ? sync.syncAlbums : true,
       shareLockedItems,
+      lockedItemsShared,
       backfill: enabled && sync ? { state: sync.state, total: sync.total, done: sync.done } : null,
       copies: {
         assetCount: copies.assetCount,

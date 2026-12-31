@@ -23410,6 +23410,8 @@
   "frameleaf_spaces_left": "{name}에서 나갔습니다",
   "frameleaf_spaces_links": "링크",
   "frameleaf_spaces_links_count": "링크, {count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, other {#명과 공유됨}}. 멤버 관리",
   "frameleaf_spaces_member_pending": "초대를 보냈습니다",
   "frameleaf_spaces_member_removed": "{name}님을 제거했습니다",

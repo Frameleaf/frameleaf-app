@@ -2055,7 +2055,8 @@ describe(SharedSpaceService.name, () => {
     it('allows a contributor with an unlocked session to opt into syncing their Locked items and queues uncopied items for syncing members', async () => {
       const { space, owner, viewer } = setupSpace();
       const lockedAssetId = newUuid();
-      mocks.partnerOrigin.isSpaceLockedSyncEnabled.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      mocks.partnerOrigin.isSpaceLockedSyncEnabled.mockResolvedValueOnce(false);
+      mocks.partnerOrigin.getSpaceLockedSyncUserIds.mockResolvedValue([owner.id]);
       mocks.partnerOrigin.getSyncedSpaceUserIds.mockResolvedValue([owner.id, viewer.id]);
       mocks.partnerOrigin.getSpaceUncopiedAssetIdsForOwner.mockResolvedValue([lockedAssetId]);
 
@@ -2073,6 +2074,11 @@ describe(SharedSpaceService.name, () => {
         },
       ]);
       expect(result.shareLockedItems).toBe(true);
+      expect(result.lockedItemsShared).toBe(false);
+
+      const viewerSync = await sut.getSync(AuthFactory.create(viewer), space.id);
+      expect(viewerSync.shareLockedItems).toBe(false);
+      expect(viewerSync.lockedItemsShared).toBe(true);
     });
 
     it('refuses shareLockedItems for a Viewer or when the contributor has a PIN and the session is not unlocked', async () => {

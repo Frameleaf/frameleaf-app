@@ -23410,6 +23410,8 @@
   "frameleaf_spaces_left": "คุณได้ออกจาก {name} แล้ว",
   "frameleaf_spaces_links": "ลิงก์",
   "frameleaf_spaces_links_count": "ลิงก์, {count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, one {แชร์กับ # คน} other {แชร์กับ # คน}} จัดการสมาชิก",
   "frameleaf_spaces_member_pending": "ส่งคำเชิญแล้ว",
   "frameleaf_spaces_member_removed": "นำ {name} ออกแล้ว",

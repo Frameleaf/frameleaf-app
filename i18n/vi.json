@@ -23410,6 +23410,8 @@
   "frameleaf_spaces_left": "Bạn đã rời khỏi {name}",
   "frameleaf_spaces_links": "Liên kết",
   "frameleaf_spaces_links_count": "Liên kết, {count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, one {Đã chia sẻ với # người} other {Đã chia sẻ với # người}}. Quản lý thành viên",
   "frameleaf_spaces_member_pending": "Đã gửi lời mời",
   "frameleaf_spaces_member_removed": "Đã xóa {name}",

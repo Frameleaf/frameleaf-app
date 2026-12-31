@@ -23410,6 +23410,8 @@
   "frameleaf_spaces_left": "آپ نے {name} چھوڑ دیا",
   "frameleaf_spaces_links": "لنکس",
   "frameleaf_spaces_links_count": "لنکس، {count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, one {# فرد کے ساتھ اشتراک کردہ} other {# افراد کے ساتھ اشتراک کردہ}}۔ اراکین کا نظم کریں",
   "frameleaf_spaces_member_pending": "دعوت نامہ بھیج دیا گیا",
   "frameleaf_spaces_member_removed": "{name} کو ہٹا دیا گیا",

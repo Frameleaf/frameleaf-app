@@ -23410,6 +23410,8 @@
   "frameleaf_spaces_left": "Umalis ka sa {name}",
   "frameleaf_spaces_links": "Mga link",
   "frameleaf_spaces_links_count": "Mga link, {count}",
+  "frameleaf_spaces_locked_notice": "This space includes Locked items. Enter your PIN to view them.",
+  "frameleaf_spaces_locked_unlock": "Enter PIN",
   "frameleaf_spaces_manage_members": "{count, plural, one {Nakabahagi sa # tao} other {Nakabahagi sa # tao}}. Pamahalaan ang mga miyembro",
   "frameleaf_spaces_member_pending": "Naipadala ang imbitasyon",
   "frameleaf_spaces_member_removed": "Inalis si {name}",
