@@ -39,6 +39,7 @@ import { AssetService } from 'src/services/asset.service.js';
 import { PreservationWorkerService } from 'src/services/preservation-worker.service.js';
 import { StackService } from 'src/services/stack.service.js';
 import {
+  PRESERVATION_SCHEMA_VERSION,
   PreservationAlbumsSchema,
   PreservationBookmarksSchema,
   PreservationEntrySchema,
@@ -214,7 +215,7 @@ it('round-trips Design originals, nested memberships, tag paths and sources thro
       const manifest = PreservationManifestSchema.parse(
         JSON.parse((await readFile(join(exported!.package.path, 'manifest.json'))).toString()),
       );
-      expect(manifest.schemaVersion).toBe(2);
+      expect(manifest.schemaVersion).toBe(PRESERVATION_SCHEMA_VERSION);
       expect(await repo.hasLockedItems(exported!.package.id)).toBe(false);
       expect(await repo.lockedBookmarkPackageIds([exported!.package.id])).toEqual(new Set());
       await db.updateTable('bookmark').set({ isLocked: true }).where('id', '=', bookmark.id).execute();

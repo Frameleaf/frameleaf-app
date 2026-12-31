@@ -715,7 +715,7 @@ describe(AssetJobRepository.name, () => {
         thumbnailMode,
       });
       const { asset } = await ctx.newAsset({ ownerId, libraryId: library.id, isExternal: true });
-      await ctx.newJobStatus({ assetId: asset.id, metadataExtractedAt: new Date() });
+      await ctx.newJobStatus({ assetId: asset.id, metadataExtractedAt: new Date(), facesRecognizedAt: null });
       await ctx.newExif({ assetId: asset.id, exifImageWidth: 100 });
       return asset;
     }
