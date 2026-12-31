@@ -455,6 +455,46 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(headers["x-csrf-token"], "fixture-csrf")
         self.assertEqual(headers["x-twitter-auth-type"], "OAuth2Session")
 
+    def test_x_client_transaction_initializes_from_jf_page(self):
+        """Signed-in X extraction fetches /i/jf/ for the ondemand.s script key instead of /home."""
+        later = time.time() + 86_400
+        def cookie(name, value, domain=".x.com", **change):
+            return {"name": name, "value": value, "domain": domain, "path": "/", "secure": True, "httpOnly": False,
+                    "hostOnly": False, "expires": later, "storeId": "0", **change}
+        session = {"domains": ["twitter.com", "x.com"], "cookies": [
+            cookie("auth_token", "fixture-auth", httpOnly=True), cookie("ct0", "fixture-csrf"),
+        ]}
+        urls = []
+
+        def send(_self, request, **_kwargs):
+            urls.append(request.url)
+            response = requests.Response()
+            response.request = request
+            response.url = request.url
+            if request.url == "https://x.com/i/jf/":
+                response.status_code = 200
+                response._content = b'<html>"ondemand.s":"abcdef0123456789"</html>'
+            else:
+                response.status_code = 403
+                response._content = b""
+            return response
+
+        gallery_config.set(("cache",), "file", ":memory:")
+        gallery_config.set(("extractor",), "retries", 0)
+        original = requests.Session
+        with patch.object(requests.Session, "send", send), patch.object(twitter.TwitterAPI, "client_transaction", None):
+            requests.Session = gallery_session_factory("/fixture", "fixture", session)
+            try:
+                extractor = gallery_extractors.find("https://x.com/fixture/status/1")
+                extractor.initialize()
+                with self.assertRaises(gallery_error.GalleryDLException):
+                    list(extractor)
+            finally:
+                requests.Session = original
+        self.assertGreaterEqual(len(urls), 2)
+        self.assertEqual(urls[0], "https://x.com/i/jf/")
+        self.assertEqual(urls[1], "https://abs.twimg.com/responsive-web/client-web/ondemand.s.abcdef0123456789a.js")
+
 
 if __name__ == "__main__":
     unittest.main()
