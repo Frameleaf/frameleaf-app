@@ -38,9 +38,13 @@ test.describe('First-run setup and account registration', () => {
     await page.getByLabel('Email', { exact: true }).fill('admin@frameleaf.app');
     await page.getByLabel('Password', { exact: true }).fill('Frameleaf-Admin-2026');
     await page.getByLabel('Confirm password', { exact: true }).fill('Frameleaf-Admin-2026');
+    await page.getByRole('radio', { name: /Not now/ }).check();
     await page.getByRole('button', { name: 'Continue' }).click();
 
     await expect(page.getByRole('heading', { name: 'Add a Frameleaf account' })).toBeVisible();
+    await page.getByRole('button', { name: 'Skip for now' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Your household' })).toBeVisible();
     await page.getByRole('button', { name: 'Skip for now' }).click();
 
     await expect(page.getByRole('heading', { name: 'Where your library lives' })).toBeVisible();

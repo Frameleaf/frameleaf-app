@@ -130,6 +130,7 @@ export const cloudBackupStatus = (mock: CloudBackupMockState) => ({
   lastSuccessAt: null,
   lastManifestKey: null,
   usage: mock.configured ? { objects: 0, bytes: 0 } : null,
+  bytesSaved: 0,
   activeRun: mock.running
     ? {
         operationId: RUN_ID,
