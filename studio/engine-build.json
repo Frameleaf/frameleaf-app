@@ -1269,7 +1269,12 @@
       "path": "patches/0274-time-interpolation.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "993b8352f98818eabaea04502ac6e4d5838fea8a6365ff15270d2d1295049ba6"
+    },
+    {
+      "path": "patches/0275-studio-speed-curve.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "1b7d83041f5348304c1e8acae6b8327eaeafc836467921e8c06fe479f7456e34"
     }
   ],
-  "sourceSha256": "09fdc29e5abc32e124cf2c4fb2b2d6e3b4104e77f02f42cbd95c4d92e28a8679"
+  "sourceSha256": "70051030bd352418c8f38ca31fed9636a934877adbbbbdaef60e8e6fcffeaaab"
 }

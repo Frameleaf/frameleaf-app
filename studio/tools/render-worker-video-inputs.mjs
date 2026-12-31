@@ -261,6 +261,26 @@ export function reconcileVideoTiming(project, declared, observations) {
     speedOf,
     clipSourceTime,
   } = require("../../server/dist/utils/studio-timing.js");
+  const getTimeRemapKeyframesOf = (view, itemId) => {
+    const entry = Array.isArray(view.keyframes)
+      ? view.keyframes.find((k) => k?.itemId === itemId)
+      : null;
+    const prop = entry?.properties?.find((p) => p?.property === "timeRemap");
+    return Array.isArray(prop?.keyframes) ? prop.keyframes : [];
+  };
+  const validateTimeRemapBounds = (keyframes, maxDurationSeconds, errorCode) => {
+    for (const kf of keyframes) {
+      assert.ok(
+        kf &&
+          Number.isFinite(kf.frame) &&
+          kf.frame >= 0 &&
+          Number.isFinite(kf.value) &&
+          kf.value >= 0,
+        "INVALID_TIME_REMAP_KEYFRAME",
+      );
+      assert.ok(kf.value <= maxDurationSeconds + 1e-6, errorCode);
+    }
+  };
   const {
     tryParseRational,
     fromInteger,
@@ -300,35 +320,46 @@ export function reconcileVideoTiming(project, declared, observations) {
           cadence.num / cadence.den,
           "COMPOSITION_CADENCE_CHANGED",
         );
-        const speed = item.speed ?? 1;
-        assert.ok(
-          Number.isFinite(speed) &&
-            speed > 0 &&
-            speedOf(speed).num / speedOf(speed).den === speed,
-          "INVALID_SOURCE_SPEED",
-        );
-        const start = item.sourceStart ?? item.trimStart ?? item.offset ?? 0;
-        assert.ok(
-          Number.isSafeInteger(start) && start >= 0 && !item.isReversed,
-          "COMPOSITION_SOURCE_MAPPING_UNAVAILABLE",
-        );
-        const end = multiply(
-          clipSourceTime(
-            {
-              from: item.from,
-              sourceStart: start,
-              sourceCadence: cadence,
-              speed,
-            },
-            item.from + item.durationInFrames,
-            projectCadence,
-          ),
-          cadence,
-        );
-        assert.ok(
-          compare(end, fromInteger(target.durationInFrames)) <= 0,
-          "COMPOSITION_SOURCE_RANGE_EXCEEDED",
-        );
+        const compTimeRemap = getTimeRemapKeyframesOf(view, item.id);
+        if (compTimeRemap.length > 0) {
+          const targetSeconds =
+            (target.durationInFrames * cadence.den) / cadence.num;
+          validateTimeRemapBounds(
+            compTimeRemap,
+            targetSeconds,
+            "COMPOSITION_SOURCE_RANGE_EXCEEDED",
+          );
+        } else {
+          const speed = item.speed ?? 1;
+          assert.ok(
+            Number.isFinite(speed) &&
+              speed > 0 &&
+              speedOf(speed).num / speedOf(speed).den === speed,
+            "INVALID_SOURCE_SPEED",
+          );
+          const start = item.sourceStart ?? item.trimStart ?? item.offset ?? 0;
+          assert.ok(
+            Number.isSafeInteger(start) && start >= 0 && !item.isReversed,
+            "COMPOSITION_SOURCE_MAPPING_UNAVAILABLE",
+          );
+          const end = multiply(
+            clipSourceTime(
+              {
+                from: item.from,
+                sourceStart: start,
+                sourceCadence: cadence,
+                speed,
+              },
+              item.from + item.durationInFrames,
+              projectCadence,
+            ),
+            cadence,
+          );
+          assert.ok(
+            compare(end, fromInteger(target.durationInFrames)) <= 0,
+            "COMPOSITION_SOURCE_RANGE_EXCEEDED",
+          );
+        }
       }
       if (item.type !== "video") continue;
       const observed = observations.find(
@@ -350,6 +381,17 @@ export function reconcileVideoTiming(project, declared, observations) {
       const sourceCadence = tryParseRational(
         timing.sources.find((source) => source.key === observed.key).cadence,
       );
+      const videoTimeRemap = getTimeRemapKeyframesOf(view, item.id);
+      if (videoTimeRemap.length > 0) {
+        const observedSeconds =
+          (observed.packetCount * sourceCadence.den) / sourceCadence.num;
+        validateTimeRemapBounds(
+          videoTimeRemap,
+          observedSeconds,
+          "SOURCE_RANGE_EXCEEDED",
+        );
+        continue;
+      }
       const speed = item.speed ?? 1;
       const exactSpeed = speedOf(speed);
       assert.ok(

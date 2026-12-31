@@ -4622,7 +4622,8 @@
       "taperStartWidth",
       "taperEndWidth",
       "taperStartLength",
-      "taperEndLength"
+      "taperEndLength",
+      "timeRemap"
     ],
     "vector": [
       "position",
@@ -6883,5 +6884,5 @@
       "section": "13.8.5"
     }
   ],
-  "contentSha256": "7a70612573c69cec0a2578d8fabbe23ea487729cc42073cbb7bc840e21e3a545"
+  "contentSha256": "2fe279c1b0e2ea6ffd0389fbecda0c7c9229596b9db6137fcee5c365b137e284"
 }
