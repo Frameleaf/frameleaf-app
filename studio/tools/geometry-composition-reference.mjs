@@ -226,6 +226,15 @@ export function compositionSourcesFor(sourceSha256) {
       'src/features/export/utils/client-render-engine.ts':
         'de9573a68f6cb1f58394828e22dcbcb15dd1e922e10a39e0600028419db55d3c',
     }
+  // FL-1639: frame blending and optical-flow retiming; gpu.ts bypasses single-frame DOM fast path when active, raster unchanged.
+  if (sourceSha256 === '09fdc29e5abc32e124cf2c4fb2b2d6e3b4104e77f02f42cbd95c4d92e28a8679')
+    return {
+      ...COMPOSITION_SOURCES,
+      'src/features/export/utils/canvas-item-renderer/gpu.ts':
+        'ee5ddd3057051e195eb471802168efc0da2cf8fa5d8a3a69695db1be9778c99f',
+      'src/features/export/utils/client-render-engine.ts':
+        'de9573a68f6cb1f58394828e22dcbcb15dd1e922e10a39e0600028419db55d3c',
+    }
   // FL-639 Cut out the subject: client-render-engine.ts refuses cut-outs on the linear HDR route; raster unchanged.
   if (
     sourceSha256 === 'fbcf007e30b50cb076f5be5ed4b159b4da91a5e8fbedd092f663fb33268f71c2' ||

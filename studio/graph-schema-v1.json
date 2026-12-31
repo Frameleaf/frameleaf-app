@@ -210,6 +210,10 @@
         "trimEnd": { "type": "number" },
         "speed": { "type": "number", "minimum": 0.1, "maximum": 10 },
         "isReversed": { "type": "boolean" },
+        "timeInterpolation": {
+          "description": "FL-1639: frame retiming mode for slowed or rate-converted video clips. Absent or off shows one decoded source frame.",
+          "enum": ["off", "frame-blend", "optical-flow"]
+        },
         "sourceWidth": { "type": "number" },
         "sourceHeight": { "type": "number" },
         "transform": { "$ref": "#/$defs/transform" },
@@ -414,6 +418,7 @@
         },
         { "if": { "properties": { "type": { "const": "text" } } }, "then": { "required": ["text", "color"] } },
         { "if": { "required": ["stabilisation"] }, "then": { "properties": { "type": { "const": "video" } } } },
+        { "if": { "required": ["timeInterpolation"] }, "then": { "properties": { "type": { "const": "video" } } } },
         { "if": { "required": ["audioChannelMap"] }, "then": { "properties": { "type": { "enum": ["video", "audio"] } } } },
         {
           "if": { "properties": { "type": { "const": "composition" } } },

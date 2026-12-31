@@ -1,0 +1,1004 @@
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/time-interpolation-control.test.tsx b/src/features/editor/components/properties-sidebar/clip-panel/time-interpolation-control.test.tsx
+new file mode 100644
+index 0000000..fe63d2b
+--- /dev/null
++++ b/src/features/editor/components/properties-sidebar/clip-panel/time-interpolation-control.test.tsx
+@@ -0,0 +1,30 @@
++import { describe, expect, it } from 'vitest'
++import { getTimeInterpolationChoice } from './time-interpolation-control'
++
++describe('FL-1639: TimeInterpolationControl choice helper', () => {
++  it('returns off when absent or off across all items', () => {
++    expect(getTimeInterpolationChoice([])).toBe('off')
++    expect(getTimeInterpolationChoice([{}])).toBe('off')
++    expect(getTimeInterpolationChoice([{ timeInterpolation: 'off' }, {}])).toBe('off')
++  })
++
++  it('returns the shared mode when all selected clips match', () => {
++    expect(
++      getTimeInterpolationChoice([
++        { timeInterpolation: 'frame-blend' },
++        { timeInterpolation: 'frame-blend' },
++      ]),
++    ).toBe('frame-blend')
++    expect(getTimeInterpolationChoice([{ timeInterpolation: 'optical-flow' }])).toBe('optical-flow')
++  })
++
++  it('returns mixed when selected clips disagree', () => {
++    expect(
++      getTimeInterpolationChoice([
++        { timeInterpolation: 'frame-blend' },
++        { timeInterpolation: 'optical-flow' },
++      ]),
++    ).toBe('mixed')
++    expect(getTimeInterpolationChoice([{}, { timeInterpolation: 'frame-blend' }])).toBe('mixed')
++  })
++})
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/time-interpolation-control.tsx b/src/features/editor/components/properties-sidebar/clip-panel/time-interpolation-control.tsx
+new file mode 100644
+index 0000000..886ff92
+--- /dev/null
++++ b/src/features/editor/components/properties-sidebar/clip-panel/time-interpolation-control.tsx
+@@ -0,0 +1,66 @@
++/**
++ * Frameleaf (FL-1639): Frame blending and optical-flow retiming for slowed or
++ * rate-converted video clips. Merges with the clip's Slow-motion frames choice.
++ *
++ * Choosing Off removes `timeInterpolation` from the item so untouched clips
++ * carry no extra graph field.
++ */
++import { useTranslation } from 'react-i18next'
++import { useTimelineStore } from '@/features/editor/deps/timeline-store'
++import type { TimeInterpolationMode, VideoItem } from '@/types/timeline'
++import { normalizeTimeInterpolation } from '@/shared/utils/time-interpolation'
++import { PropertyRow } from '../components'
++
++export type TimeInterpolationChoiceValue = TimeInterpolationMode | 'mixed'
++
++export function getTimeInterpolationChoice(
++  items: Pick<VideoItem, 'timeInterpolation'>[],
++): TimeInterpolationChoiceValue {
++  if (items.length === 0) return 'off'
++  const first = normalizeTimeInterpolation(items[0]!.timeInterpolation)
++  return items.every((item) => normalizeTimeInterpolation(item.timeInterpolation) === first)
++    ? first
++    : 'mixed'
++}
++
++export function TimeInterpolationControl({ items }: { items: VideoItem[] }) {
++  const { t } = useTranslation()
++  const updateItem = useTimelineStore((s) => s.updateItem)
++  const value = getTimeInterpolationChoice(items)
++  const label = t('engineControls.timeInterpolation.label')
++
++  return (
++    <>
++      <PropertyRow label={label}>
++        <select
++          aria-label={label}
++          value={value}
++          onChange={(event) => {
++            const next = event.target.value as TimeInterpolationMode
++            const timeInterpolation = next === 'off' ? undefined : next
++            for (const item of items) {
++              updateItem(item.id, { timeInterpolation })
++            }
++          }}
++          className="h-7 w-full min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs"
++        >
++          {value === 'mixed' ? (
++            <option value="mixed" disabled>
++              {t('engineControls.timeInterpolation.mixed')}
++            </option>
++          ) : null}
++          <option value="off">{t('engineControls.timeInterpolation.choice.off')}</option>
++          <option value="frame-blend">
++            {t('engineControls.timeInterpolation.choice.frameBlend')}
++          </option>
++          <option value="optical-flow">
++            {t('engineControls.timeInterpolation.choice.opticalFlow')}
++          </option>
++        </select>
++      </PropertyRow>
++      <p className="px-2 text-[11px] leading-snug text-muted-foreground">
++        {t('engineControls.timeInterpolation.note')}
++      </p>
++    </>
++  )
++}
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/video-section.tsx b/src/features/editor/components/properties-sidebar/clip-panel/video-section.tsx
+index 18560e4..06c79cc 100644
+--- a/src/features/editor/components/properties-sidebar/clip-panel/video-section.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/video-section.tsx
+@@ -30,6 +30,7 @@ import {
+ import { PropertySection, PropertyRow, SliderInput } from '../components'
+ import { SpeedRampSection } from './speed-ramp-section'
+ import { SourceTimecodeRow } from './source-timecode-row'
++import { TimeInterpolationControl } from './time-interpolation-control'
+ import { ColourMatchSection } from './colour-match-section'
+ import { SubjectCutoutSection } from './subject-cutout-section'
+ import { getMixedValue } from '../utils'
+@@ -572,6 +573,8 @@ export function VideoSection({ items }: VideoSectionProps) {
+             </div>
+           </PropertyRow>
+ 
++          <TimeInterpolationControl items={videoItems} />
++
+           <PropertyRow label={t('editor.videoSection.fadeIn')}>
+             <div className="flex items-center gap-1 w-full">
+               <SliderInput
+diff --git a/src/features/export/utils/canvas-item-renderer/gpu.ts b/src/features/export/utils/canvas-item-renderer/gpu.ts
+index 86e2b20..c645ca5 100644
+--- a/src/features/export/utils/canvas-item-renderer/gpu.ts
++++ b/src/features/export/utils/canvas-item-renderer/gpu.ts
+@@ -5,6 +5,7 @@
+  */
+ 
+ import { hasStabilisation } from '@/shared/utils/stabilisation'
++import { hasActiveTimeInterpolation } from '@/shared/utils/time-interpolation'
+ import type {
+   CompositionItem,
+   ImageItem,
+@@ -406,6 +407,10 @@ export function renderPreviewVideoGpuEffectsToCanvas(
+     recordFastPath('stabilisation')
+     return null
+   }
++  if (hasActiveTimeInterpolation(item)) {
++    recordFastPath('time-interpolation')
++    return null
++  }
+   if (hasCornerPin(item.cornerPin)) {
+     recordFastPath('corner-pin')
+     return null
+diff --git a/src/features/export/utils/canvas-item-renderer/types.ts b/src/features/export/utils/canvas-item-renderer/types.ts
+index cf43ff1..1934ac7 100644
+--- a/src/features/export/utils/canvas-item-renderer/types.ts
++++ b/src/features/export/utils/canvas-item-renderer/types.ts
+@@ -34,6 +34,7 @@ import type { MaskCombinePipeline } from '@/infrastructure/gpu-masks'
+ import type { AdjustmentLayerWithTrackOrder, EffectSourceMask } from '../canvas-effects'
+ import type { RenderTimelineSpan } from '../render-span'
+ import type { calculateMediaCropLayout } from '@/shared/utils/media-crop'
++import type { OpticalFlowSynthesizer } from '@/shared/utils/time-interpolation'
+ import type {
+   CompositionControlOverrides,
+   CompositionControlSchema,
+@@ -107,6 +108,8 @@ export interface ItemRenderContext {
+   renderMode: 'export' | 'preview'
+   renderItem: RenderItemDelegate
+   scrubbingCache?: ScrubbingCache | null
++  /** FL-1639: optional optical-flow synthesizer (defaults to shared RifeInterpolator). */
++  opticalFlowInterpolator?: OpticalFlowSynthesizer | null
+   /** Skip the expensive full-resolution per-video ImageBitmap copy on isolated seeks. */
+   captureDecodedVideoFrames?: boolean
+   /** Maximum wait for an existing worker decode; undefined uses the short opportunistic wait. */
+diff --git a/src/features/export/utils/canvas-item-renderer/video.ts b/src/features/export/utils/canvas-item-renderer/video.ts
+index 3f61ec4..92fcba6 100644
+--- a/src/features/export/utils/canvas-item-renderer/video.ts
++++ b/src/features/export/utils/canvas-item-renderer/video.ts
+@@ -36,6 +36,14 @@ import {
+ } from './media-draw'
+ import { isPreviewTraceEnabled, recordRenderTrace } from '@/shared/logging/preview-trace'
+ import { recordPreviewVideoSource } from '@/shared/logging/preview-scrub-performance'
++import {
++  clampRenderSize,
++  getSharedOpticalFlowSynthesizer,
++  hasActiveTimeInterpolation,
++  resolveTimeInterpolationSample,
++  synthesizeOpticalFlowRgba,
++  type TimeInterpolationSample,
++} from '@/shared/utils/time-interpolation'
+ 
+ function getTier2VideoFrameToleranceSeconds(sourceFps: number): number {
+   const normalizedSourceFps = Number.isFinite(sourceFps) && sourceFps > 0 ? sourceFps : 30
+@@ -221,6 +229,125 @@ async function tryDrawWorkerPredecodedBitmap(
+   return tryDrawInflightWorkerBitmap({ ...workerBitmapOptions, previewRootFrame })
+ }
+ 
++/**
++ * Frameleaf (FL-1639): render a frame-blended or optical-flow interpolated video frame
++ * from the two bracketing decoded source frames `(sample.f0, sample.f1)` at weight `sample.alpha`.
++ */
++async function tryRenderInterpolatedVideoFrame(
++  ctx: OffscreenCanvasRenderingContext2D,
++  item: VideoItem,
++  transform: ItemTransform,
++  canvasSettings: CanvasSettings,
++  rctx: ItemRenderContext,
++  extractor: NonNullable<ReturnType<ItemRenderContext['videoExtractors']['get']>>,
++  sample: TimeInterpolationSample,
++): Promise<boolean> {
++  const duration = extractor.getDuration()
++  const maxTime = duration > 0 ? Math.max(0, duration - 0.01) : Number.POSITIVE_INFINITY
++  const t0 = Math.max(0, Math.min(sample.time0, maxTime))
++  const t1 = Math.max(0, Math.min(sample.time1, maxTime))
++
++  const res0 = await extractor.captureFrame(t0)
++  if (!res0.success || !res0.frame) {
++    res0.frame?.close()
++    return false
++  }
++  const res1 = await extractor.captureFrame(t1)
++  if (!res1.success || !res1.frame) {
++    res0.frame.close()
++    res1.frame?.close()
++    return false
++  }
++
++  try {
++    const dims = extractor.getDimensions()
++    if (sample.mode === 'optical-flow' && typeof OffscreenCanvas !== 'undefined') {
++      try {
++        const work = clampRenderSize(dims.width, dims.height)
++        const workCanvas = new OffscreenCanvas(work.width, work.height)
++        const workCtx = workCanvas.getContext('2d', { willReadFrequently: true })
++        if (workCtx) {
++          workCtx.clearRect(0, 0, work.width, work.height)
++          workCtx.drawImage(res0.frame, 0, 0, work.width, work.height)
++          const aRgba = workCtx.getImageData(0, 0, work.width, work.height).data
++          workCtx.clearRect(0, 0, work.width, work.height)
++          workCtx.drawImage(res1.frame, 0, 0, work.width, work.height)
++          const bRgba = workCtx.getImageData(0, 0, work.width, work.height).data
++          const synthesizer = rctx.opticalFlowInterpolator ?? getSharedOpticalFlowSynthesizer()
++          const synthesized = await synthesizeOpticalFlowRgba(
++            aRgba,
++            bRgba,
++            work.width,
++            work.height,
++            sample.alpha,
++            synthesizer,
++          )
++          const outImage = new ImageData(
++            new Uint8ClampedArray(synthesized.buffer, synthesized.byteOffset, synthesized.byteLength),
++            work.width,
++            work.height,
++          )
++          workCtx.putImageData(outImage, 0, 0)
++          return drawContainedMediaSource(
++            ctx,
++            workCanvas,
++            work.width,
++            work.height,
++            transform,
++            canvasSettings,
++            item.crop,
++            undefined,
++            rctx.canvasPool,
++          )
++        }
++      } catch (error) {
++        log.debug('Optical-flow synthesis unavailable for frame, falling back to frame blend', {
++          itemId: item.id,
++          error,
++        })
++      }
++    }
++
++    const { canvas: blendCanvas, ctx: blendCtx } = rctx.canvasPool.acquire()
++    try {
++      blendCtx.clearRect(0, 0, blendCanvas.width, blendCanvas.height)
++      const drew0 = drawTier2VideoFrame(
++        blendCtx,
++        res0.frame,
++        dims.width,
++        dims.height,
++        transform,
++        canvasSettings,
++        item.crop,
++        rctx.canvasPool,
++      )
++      if (!drew0) return false
++      blendCtx.save()
++      blendCtx.globalCompositeOperation = 'source-over'
++      blendCtx.globalAlpha = sample.alpha
++      const drew1 = drawTier2VideoFrame(
++        blendCtx,
++        res1.frame,
++        dims.width,
++        dims.height,
++        transform,
++        canvasSettings,
++        item.crop,
++        rctx.canvasPool,
++      )
++      blendCtx.restore()
++      if (!drew1) return false
++      ctx.drawImage(blendCanvas, 0, 0)
++      return true
++    } finally {
++      rctx.canvasPool.release(blendCanvas)
++    }
++  } finally {
++    res0.frame.close()
++    res1.frame.close()
++  }
++}
++
+ /**
+  * Render video item using mediabunny (fast) or HTML5 video element (fallback).
+  */
+@@ -262,6 +389,30 @@ export async function renderVideoItem(
+     fps,
+     sourceFrameOffset,
+   )
++  const interpolationSample = hasActiveTimeInterpolation(item)
++    ? resolveTimeInterpolationSample(item, effectiveRenderSpan, frame, fps, sourceFrameOffset)
++    : null
++  if (interpolationSample?.needsInterpolation) {
++    if (!extractor && rctx.ensureVideoItemReady) {
++      await rctx.ensureVideoItemReady(item.id, item)
++      extractor = videoExtractors.get(item.id)
++    }
++    if (extractor && useMediabunny.has(item.id) && !mediabunnyDisabledItems.has(item.id)) {
++      const drewInterpolated = await tryRenderInterpolatedVideoFrame(
++        ctx,
++        item,
++        transform,
++        canvasSettings,
++        rctx,
++        extractor,
++        interpolationSample,
++      )
++      if (drewInterpolated) {
++        mediabunnyFailureCountByItem.set(item.id, 0)
++        return true
++      }
++    }
++  }
+   const tier2ToleranceSeconds = getTier2VideoFrameToleranceSeconds(sourceFps)
+   const nonBlockingToleranceSeconds = rctx.nonBlockingVideoFrameToleranceSeconds
+   const previewRootFrame = rctx.previewRootTimelineFrame ?? frame
+diff --git a/src/features/export/utils/smart-copy.ts b/src/features/export/utils/smart-copy.ts
+index e21e141..16644c2 100644
+--- a/src/features/export/utils/smart-copy.ts
++++ b/src/features/export/utils/smart-copy.ts
+@@ -146,6 +146,8 @@ function hasVisualProcessing(item: VideoItem, width: number, height: number): bo
+     hasEnabledTranscriptCaptions(item),
+     // Frameleaf (FL-639): a cut-out is drawn, never copied.
+     item.subjectCutout,
++    // Frameleaf (FL-1639): frame blending and optical-flow retiming are rendered, never packet-copied.
++    item.timeInterpolation === 'frame-blend' || item.timeInterpolation === 'optical-flow',
+   ].some(Boolean)
+   const collectionsChanged = [
+     hasEntries(item.effects),
+diff --git a/src/features/project-bundle/schemas/project-schema.ts b/src/features/project-bundle/schemas/project-schema.ts
+index 1252a2d..4309c8a 100644
+--- a/src/features/project-bundle/schemas/project-schema.ts
++++ b/src/features/project-bundle/schemas/project-schema.ts
+@@ -583,6 +583,7 @@ const timelineItemSchema = z
+           new Set(map.right).size === map.right.length,
+       )
+       .optional(),
++    timeInterpolation: z.enum(['off', 'frame-blend', 'optical-flow']).optional(),
+     audioEqOutputGainDb: z.number().min(-20).max(20).optional(),
+     audioEqBand1Enabled: z.boolean().optional(),
+     audioEqBand1Type: z.enum(['low-shelf', 'peaking', 'high-shelf', 'high-pass']).optional(),
+diff --git a/src/i18n/locales/partials/de/engine-controls.json b/src/i18n/locales/partials/de/engine-controls.json
+index d08d3c9..f3f9e6b 100644
+--- a/src/i18n/locales/partials/de/engine-controls.json
++++ b/src/i18n/locales/partials/de/engine-controls.json
+@@ -131,6 +131,16 @@
+       "strokeNumber": "Kontur {{number}}",
+       "addStroke": "Kontur hinzufügen",
+       "removeStroke": "Kontur {{number}} entfernen"
++    },
++    "timeInterpolation": {
++      "label": "Slow-motion frames",
++      "choice": {
++        "off": "Off",
++        "frameBlend": "Blend frames",
++        "opticalFlow": "Optical flow"
++      },
++      "mixed": "Mixed",
++      "note": "Smooths slowed or rate-converted clips in preview and export."
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/en/engine-controls.json b/src/i18n/locales/partials/en/engine-controls.json
+index 30fc2ec..084087a 100644
+--- a/src/i18n/locales/partials/en/engine-controls.json
++++ b/src/i18n/locales/partials/en/engine-controls.json
+@@ -131,6 +131,16 @@
+       "strokeNumber": "Stroke {{number}}",
+       "addStroke": "Add stroke",
+       "removeStroke": "Remove stroke {{number}}"
++    },
++    "timeInterpolation": {
++      "label": "Slow-motion frames",
++      "choice": {
++        "off": "Off",
++        "frameBlend": "Blend frames",
++        "opticalFlow": "Optical flow"
++      },
++      "mixed": "Mixed",
++      "note": "Smooths slowed or rate-converted clips in preview and export."
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/es/engine-controls.json b/src/i18n/locales/partials/es/engine-controls.json
+index 9be0bc2..4078298 100644
+--- a/src/i18n/locales/partials/es/engine-controls.json
++++ b/src/i18n/locales/partials/es/engine-controls.json
+@@ -131,6 +131,16 @@
+       "strokeNumber": "Contorno {{number}}",
+       "addStroke": "Añadir contorno",
+       "removeStroke": "Quitar contorno {{number}}"
++    },
++    "timeInterpolation": {
++      "label": "Slow-motion frames",
++      "choice": {
++        "off": "Off",
++        "frameBlend": "Blend frames",
++        "opticalFlow": "Optical flow"
++      },
++      "mixed": "Mixed",
++      "note": "Smooths slowed or rate-converted clips in preview and export."
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/fr/engine-controls.json b/src/i18n/locales/partials/fr/engine-controls.json
+index acc20ce..8be4c1b 100644
+--- a/src/i18n/locales/partials/fr/engine-controls.json
++++ b/src/i18n/locales/partials/fr/engine-controls.json
+@@ -131,6 +131,16 @@
+       "strokeNumber": "Contour {{number}}",
+       "addStroke": "Ajouter un contour",
+       "removeStroke": "Supprimer le contour {{number}}"
++    },
++    "timeInterpolation": {
++      "label": "Slow-motion frames",
++      "choice": {
++        "off": "Off",
++        "frameBlend": "Blend frames",
++        "opticalFlow": "Optical flow"
++      },
++      "mixed": "Mixed",
++      "note": "Smooths slowed or rate-converted clips in preview and export."
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/ja/engine-controls.json b/src/i18n/locales/partials/ja/engine-controls.json
+index d47ec84..94181fb 100644
+--- a/src/i18n/locales/partials/ja/engine-controls.json
++++ b/src/i18n/locales/partials/ja/engine-controls.json
+@@ -131,6 +131,16 @@
+       "strokeNumber": "縁取り {{number}}",
+       "addStroke": "縁取りを追加",
+       "removeStroke": "縁取り {{number}} を削除"
++    },
++    "timeInterpolation": {
++      "label": "Slow-motion frames",
++      "choice": {
++        "off": "Off",
++        "frameBlend": "Blend frames",
++        "opticalFlow": "Optical flow"
++      },
++      "mixed": "Mixed",
++      "note": "Smooths slowed or rate-converted clips in preview and export."
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/ko/engine-controls.json b/src/i18n/locales/partials/ko/engine-controls.json
+index 6a4e287..f89c558 100644
+--- a/src/i18n/locales/partials/ko/engine-controls.json
++++ b/src/i18n/locales/partials/ko/engine-controls.json
+@@ -131,6 +131,16 @@
+       "strokeNumber": "외곽선 {{number}}",
+       "addStroke": "외곽선 추가",
+       "removeStroke": "외곽선 {{number}} 제거"
++    },
++    "timeInterpolation": {
++      "label": "Slow-motion frames",
++      "choice": {
++        "off": "Off",
++        "frameBlend": "Blend frames",
++        "opticalFlow": "Optical flow"
++      },
++      "mixed": "Mixed",
++      "note": "Smooths slowed or rate-converted clips in preview and export."
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/pt-BR/engine-controls.json b/src/i18n/locales/partials/pt-BR/engine-controls.json
+index edf4923..5c1545e 100644
+--- a/src/i18n/locales/partials/pt-BR/engine-controls.json
++++ b/src/i18n/locales/partials/pt-BR/engine-controls.json
+@@ -131,6 +131,16 @@
+       "strokeNumber": "Contorno {{number}}",
+       "addStroke": "Adicionar contorno",
+       "removeStroke": "Remover contorno {{number}}"
++    },
++    "timeInterpolation": {
++      "label": "Slow-motion frames",
++      "choice": {
++        "off": "Off",
++        "frameBlend": "Blend frames",
++        "opticalFlow": "Optical flow"
++      },
++      "mixed": "Mixed",
++      "note": "Smooths slowed or rate-converted clips in preview and export."
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/tr/engine-controls.json b/src/i18n/locales/partials/tr/engine-controls.json
+index 3b5537a..4488897 100644
+--- a/src/i18n/locales/partials/tr/engine-controls.json
++++ b/src/i18n/locales/partials/tr/engine-controls.json
+@@ -131,6 +131,16 @@
+       "strokeNumber": "Kontur {{number}}",
+       "addStroke": "Kontur ekle",
+       "removeStroke": "{{number}}. konturu kaldır"
++    },
++    "timeInterpolation": {
++      "label": "Slow-motion frames",
++      "choice": {
++        "off": "Off",
++        "frameBlend": "Blend frames",
++        "opticalFlow": "Optical flow"
++      },
++      "mixed": "Mixed",
++      "note": "Smooths slowed or rate-converted clips in preview and export."
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/zh/engine-controls.json b/src/i18n/locales/partials/zh/engine-controls.json
+index 6de45c1..ffd9448 100644
+--- a/src/i18n/locales/partials/zh/engine-controls.json
++++ b/src/i18n/locales/partials/zh/engine-controls.json
+@@ -131,6 +131,16 @@
+       "strokeNumber": "描边 {{number}}",
+       "addStroke": "添加描边",
+       "removeStroke": "移除描边 {{number}}"
++    },
++    "timeInterpolation": {
++      "label": "Slow-motion frames",
++      "choice": {
++        "off": "Off",
++        "frameBlend": "Blend frames",
++        "opticalFlow": "Optical flow"
++      },
++      "mixed": "Mixed",
++      "note": "Smooths slowed or rate-converted clips in preview and export."
+     }
+   }
+ }
+diff --git a/src/shared/utils/time-interpolation.test.ts b/src/shared/utils/time-interpolation.test.ts
+new file mode 100644
+index 0000000..a23c980
+--- /dev/null
++++ b/src/shared/utils/time-interpolation.test.ts
+@@ -0,0 +1,160 @@
++import { describe, expect, it, vi } from 'vitest'
++import {
++  blendRgbaFrames,
++  hasActiveTimeInterpolation,
++  isValidTimeInterpolation,
++  normalizeTimeInterpolation,
++  resolveTimeInterpolationSample,
++  synthesizeOpticalFlowRgba,
++  type OpticalFlowSynthesizer,
++} from './time-interpolation'
++
++const videoClip = (overrides: Record<string, unknown> = {}) => ({
++  type: 'video' as const,
++  from: 0,
++  durationInFrames: 60,
++  sourceStart: 0,
++  sourceEnd: 30,
++  sourceDuration: 30,
++  sourceFps: 30,
++  speed: 0.5,
++  timeInterpolation: 'frame-blend' as const,
++  ...overrides,
++})
++
++describe('FL-1639: timeInterpolation helpers', () => {
++  it('validates and normalizes modes', () => {
++    expect(isValidTimeInterpolation('off')).toBe(true)
++    expect(isValidTimeInterpolation('frame-blend')).toBe(true)
++    expect(isValidTimeInterpolation('optical-flow')).toBe(true)
++    expect(isValidTimeInterpolation('nearest')).toBe(false)
++    expect(isValidTimeInterpolation(undefined)).toBe(false)
++
++    expect(normalizeTimeInterpolation('frame-blend')).toBe('frame-blend')
++    expect(normalizeTimeInterpolation('optical-flow')).toBe('optical-flow')
++    expect(normalizeTimeInterpolation(undefined)).toBe('off')
++    expect(normalizeTimeInterpolation('bogus')).toBe('off')
++
++    expect(hasActiveTimeInterpolation({ timeInterpolation: 'frame-blend' })).toBe(true)
++    expect(hasActiveTimeInterpolation({ timeInterpolation: 'optical-flow' })).toBe(true)
++    expect(hasActiveTimeInterpolation({ timeInterpolation: 'off' })).toBe(false)
++    expect(hasActiveTimeInterpolation({})).toBe(false)
++  })
++
++  it('computes exact bracketing frames and alpha for 0.5x slow motion', () => {
++    const item = videoClip({ speed: 0.5, sourceFps: 30 })
++    const span = { from: 0, durationInFrames: 60, sourceStart: 0 }
++
++    const s0 = resolveTimeInterpolationSample(item, span, 0, 30)
++    expect(s0.needsInterpolation).toBe(false)
++    expect(s0.f0).toBe(0)
++    expect(s0.f1).toBe(0)
++    expect(s0.alpha).toBe(0)
++
++    const s1 = resolveTimeInterpolationSample(item, span, 1, 30)
++    expect(s1.needsInterpolation).toBe(true)
++    expect(s1.f0).toBe(0)
++    expect(s1.f1).toBe(1)
++    expect(s1.alpha).toBeCloseTo(0.5, 6)
++
++    const s2 = resolveTimeInterpolationSample(item, span, 2, 30)
++    expect(s2.needsInterpolation).toBe(false)
++    expect(s2.f0).toBe(1)
++    expect(s2.f1).toBe(1)
++  })
++
++  it('computes fractional frames for rate conversion (24fps in 60fps at 1x)', () => {
++    const item = videoClip({
++      speed: 1,
++      sourceFps: 24,
++      sourceDuration: 48,
++      timeInterpolation: 'optical-flow',
++    })
++    const span = { from: 0, durationInFrames: 120, sourceStart: 0 }
++
++    const s1 = resolveTimeInterpolationSample(item, span, 1, 60)
++    expect(s1.mode).toBe('optical-flow')
++    expect(s1.needsInterpolation).toBe(true)
++    expect(s1.f0).toBe(0)
++    expect(s1.f1).toBe(1)
++    expect(s1.alpha).toBeCloseTo(0.4, 6)
++
++    const s2 = resolveTimeInterpolationSample(item, span, 2, 60)
++    expect(s2.f0).toBe(0)
++    expect(s2.f1).toBe(1)
++    expect(s2.alpha).toBeCloseTo(0.8, 6)
++
++    const s3 = resolveTimeInterpolationSample(item, span, 3, 60)
++    expect(s3.f0).toBe(1)
++    expect(s3.f1).toBe(2)
++    expect(s3.alpha).toBeCloseTo(0.2, 6)
++
++    const s5 = resolveTimeInterpolationSample(item, span, 5, 60)
++    expect(s5.needsInterpolation).toBe(false)
++    expect(s5.f0).toBe(2)
++    expect(s5.f1).toBe(2)
++  })
++
++  it('handles reversed slowed clips and end-of-source clamping', () => {
++    const reversed = videoClip({
++      isReversed: true,
++      speed: 0.5,
++      sourceStart: 0,
++      sourceEnd: 10,
++      sourceDuration: 10,
++    })
++    const span = { from: 0, durationInFrames: 20, sourceStart: 0 }
++    const s1 = resolveTimeInterpolationSample(reversed, span, 1, 30)
++    expect(s1.needsInterpolation).toBe(true)
++    expect(s1.f0).toBe(8)
++    expect(s1.f1).toBe(9)
++    expect(s1.alpha).toBeCloseTo(0.5, 6)
++
++    const endClip = videoClip({ speed: 0.5, sourceDuration: 10 })
++    const sEnd = resolveTimeInterpolationSample(endClip, span, 19, 30)
++    expect(sEnd.f0).toBe(9)
++    expect(sEnd.f1).toBe(9)
++    expect(sEnd.needsInterpolation).toBe(false)
++  })
++
++  it('never requests interpolation when mode is off', () => {
++    const item = videoClip({ speed: 0.5, timeInterpolation: 'off' })
++    const span = { from: 0, durationInFrames: 60, sourceStart: 0 }
++    const s1 = resolveTimeInterpolationSample(item, span, 1, 30)
++    expect(s1.needsInterpolation).toBe(false)
++  })
++
++  it('blends RGBA frames linearly with exact rounding', () => {
++    const a = new Uint8ClampedArray([0, 100, 200, 255])
++    const b = new Uint8ClampedArray([100, 200, 0, 255])
++    const mid = blendRgbaFrames(a, b, 0.5)
++    expect(Array.from(mid)).toEqual([50, 150, 100, 255])
++
++    const quarter = blendRgbaFrames(a, b, 0.25)
++    expect(Array.from(quarter)).toEqual([25, 125, 150, 255])
++  })
++
++  it('synthesizes optical-flow frames via RIFE interface and skips identical pairs', async () => {
++    const interpolate = vi.fn(async (left: Float32Array, right: Float32Array, _w: number, _h: number, t: number) => {
++      const out = new Float32Array(left.length)
++      for (let i = 0; i < left.length; i++) out[i] = left[i]! * (1 - t) + right[i]! * t
++      return out
++    })
++    const synthesizer: OpticalFlowSynthesizer = {
++      ready: vi.fn(async () => {}),
++      interpolate,
++    }
++
++    const same = new Uint8ClampedArray([40, 80, 120, 255, 40, 80, 120, 255])
++    const skipped = await synthesizeOpticalFlowRgba(same, same, 2, 1, 0.5, synthesizer)
++    expect(Array.from(skipped)).toEqual(Array.from(same))
++    expect(interpolate).not.toHaveBeenCalled()
++
++    const a = new Uint8ClampedArray([0, 0, 0, 255, 0, 0, 0, 255])
++    const b = new Uint8ClampedArray([255, 255, 255, 255, 255, 255, 255, 255])
++    const synth = await synthesizeOpticalFlowRgba(a, b, 2, 1, 0.5, synthesizer)
++    expect(interpolate).toHaveBeenCalledTimes(1)
++    expect(synth[0]).toBe(128)
++    expect(synth[3]).toBe(255)
++  })
++})
+diff --git a/src/shared/utils/time-interpolation.ts b/src/shared/utils/time-interpolation.ts
+new file mode 100644
+index 0000000..848a50d
+--- /dev/null
++++ b/src/shared/utils/time-interpolation.ts
+@@ -0,0 +1,232 @@
++/**
++ * Frameleaf (FL-1639): Frame blending and optical-flow retiming for slowed or
++ * rate-converted video clips.
++ *
++ * See `studio/spec/time-interpolation.md` (rules T1 to T8).
++ */
++
++import type { TimeInterpolationMode, VideoItem } from '@/types/timeline'
++import type { RenderTimelineSpan } from '@/features/export/utils/render-span'
++import {
++  getRenderTimelineSourceStart,
++  getSourceFrameRampOffset,
++} from '@/features/export/utils/render-span'
++import { framesDiffer } from '@/infrastructure/interpolation/frame-tensor'
++import {
++  RifeInterpolator,
++  clampRenderSize,
++} from '@/infrastructure/interpolation/rife-interpolator'
++import { planarRgbToRgba, rgbaToPlanarRgb } from '@/shared/utils/planar-rgb'
++
++export const TIME_INTERPOLATION_MODES = ['off', 'frame-blend', 'optical-flow'] as const
++
++/** Fractional source-frame positions within this tolerance of an integer snap to that frame. */
++export const TIME_INTERPOLATION_SNAP_EPSILON = 1e-4
++
++/** Motion threshold for skipping RIFE when both bracketing frames are identical. */
++const IDENTICAL_FRAME_THRESHOLD = 1e-4
++
++export function isValidTimeInterpolation(value: unknown): value is TimeInterpolationMode {
++  return value === 'off' || value === 'frame-blend' || value === 'optical-flow'
++}
++
++export function normalizeTimeInterpolation(value: unknown): TimeInterpolationMode {
++  return isValidTimeInterpolation(value) ? value : 'off'
++}
++
++export function hasActiveTimeInterpolation(
++  item: Pick<VideoItem, 'timeInterpolation'> | null | undefined,
++): boolean {
++  const mode = item?.timeInterpolation
++  return mode === 'frame-blend' || mode === 'optical-flow'
++}
++
++export interface TimeInterpolationSample {
++  mode: TimeInterpolationMode
++  /** Exact unclamped-then-bounded fractional source frame index. */
++  sourceFrame: number
++  /** Earlier bracketing source frame index. */
++  f0: number
++  /** Later bracketing source frame index (`f0 + 1`, or `f0` at exact/end boundaries). */
++  f1: number
++  /** Timestamp in seconds for decoding `f0` (+epsilon past frame boundary). */
++  time0: number
++  /** Timestamp in seconds for decoding `f1` (+epsilon past frame boundary). */
++  time1: number
++  /** Blend / synthesis weight in [0, 1]: 0 is `f0`, 1 is `f1`. */
++  alpha: number
++  /** True iff mode is active and `0 < alpha < 1` with `f0 !== f1`. */
++  needsInterpolation: boolean
++}
++
++/**
++ * Compute the bracketing source frames and interpolation weight `alpha` for a
++ * video clip at a given timeline `frame` (rules T2–T3).
++ */
++export function resolveTimeInterpolationSample(
++  item: Pick<
++    VideoItem,
++    | 'from'
++    | 'durationInFrames'
++    | 'sourceStart'
++    | 'sourceEnd'
++    | 'sourceDuration'
++    | 'sourceFps'
++    | 'trimStart'
++    | 'offset'
++    | 'speed'
++    | 'isReversed'
++    | 'timeInterpolation'
++  > & { type: 'video' },
++  renderSpan: RenderTimelineSpan,
++  frame: number,
++  fps: number,
++  sourceFrameOffset = 0,
++): TimeInterpolationSample {
++  const mode = normalizeTimeInterpolation(item.timeInterpolation)
++  const localFrame = frame - renderSpan.from
++  const localTime = localFrame / fps
++  const sourceStart = getRenderTimelineSourceStart(item as VideoItem, renderSpan)
++  const sourceFps = item.sourceFps ?? fps
++  const speed = item.speed ?? 1
++  const sourceFramesNeeded = (item.durationInFrames * speed * sourceFps) / fps
++  const reverseSourceEnd = (item.sourceEnd ?? sourceStart + sourceFramesNeeded) - sourceFrameOffset
++  const adjustedSourceStart = sourceStart + sourceFrameOffset
++  const rampOffsetSourceFrames =
++    renderSpan.sourceTimeRamp && !item.isReversed
++      ? getSourceFrameRampOffset(renderSpan.sourceTimeRamp, frame)
++      : 0
++
++  const unclampedSourceFrame = item.isReversed
++    ? reverseSourceEnd - localFrame * speed * (sourceFps / fps) - 1
++    : adjustedSourceStart + localTime * speed * sourceFps + rampOffsetSourceFrames
++
++  const maxSourceFrame =
++    item.sourceDuration !== undefined &&
++    Number.isFinite(item.sourceDuration) &&
++    item.sourceDuration > 0
++      ? Math.max(0, item.sourceDuration - 1)
++      : Number.POSITIVE_INFINITY
++
++  const sourceFrame = Math.min(Math.max(0, unclampedSourceFrame), maxSourceFrame)
++  const floorFrame = Math.floor(sourceFrame)
++  const frac = sourceFrame - floorFrame
++
++  if (frac < TIME_INTERPOLATION_SNAP_EPSILON) {
++    const snapped = Math.min(floorFrame, maxSourceFrame)
++    const t = (snapped + 1e-4) / sourceFps
++    return {
++      mode,
++      sourceFrame,
++      f0: snapped,
++      f1: snapped,
++      time0: t,
++      time1: t,
++      alpha: 0,
++      needsInterpolation: false,
++    }
++  }
++
++  if (frac > 1 - TIME_INTERPOLATION_SNAP_EPSILON) {
++    const snapped = Math.min(floorFrame + 1, maxSourceFrame)
++    const t = (snapped + 1e-4) / sourceFps
++    return {
++      mode,
++      sourceFrame,
++      f0: snapped,
++      f1: snapped,
++      time0: t,
++      time1: t,
++      alpha: 0,
++      needsInterpolation: false,
++    }
++  }
++
++  const f0 = Math.min(floorFrame, maxSourceFrame)
++  const f1 = Math.min(floorFrame + 1, maxSourceFrame)
++  const time0 = (f0 + 1e-4) / sourceFps
++  const time1 = (f1 + 1e-4) / sourceFps
++  const needsInterpolation = mode !== 'off' && f1 > f0
++
++  return {
++    mode,
++    sourceFrame,
++    f0,
++    f1,
++    time0,
++    time1,
++    alpha: f1 > f0 ? frac : 0,
++    needsInterpolation,
++  }
++}
++
++/**
++ * Exact linear RGBA frame blend (rule T4): `out[i] = round((1 - alpha) * a[i] + alpha * b[i])`.
++ */
++export function blendRgbaFrames(
++  a: Uint8ClampedArray,
++  b: Uint8ClampedArray,
++  alpha: number,
++  out?: Uint8ClampedArray,
++): Uint8ClampedArray {
++  if (a.length !== b.length) {
++    throw new Error(`blendRgbaFrames: length mismatch (${a.length} vs ${b.length})`)
++  }
++  const weight = Math.min(1, Math.max(0, alpha))
++  const inv = 1 - weight
++  const dst = out ?? new Uint8ClampedArray(a.length)
++  for (let i = 0; i < a.length; i++) {
++    dst[i] = Math.round(a[i]! * inv + b[i]! * weight)
++  }
++  return dst
++}
++
++/**
++ * Optical-flow frame synthesizer contract (reuses RIFE Smooth motion machinery).
++ */
++export interface OpticalFlowSynthesizer {
++  ready(): Promise<void>
++  interpolate(
++    left: Float32Array,
++    right: Float32Array,
++    width: number,
++    height: number,
++    timestep: number,
++  ): Promise<Float32Array>
++}
++
++/**
++ * Synthesize an intermediate RGBA frame between `aRgba` and `bRgba` at `alpha` ∈ (0, 1)
++ * using the optical-flow synthesizer (rule T5). Identical frames skip inference.
++ */
++export async function synthesizeOpticalFlowRgba(
++  aRgba: Uint8ClampedArray,
++  bRgba: Uint8ClampedArray,
++  width: number,
++  height: number,
++  alpha: number,
++  synthesizer: OpticalFlowSynthesizer,
++): Promise<Uint8ClampedArray> {
++  const left = rgbaToPlanarRgb(aRgba, width, height)
++  const right = rgbaToPlanarRgb(bRgba, width, height)
++  if (!framesDiffer(left, right, IDENTICAL_FRAME_THRESHOLD)) {
++    return new Uint8ClampedArray(aRgba)
++  }
++  await synthesizer.ready()
++  const synthesized = await synthesizer.interpolate(left, right, width, height, alpha)
++  return planarRgbToRgba(synthesized, width, height)
++}
++
++export { clampRenderSize }
++
++let sharedRifeSynthesizer: RifeInterpolator | null = null
++
++/**
++ * Lazily acquire the shared RIFE optical-flow synthesizer (reusing Smooth motion's RifeInterpolator).
++ */
++export function getSharedOpticalFlowSynthesizer(): OpticalFlowSynthesizer {
++  if (!sharedRifeSynthesizer) {
++    sharedRifeSynthesizer = new RifeInterpolator()
++  }
++  return sharedRifeSynthesizer
++}
+diff --git a/src/types/project.ts b/src/types/project.ts
+index d4a212e..2d60948 100644
+--- a/src/types/project.ts
++++ b/src/types/project.ts
+@@ -200,6 +200,7 @@ export interface ProjectTimeline {
+       audioPitchSemitones?: number
+       audioPitchCents?: number
+       audioChannelMap?: import('./timeline').AudioChannelMap
++      timeInterpolation?: import('./timeline').TimeInterpolationMode
+       audioEqOutputGainDb?: number
+       audioEqBand1Enabled?: boolean
+       audioEqBand1Type?: import('./audio').AudioEqBand1Type
+diff --git a/src/types/timeline.ts b/src/types/timeline.ts
+index 2f58b30..630d700 100644
+--- a/src/types/timeline.ts
++++ b/src/types/timeline.ts
+@@ -240,6 +240,8 @@ export interface SubjectCutout {
+   points?: Array<{ sourceSeconds: number; x: number; y: number; label: 0 | 1 }>
+ }
+ 
++export type TimeInterpolationMode = 'off' | 'frame-blend' | 'optical-flow'
++
+ export type VideoItem = BaseTimelineItem & {
+   type: 'video'
+   src: string
+@@ -259,6 +261,11 @@ export type VideoItem = BaseTimelineItem & {
+   stabilisation?: VideoStabilisation
+   /** FL-1618: per-clip input colour space and log decode override. */
+   inputColorSpace?: ClipInputColorSpace
++  /**
++   * Frameleaf (FL-1639): Frame blending or optical-flow retiming for slowed or rate-converted clips.
++   * Absent or `'off'` shows a single decoded source frame.
++   */
++  timeInterpolation?: TimeInterpolationMode
+ }
+ 
+ export type VoiceCleanupNoise = 'wind' | 'hum' | 'background' | 'echo'

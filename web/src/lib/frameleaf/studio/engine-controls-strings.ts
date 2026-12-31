@@ -372,6 +372,31 @@ export const ENGINE_CONTROLS_STRINGS = {
     host: 'frameleaf_studio_controls_timecode_source_timecode',
     engine: 'engineControls.timecode.sourceTimecode',
   },
+  // FL-1639: Slow-motion frames (frame blending and optical-flow retiming).
+  controlsTimeInterpolationLabel: {
+    host: 'frameleaf_studio_controls_time_interpolation_label',
+    engine: 'engineControls.timeInterpolation.label',
+  },
+  controlsTimeInterpolationOff: {
+    host: 'frameleaf_studio_controls_time_interpolation_off',
+    engine: 'engineControls.timeInterpolation.choice.off',
+  },
+  controlsTimeInterpolationFrameBlend: {
+    host: 'frameleaf_studio_controls_time_interpolation_frame_blend',
+    engine: 'engineControls.timeInterpolation.choice.frameBlend',
+  },
+  controlsTimeInterpolationOpticalFlow: {
+    host: 'frameleaf_studio_controls_time_interpolation_optical_flow',
+    engine: 'engineControls.timeInterpolation.choice.opticalFlow',
+  },
+  controlsTimeInterpolationMixed: {
+    host: 'frameleaf_studio_controls_time_interpolation_mixed',
+    engine: 'engineControls.timeInterpolation.mixed',
+  },
+  controlsTimeInterpolationNote: {
+    host: 'frameleaf_studio_controls_time_interpolation_note',
+    engine: 'engineControls.timeInterpolation.note',
+  },
 } as const satisfies Record<string, { host: string; engine: string; values?: readonly string[] }>;
 
 export type EngineControlsString = keyof typeof ENGINE_CONTROLS_STRINGS;
