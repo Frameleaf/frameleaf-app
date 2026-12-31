@@ -470,11 +470,16 @@
     const added = destinations?.some((item) => item.kind === MlDestinationKind.Lan && item.enabled);
     return desktops.length === 1 && !added ? desktops[0].name : $t('frameleaf_order_desktops');
   };
+  const localCount = $derived(
+    destinations?.filter((destination) => destination.kind === MlDestinationKind.Local).length ?? 0,
+  );
   const placeName = (id: string) =>
     id === DESKTOPS
       ? desktopsName()
       : isServer(id)
-        ? $t('frameleaf_computers_this_server')
+        ? localCount > 1 && place(id)?.name
+          ? place(id)!.name
+          : $t('frameleaf_computers_this_server')
         : (place(id)?.name ?? $t('frameleaf_workruns_home_computer'));
   /** A helper that is switched on and did not answer when it was last asked. */
   const silent = (id: string) => {
@@ -815,52 +820,68 @@
               (current !== ASK && current !== CLOUD && current !== NONE && silent(current)) ||
               (current === DESKTOPS && !!sleepingDesktop)}
             <li class="work" class:is-waiting={waiting}>
-              <div class="work-name">
-                <strong>{workName(kind)}</strong>
-                <small>{$t(`frameleaf_workruns_use_${kind}` as Translations)}</small>
-                <small class="work-note">
-                  {[
-                    waiting ? $t('frameleaf_workruns_waiting_note', { values: { name: placeName(current) } }) : '',
-                    shortfall &&
-                    (current === DESKTOPS || (current === FOLLOW && order[0] === MlProcessingSource.Desktops))
-                      ? $t('frameleaf_workruns_desktop_memory_shortfall', {
-                          values: { needs: shortfall.needs, has: shortfall.has },
-                        })
-                      : '',
-                    DESKTOP_PRO_PACK_ROWS.has(kind) &&
-                    missingProPackDesktop &&
-                    desktopFleet.every((item) => !item.proPack)
-                      ? $t('frameleaf_workruns_row_needs_pro_pack', { values: { name: missingProPackDesktop.name } })
-                      : '',
-                    reason(kind, current, fixed),
-                    isIndexWork(kind) && current !== NONE ? $t('frameleaf_index_one_place') : '',
-                    homeOnly.length > 0 && (current === CLOUD || current === ASK)
-                      ? $t(
-                          current === ASK
-                            ? 'frameleaf_cloud_choice_row_ask'
-                            : isIndexWork(kind)
-                              ? 'frameleaf_cloud_choice_row_index'
-                              : 'frameleaf_cloud_choice_row',
-                          { values: { names: list(homeOnly) } },
-                        )
-                      : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                </small>
+              <div class="work-head">
+                <div class="work-name">
+                  <strong>{workName(kind)}</strong>
+                  <small>{$t(`frameleaf_workruns_use_${kind}` as Translations)}</small>
+                </div>
+                {#if !fixed}
+                  {@const currentIcon = columnIcon(current)}
+                  <span class="work-current">
+                    {#if currentIcon}<Icon icon={currentIcon} size="14" aria-hidden />{/if}
+                    <span>{columnLabel(current)}</span>
+                  </span>
+                {/if}
               </div>
+              <small class="work-note">
+                {[
+                  waiting ? $t('frameleaf_workruns_waiting_note', { values: { name: placeName(current) } }) : '',
+                  shortfall &&
+                  (current === DESKTOPS || (current === FOLLOW && order[0] === MlProcessingSource.Desktops))
+                    ? $t('frameleaf_workruns_desktop_memory_shortfall', {
+                        values: { needs: shortfall.needs, has: shortfall.has },
+                      })
+                    : '',
+                  DESKTOP_PRO_PACK_ROWS.has(kind) &&
+                  missingProPackDesktop &&
+                  desktopFleet.every((item) => !item.proPack)
+                    ? $t('frameleaf_workruns_row_needs_pro_pack', { values: { name: missingProPackDesktop.name } })
+                    : '',
+                  reason(kind, current, fixed),
+                  isIndexWork(kind) && current !== NONE ? $t('frameleaf_index_one_place') : '',
+                  homeOnly.length > 0 && (current === CLOUD || current === ASK)
+                    ? $t(
+                        current === ASK
+                          ? 'frameleaf_cloud_choice_row_ask'
+                          : isIndexWork(kind)
+                            ? 'frameleaf_cloud_choice_row_index'
+                            : 'frameleaf_cloud_choice_row',
+                        { values: { names: list(homeOnly) } },
+                      )
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              </small>
               {#if fixed && current === NONE}
-                <a class="button" href={commandCenterUrl('processing', 'computers', { add: 'name' })} onclick={addHere}>
-                  {$t('frameleaf_computers_add')}
-                </a>
+                <div class="work-fixed">
+                  <a
+                    class="button"
+                    href={commandCenterUrl('processing', 'computers', { add: 'name' })}
+                    onclick={addHere}
+                  >
+                    {$t('frameleaf_computers_add')}
+                  </a>
+                </div>
               {:else if fixed}
-                <span class="value">{choiceLabel(current)}</span>
+                <div class="work-fixed">
+                  <span class="value">{choiceLabel(current)}</span>
+                </div>
               {:else}
                 <div
                   class="choices"
                   role="radiogroup"
                   aria-label={$t('frameleaf_workruns_where', { values: { name: workName(kind) } })}
-                  style:--columns={columns.length}
                 >
                   {#each columns as option (option)}
                     {@const blockedByMemory = option === DESKTOPS && !!shortfall && current !== DESKTOPS}
@@ -876,7 +897,7 @@
                       class:is-on={current === option}
                       disabled={!can || saving}
                       title={can
-                        ? fullName(option)
+                        ? (fullName(option) ?? columnLabel(option))
                         : blockedByMemory && shortfall
                           ? $t('frameleaf_workruns_desktop_memory_shortfall', {
                               values: { needs: shortfall.needs, has: shortfall.has },
@@ -908,28 +929,30 @@
             </li>
           {/each}
           <li class="work">
-            <div class="work-name">
-              <strong>{workName('render')}</strong>
-              <small>{$t('frameleaf_workruns_use_render')}</small>
-              <small class="work-note">
-                {$t(
-                  exportCan === undefined
-                    ? 'frameleaf_workruns_why_render_unknown'
-                    : exportCan
-                      ? 'frameleaf_workruns_home_render'
-                      : 'frameleaf_workruns_why_render_none',
-                )}
-              </small>
+            <div class="work-head">
+              <div class="work-name">
+                <strong>{workName('render')}</strong>
+                <small>{$t('frameleaf_workruns_use_render')}</small>
+              </div>
+              {#if exportCan}
+                <span class="value">
+                  {studioComputers.length > 0 ? list(studioComputers) : $t('frameleaf_workruns_home_computer')}
+                </span>
+              {:else if exportCan === false}
+                <Pill tone="warn">{$t('frameleaf_workruns_cannot_yet')}</Pill>
+              {:else}
+                <Pill tone="off">{$t('frameleaf_computers_cover_unknown')}</Pill>
+              {/if}
             </div>
-            {#if exportCan}
-              <span class="value">
-                {studioComputers.length > 0 ? list(studioComputers) : $t('frameleaf_workruns_home_computer')}
-              </span>
-            {:else if exportCan === false}
-              <Pill tone="warn">{$t('frameleaf_workruns_cannot_yet')}</Pill>
-            {:else}
-              <Pill tone="off">{$t('frameleaf_computers_cover_unknown')}</Pill>
-            {/if}
+            <small class="work-note">
+              {$t(
+                exportCan === undefined
+                  ? 'frameleaf_workruns_why_render_unknown'
+                  : exportCan
+                    ? 'frameleaf_workruns_home_render'
+                    : 'frameleaf_workruns_why_render_none',
+              )}
+            </small>
           </li>
         </ul>
 
@@ -1228,21 +1251,29 @@
       width: 100%;
     }
   }
-  /* Who does what (approved design, 2026-11-04): every row's choices line up as columns. */
+  /* FL-2528: stack workload details above a wrapping destination pill grid so 5+ computers never squeeze text. */
   .grid {
     margin: 0;
     padding: 0;
     list-style: none;
   }
   .work {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--fl-space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--fl-space-2h);
     padding: var(--fl-space-4) 0;
   }
   .work + .work {
     border-top: 1px solid var(--fl-border);
+  }
+  .work-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--fl-space-3);
+  }
+  .work-name {
+    min-width: 0;
   }
   .work-name strong {
     display: block;
@@ -1253,48 +1284,72 @@
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
-  .work-name .work-note {
-    margin-top: var(--fl-space-half);
-    color: var(--fl-text);
+  .work-current {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--fl-space-1h);
+    padding: var(--fl-space-1) var(--fl-space-2h);
+    color: var(--fl-accent);
+    font-size: var(--fl-font-xs);
+    font-weight: 600;
+    white-space: nowrap;
+    background: color-mix(in srgb, var(--fl-accent) 12%, transparent);
+    border-radius: 999px;
+  }
+  .work.is-waiting .work-current {
+    color: var(--fl-warning);
+    background: color-mix(in srgb, var(--fl-warning) 14%, transparent);
+  }
+  .work-note {
+    display: block;
+    max-width: 72ch;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    line-height: 1.45;
   }
   .work.is-waiting .work-note {
     color: var(--fl-warning);
   }
+  .work-fixed {
+    align-self: flex-start;
+  }
   .choices {
-    display: grid;
-    grid-template-columns: repeat(var(--columns), minmax(96px, 148px));
-    padding: var(--fl-space-half);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-1h);
+    padding: var(--fl-space-1h);
     background: var(--fl-raised);
     border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-control);
+    border-radius: 14px;
   }
   .choices button {
     display: inline-flex;
+    flex: 0 0 auto;
     align-items: center;
     justify-content: center;
     gap: var(--fl-space-2);
-    min-height: 30px;
-    padding: 0 var(--fl-space-2);
+    min-height: 32px;
+    padding: 0 var(--fl-space-3);
     color: var(--fl-muted);
     font: inherit;
     font-size: var(--fl-font-small);
     white-space: nowrap;
-    background: none;
-    border: 0;
-    border-radius: var(--fl-radius-sm);
+    background: color-mix(in srgb, var(--fl-panel) 55%, transparent);
+    border: 1px solid transparent;
+    border-radius: 10px;
     cursor: pointer;
-  }
-  .choices button span {
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .choices button:hover:not(:disabled, .is-on) {
     color: var(--fl-text);
+    background: var(--fl-panel);
+    border-color: var(--fl-border);
   }
   .choices button.is-on {
     color: var(--fl-text);
     font-weight: 600;
     background: var(--fl-panel);
+    border-color: color-mix(in srgb, var(--fl-accent) 45%, var(--fl-border));
     box-shadow: var(--fl-shadow-1);
   }
   .choices button.is-on :global(svg) {
@@ -1302,6 +1357,7 @@
   }
   .choices button:disabled {
     opacity: 0.45;
+    background: transparent;
     cursor: not-allowed;
   }
   .save-bar {
@@ -1330,18 +1386,9 @@
     color: var(--fl-on-material-muted);
     font-size: var(--fl-font-small);
   }
-  @media (max-width: 1100px) {
-    .work {
-      grid-template-columns: minmax(0, 1fr);
-      gap: var(--fl-space-3);
-    }
-    .choices {
-      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-    }
-  }
   @media (max-width: 700px) {
-    .choices {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .work-head {
+      flex-wrap: wrap;
     }
   }
 </style>
