@@ -28371,5 +28371,19 @@
   "frameleaf_studio_controls_multicam_page_of": "Pagina {page} van {total}",
   "frameleaf_studio_controls_multicam_previous_page": "Vorige hoeken",
   "frameleaf_studio_controls_multicam_next_page": "Volgende hoeken",
-  "frameleaf_studio_controls_multicam_cut_note_16": "Knipt bij de afspeelkop tot de volgende knip. Druk op 1–9, 0 (10) of Shift+1–6 (11–16) terwijl een hoekknop focus heeft. De hoofdaudio blijft ongewijzigd."
+  "frameleaf_studio_controls_multicam_cut_note_16": "Knipt bij de afspeelkop tot de volgende knip. Druk op 1–9, 0 (10) of Shift+1–6 (11–16) terwijl een hoekknop focus heeft. De hoofdaudio blijft ongewijzigd.",
+  "frameleaf_studio_controls_text_direction": "Richting",
+  "frameleaf_studio_controls_text_direction_horizontal": "Horizontaal",
+  "frameleaf_studio_controls_text_direction_vertical": "Verticaal",
+  "frameleaf_studio_controls_text_path": "Tekstpad",
+  "frameleaf_studio_controls_text_path_none": "Geen",
+  "frameleaf_studio_controls_text_path_arc": "Boog",
+  "frameleaf_studio_controls_text_path_circle": "Cirkel",
+  "frameleaf_studio_controls_text_path_wave": "Golf",
+  "frameleaf_studio_controls_text_path_bend": "Buiging",
+  "frameleaf_studio_controls_text_path_radius": "Straal",
+  "frameleaf_studio_controls_text_path_offset": "Verschuiving",
+  "frameleaf_studio_controls_text_path_flip": "Oriëntatie",
+  "frameleaf_studio_controls_text_path_normal": "Buitenkant",
+  "frameleaf_studio_controls_text_path_flipped": "Binnenkant"
 }

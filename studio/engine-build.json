@@ -1279,7 +1279,12 @@
       "path": "patches/0276-multicam-16-angles-timecode-sync.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "a6fac2a6460379f40e83f2d34c83d9cbc2944f4d84c523e1e9c536c5f5575943"
+    },
+    {
+      "path": "patches/0277-title-path-vertical-tracking-presets.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "8b801228508f8c7636f86e84aec99d710a1d16bd0093191b0be8322fc65c8466"
     }
   ],
-  "sourceSha256": "352118b57976cb946ec98af474cd91e3ddebc181d6515bd20dd58ca3cff213b8"
+  "sourceSha256": "b5529e90ae5bbb04f6b6baa635b559c93a49d815e6b54d0dfbac3ca0beb891af"
 }

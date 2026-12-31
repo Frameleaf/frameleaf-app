@@ -736,6 +736,15 @@ export const TITLE_STYLE_RULES: Readonly<Record<string, StyleFieldRule>> = {
   gradientStartColor: colourRule(),
   gradientEndColor: colourRule(),
   gradientAngle: numberRule(-180, 180),
+  textDirection: choiceRule(['horizontal', 'vertical']),
+}
+/** FL-1629: optional path placement along an arc, circle, or wave. */
+export const TITLE_PATH_RULES: Readonly<Record<string, StyleFieldRule>> = {
+  type: choiceRule(['arc', 'circle', 'wave']),
+  bend: numberRule(-100, 100),
+  radius: numberRule(40, 1000),
+  offset: numberRule(-180, 180),
+  flip: booleanRule(),
 }
 /** `textShadow` and `stroke` are written whole: every field of the object is required. */
 export const TITLE_STYLE_OBJECT_RULES: Readonly<Record<string, Readonly<Record<string, StyleFieldRule>>>> = {
@@ -769,6 +778,7 @@ const titleStyleFieldsOf = (item: TextItem, value: unknown): Record<string, unkn
   for (const key of Object.keys(style)) {
     if (
       key !== 'textStyleScale' &&
+      key !== 'textPath' &&
       ![TITLE_STYLE_RULES, TITLE_STYLE_OBJECT_RULES, TITLE_STYLE_LIST_RULES].some((rules) => Object.hasOwn(rules, key))
     )
       invalid(`${command}: unknown style field "${key}"`)
@@ -800,6 +810,27 @@ const titleStyleFieldsOf = (item: TextItem, value: unknown): Record<string, unkn
   }
   // FL-1644: a weight name written without a number replaces the number (14.3.4)
   if (style.fontWeight !== undefined && style.fontWeightValue === undefined) updates.fontWeightValue = undefined
+  if (style.textPath !== undefined) {
+    if (style.textPath === null) {
+      updates.textPath = undefined
+    } else {
+      if (!isPlainRecord(style.textPath)) invalid(`${command}: style.textPath must be an object`)
+      const fields = style.textPath as Record<string, unknown>
+      for (const key of Object.keys(fields)) {
+        if (!Object.hasOwn(TITLE_PATH_RULES, key)) invalid(`${command}: unknown style.textPath field "${key}"`)
+      }
+      if (!TITLE_PATH_RULES.type!.ok(fields.type)) {
+        invalid(`${command}: style.textPath.type must be ${TITLE_PATH_RULES.type!.expects}`)
+      }
+      const written: Record<string, unknown> = { type: fields.type }
+      for (const [field, rule] of Object.entries(TITLE_PATH_RULES)) {
+        if (field === 'type' || fields[field] === undefined) continue
+        if (!rule.ok(fields[field])) invalid(`${command}: style.textPath.${field} must be ${rule.expects}`)
+        written[field] = fields[field]
+      }
+      updates.textPath = written
+    }
+  }
   const wholeObject = (name: string, rules: Readonly<Record<string, StyleFieldRule>>, given: unknown) => {
     if (!isPlainRecord(given)) invalid(`${command}: style.${name} must be an object`)
     const fields = given as Record<string, unknown>

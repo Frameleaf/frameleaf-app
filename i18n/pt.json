@@ -28371,5 +28371,19 @@
   "frameleaf_studio_controls_multicam_page_of": "Página {page} de {total}",
   "frameleaf_studio_controls_multicam_previous_page": "Ângulos anteriores",
   "frameleaf_studio_controls_multicam_next_page": "Próximos ângulos",
-  "frameleaf_studio_controls_multicam_cut_note_16": "Corta no indicador de reprodução até o próximo corte. Pressione 1–9, 0 (10) ou Shift+1–6 (11–16) com um botão de ângulo focado. O áudio principal não é alterado."
+  "frameleaf_studio_controls_multicam_cut_note_16": "Corta no indicador de reprodução até o próximo corte. Pressione 1–9, 0 (10) ou Shift+1–6 (11–16) com um botão de ângulo focado. O áudio principal não é alterado.",
+  "frameleaf_studio_controls_text_direction": "Direção",
+  "frameleaf_studio_controls_text_direction_horizontal": "Horizontal",
+  "frameleaf_studio_controls_text_direction_vertical": "Vertical",
+  "frameleaf_studio_controls_text_path": "Caminho do texto",
+  "frameleaf_studio_controls_text_path_none": "Nenhum",
+  "frameleaf_studio_controls_text_path_arc": "Arco",
+  "frameleaf_studio_controls_text_path_circle": "Círculo",
+  "frameleaf_studio_controls_text_path_wave": "Onda",
+  "frameleaf_studio_controls_text_path_bend": "Curvatura",
+  "frameleaf_studio_controls_text_path_radius": "Raio",
+  "frameleaf_studio_controls_text_path_offset": "Deslocamento",
+  "frameleaf_studio_controls_text_path_flip": "Orientação",
+  "frameleaf_studio_controls_text_path_normal": "Externo",
+  "frameleaf_studio_controls_text_path_flipped": "Interno"
 }

@@ -28371,5 +28371,19 @@
   "frameleaf_studio_controls_multicam_page_of": "Strona {page} z {total}",
   "frameleaf_studio_controls_multicam_previous_page": "Poprzednie ujęcia",
   "frameleaf_studio_controls_multicam_next_page": "Następne ujęcia",
-  "frameleaf_studio_controls_multicam_cut_note_16": "Tnie przy głowicy odtwarzania do następnego cięcia. Naciśnij 1–9, 0 (10) lub Shift+1–6 (11–16), gdy przycisk ujęcia ma fokus. Dźwięk główny nie ulega zmianie."
+  "frameleaf_studio_controls_multicam_cut_note_16": "Tnie przy głowicy odtwarzania do następnego cięcia. Naciśnij 1–9, 0 (10) lub Shift+1–6 (11–16), gdy przycisk ujęcia ma fokus. Dźwięk główny nie ulega zmianie.",
+  "frameleaf_studio_controls_text_direction": "Kierunek",
+  "frameleaf_studio_controls_text_direction_horizontal": "Poziomy",
+  "frameleaf_studio_controls_text_direction_vertical": "Pionowy",
+  "frameleaf_studio_controls_text_path": "Ścieżka tekstu",
+  "frameleaf_studio_controls_text_path_none": "Brak",
+  "frameleaf_studio_controls_text_path_arc": "Łuk",
+  "frameleaf_studio_controls_text_path_circle": "Okrąg",
+  "frameleaf_studio_controls_text_path_wave": "Fala",
+  "frameleaf_studio_controls_text_path_bend": "Wygięcie",
+  "frameleaf_studio_controls_text_path_radius": "Promień",
+  "frameleaf_studio_controls_text_path_offset": "Przesunięcie",
+  "frameleaf_studio_controls_text_path_flip": "Orientacja",
+  "frameleaf_studio_controls_text_path_normal": "Na zewnątrz",
+  "frameleaf_studio_controls_text_path_flipped": "Wewnątrz"
 }

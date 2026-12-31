@@ -410,6 +410,17 @@ describe('validateStudioCommandEnvelope', () => {
     expect(
       valid({ clipId: 'c', style: { moreStrokes: null, moreShadows: null, fillType: null, gradientAngle: null } }),
     ).toEqual({ valid: true });
+    // FL-1629: vertical text direction and text on a path.
+    expect(
+      valid({
+        clipId: 'c',
+        style: {
+          textDirection: 'vertical',
+          textPath: { type: 'arc', bend: 45, flip: false },
+        },
+      }),
+    ).toEqual({ valid: true });
+    expect(valid({ clipId: 'c', style: { textDirection: null, textPath: null } })).toEqual({ valid: true });
     for (const payload of [
       { clipId: 'c' },
       { clipId: '', style: {} },
@@ -434,6 +445,10 @@ describe('validateStudioCommandEnvelope', () => {
       { clipId: 'c', style: { fillType: 'radial' } },
       { clipId: 'c', style: { gradientStartColor: 'red' } },
       { clipId: 'c', style: { gradientAngle: 181 } },
+      { clipId: 'c', style: { textDirection: 'diagonal' } },
+      { clipId: 'c', style: { textPath: { type: 'spiral' } } },
+      { clipId: 'c', style: { textPath: { type: 'arc', bend: 120 } } },
+      { clipId: 'c', style: { textPath: { type: 'circle', radius: 10 } } },
       { clipId: 'c', style: {}, spans: [{ text: 'A', fillType: 'linear' }] },
       { clipId: 'c', style: {}, spans: [{ text: 'A', textCase: 'caps' }] },
       { clipId: 'c', style: { fontWeightValue: 99 } },

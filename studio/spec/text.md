@@ -34,6 +34,8 @@ The treatment of fonts follows the ASCII effect (`effects/gpu-ascii.md`): what t
 | `fillType` | `solid`, `linear` | the two names | `solid` | any other value `solid` | `linear` fills the letters of the title's own colour with a gradient (X12). |
 | `gradientStartColor`, `gradientEndColor` | colour string | `#rrggbb`, `#rrggbbaa` | the item's `color`; `#8b5cf6` | as stored | The gradient's two colours; not drawn unless `fillType` is `linear`. |
 | `gradientAngle` | number | −180 to 180 | 0 | as stored | Degrees: 0 runs left to right, 90 top to bottom. |
+| `textDirection` | `horizontal`, `vertical` | the two names | `horizontal` | any other value `horizontal` | Horizontal rows or stacked vertical columns (X12). |
+| `textPath` | object `{ type, bend?, radius?, offset?, flip? }` | `type` in `arc`, `circle`, `wave`; `bend` −100 to 100; `radius` 40 to 1000; `offset` −180 to 180; `flip` boolean | none | as stored | Curves each horizontal line along an arc, circle or wave (X12). |
 | `textSpans` | array of spans | | none | entries whose `text` is not a string are dropped; an empty result counts as absent | Styled runs; replaces `text` for drawing (X4, X7, X8). |
 | `spanLayout` | `stack`, `inline` | the two names | `stack` | any value but `inline` is `stack` | Each span on its own lines, or all spans flowed as one stream (X7, X8). |
 | `textStylePresetId` | a preset id of `titleStyles.presets` | | none | as stored | The style preset the look came from. Read only together with an animated `textStyleScale` (X13). |
@@ -43,7 +45,7 @@ The treatment of fonts follows the ASCII effect (`effects/gpu-ascii.md`): what t
 
 A span is `{ text, fontSize?, fontFamily?, fontWeight?, fontWeightValue?, fontStyle?, underline?, strikethrough?, textCase?, color?, letterSpacing? }`. These ten are the only style fields a span can override; every other field is per item. `textLayoutDrafts`, `captionSource` and `label` are editor state and are never drawn.
 
-The animatable title properties of protocol 13.2.5 map onto these fields: `fontSize`, `lineHeight`, `textPadding`, `backgroundRadius`, `textShadowOffsetX`, `textShadowOffsetY`, `textShadowBlur`, `strokeWidth` and `textStyleScale` (X13).
+The animatable title properties of protocol 13.2.5 map onto these fields: `fontSize`, `lineHeight`, `letterSpacing`, `textPadding`, `backgroundRadius`, `textShadowOffsetX`, `textShadowOffsetY`, `textShadowBlur`, `strokeWidth` and `textStyleScale` (X13).
 
 ## Routes, units and resolution
 
@@ -176,7 +178,7 @@ The font's own underline metrics are not used. An inline run's underline starts 
 1. **Clip.** In an export the drawing is clipped to the box rectangle (0, 0, B_w, B_h): text, stroke and shadow outside it are cut. The web editor's live preview does not clip. **Native rule:** clip in export and in playback.
 2. **Background** (X10): filled with `backgroundColor`, as a rounded rectangle when r > 0. It casts **no** shadow.
 3. From here on the **shadow** is in force when `textShadow` is present: every later draw also paints its own shape again, in `textShadow.color` multiplied by the shape's own alpha, displaced by (`offsetX`, `offsetY`), blurred with a Gaussian of standard deviation σ = `blur` ÷ 2 px, underneath the shape. A blur of 0 gives a hard copy, displaced by exactly the offset. The Gaussian is the definition; how a platform approximates it (the canonical backend uses successive box filters for larger σ) is not pinned, and a blurred shadow is compared by its mean only (X22). Note that an animated shadow whose three numbers are all 0 is removed (X13), and a shadow with a fully transparent colour draws nothing.
-4. **Further shadows**, when `moreShadows` is present, from its last entry to its first: the whole of step 5 is painted for its shadow alone. The draws cast that entry's shadow as in step 3 in place of `textShadow`, and only the shadow reaches the box, not the shapes (`static/shadows-lie-under-the-first`; the goldens mark these draws `shadowOnly`). So every further shadow lies under all the letters, under `textShadow`, and under the entries before it.
+4. **Further shadows**, when `moreShadows` is present, from its last entry to its first: the letters are painted for their shadow alone, using at most the single widest stroke (so extra strokes do not darken the shadow), the fill, and any underline or strikethrough. The draws cast that entry's shadow as in step 3 in place of `textShadow`, and only the shadow reaches the box, not the shapes (`static/shadows-lie-under-the-first`; the goldens mark these draws `shadowOnly`). So every further shadow lies under all the letters, under `textShadow`, and under the entries before it.
 5. For each non-empty line, top to bottom:
    1. **Strokes**: `stroke`, then each entry of `moreStrokes` in order, every one with `width` > 0: the outline of the line's glyphs stroked in its `color`, **2 × width** wide, centred on the glyph outline, round joins. Half of it lies outside the glyph, so the visible outline is `width` px; the inner half is covered by the fill. Every width is measured from the glyph, so a later stroke shows as a ring inside an earlier wider one and hides an earlier narrower one.
    2. **Fill**: in stack flow the whole line in the line's colour, from origin (x_0, y_b) on the alphabetic baseline, left to right, with the line's letter spacing and kerning. In inline flow each run in its colour from (x_0 + o, y_b).
@@ -205,7 +207,7 @@ When a native client rewrites a field that holds a functional form, it writes th
 
 **Opacity.** The painted box is one layer: the item's opacity multiplies the finished text (background, shadow, stroke, fill and underline together), not each draw. (The engine's CPU-only fallback applies the opacity to each draw separately, which makes overlapping parts show through; that is implementation-defined and not the contract.) Likewise the shadow offset is in box coordinates and turns with a rotated title.
 
-**[X13] Animated style and `textStyleScale`.** At frame f (relative to the item's start) each of `fontSize`, `lineHeight`, `textPadding`, `backgroundRadius`, `textShadowOffsetX`, `textShadowOffsetY`, `textShadowBlur` and `strokeWidth` that has keyframes takes its interpolated value (the keyframe rules of protocol 13.2.4) in place of the stored field, limited below: `fontSize` ≥ 1, `lineHeight` ≥ 0.1, `textPadding` ≥ 0, `backgroundRadius` ≥ 0, shadow blur ≥ 0, stroke width ≥ 0. A property without keyframes keeps the stored field. Spans are untouched: a span with its own `fontSize` ignores an animated item `fontSize`.
+**[X13] Animated style and `textStyleScale`.** At frame f (relative to the item's start) each of `fontSize`, `lineHeight`, `letterSpacing`, `textPadding`, `backgroundRadius`, `textShadowOffsetX`, `textShadowOffsetY`, `textShadowBlur` and `strokeWidth` that has keyframes takes its interpolated value (the keyframe rules of protocol 13.2.4) in place of the stored field, limited below: `fontSize` ≥ 1, `lineHeight` ≥ 0.1, `textPadding` ≥ 0, `backgroundRadius` ≥ 0, shadow blur ≥ 0, stroke width ≥ 0 (`letterSpacing` is unclamped so negative tracking works). A property without keyframes keeps the stored field. Spans are untouched: a span with its own `fontSize` or `letterSpacing` ignores an animated item value.
 
 - **Shadow.** If any of the three shadow properties is animated, or the item has a shadow, the shadow is (offsetX, offsetY, blur) with an absent number read as 0, in the item's shadow colour or `#000000`. If all three numbers are 0, there is **no** shadow at that frame.
 - **Stroke.** If `strokeWidth` is animated, or the item has a stroke, the stroke has the resolved width and the item's stroke colour or `#111827`. A width ≤ 0 means **no stroke at that frame**, for every later step: X6 then counts no stroke width, and X12 draws none.
@@ -227,7 +229,7 @@ It acts only when the item has a `textStylePresetId` **and** `textStyleScale` ha
 | `stroke` | width × σ, same colour; absent if the preset has none |
 | every other field of `fields` | as in the catalogue (family, weight, style, underline, colour, background colour, alignment, line height) |
 
-round is to the nearest integer, halves towards positive infinity. `backgroundColor`, `textShadow` and `stroke` that the preset lacks are removed, and so are `fillType`, `moreStrokes` and `moreShadows`. If the title has spans, span k is also restyled: it keeps its text and takes the style fields of the preset's template span min(k, last template span), which override the span's own. The template spans are, with z the scaled `fontSize` above:
+round is to the nearest integer, halves towards positive infinity. `backgroundColor`, `textShadow` and `stroke` that the preset lacks are removed. Rescaling the same preset preserves a custom gradient (`fillType`, `gradientStartColor`, `gradientEndColor`, `gradientAngle`) and scales any custom `moreStrokes` and `moreShadows` proportionally; switching to a different preset replaces them with that preset's own paint. If the title has spans, span k is also restyled: it keeps its text and takes the style fields of the preset's template span min(k, last template span), which override the span's own. The template spans are, with z the scaled `fontSize` above:
 
 | Preset | Template spans (fields each one sets) |
 | --- | --- |
@@ -242,6 +244,19 @@ round is to the nearest integer, halves towards positive infinity. `backgroundCo
 | `name-and-place` | 1: weight bold. 2: size max(20, round(0.55 z)), weight medium, colour `#e5e7eb`. |
 | `date-and-place` | 1: weight bold. 2: size max(20, round(0.55 z)), weight medium, colour `#e5e7eb`. |
 | `chapter-card` | 1: nothing. 2: size max(20, round(0.45 z)), weight medium, colour `#e5e7eb`. |
+| `editorial-serif` | 1: style italic. 2: size max(16, round(0.34 z)), family Inter Tight, style normal, weight semibold, case smallCaps, colour `#d6d3d1`, letter spacing 3. |
+| `documentary-lower-third` | 1: weight bold, case upper. 2: size max(18, round(0.48 z)), weight medium, case none, colour `#cbd5e1`, letter spacing 0. |
+| `end-credits` | 1: size max(16, round(0.56 z)), case smallCaps, colour `#94a3b8`, letter spacing 3. 2: weight semibold, case none, colour `#f8fafc`, letter spacing 1. |
+| `broadcast-ticker` | none: spans keep their own style fields. |
+| `gradient-hero` | none: spans keep their own style fields. |
+| `retro-arcade` | none: spans keep their own style fields. |
+| `comic-pop` | none: spans keep their own style fields. |
+| `neon-glow` | none: spans keep their own style fields. |
+| `arched-headline` | none: spans keep their own style fields. |
+| `badge-stamp` | none: spans keep their own style fields. |
+| `wave-caption` | none: spans keep their own style fields. |
+| `vertical-rail` | none: spans keep their own style fields. |
+| `strike-promo` | none: spans keep their own style fields. |
 | `caption-bar` | none: spans keep their own style fields. |
 | `big-title` | none: spans keep their own style fields. |
 | `minimal-title` | none: spans keep their own style fields. |

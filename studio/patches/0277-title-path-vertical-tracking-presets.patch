@@ -1,0 +1,1809 @@
+diff --git a/src/features/editor/components/media-sidebar.tsx b/src/features/editor/components/media-sidebar.tsx
+index 6a7c3ba..b9d0f1b 100644
+--- a/src/features/editor/components/media-sidebar.tsx
++++ b/src/features/editor/components/media-sidebar.tsx
+@@ -265,6 +265,167 @@ function renderTextTemplatePreview(preset?: TextStylePreset) {
+     )
+   }
+ 
++  if (preset.previewKind === 'editorial-serif') {
++    return (
++      <div className={`${TEXT_TEMPLATE_PREVIEW_SHELL} flex flex-col items-center justify-center px-1.5`}>
++        <div className="text-[11px] font-semibold italic text-stone-50 leading-none font-serif">
++          {copy.title}
++        </div>
++        <div className="mt-1 text-[6px] tracking-[0.22em] text-stone-300 uppercase leading-none">
++          {copy.subtitle}
++        </div>
++      </div>
++    )
++  }
++
++  if (preset.previewKind === 'documentary-lower-third') {
++    return (
++      <div className={`${TEXT_TEMPLATE_PREVIEW_SHELL} relative overflow-hidden`}>
++        <div className="absolute inset-x-1.5 bottom-1.5 rounded-sm bg-slate-900/90 px-1.5 py-1 text-left">
++          <div className="text-[7px] font-bold tracking-[0.08em] text-slate-50 uppercase leading-none">
++            {copy.title}
++          </div>
++          <div className="mt-0.5 text-[6px] leading-none text-slate-300">{copy.subtitle}</div>
++        </div>
++      </div>
++    )
++  }
++
++  if (preset.previewKind === 'broadcast-ticker') {
++    return (
++      <div className={`${TEXT_TEMPLATE_PREVIEW_SHELL} relative overflow-hidden`}>
++        <div className="absolute inset-x-0 bottom-1.5 bg-red-800 px-1.5 py-0.5 text-left">
++          <div className="truncate text-[6px] font-bold tracking-[0.1em] text-white uppercase leading-none">
++            {copy.title}
++          </div>
++        </div>
++      </div>
++    )
++  }
++
++  if (preset.previewKind === 'end-credits') {
++    return (
++      <div className={`${TEXT_TEMPLATE_PREVIEW_SHELL} flex flex-col items-center justify-center px-1.5`}>
++        <div className="text-[6px] tracking-[0.24em] text-slate-400 uppercase leading-none">
++          {copy.title}
++        </div>
++        <div className="mt-1 text-[9px] font-semibold tracking-[0.06em] text-slate-100 leading-none">
++          {copy.subtitle}
++        </div>
++      </div>
++    )
++  }
++
++  if (preset.previewKind === 'gradient-hero') {
++    return (
++      <div className={`${TEXT_TEMPLATE_PREVIEW_SHELL} flex items-center justify-center px-1.5`}>
++        <div className="bg-gradient-to-r from-emerald-400 to-sky-400 bg-clip-text text-[10px] font-bold tracking-[-0.03em] text-transparent uppercase leading-none">
++          {copy.title}
++        </div>
++      </div>
++    )
++  }
++
++  if (preset.previewKind === 'retro-arcade') {
++    return (
++      <div className={`${TEXT_TEMPLATE_PREVIEW_SHELL} flex items-center justify-center px-1.5`}>
++        <div className="text-[10px] font-bold tracking-[0.08em] text-yellow-300 uppercase leading-none [text-shadow:2px_2px_0_#312e81]">
++          {copy.title}
++        </div>
++      </div>
++    )
++  }
++
++  if (preset.previewKind === 'comic-pop') {
++    return (
++      <div className={`${TEXT_TEMPLATE_PREVIEW_SHELL} flex items-center justify-center px-1.5`}>
++        <div className="text-[12px] font-black tracking-[0.02em] text-yellow-400 uppercase leading-none [text-shadow:2px_2px_0_#dc2626]">
++          {copy.title}
++        </div>
++      </div>
++    )
++  }
++
++  if (preset.previewKind === 'neon-glow') {
++    return (
++      <div className={`${TEXT_TEMPLATE_PREVIEW_SHELL} flex items-center justify-center px-1.5`}>
++        <div className="text-[10px] font-bold tracking-[0.18em] text-sky-100 uppercase leading-none [text-shadow:0_0_8px_#38bdf8,0_0_16px_#a855f7]">
++          {copy.title}
++        </div>
++      </div>
++    )
++  }
++
++  if (preset.previewKind === 'arched-headline') {
++    return (
++      <div className={`${TEXT_TEMPLATE_PREVIEW_SHELL} flex items-center justify-center px-1.5`}>
++        <svg viewBox="0 0 120 44" className="h-9 w-full overflow-visible">
++          <defs>
++            <path id="fl-arc-prev" d="M 12 34 Q 60 6 108 34" />
++          </defs>
++          <text fill="#fef3c7" fontSize="11" fontWeight="700" letterSpacing="1.2">
++            <textPath href="#fl-arc-prev" startOffset="50%" textAnchor="middle">
++              {copy.title}
++            </textPath>
++          </text>
++        </svg>
++      </div>
++    )
++  }
++
++  if (preset.previewKind === 'badge-stamp') {
++    return (
++      <div className={`${TEXT_TEMPLATE_PREVIEW_SHELL} flex items-center justify-center px-1.5`}>
++        <svg viewBox="0 0 48 48" className="h-9 w-9">
++          <circle cx="24" cy="24" r="18" fill="none" stroke="#94a3b8" strokeWidth="1" strokeDasharray="2 2" />
++          <text x="24" y="26" fill="#f8fafc" fontSize="7" fontWeight="700" textAnchor="middle">
++            EST.26
++          </text>
++        </svg>
++      </div>
++    )
++  }
++
++  if (preset.previewKind === 'wave-caption') {
++    return (
++      <div className={`${TEXT_TEMPLATE_PREVIEW_SHELL} flex items-center justify-center px-1.5`}>
++        <svg viewBox="0 0 120 44" className="h-9 w-full overflow-visible">
++          <defs>
++            <path id="fl-wave-prev" d="M 8 26 Q 34 10 60 24 T 112 22" />
++          </defs>
++          <text fill="#f472b6" fontSize="10" fontWeight="700">
++            <textPath href="#fl-wave-prev" startOffset="50%" textAnchor="middle">
++              {copy.title}
++            </textPath>
++          </text>
++        </svg>
++      </div>
++    )
++  }
++
++  if (preset.previewKind === 'vertical-rail') {
++    return (
++      <div className={`${TEXT_TEMPLATE_PREVIEW_SHELL} flex items-center justify-center px-1.5`}>
++        <div className="flex flex-col items-center rounded-sm bg-slate-900/80 px-1.5 py-0.5 text-[6px] font-semibold tracking-[0.06em] text-slate-100 leading-[1.15]">
++          <span>C</span>
++          <span>H</span>
++          <span>0</span>
++          <span>4</span>
++        </div>
++      </div>
++    )
++  }
++
++  if (preset.previewKind === 'strike-promo') {
++    return (
++      <div className={`${TEXT_TEMPLATE_PREVIEW_SHELL} flex items-center justify-center px-1.5`}>
++        <div className="rounded bg-zinc-900 px-2 py-1 text-[9px] font-bold text-rose-300 line-through uppercase leading-none">
++          {copy.title}
++        </div>
++      </div>
++    )
++  }
++
+   return (
+     <div
+       className={`${TEXT_TEMPLATE_PREVIEW_SHELL} flex flex-col items-center justify-center px-1.5`}
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx b/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
+index d19b260..eb36300 100644
+--- a/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
+@@ -39,7 +39,12 @@ import {
+   SliderInput,
+ } from '../components'
+ import { FontPicker } from './font-picker'
+-import { MoreShadowsControls, MoreStrokesControls, TitleFillControls } from './title-paint-controls'
++import {
++  MoreShadowsControls,
++  MoreStrokesControls,
++  TitleFillControls,
++  TitleLayoutPathControls,
++} from './title-paint-controls'
+ import { FONT_CATALOG, FONT_WEIGHT_MAP } from '@/shared/typography/fonts'
+ import { getProjectFonts, subscribeProjectFonts } from '@/shared/typography/project-fonts'
+ import {
+@@ -1639,6 +1644,14 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+             />
+           )}
+ 
++          {firstTextItem && (
++            <TitleLayoutPathControls
++              item={firstTextItem}
++              onLiveChange={setTextPropertiesPreview}
++              onChange={handleTitlePaintChange}
++            />
++          )}
++
+           <PropertyRow label={t('editor.textSection.background')}>
+             <div className="flex flex-1 min-w-0 gap-1">
+               <div className="flex-1 min-w-0">
+@@ -1664,16 +1677,23 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+ 
+           {!hasStructuredSpanEditor && (
+             <PropertyRow label={t('editor.textSection.spacing')}>
+-              <NumberInput
+-                value={sharedValues.letterSpacing}
+-                onChange={handleLetterSpacingChange}
+-                onLiveChange={handleLetterSpacingLiveChange}
+-                min={-20}
+-                max={100}
+-                step={1}
+-                unit="px"
+-                className="flex-1 min-w-0"
+-              />
++              <div className="flex items-center gap-1 min-w-0 w-full">
++                <NumberInput
++                  value={sharedValues.letterSpacing}
++                  onChange={handleLetterSpacingChange}
++                  onLiveChange={handleLetterSpacingLiveChange}
++                  min={-20}
++                  max={100}
++                  step={1}
++                  unit="px"
++                  className="flex-1 min-w-0"
++                />
++                <KeyframeToggle
++                  itemIds={itemIds}
++                  property="letterSpacing"
++                  currentValue={firstTextItem?.letterSpacing ?? 0}
++                />
++              </div>
+             </PropertyRow>
+           )}
+ 
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/title-paint-controls.tsx b/src/features/editor/components/properties-sidebar/clip-panel/title-paint-controls.tsx
+index fcbc4f0..e809e7e 100644
+--- a/src/features/editor/components/properties-sidebar/clip-panel/title-paint-controls.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/title-paint-controls.tsx
+@@ -13,7 +13,7 @@ import {
+   DEFAULT_SHAPE_GRADIENT_END_COLOR,
+ } from '@/shared/graphics/shapes/linear-gradient'
+ import { MAX_MORE_TITLE_PAINT } from '@/shared/typography/text-paint'
+-import type { TextShadow, TextStroke } from '@/types/text'
++import type { TextDirection, TextPathConfig, TextPathType, TextShadow, TextStroke } from '@/types/text'
+ import type { TextItem } from '@/types/timeline'
+ import { ColorPicker, NumberInput, PropertyRow, SliderInput } from '../components'
+ 
+@@ -30,6 +30,8 @@ type TitlePaintUpdate = Pick<
+   | 'gradientAngle'
+   | 'moreStrokes'
+   | 'moreShadows'
++  | 'textDirection'
++  | 'textPath'
+ >
+ 
+ interface TitlePaintControlsProps {
+@@ -245,3 +247,139 @@ function AddRow({ label, disabled, onAdd }: AddRowProps) {
+     </Button>
+   )
+ }
++
++const DEFAULT_PATH_FOR_TYPE: Record<TextPathType, TextPathConfig> = {
++  arc: { type: 'arc', bend: 50, flip: false },
++  circle: { type: 'circle', radius: 180, offset: 0, flip: false },
++  wave: { type: 'wave', bend: 35, radius: 240, offset: 0, flip: false },
++}
++
++/** Frameleaf (FL-1629): vertical text direction and text-on-a-path controls. */
++export function TitleLayoutPathControls({ item, onLiveChange, onChange }: TitlePaintControlsProps) {
++  const { t } = useTranslation()
++  const direction: TextDirection = item.textDirection ?? 'horizontal'
++  const path = item.textPath
++  const pathValue = path?.type ?? 'none'
++
++  const updatePath = (patch: Partial<TextPathConfig>, live = false) => {
++    if (!path) return
++    const next: TextPathConfig = { ...path, ...patch }
++    if (live) onLiveChange({ textPath: next })
++    else onChange({ textPath: next })
++  }
++
++  return (
++    <>
++      <PropertyRow label={t('engineControls.text.direction')}>
++        <Select
++          value={direction}
++          onValueChange={(value) =>
++            onChange({
++              textDirection: value === 'vertical' ? 'vertical' : undefined,
++            })
++          }
++        >
++          <SelectTrigger
++            className="h-[34px] text-[13px] flex-1 min-w-0"
++            aria-label={t('engineControls.text.direction')}
++          >
++            <SelectValue />
++          </SelectTrigger>
++          <SelectContent>
++            <SelectItem value="horizontal">{t('engineControls.text.directionHorizontal')}</SelectItem>
++            <SelectItem value="vertical">{t('engineControls.text.directionVertical')}</SelectItem>
++          </SelectContent>
++        </Select>
++      </PropertyRow>
++
++      {direction !== 'vertical' && (
++        <>
++          <PropertyRow label={t('engineControls.text.path')}>
++            <Select
++              value={pathValue}
++              onValueChange={(value) => {
++                if (value === 'none') {
++                  onChange({ textPath: undefined })
++                  return
++                }
++                const nextType = value as TextPathType
++                onChange({ textPath: { ...DEFAULT_PATH_FOR_TYPE[nextType] } })
++              }}
++            >
++              <SelectTrigger
++                className="h-[34px] text-[13px] flex-1 min-w-0"
++                aria-label={t('engineControls.text.path')}
++              >
++                <SelectValue />
++              </SelectTrigger>
++              <SelectContent>
++                <SelectItem value="none">{t('engineControls.text.pathNone')}</SelectItem>
++                <SelectItem value="arc">{t('engineControls.text.pathArc')}</SelectItem>
++                <SelectItem value="circle">{t('engineControls.text.pathCircle')}</SelectItem>
++                <SelectItem value="wave">{t('engineControls.text.pathWave')}</SelectItem>
++              </SelectContent>
++            </Select>
++          </PropertyRow>
++
++          {path && (path.type === 'arc' || path.type === 'wave') && (
++            <PropertyRow label={t('engineControls.text.pathBend')}>
++              <SliderInput
++                value={path.bend ?? (path.type === 'arc' ? 50 : 35)}
++                onChange={(value) => updatePath({ bend: value })}
++                onLiveChange={(value) => updatePath({ bend: value }, true)}
++                min={-100}
++                max={100}
++                step={1}
++                unit="%"
++                className="flex-1 min-w-0"
++              />
++            </PropertyRow>
++          )}
++
++          {path && (path.type === 'circle' || path.type === 'wave') && (
++            <PropertyRow label={t('engineControls.text.pathRadius')}>
++              <SliderInput
++                value={path.radius ?? (path.type === 'circle' ? 180 : 240)}
++                onChange={(value) => updatePath({ radius: value })}
++                onLiveChange={(value) => updatePath({ radius: value }, true)}
++                min={40}
++                max={1000}
++                step={2}
++                unit="px"
++                className="flex-1 min-w-0"
++              />
++            </PropertyRow>
++          )}
++
++          {path && (path.type === 'circle' || path.type === 'wave') && (
++            <PropertyRow label={t('engineControls.text.pathOffset')}>
++              <SliderInput
++                value={path.offset ?? 0}
++                onChange={(value) => updatePath({ offset: value })}
++                onLiveChange={(value) => updatePath({ offset: value }, true)}
++                min={-180}
++                max={180}
++                step={1}
++                unit="°"
++                className="flex-1 min-w-0"
++              />
++            </PropertyRow>
++          )}
++
++          {path && (
++            <PropertyRow label={t('engineControls.text.pathFlip')}>
++              <Button
++                variant={path.flip ? 'secondary' : 'outline'}
++                size="sm"
++                className="h-7 flex-1 text-xs"
++                onClick={() => updatePath({ flip: !path.flip })}
++              >
++                {path.flip ? t('engineControls.text.pathFlipped') : t('engineControls.text.pathNormal')}
++              </Button>
++            </PropertyRow>
++          )}
++        </>
++      )}
++    </>
++  )
++}
+diff --git a/src/features/export/utils/canvas-item-renderer/text.ts b/src/features/export/utils/canvas-item-renderer/text.ts
+index c9c505d..6437026 100644
+--- a/src/features/export/utils/canvas-item-renderer/text.ts
++++ b/src/features/export/utils/canvas-item-renderer/text.ts
+@@ -21,8 +21,10 @@ import {
+ import {
+   createTitleGradient,
+   paintMoreTitleShadows,
++  sampleTextPath,
+   titleShadows,
+   titleStrokes,
++  widestTitleStroke,
+ } from '@/shared/typography/text-paint'
+ import { TEXT_DEFAULTS } from '@/shared/typography/text-style'
+ import {
+@@ -95,6 +97,8 @@ export function getTextRasterCacheKey(item: TextItem, boxWidth: number, boxHeigh
+     gradientStartColor: item.gradientStartColor,
+     gradientEndColor: item.gradientEndColor,
+     gradientAngle: item.gradientAngle,
++    textDirection: item.textDirection,
++    textPath: item.textPath,
+     textStyleScale: item.textStyleScale,
+     textLayoutDrafts: item.textLayoutDrafts,
+   })
+@@ -131,6 +135,11 @@ function paintTextBlock(
+   )
+   const layout = layoutTextBlock(item, boxWidth, boxHeight, measurer)
+ 
++  if (item.textDirection === 'vertical') {
++    paintVerticalTextBlock(ctx, item, layout, boxWidth, boxHeight, originX, originY)
++    return
++  }
++
+   if (item.backgroundColor && layout.background) {
+     const bg = layout.background
+     ctx.fillStyle = item.backgroundColor
+@@ -146,16 +155,160 @@ function paintTextBlock(
+   ctx.textBaseline = 'alphabetic'
+   ctx.textAlign = 'left'
+   const fillOf = titleFill(ctx, item, layout, originX, originY)
+-  const paintLines = () => {
++  const paintLines = (shadowOnly: boolean) => {
+     for (const line of layout.lines) {
+       if (line.text.length === 0) continue
+-      paintLaidOutLine(ctx, item, line, originX + line.startX, originY + line.baselineY, fillOf)
++      if (item.textPath) {
++        paintLineOnPath(
++          ctx,
++          item,
++          line,
++          originX + boxWidth / 2,
++          originY + line.baselineY,
++          fillOf,
++          shadowOnly,
++        )
++      } else {
++        paintLaidOutLine(
++          ctx,
++          item,
++          line,
++          originX + line.startX,
++          originY + line.baselineY,
++          fillOf,
++          shadowOnly,
++        )
++      }
++    }
++  }
++
++  paintMoreTitleShadows(ctx, item, () => paintLines(true))
++  applyTitleShadow(ctx, item)
++  paintLines(false)
++}
++
++/** Paint a vertical-direction title: each laid-out line becomes a vertical column of upright glyphs. */
++function paintVerticalTextBlock(
++  ctx: OffscreenCanvasRenderingContext2D,
++  item: TextItem,
++  layout: TextBlockLayout,
++  boxWidth: number,
++  boxHeight: number,
++  originX: number,
++  originY: number,
++): void {
++  const padding = Math.max(0, item.textPadding ?? TEXT_DEFAULTS.textPadding)
++  const lineHeightFactor = item.lineHeight ?? TEXT_DEFAULTS.lineHeight
++  const cols = layout.lines.map((line) => {
++    const chars = Array.from(line.text)
++    const stepY = Math.max(1, line.fontSize + line.letterSpacing)
++    const colWidth = Math.max(line.fontSize, line.fontSize * lineHeightFactor)
++    const colHeight = chars.length > 0 ? (chars.length - 1) * stepY + line.fontSize : line.fontSize
++    return { line, chars, stepY, colWidth, colHeight }
++  })
++  const totalWidth = cols.reduce((acc, col) => acc + col.colWidth, 0)
++  const maxHeight = Math.max(0, ...cols.map((col) => col.colHeight))
++  const align = item.textAlign ?? TEXT_DEFAULTS.textAlign
++  const vAlign = item.verticalAlign ?? TEXT_DEFAULTS.verticalAlign
++  const startX =
++    align === 'left'
++      ? padding
++      : align === 'right'
++        ? boxWidth - padding - totalWidth
++        : (boxWidth - totalWidth) / 2
++  const blockTop =
++    vAlign === 'top'
++      ? padding
++      : vAlign === 'bottom'
++        ? boxHeight - padding - maxHeight
++        : padding + (boxHeight - padding * 2 - maxHeight) / 2
++
++  if (item.backgroundColor) {
++    const bgW = Math.min(boxWidth, totalWidth + padding * 2)
++    const bgH = maxHeight + padding * 2
++    const bgX = startX - padding
++    const bgY = blockTop - padding
++    const radius = Math.max(
++      0,
++      Math.min(Math.max(0, item.backgroundRadius ?? 0), bgW / 2, bgH / 2),
++    )
++    ctx.fillStyle = item.backgroundColor
++    if (radius > 0) {
++      ctx.beginPath()
++      ctx.roundRect(originX + bgX, originY + bgY, bgW, bgH, radius)
++      ctx.fill()
++    } else {
++      ctx.fillRect(originX + bgX, originY + bgY, bgW, bgH)
++    }
++  }
++
++  ctx.textBaseline = 'alphabetic'
++  ctx.textAlign = 'left'
++  const fillOf = titleFill(ctx, item, layout, originX, originY)
++
++  const paintColumns = (shadowOnly: boolean) => {
++    let colX = originX + startX
++    for (const col of cols) {
++      ctx.font = col.line.cssFont
++      applyCanvasLetterSpacing(ctx, 0)
++      const runColorByChar = col.line.runs?.flatMap((run) => Array.from(run.text, () => run.color))
++      let charY = originY + blockTop + col.line.fontSize * 0.85
++      for (let i = 0; i < col.chars.length; i++) {
++        const char = col.chars[i]!
++        if (char !== ' ') {
++          const advance = ctx.measureText(char).width
++          const gx = colX + (col.colWidth - advance) / 2
++          strokeTitleText(ctx, item, char, gx, charY, shadowOnly)
++          ctx.fillStyle = fillOf(runColorByChar?.[i] ?? col.line.color)
++          ctx.fillText(char, gx, charY)
++        }
++        charY += col.stepY
++      }
++      colX += col.colWidth
+     }
+   }
+ 
+-  paintMoreTitleShadows(ctx, item, paintLines)
++  paintMoreTitleShadows(ctx, item, () => paintColumns(true))
+   applyTitleShadow(ctx, item)
+-  paintLines()
++  paintColumns(false)
++}
++
++/** Paint a laid-out line along a configured text path (arc, circle, or wave). */
++function paintLineOnPath(
++  ctx: OffscreenCanvasRenderingContext2D,
++  item: TextItem,
++  line: LaidOutLine,
++  centerX: number,
++  baselineY: number,
++  fillOf: TitleFill,
++  shadowOnly: boolean,
++): void {
++  const path = item.textPath
++  if (!path) return
++  ctx.font = line.cssFont
++  applyCanvasLetterSpacing(ctx, 0)
++  const runColorByChar = line.runs?.flatMap((run) => Array.from(run.text, () => run.color))
++  const chars = Array.from(line.text)
++  const advances = chars.map((ch) => ctx.measureText(ch).width)
++  const totalLength =
++    advances.reduce((acc, w) => acc + w, 0) + Math.max(0, chars.length - 1) * line.letterSpacing
++
++  let s = 0
++  for (let i = 0; i < chars.length; i++) {
++    const char = chars[i]!
++    const advance = advances[i]!
++    if (char !== ' ') {
++      const sample = sampleTextPath(path, s + advance / 2, totalLength, centerX, baselineY)
++      ctx.save()
++      ctx.translate(sample.x, sample.y)
++      if (sample.angle !== 0) ctx.rotate(sample.angle)
++      strokeTitleText(ctx, item, char, -advance / 2, 0, shadowOnly)
++      ctx.fillStyle = fillOf(runColorByChar?.[i] ?? line.color)
++      ctx.fillText(char, -advance / 2, 0)
++      ctx.restore()
++    }
++    s += advance + line.letterSpacing
++  }
+ }
+ 
+ /** The title's own shadow, cast by every draw that follows. */
+@@ -192,8 +345,15 @@ function strokeTitleText(
+   text: string,
+   x: number,
+   y: number,
++  shadowOnly = false,
+ ): void {
+-  for (const stroke of titleStrokes(item)) {
++  const strokes = shadowOnly
++    ? (() => {
++        const widest = widestTitleStroke(item)
++        return widest ? [widest] : []
++      })()
++    : titleStrokes(item)
++  for (const stroke of strokes) {
+     ctx.strokeStyle = stroke.color
+     ctx.lineWidth = stroke.width * 2
+     ctx.lineJoin = 'round'
+@@ -209,11 +369,12 @@ function paintLaidOutLine(
+   x: number,
+   y: number,
+   fillOf: TitleFill,
++  shadowOnly = false,
+ ): void {
+   ctx.font = line.cssFont
+   applyCanvasLetterSpacing(ctx, line.letterSpacing)
+ 
+-  strokeTitleText(ctx, item, line.text, x, y)
++  strokeTitleText(ctx, item, line.text, x, y, shadowOnly)
+ 
+   if (!line.runs || line.runs.length === 0) {
+     ctx.fillStyle = fillOf(line.color)
+@@ -254,6 +415,7 @@ function drawGlyphWithMotion(
+   fill: string | CanvasGradient,
+   item: TextItem,
+   motion: GlyphMotionState | null,
++  shadowOnly = false,
+ ): void {
+   ctx.save()
+   if (motion) {
+@@ -270,7 +432,7 @@ function drawGlyphWithMotion(
+   }
+   ctx.font = cssFont
+   ctx.fillStyle = fill
+-  strokeTitleText(ctx, item, char, x, baselineY)
++  strokeTitleText(ctx, item, char, x, baselineY, shadowOnly)
+   ctx.fillText(char, x, baselineY)
+   ctx.restore()
+ }
+@@ -344,7 +506,7 @@ function paintTextBlockWithMotion(
+   ctx.textAlign = 'left'
+   const fillOf = titleFill(ctx, item, layout, originX, originY)
+ 
+-  const paintLines = () => {
++  const paintLines = (shadowOnly: boolean) => {
+     for (const [lineIndex, line] of layout.lines.entries()) {
+       if (line.text.length === 0) continue
+       ctx.font = line.cssFont
+@@ -374,6 +536,7 @@ function paintTextBlockWithMotion(
+               fillOf(runColorByChar?.[charIndex] ?? line.color),
+               item,
+               glyphMotion,
++              shadowOnly,
+             )
+           }
+         }
+@@ -410,9 +573,9 @@ function paintTextBlockWithMotion(
+     }
+   }
+ 
+-  paintMoreTitleShadows(ctx, item, paintLines)
++  paintMoreTitleShadows(ctx, item, () => paintLines(true))
+   applyTitleShadow(ctx, item)
+-  paintLines()
++  paintLines(false)
+ }
+ 
+ /** How far past the text box the farthest shadow can show along one axis. */
+diff --git a/src/features/export/utils/canvas-render-scale.ts b/src/features/export/utils/canvas-render-scale.ts
+index 0b80c31..52ad914 100644
+--- a/src/features/export/utils/canvas-render-scale.ts
++++ b/src/features/export/utils/canvas-render-scale.ts
+@@ -108,6 +108,14 @@ function scaleTextStyleForCanvas<TItem extends TextItem | SubtitleSegmentItem>(
+     stroke: item.stroke ? scaleStroke(item.stroke) : item.stroke,
+     ...(item.moreShadows ? { moreShadows: item.moreShadows.map(scaleShadow) } : {}),
+     ...(item.moreStrokes ? { moreStrokes: item.moreStrokes.map(scaleStroke) } : {}),
++    ...('textPath' in item && item.textPath
++      ? {
++          textPath: {
++            ...item.textPath,
++            radius: scaleOptional(item.textPath.radius, scale.uniform),
++          },
++        }
++      : {}),
+   }
+ }
+ 
+diff --git a/src/features/keyframes/components/dopesheet-editor/property-groups.ts b/src/features/keyframes/components/dopesheet-editor/property-groups.ts
+index 06d2ced..71cc9ee 100644
+--- a/src/features/keyframes/components/dopesheet-editor/property-groups.ts
++++ b/src/features/keyframes/components/dopesheet-editor/property-groups.ts
+@@ -30,7 +30,7 @@ const PROPERTY_GROUP_DEFINITIONS: Array<{
+   {
+     id: 'textTypography',
+     label: 'Text Typography',
+-    properties: ['textStyleScale', 'fontSize', 'lineHeight'],
++    properties: ['textStyleScale', 'fontSize', 'lineHeight', 'letterSpacing'],
+   },
+   {
+     id: 'textBackground',
+diff --git a/src/features/keyframes/property-value-ranges.ts b/src/features/keyframes/property-value-ranges.ts
+index f859e5e..67f9b54 100644
+--- a/src/features/keyframes/property-value-ranges.ts
++++ b/src/features/keyframes/property-value-ranges.ts
+@@ -35,6 +35,7 @@ const BUILT_IN_PROPERTY_VALUE_RANGES: Record<BuiltInAnimatableProperty, Property
+   textStyleScale: { property: 'textStyleScale', min: 0.5, max: 6, unit: 'x', decimals: 2 },
+   fontSize: { property: 'fontSize', min: 8, max: 500, unit: 'px', decimals: 0 },
+   lineHeight: { property: 'lineHeight', min: 0.5, max: 3, unit: 'x', decimals: 2 },
++  letterSpacing: { property: 'letterSpacing', min: -20, max: 100, unit: 'px', decimals: 1 },
+   textPadding: { property: 'textPadding', min: 0, max: 160, unit: 'px', decimals: 0 },
+   backgroundRadius: { property: 'backgroundRadius', min: 0, max: 200, unit: 'px', decimals: 0 },
+   textShadowOffsetX: {
+diff --git a/src/features/keyframes/utils/animated-text-item.ts b/src/features/keyframes/utils/animated-text-item.ts
+index 67aa028..33f07de 100644
+--- a/src/features/keyframes/utils/animated-text-item.ts
++++ b/src/features/keyframes/utils/animated-text-item.ts
+@@ -8,6 +8,7 @@ export type TextAnimatableProperty =
+   | 'textStyleScale'
+   | 'fontSize'
+   | 'lineHeight'
++  | 'letterSpacing'
+   | 'textPadding'
+   | 'backgroundRadius'
+   | 'textShadowOffsetX'
+@@ -19,6 +20,7 @@ export const TEXT_ANIMATABLE_PROPERTIES: TextAnimatableProperty[] = [
+   'textStyleScale',
+   'fontSize',
+   'lineHeight',
++  'letterSpacing',
+   'textPadding',
+   'backgroundRadius',
+   'textShadowOffsetX',
+@@ -34,6 +36,7 @@ const TEXT_ANIMATABLE_BASE_VALUE: Record<TextAnimatableProperty, (item: TextItem
+   textStyleScale: (item) => item.textStyleScale ?? 1,
+   fontSize: (item) => item.fontSize ?? 60,
+   lineHeight: (item) => item.lineHeight ?? 1.2,
++  letterSpacing: (item) => item.letterSpacing ?? 0,
+   textPadding: (item) => item.textPadding ?? 16,
+   backgroundRadius: (item) => item.backgroundRadius ?? 0,
+   textShadowOffsetX: (item) => item.textShadow?.offsetX ?? 0,
+@@ -219,6 +222,7 @@ export function resolveAnimatedTextItem(
+ 
+   const fontSize = resolveProperty('fontSize', resolved.fontSize, 1)
+   const lineHeight = resolveProperty('lineHeight', resolved.lineHeight, 0.1)
++  const letterSpacing = resolveProperty('letterSpacing', resolved.letterSpacing)
+   const textPadding = resolveProperty('textPadding', resolved.textPadding, 0)
+   const backgroundRadius = resolveProperty('backgroundRadius', resolved.backgroundRadius, 0)
+   const shadowOffsetX = resolveProperty('textShadowOffsetX', resolved.textShadow?.offsetX)
+@@ -230,6 +234,7 @@ export function resolveAnimatedTextItem(
+     ...resolved,
+     fontSize: fontSize.value,
+     lineHeight: lineHeight.value,
++    letterSpacing: letterSpacing.value,
+     textPadding: textPadding.value,
+     backgroundRadius: backgroundRadius.value,
+     textStyleScale: resolveTextStyleScale(item, resolved, scale),
+diff --git a/src/features/project-bundle/schemas/project-schema.ts b/src/features/project-bundle/schemas/project-schema.ts
+index 4309c8a..b1caa72 100644
+--- a/src/features/project-bundle/schemas/project-schema.ts
++++ b/src/features/project-bundle/schemas/project-schema.ts
+@@ -7,6 +7,7 @@
+ 
+ import { z } from 'zod'
+ import { TEXT_STYLE_PRESET_IDS } from '@/shared/typography/text-style-preset-ids'
++import { MAX_MORE_TITLE_PAINT } from '@/shared/typography/text-paint'
+ import {
+   INPUT_COLOR_GAMUTS,
+   INPUT_COLOR_TRANSFERS,
+@@ -517,8 +518,18 @@ const timelineItemSchema = z
+     textPadding: z.number().min(0).optional(),
+     textShadow: textShadowSchema.optional(),
+     stroke: textStrokeSchema.optional(),
+-    moreStrokes: z.array(textStrokeSchema).optional(),
+-    moreShadows: z.array(textShadowSchema).optional(),
++    moreStrokes: z.array(textStrokeSchema).max(MAX_MORE_TITLE_PAINT).optional(),
++    moreShadows: z.array(textShadowSchema).max(MAX_MORE_TITLE_PAINT).optional(),
++    textDirection: z.enum(['horizontal', 'vertical']).optional(),
++    textPath: z
++      .object({
++        type: z.enum(['arc', 'circle', 'wave']),
++        bend: z.number().min(-100).max(100).optional(),
++        radius: z.number().min(40).max(1000).optional(),
++        offset: z.number().min(-180).max(180).optional(),
++        flip: z.boolean().optional(),
++      })
++      .optional(),
+     // Shape fields
+     shapeType: shapeTypeSchema.optional(),
+     fillColor: z.string().optional(),
+diff --git a/src/i18n/locales/partials/de/engine-controls.json b/src/i18n/locales/partials/de/engine-controls.json
+index a1bfe45..a142339 100644
+--- a/src/i18n/locales/partials/de/engine-controls.json
++++ b/src/i18n/locales/partials/de/engine-controls.json
+@@ -130,7 +130,21 @@
+       "removeShadow": "Schatten {{number}} entfernen",
+       "strokeNumber": "Kontur {{number}}",
+       "addStroke": "Kontur hinzufügen",
+-      "removeStroke": "Kontur {{number}} entfernen"
++      "removeStroke": "Kontur {{number}} entfernen",
++      "direction": "Ausrichtung",
++      "directionHorizontal": "Horizontal",
++      "directionVertical": "Vertikal",
++      "path": "Textpfad",
++      "pathNone": "Keiner",
++      "pathArc": "Bogen",
++      "pathCircle": "Kreis",
++      "pathWave": "Welle",
++      "pathBend": "Krümmung",
++      "pathRadius": "Radius",
++      "pathOffset": "Versatz",
++      "pathFlip": "Orientierung",
++      "pathNormal": "Außen",
++      "pathFlipped": "Innen"
+     },
+     "timeInterpolation": {
+       "label": "Slow-motion frames",
+diff --git a/src/i18n/locales/partials/en/engine-controls.json b/src/i18n/locales/partials/en/engine-controls.json
+index 831b9f9..aa80cf8 100644
+--- a/src/i18n/locales/partials/en/engine-controls.json
++++ b/src/i18n/locales/partials/en/engine-controls.json
+@@ -130,7 +130,21 @@
+       "removeShadow": "Remove shadow {{number}}",
+       "strokeNumber": "Stroke {{number}}",
+       "addStroke": "Add stroke",
+-      "removeStroke": "Remove stroke {{number}}"
++      "removeStroke": "Remove stroke {{number}}",
++      "direction": "Direction",
++      "directionHorizontal": "Horizontal",
++      "directionVertical": "Vertical",
++      "path": "Text path",
++      "pathNone": "None",
++      "pathArc": "Arc",
++      "pathCircle": "Circle",
++      "pathWave": "Wave",
++      "pathBend": "Bend",
++      "pathRadius": "Radius",
++      "pathOffset": "Offset",
++      "pathFlip": "Orientation",
++      "pathNormal": "Outside",
++      "pathFlipped": "Inside"
+     },
+     "timeInterpolation": {
+       "label": "Slow-motion frames",
+diff --git a/src/i18n/locales/partials/es/engine-controls.json b/src/i18n/locales/partials/es/engine-controls.json
+index e074e39..681034a 100644
+--- a/src/i18n/locales/partials/es/engine-controls.json
++++ b/src/i18n/locales/partials/es/engine-controls.json
+@@ -130,7 +130,21 @@
+       "removeShadow": "Quitar sombra {{number}}",
+       "strokeNumber": "Contorno {{number}}",
+       "addStroke": "Añadir contorno",
+-      "removeStroke": "Quitar contorno {{number}}"
++      "removeStroke": "Quitar contorno {{number}}",
++      "direction": "Dirección",
++      "directionHorizontal": "Horizontal",
++      "directionVertical": "Vertical",
++      "path": "Trayecto del texto",
++      "pathNone": "Ninguno",
++      "pathArc": "Arco",
++      "pathCircle": "Círculo",
++      "pathWave": "Onda",
++      "pathBend": "Curvatura",
++      "pathRadius": "Radio",
++      "pathOffset": "Desplazamiento",
++      "pathFlip": "Orientación",
++      "pathNormal": "Exterior",
++      "pathFlipped": "Interior"
+     },
+     "timeInterpolation": {
+       "label": "Slow-motion frames",
+diff --git a/src/i18n/locales/partials/fr/engine-controls.json b/src/i18n/locales/partials/fr/engine-controls.json
+index 2bafaa1..b5198a0 100644
+--- a/src/i18n/locales/partials/fr/engine-controls.json
++++ b/src/i18n/locales/partials/fr/engine-controls.json
+@@ -130,7 +130,21 @@
+       "removeShadow": "Supprimer l’ombre {{number}}",
+       "strokeNumber": "Contour {{number}}",
+       "addStroke": "Ajouter un contour",
+-      "removeStroke": "Supprimer le contour {{number}}"
++      "removeStroke": "Supprimer le contour {{number}}",
++      "direction": "Direction",
++      "directionHorizontal": "Horizontal",
++      "directionVertical": "Vertical",
++      "path": "Tracé du texte",
++      "pathNone": "Aucun",
++      "pathArc": "Arc",
++      "pathCircle": "Cercle",
++      "pathWave": "Vague",
++      "pathBend": "Courbure",
++      "pathRadius": "Rayon",
++      "pathOffset": "Décalage",
++      "pathFlip": "Orientation",
++      "pathNormal": "Extérieur",
++      "pathFlipped": "Intérieur"
+     },
+     "timeInterpolation": {
+       "label": "Slow-motion frames",
+diff --git a/src/i18n/locales/partials/ja/engine-controls.json b/src/i18n/locales/partials/ja/engine-controls.json
+index 47df3ab..e5d8a86 100644
+--- a/src/i18n/locales/partials/ja/engine-controls.json
++++ b/src/i18n/locales/partials/ja/engine-controls.json
+@@ -130,7 +130,21 @@
+       "removeShadow": "影 {{number}} を削除",
+       "strokeNumber": "縁取り {{number}}",
+       "addStroke": "縁取りを追加",
+-      "removeStroke": "縁取り {{number}} を削除"
++      "removeStroke": "縁取り {{number}} を削除",
++      "direction": "方向",
++      "directionHorizontal": "横書き",
++      "directionVertical": "縦書き",
++      "path": "テキストパス",
++      "pathNone": "なし",
++      "pathArc": "アーチ",
++      "pathCircle": "円形",
++      "pathWave": "ウェーブ",
++      "pathBend": "カーブ",
++      "pathRadius": "半径",
++      "pathOffset": "オフセット",
++      "pathFlip": "向き",
++      "pathNormal": "外側",
++      "pathFlipped": "内側"
+     },
+     "timeInterpolation": {
+       "label": "Slow-motion frames",
+diff --git a/src/i18n/locales/partials/ko/engine-controls.json b/src/i18n/locales/partials/ko/engine-controls.json
+index 7303cbe..0872ead 100644
+--- a/src/i18n/locales/partials/ko/engine-controls.json
++++ b/src/i18n/locales/partials/ko/engine-controls.json
+@@ -130,7 +130,21 @@
+       "removeShadow": "그림자 {{number}} 제거",
+       "strokeNumber": "외곽선 {{number}}",
+       "addStroke": "외곽선 추가",
+-      "removeStroke": "외곽선 {{number}} 제거"
++      "removeStroke": "외곽선 {{number}} 제거",
++      "direction": "방향",
++      "directionHorizontal": "가로",
++      "directionVertical": "세로",
++      "path": "텍스트 경로",
++      "pathNone": "없음",
++      "pathArc": "호",
++      "pathCircle": "원형",
++      "pathWave": "물결",
++      "pathBend": "휘어짐",
++      "pathRadius": "반지름",
++      "pathOffset": "오프셋",
++      "pathFlip": "방향 전환",
++      "pathNormal": "바깥쪽",
++      "pathFlipped": "안쪽"
+     },
+     "timeInterpolation": {
+       "label": "Slow-motion frames",
+diff --git a/src/i18n/locales/partials/pt-BR/engine-controls.json b/src/i18n/locales/partials/pt-BR/engine-controls.json
+index b50d68e..fadd1a0 100644
+--- a/src/i18n/locales/partials/pt-BR/engine-controls.json
++++ b/src/i18n/locales/partials/pt-BR/engine-controls.json
+@@ -130,7 +130,21 @@
+       "removeShadow": "Remover sombra {{number}}",
+       "strokeNumber": "Contorno {{number}}",
+       "addStroke": "Adicionar contorno",
+-      "removeStroke": "Remover contorno {{number}}"
++      "removeStroke": "Remover contorno {{number}}",
++      "direction": "Direção",
++      "directionHorizontal": "Horizontal",
++      "directionVertical": "Vertical",
++      "path": "Caminho do texto",
++      "pathNone": "Nenhum",
++      "pathArc": "Arco",
++      "pathCircle": "Círculo",
++      "pathWave": "Onda",
++      "pathBend": "Curvatura",
++      "pathRadius": "Raio",
++      "pathOffset": "Deslocamento",
++      "pathFlip": "Orientação",
++      "pathNormal": "Externo",
++      "pathFlipped": "Interno"
+     },
+     "timeInterpolation": {
+       "label": "Slow-motion frames",
+diff --git a/src/i18n/locales/partials/tr/engine-controls.json b/src/i18n/locales/partials/tr/engine-controls.json
+index 97a25c1..9cbc85b 100644
+--- a/src/i18n/locales/partials/tr/engine-controls.json
++++ b/src/i18n/locales/partials/tr/engine-controls.json
+@@ -130,7 +130,21 @@
+       "removeShadow": "{{number}}. gölgeyi kaldır",
+       "strokeNumber": "Kontur {{number}}",
+       "addStroke": "Kontur ekle",
+-      "removeStroke": "{{number}}. konturu kaldır"
++      "removeStroke": "{{number}}. konturu kaldır",
++      "direction": "Yön",
++      "directionHorizontal": "Yatay",
++      "directionVertical": "Dikey",
++      "path": "Metin yolu",
++      "pathNone": "Yok",
++      "pathArc": "Yay",
++      "pathCircle": "Daire",
++      "pathWave": "Dalga",
++      "pathBend": "Eğrilik",
++      "pathRadius": "Yarıçap",
++      "pathOffset": "Kaydırma",
++      "pathFlip": "Yönlendirme",
++      "pathNormal": "Dış",
++      "pathFlipped": "İç"
+     },
+     "timeInterpolation": {
+       "label": "Slow-motion frames",
+diff --git a/src/i18n/locales/partials/zh/engine-controls.json b/src/i18n/locales/partials/zh/engine-controls.json
+index d77d2e3..e459e71 100644
+--- a/src/i18n/locales/partials/zh/engine-controls.json
++++ b/src/i18n/locales/partials/zh/engine-controls.json
+@@ -130,7 +130,21 @@
+       "removeShadow": "移除阴影 {{number}}",
+       "strokeNumber": "描边 {{number}}",
+       "addStroke": "添加描边",
+-      "removeStroke": "移除描边 {{number}}"
++      "removeStroke": "移除描边 {{number}}",
++      "direction": "方向",
++      "directionHorizontal": "横排",
++      "directionVertical": "竖排",
++      "path": "文字路径",
++      "pathNone": "无",
++      "pathArc": "弧形",
++      "pathCircle": "圆形",
++      "pathWave": "波浪",
++      "pathBend": "弯曲",
++      "pathRadius": "半径",
++      "pathOffset": "偏移",
++      "pathFlip": "朝向",
++      "pathNormal": "外侧",
++      "pathFlipped": "内侧"
+     },
+     "timeInterpolation": {
+       "label": "Slow-motion frames",
+diff --git a/src/shared/typography/text-paint.ts b/src/shared/typography/text-paint.ts
+index 2251f6b..266358c 100644
+--- a/src/shared/typography/text-paint.ts
++++ b/src/shared/typography/text-paint.ts
+@@ -10,7 +10,7 @@ import {
+   getLinearGradientUnitEndpoints,
+   resolveShapeLinearGradient,
+ } from '@/shared/graphics/shapes/linear-gradient'
+-import type { TextShadow, TextStroke, TextStyleFields } from '@/types/text'
++import type { TextPathConfig, TextShadow, TextStroke, TextStyleFields } from '@/types/text'
+ import type { TextBlockLayout } from './text-block-layout'
+ import { TEXT_DEFAULTS } from './text-style'
+ 
+@@ -25,6 +25,8 @@ type TitlePaintFields = Pick<
+   | 'gradientStartColor'
+   | 'gradientEndColor'
+   | 'gradientAngle'
++  | 'textDirection'
++  | 'textPath'
+ >
+ 
+ /** How many strokes, and how many shadows, a title can have after its first (protocol 14.3.4). */
+@@ -37,6 +39,18 @@ export function titleStrokes(item: TitlePaintFields): TextStroke[] {
+   )
+ }
+ 
++/**
++ * The single widest stroke, used when casting `moreShadows` so additional inner strokes do not
++ * re-cast the same shadow and darken it.
++ */
++export function widestTitleStroke(item: TitlePaintFields): TextStroke | undefined {
++  let widest: TextStroke | undefined
++  for (const stroke of titleStrokes(item)) {
++    if (!widest || stroke.width > widest.width) widest = stroke
++  }
++  return widest
++}
++
+ /** Every shadow of a title, the topmost first. */
+ export function titleShadows(item: TitlePaintFields): TextShadow[] {
+   return [...(item.textShadow ? [item.textShadow] : []), ...(item.moreShadows ?? [])]
+@@ -47,10 +61,73 @@ export function needsCanvasTitlePaint(item: TitlePaintFields): boolean {
+   return (
+     item.fillType === 'linear' ||
+     (item.moreStrokes ?? []).some((stroke) => stroke.width > 0) ||
+-    (item.moreShadows ?? []).length > 0
++    (item.moreShadows ?? []).length > 0 ||
++    item.textDirection === 'vertical' ||
++    item.textPath !== undefined
+   )
+ }
+ 
++export interface TextPathSample {
++  x: number
++  y: number
++  angle: number
++}
++
++/**
++ * Sample a point and tangent angle (radians) along a text path for a glyph whose midpoint sits at
++ * offset `s` along a line of total length `totalLength`, centered around `(centerX, baselineY)`.
++ */
++export function sampleTextPath(
++  path: TextPathConfig,
++  s: number,
++  totalLength: number,
++  centerX: number,
++  baselineY: number,
++): TextPathSample {
++  const centered = s - totalLength / 2
++  const flipSign = path.flip ? -1 : 1
++  const flipAngle = path.flip ? Math.PI : 0
++
++  if (path.type === 'circle') {
++    const radius = Math.max(40, path.radius ?? 180)
++    const offsetRad = ((path.offset ?? 0) * Math.PI) / 180
++    const theta = (centered / radius) * flipSign + offsetRad
++    const cx = centerX
++    const cy = baselineY + radius * flipSign
++    const x = cx + radius * Math.sin(theta)
++    const y = cy - radius * Math.cos(theta) * flipSign
++    const angle = theta * flipSign + flipAngle
++    return { x, y, angle }
++  }
++
++  if (path.type === 'wave') {
++    const bend = path.bend ?? 35
++    const amplitude = bend * 0.6 * flipSign
++    const wavelength = Math.max(40, path.radius ?? Math.max(240, totalLength || 240))
++    const phase = ((path.offset ?? 0) * Math.PI) / 180
++    const k = (2 * Math.PI) / wavelength
++    const x = centerX + centered
++    const y = baselineY - amplitude * Math.sin(k * centered + phase)
++    const dyDx = -amplitude * k * Math.cos(k * centered + phase)
++    const angle = Math.atan(dyDx) + flipAngle
++    return { x, y, angle }
++  }
++
++  // Default: 'arc'
++  const bend = path.bend ?? 50
++  if (Math.abs(bend) < 0.01 || totalLength <= 0) {
++    return { x: centerX + centered, y: baselineY, angle: flipAngle }
++  }
++  const sweep = (bend / 100) * Math.PI * 1.15
++  const radius = totalLength / Math.abs(sweep)
++  const dir = sweep >= 0 ? 1 : -1
++  const theta = (centered / radius) * dir
++  const x = centerX + radius * Math.sin(theta)
++  const y = baselineY + dir * radius * (1 - Math.cos(theta))
++  const angle = theta * dir + flipAngle
++  return { x, y, angle }
++}
++
+ /**
+  * The title's gradient across its text block: from the leftmost line start to the rightmost line end,
+  * and from the top of the first line to the bottom of the last. Null for a solid fill.
+diff --git a/src/shared/typography/text-style-preset-ids.ts b/src/shared/typography/text-style-preset-ids.ts
+index e049257..689d3fb 100644
+--- a/src/shared/typography/text-style-preset-ids.ts
++++ b/src/shared/typography/text-style-preset-ids.ts
+@@ -19,6 +19,20 @@ export const TEXT_STYLE_PRESET_IDS = [
+   'name-and-place',
+   'date-and-place',
+   'chapter-card',
++  // FL-1629: expanded title preset library for imported & styled titles.
++  'editorial-serif',
++  'documentary-lower-third',
++  'broadcast-ticker',
++  'end-credits',
++  'gradient-hero',
++  'retro-arcade',
++  'comic-pop',
++  'neon-glow',
++  'arched-headline',
++  'badge-stamp',
++  'wave-caption',
++  'vertical-rail',
++  'strike-promo',
+ ] as const
+ 
+ export type TextStylePresetId = (typeof TEXT_STYLE_PRESET_IDS)[number]
+diff --git a/src/shared/typography/text-style-presets.ts b/src/shared/typography/text-style-presets.ts
+index d8c198a..f62ba85 100644
+--- a/src/shared/typography/text-style-presets.ts
++++ b/src/shared/typography/text-style-presets.ts
+@@ -25,6 +25,19 @@ export type TextStylePresetPreviewKind =
+   | 'name-and-place'
+   | 'date-and-place'
+   | 'chapter-card'
++  | 'editorial-serif'
++  | 'documentary-lower-third'
++  | 'broadcast-ticker'
++  | 'end-credits'
++  | 'gradient-hero'
++  | 'retro-arcade'
++  | 'comic-pop'
++  | 'neon-glow'
++  | 'arched-headline'
++  | 'badge-stamp'
++  | 'wave-caption'
++  | 'vertical-rail'
++  | 'strike-promo'
+ 
+ export type TextStylePresetLayout = 'single' | 'two' | 'three'
+ 
+@@ -52,11 +65,17 @@ interface TextStyleRecipe extends TextStylePreset {
+     fontWeight: NonNullable<TextItem['fontWeight']>
+     fontStyle: NonNullable<TextItem['fontStyle']>
+     underline: boolean
++    strikethrough?: boolean
++    textCase?: TextItem['textCase']
+     size: {
+       token: TextSizeToken
+       multiplier?: number
+     }
+     color: string
++    fillType?: TextItem['fillType']
++    gradientStartColor?: string
++    gradientEndColor?: string
++    gradientAngle?: number
+     backgroundColor?: string
+     backgroundRadius: TextRadiusToken
+     textAlign: NonNullable<TextItem['textAlign']>
+@@ -69,6 +88,10 @@ interface TextStyleRecipe extends TextStylePreset {
+       color: string
+     }
+     stroke?: TextItem['stroke']
++    moreStrokes?: TextItem['moreStrokes']
++    moreShadows?: TextItem['moreShadows']
++    textDirection?: TextItem['textDirection']
++    textPath?: TextItem['textPath']
+   }
+ }
+ 
+@@ -617,6 +640,352 @@ const TEXT_STYLE_RECIPES: Record<TextStylePresetId, TextStyleRecipe> = {
+       stroke: undefined,
+     },
+   },
++  'editorial-serif': {
++    id: 'editorial-serif',
++    label: 'Editorial Serif',
++    previewKind: 'editorial-serif',
++    layout: 'two',
++    sample: { title: 'Autumn Notes', subtitle: 'A SHORT FILM' },
++    style: {
++      fontFamily: 'Playfair Display',
++      fontWeight: 'semibold',
++      fontStyle: 'italic',
++      underline: false,
++      size: { token: 'title', multiplier: 0.92 },
++      color: '#fafaf9',
++      backgroundColor: undefined,
++      backgroundRadius: 'none',
++      textAlign: 'center',
++      verticalAlign: 'middle',
++      lineHeight: 1.08,
++      letterSpacing: 'normal',
++      textPadding: 'md',
++      textShadow: { token: 'md', color: '#0c0a09' },
++      stroke: undefined,
++    },
++  },
++  'documentary-lower-third': {
++    id: 'documentary-lower-third',
++    label: 'Documentary',
++    previewKind: 'documentary-lower-third',
++    layout: 'two',
++    sample: { title: 'DR. CLAIRE LIN', subtitle: 'Marine Biologist · Monterey' },
++    style: {
++      fontFamily: 'Inter Tight',
++      fontWeight: 'bold',
++      fontStyle: 'normal',
++      underline: false,
++      textCase: 'upper',
++      size: { token: 'title', multiplier: 0.56 },
++      color: '#f8fafc',
++      backgroundColor: '#0f172ad9',
++      backgroundRadius: 'sm',
++      textAlign: 'left',
++      verticalAlign: 'middle',
++      lineHeight: 1.08,
++      letterSpacing: 'wide',
++      textPadding: 'lg',
++      textShadow: { token: 'sm', color: '#020617' },
++      stroke: undefined,
++    },
++  },
++  'broadcast-ticker': {
++    id: 'broadcast-ticker',
++    label: 'Broadcast Ticker',
++    previewKind: 'broadcast-ticker',
++    layout: 'single',
++    sample: { title: 'LIVE COVERAGE · LOCAL UPDATE' },
++    style: {
++      fontFamily: 'Inter',
++      fontWeight: 'bold',
++      fontStyle: 'normal',
++      underline: false,
++      textCase: 'upper',
++      size: { token: 'badge', multiplier: 0.9 },
++      color: '#f8fafc',
++      backgroundColor: '#991b1b',
++      backgroundRadius: 'none',
++      textAlign: 'left',
++      verticalAlign: 'middle',
++      lineHeight: 1.05,
++      letterSpacing: 'badge',
++      textPadding: 'badge',
++      textShadow: undefined,
++      stroke: undefined,
++    },
++  },
++  'end-credits': {
++    id: 'end-credits',
++    label: 'End Credits',
++    previewKind: 'end-credits',
++    layout: 'two',
++    sample: { title: 'DIRECTED BY', subtitle: 'Jordan Ellis' },
++    style: {
++      fontFamily: 'Inter Tight',
++      fontWeight: 'medium',
++      fontStyle: 'normal',
++      underline: false,
++      textCase: 'smallCaps',
++      size: { token: 'title', multiplier: 0.52 },
++      color: '#e2e8f0',
++      backgroundColor: undefined,
++      backgroundRadius: 'none',
++      textAlign: 'center',
++      verticalAlign: 'middle',
++      lineHeight: 1.25,
++      letterSpacing: 'cinematic',
++      textPadding: 'md',
++      textShadow: { token: 'sm', color: '#020617' },
++      stroke: undefined,
++    },
++  },
++  'gradient-hero': {
++    id: 'gradient-hero',
++    label: 'Gradient Hero',
++    previewKind: 'gradient-hero',
++    layout: 'single',
++    sample: { title: 'NEW HORIZON' },
++    style: {
++      fontFamily: 'Inter Tight',
++      fontWeight: 'bold',
++      fontStyle: 'normal',
++      underline: false,
++      textCase: 'upper',
++      size: { token: 'display', multiplier: 0.94 },
++      color: '#10b981',
++      fillType: 'linear',
++      gradientStartColor: '#34d399',
++      gradientEndColor: '#38bdf8',
++      gradientAngle: 35,
++      backgroundColor: undefined,
++      backgroundRadius: 'none',
++      textAlign: 'center',
++      verticalAlign: 'middle',
++      lineHeight: 0.94,
++      letterSpacing: 'tight',
++      textPadding: 'sm',
++      textShadow: { token: 'lg', color: '#020617' },
++      stroke: undefined,
++    },
++  },
++  'retro-arcade': {
++    id: 'retro-arcade',
++    label: 'Retro Arcade',
++    previewKind: 'retro-arcade',
++    layout: 'single',
++    sample: { title: 'LEVEL UP' },
++    style: {
++      fontFamily: 'Orbitron',
++      fontWeight: 'bold',
++      fontStyle: 'normal',
++      underline: false,
++      textCase: 'upper',
++      size: { token: 'display', multiplier: 0.86 },
++      color: '#fde047',
++      fillType: 'linear',
++      gradientStartColor: '#fef08a',
++      gradientEndColor: '#f97316',
++      gradientAngle: 90,
++      backgroundColor: undefined,
++      backgroundRadius: 'none',
++      textAlign: 'center',
++      verticalAlign: 'middle',
++      lineHeight: 0.96,
++      letterSpacing: 'wide',
++      textPadding: 'sm',
++      textShadow: { token: 'sm', color: '#7c2d12' },
++      stroke: { width: 5, color: '#1e1b4b' },
++      moreStrokes: [{ width: 2, color: '#f43f5e' }],
++      moreShadows: [{ offsetX: 6, offsetY: 6, blur: 0, color: '#312e81' }],
++    },
++  },
++  'comic-pop': {
++    id: 'comic-pop',
++    label: 'Comic Pop',
++    previewKind: 'comic-pop',
++    layout: 'single',
++    sample: { title: 'BOOM!' },
++    style: {
++      fontFamily: 'Anton',
++      fontWeight: 'normal',
++      fontStyle: 'normal',
++      underline: false,
++      textCase: 'upper',
++      size: { token: 'display', multiplier: 1.02 },
++      color: '#facc15',
++      backgroundColor: undefined,
++      backgroundRadius: 'none',
++      textAlign: 'center',
++      verticalAlign: 'middle',
++      lineHeight: 0.9,
++      letterSpacing: 'normal',
++      textPadding: 'sm',
++      textShadow: { token: 'sm', color: '#09090b' },
++      stroke: { width: 6, color: '#09090b' },
++      moreStrokes: [{ width: 2, color: '#ffffff' }],
++      moreShadows: [{ offsetX: 8, offsetY: 8, blur: 0, color: '#dc2626' }],
++    },
++  },
++  'neon-glow': {
++    id: 'neon-glow',
++    label: 'Neon Glow',
++    previewKind: 'neon-glow',
++    layout: 'single',
++    sample: { title: 'MIDNIGHT' },
++    style: {
++      fontFamily: 'Space Grotesk',
++      fontWeight: 'bold',
++      fontStyle: 'normal',
++      underline: false,
++      textCase: 'upper',
++      size: { token: 'display', multiplier: 0.88 },
++      color: '#e0f2fe',
++      backgroundColor: undefined,
++      backgroundRadius: 'none',
++      textAlign: 'center',
++      verticalAlign: 'middle',
++      lineHeight: 0.95,
++      letterSpacing: 'cinematic',
++      textPadding: 'sm',
++      textShadow: { token: 'glow', color: '#38bdf8' },
++      stroke: { width: 1.5, color: '#7dd3fc' },
++      moreShadows: [{ offsetX: 0, offsetY: 0, blur: 28, color: '#a855f7' }],
++    },
++  },
++  'arched-headline': {
++    id: 'arched-headline',
++    label: 'Arched Headline',
++    previewKind: 'arched-headline',
++    layout: 'single',
++    sample: { title: 'SUMMER TOUR' },
++    style: {
++      fontFamily: 'Bebas Neue',
++      fontWeight: 'normal',
++      fontStyle: 'normal',
++      underline: false,
++      textCase: 'upper',
++      size: { token: 'display', multiplier: 0.92 },
++      color: '#fef3c7',
++      backgroundColor: undefined,
++      backgroundRadius: 'none',
++      textAlign: 'center',
++      verticalAlign: 'middle',
++      lineHeight: 0.95,
++      letterSpacing: 'wide',
++      textPadding: 'md',
++      textShadow: { token: 'lg', color: '#0f172a' },
++      stroke: { width: 2, color: '#0f172a' },
++      textPath: { type: 'arc', bend: 45 },
++    },
++  },
++  'badge-stamp': {
++    id: 'badge-stamp',
++    label: 'Circular Stamp',
++    previewKind: 'badge-stamp',
++    layout: 'single',
++    sample: { title: 'ORIGINAL EDITION · EST. 2026' },
++    style: {
++      fontFamily: 'Space Grotesk',
++      fontWeight: 'bold',
++      fontStyle: 'normal',
++      underline: false,
++      textCase: 'upper',
++      size: { token: 'badge', multiplier: 0.92 },
++      color: '#f8fafc',
++      backgroundColor: undefined,
++      backgroundRadius: 'none',
++      textAlign: 'center',
++      verticalAlign: 'middle',
++      lineHeight: 1.0,
++      letterSpacing: 'badge',
++      textPadding: 'md',
++      textShadow: { token: 'sm', color: '#020617' },
++      stroke: undefined,
++      textPath: { type: 'circle', radius: 160, offset: 0 },
++    },
++  },
++  'wave-caption': {
++    id: 'wave-caption',
++    label: 'Wave Display',
++    previewKind: 'wave-caption',
++    layout: 'single',
++    sample: { title: 'GOOD VIBES ONLY' },
++    style: {
++      fontFamily: 'Inter Tight',
++      fontWeight: 'bold',
++      fontStyle: 'normal',
++      underline: false,
++      textCase: 'upper',
++      size: { token: 'title', multiplier: 0.88 },
++      color: '#ffffff',
++      fillType: 'linear',
++      gradientStartColor: '#f472b6',
++      gradientEndColor: '#fbbf24',
++      gradientAngle: 0,
++      backgroundColor: undefined,
++      backgroundRadius: 'none',
++      textAlign: 'center',
++      verticalAlign: 'middle',
++      lineHeight: 1.0,
++      letterSpacing: 'normal',
++      textPadding: 'md',
++      textShadow: { token: 'md', color: '#0f172a' },
++      stroke: undefined,
++      textPath: { type: 'wave', bend: 35, radius: 260, offset: 0 },
++    },
++  },
++  'vertical-rail': {
++    id: 'vertical-rail',
++    label: 'Vertical Rail',
++    previewKind: 'vertical-rail',
++    layout: 'single',
++    sample: { title: 'CHAPTER 04' },
++    style: {
++      fontFamily: 'Space Grotesk',
++      fontWeight: 'semibold',
++      fontStyle: 'normal',
++      underline: false,
++      textCase: 'upper',
++      size: { token: 'title', multiplier: 0.62 },
++      color: '#f8fafc',
++      backgroundColor: '#0f172ab3',
++      backgroundRadius: 'sm',
++      textAlign: 'center',
++      verticalAlign: 'middle',
++      lineHeight: 1.2,
++      letterSpacing: 'wide',
++      textPadding: 'md',
++      textShadow: { token: 'sm', color: '#020617' },
++      stroke: undefined,
++      textDirection: 'vertical',
++    },
++  },
++  'strike-promo': {
++    id: 'strike-promo',
++    label: 'Sale Promo',
++    previewKind: 'strike-promo',
++    layout: 'single',
++    sample: { title: '$99  NOW $49' },
++    style: {
++      fontFamily: 'Anton',
++      fontWeight: 'normal',
++      fontStyle: 'normal',
++      underline: false,
++      strikethrough: true,
++      textCase: 'upper',
++      size: { token: 'display', multiplier: 0.85 },
++      color: '#fda4af',
++      backgroundColor: '#18181b',
++      backgroundRadius: 'md',
++      textAlign: 'center',
++      verticalAlign: 'middle',
++      lineHeight: 0.96,
++      letterSpacing: 'normal',
++      textPadding: 'lg',
++      textShadow: { token: 'md', color: '#09090b' },
++      stroke: undefined,
++    },
++  },
+ }
+ 
+ export const TEXT_STYLE_PRESETS: readonly TextStylePreset[] = Object.values(TEXT_STYLE_RECIPES).map(
+@@ -729,10 +1098,33 @@ function buildResolvedPresetStyle(
+     fontWeight: preset.style.fontWeight,
+     // Frameleaf (FL-1644): a style sets its own weight, so a numeric weight set by hand goes.
+     fontWeightValue: undefined,
+-    // Frameleaf (FL-1629): and its own paint, so a gradient and any further strokes and shadows go.
+-    fillType: undefined,
+-    moreStrokes: undefined,
+-    moreShadows: undefined,
++    // Frameleaf (FL-1629): apply the preset's own paint, case, direction, and path.
++    strikethrough: preset.style.strikethrough ?? false,
++    textCase: preset.style.textCase ?? 'none',
++    fillType: preset.style.fillType,
++    gradientStartColor: preset.style.gradientStartColor,
++    gradientEndColor: preset.style.gradientEndColor,
++    gradientAngle: preset.style.gradientAngle,
++    moreStrokes: preset.style.moreStrokes
++      ? preset.style.moreStrokes.map((s) => ({ ...s, width: s.width * styleScale }))
++      : undefined,
++    moreShadows: preset.style.moreShadows
++      ? preset.style.moreShadows.map((s) => ({
++          ...s,
++          offsetX: s.offsetX * styleScale,
++          offsetY: s.offsetY * styleScale,
++          blur: s.blur * styleScale,
++        }))
++      : undefined,
++    textDirection: preset.style.textDirection,
++    textPath: preset.style.textPath
++      ? {
++          ...preset.style.textPath,
++          ...(preset.style.textPath.radius !== undefined
++            ? { radius: Math.round(preset.style.textPath.radius * styleScale) }
++            : {}),
++        }
++      : undefined,
+     fontStyle: preset.style.fontStyle,
+     underline: preset.style.underline,
+     fontSize: Math.round(resolveSize(scale, preset.style.size) * styleScale),
+@@ -1000,6 +1392,80 @@ export function buildTextStylePresetTemplate(
+         textSpans: spans,
+       }
+     }
++    case 'editorial-serif': {
++      const spans: TextSpan[] = [
++        {
++          text: preset.sample.title,
++          fontStyle: 'italic',
++        },
++        {
++          text: preset.sample.subtitle ?? 'A SHORT FILM',
++          fontSize: Math.max(16, Math.round(baseFontSize * 0.34)),
++          fontFamily: 'Inter Tight',
++          fontStyle: 'normal',
++          fontWeight: 'semibold',
++          textCase: 'smallCaps',
++          color: '#d6d3d1',
++          letterSpacing: 3,
++        },
++      ]
++
++      return {
++        ...styles,
++        label: preset.label,
++        text: buildTemplateTextFromSpans(spans),
++        textSpans: spans,
++      }
++    }
++    case 'documentary-lower-third': {
++      const spans: TextSpan[] = [
++        {
++          text: preset.sample.title,
++          fontWeight: 'bold',
++          textCase: 'upper',
++        },
++        {
++          text: preset.sample.subtitle ?? 'Marine Biologist · Monterey',
++          fontSize: Math.max(18, Math.round(baseFontSize * 0.48)),
++          fontWeight: 'medium',
++          textCase: 'none',
++          color: '#cbd5e1',
++          letterSpacing: 0,
++        },
++      ]
++
++      return {
++        ...styles,
++        label: preset.label,
++        text: buildTemplateTextFromSpans(spans),
++        textSpans: spans,
++      }
++    }
++    case 'end-credits': {
++      const spans: TextSpan[] = [
++        {
++          text: preset.sample.title,
++          fontSize: Math.max(16, Math.round(baseFontSize * 0.56)),
++          textCase: 'smallCaps',
++          color: '#94a3b8',
++          letterSpacing: 3,
++        },
++        {
++          text: preset.sample.subtitle ?? 'Jordan Ellis',
++          fontWeight: 'semibold',
++          textCase: 'none',
++          color: '#f8fafc',
++          letterSpacing: 1,
++        },
++      ]
++
++      return {
++        ...styles,
++        label: preset.label,
++        text: buildTemplateTextFromSpans(spans),
++        textSpans: spans,
++      }
++    }
+     case 'badge':
+       return {
+         ...styles,
+@@ -1058,8 +1524,41 @@ export function applyTextStylePresetToItem(
+     : undefined
+   const nextText = nextSpans ? nextSpans.map((span) => span.text).join('\n') : item.text
+ 
++  // FL-1629: rescaling the same preset keeps custom gradient and further strokes/shadows.
++  const samePreset = item.textStylePresetId === presetId
++  const prevScale = item.textStyleScale && item.textStyleScale > 0 ? item.textStyleScale : 1
++  const scaleRatio = styleScale / prevScale
++  const preservedPaint: Partial<TextItem> = samePreset
++    ? {
++        ...(template.fillType === undefined && item.fillType !== undefined
++          ? {
++              fillType: item.fillType,
++              gradientStartColor: item.gradientStartColor,
++              gradientEndColor: item.gradientEndColor,
++              gradientAngle: item.gradientAngle,
++            }
++          : {}),
++        ...(template.moreStrokes === undefined && item.moreStrokes !== undefined
++          ? {
++              moreStrokes: item.moreStrokes.map((s) => ({ ...s, width: s.width * scaleRatio })),
++            }
++          : {}),
++        ...(template.moreShadows === undefined && item.moreShadows !== undefined
++          ? {
++              moreShadows: item.moreShadows.map((s) => ({
++                ...s,
++                offsetX: s.offsetX * scaleRatio,
++                offsetY: s.offsetY * scaleRatio,
++                blur: s.blur * scaleRatio,
++              })),
++            }
++          : {}),
++      }
++    : {}
++
+   return {
+     ...template,
++    ...preservedPaint,
+     text: nextText,
+     textSpans: nextSpans,
+     label: buildTextItemLabelFromText(nextText),
+diff --git a/src/types/keyframe.ts b/src/types/keyframe.ts
+index af782b7..05adab1 100644
+--- a/src/types/keyframe.ts
++++ b/src/types/keyframe.ts
+@@ -23,6 +23,7 @@ export type BuiltInAnimatableProperty =
+   | 'textStyleScale'
+   | 'fontSize'
+   | 'lineHeight'
++  | 'letterSpacing'
+   | 'textPadding'
+   | 'backgroundRadius'
+   | 'textShadowOffsetX'
+@@ -479,6 +480,7 @@ const BUILT_IN_PROPERTY_LABELS: Record<BuiltInAnimatableProperty, string> = {
+   textStyleScale: 'Style Preset Scale',
+   fontSize: 'Font Size',
+   lineHeight: 'Line Height',
++  letterSpacing: 'Letter Spacing',
+   textPadding: 'Text Padding',
+   backgroundRadius: 'Background Radius',
+   textShadowOffsetX: 'Shadow X',
+diff --git a/src/types/text.ts b/src/types/text.ts
+index 3797e4d..51a4b91 100644
+--- a/src/types/text.ts
++++ b/src/types/text.ts
+@@ -4,6 +4,22 @@ export type TextHorizontalAlign = 'left' | 'center' | 'right'
+ export type TextVerticalAlign = 'top' | 'middle' | 'bottom'
+ /** Frameleaf (FL-1629): how letters are cased when drawn. The typed text is kept as typed. */
+ export type TextCase = 'none' | 'upper' | 'smallCaps'
++/** Frameleaf (FL-1629): horizontal rows (default) or stacked vertical columns. */
++export type TextDirection = 'horizontal' | 'vertical'
++/** Frameleaf (FL-1629): path shape along which glyphs are placed. */
++export type TextPathType = 'arc' | 'circle' | 'wave'
++
++export type TextPathConfig = {
++  type: TextPathType
++  /** Curve intensity (-100 to 100) for arc and wave paths. */
++  bend?: number
++  /** Circle radius or wave wavelength in px (40 to 1000). */
++  radius?: number
++  /** Start angle or phase offset in degrees (-180 to 180). */
++  offset?: number
++  /** Flip glyph orientation to the opposite side of the path. */
++  flip?: boolean
++}
+ 
+ export type TextInlineStyleFields = {
+   fontSize?: number
+@@ -71,6 +87,10 @@ export type TextVisualStyleFields = {
+   gradientEndColor?: string
+   /** Degrees; 0 runs left to right. */
+   gradientAngle?: number
++  /** Frameleaf (FL-1629): horizontal (default) or stacked vertical text. */
++  textDirection?: TextDirection
++  /** Frameleaf (FL-1629): optional curve/path placement for glyphs. */
++  textPath?: TextPathConfig
+ }
+ 
+ export type TextStyleFields = TextInlineStyleFields & TextVisualStyleFields

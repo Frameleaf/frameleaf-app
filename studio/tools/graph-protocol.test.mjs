@@ -355,9 +355,19 @@ test('title.setStyle writes a gradient and further strokes and shadows, and a pr
   const cleared = titleOf(run(graph, 'title.setStyle', { clipId, style: { moreStrokes: null, moreShadows: null, fillType: null } }));
   const scaled = titleOf(run(graph, 'title.setStyle', { clipId, style: { textStyleScale: 2 } }));
   const restyled = titleOf(run(graph, 'clip.update', { clipId, patch: { style: 'clean-title' } }));
-  for (const title of [cleared, scaled, restyled])
+  for (const title of [cleared, restyled])
     for (const name of ['moreStrokes', 'moreShadows', 'fillType']) assert.equal(Object.hasOwn(title, name), false, name);
-  for (const style of [{ moreStrokes: [] }, { moreStrokes: Array.from({ length: 9 }, () => paint.moreStrokes[0]) }, { moreShadows: [{ blur: 2 }] }])
+  // FL-1629: rescaling the same preset keeps custom gradient and scales further strokes and shadows.
+  assert.equal(scaled.fillType, 'linear');
+  assert.equal(scaled.moreStrokes[0].width, 16);
+  assert.equal(scaled.moreShadows[0].offsetX, 12);
+  // FL-1629: textDirection and textPath round-trip and clear cleanly.
+  const pathed = titleOf(run(graph, 'title.setStyle', { clipId, style: { textDirection: 'vertical', textPath: { type: 'arc', bend: 45 } } }));
+  assert.equal(pathed.textDirection, 'vertical');
+  assert.deepEqual(pathed.textPath, { type: 'arc', bend: 45 });
+  const unpathed = titleOf(run(run(graph, 'title.setStyle', { clipId, style: { textPath: { type: 'circle', radius: 160 } } }), 'title.setStyle', { clipId, style: { textPath: null } }));
+  assert.equal(Object.hasOwn(unpathed, 'textPath'), false);
+  for (const style of [{ moreStrokes: [] }, { moreStrokes: Array.from({ length: 9 }, () => paint.moreStrokes[0]) }, { moreShadows: [{ blur: 2 }] }, { textPath: { type: 'spiral' } }, { textDirection: 'diagonal' }])
     assert.notEqual(apply(graph, 'title.setStyle', { clipId, style }).status, 'applied', JSON.stringify(style));
 });
 

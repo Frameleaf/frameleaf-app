@@ -28371,5 +28371,19 @@
   "frameleaf_studio_controls_multicam_page_of": "Side {page} av {total}",
   "frameleaf_studio_controls_multicam_previous_page": "Forrige vinkler",
   "frameleaf_studio_controls_multicam_next_page": "Neste vinkler",
-  "frameleaf_studio_controls_multicam_cut_note_16": "Klipper ved avspillingshodet frem til neste klipp. Trykk 1–9, 0 (10) eller Shift+1–6 (11–16) mens en vinkelknapp har fokus. Hovedlyden endres ikke."
+  "frameleaf_studio_controls_multicam_cut_note_16": "Klipper ved avspillingshodet frem til neste klipp. Trykk 1–9, 0 (10) eller Shift+1–6 (11–16) mens en vinkelknapp har fokus. Hovedlyden endres ikke.",
+  "frameleaf_studio_controls_text_direction": "Retning",
+  "frameleaf_studio_controls_text_direction_horizontal": "Horisontal",
+  "frameleaf_studio_controls_text_direction_vertical": "Vertikal",
+  "frameleaf_studio_controls_text_path": "Tekstbane",
+  "frameleaf_studio_controls_text_path_none": "Ingen",
+  "frameleaf_studio_controls_text_path_arc": "Bue",
+  "frameleaf_studio_controls_text_path_circle": "Sirkel",
+  "frameleaf_studio_controls_text_path_wave": "Bølge",
+  "frameleaf_studio_controls_text_path_bend": "Bøying",
+  "frameleaf_studio_controls_text_path_radius": "Radius",
+  "frameleaf_studio_controls_text_path_offset": "Forskyvning",
+  "frameleaf_studio_controls_text_path_flip": "Orientering",
+  "frameleaf_studio_controls_text_path_normal": "Utside",
+  "frameleaf_studio_controls_text_path_flipped": "Innside"
 }

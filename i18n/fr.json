@@ -28371,5 +28371,19 @@
   "frameleaf_studio_controls_multicam_page_of": "Page {page} sur {total}",
   "frameleaf_studio_controls_multicam_previous_page": "Angles précédents",
   "frameleaf_studio_controls_multicam_next_page": "Angles suivants",
-  "frameleaf_studio_controls_multicam_cut_note_16": "Coupe à la tête de lecture jusqu’à la coupe suivante. Appuyez sur 1–9, 0 (10) ou Maj+1–6 (11–16) lorsqu’un bouton d’angle a le focus. L’audio principal n’est pas modifié."
+  "frameleaf_studio_controls_multicam_cut_note_16": "Coupe à la tête de lecture jusqu’à la coupe suivante. Appuyez sur 1–9, 0 (10) ou Maj+1–6 (11–16) lorsqu’un bouton d’angle a le focus. L’audio principal n’est pas modifié.",
+  "frameleaf_studio_controls_text_direction": "Direction",
+  "frameleaf_studio_controls_text_direction_horizontal": "Horizontal",
+  "frameleaf_studio_controls_text_direction_vertical": "Vertical",
+  "frameleaf_studio_controls_text_path": "Tracé du texte",
+  "frameleaf_studio_controls_text_path_none": "Aucun",
+  "frameleaf_studio_controls_text_path_arc": "Arc",
+  "frameleaf_studio_controls_text_path_circle": "Cercle",
+  "frameleaf_studio_controls_text_path_wave": "Vague",
+  "frameleaf_studio_controls_text_path_bend": "Courbure",
+  "frameleaf_studio_controls_text_path_radius": "Rayon",
+  "frameleaf_studio_controls_text_path_offset": "Décalage",
+  "frameleaf_studio_controls_text_path_flip": "Orientation",
+  "frameleaf_studio_controls_text_path_normal": "Extérieur",
+  "frameleaf_studio_controls_text_path_flipped": "Intérieur"
 }
