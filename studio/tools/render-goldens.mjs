@@ -162,6 +162,11 @@ export function lutFixture() {
 // them (README C9: a graph written by another client can lack keys); `clock` sets the effect
 // clock of a temporal effect. A `null` value is a key that is present but not a finite number.
 export const EFFECT_EXTRA_CASES = {
+  // FL-1619: custom key colour with non-green hue (blue-dominant) and tied-channel yellow spill.
+  'gpu-chroma-key': [
+    { name: 'keyColor=custom,customColor=#3366cc', params: { keyColor: 'custom', customColor: '#3366cc' } },
+    { name: 'keyColor=custom,customColor=#ffff00', params: { keyColor: 'custom', customColor: '#ffff00' } },
+  ],
   // FL-1559: all three hue curves at once, with points that wrap past hue 1.
   'gpu-hue-curves': [
     { name: 'curves', params: { hueHuePoints: '[[0.05,0.1],[0.4,-0.05],[0.8,0]]', hueSatPoints: '[[0,1.5],[0.5,0.4]]', hueLumaPoints: '[[0.15,1.3],[0.6,0.8]]' } },

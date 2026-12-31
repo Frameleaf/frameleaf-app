@@ -83,11 +83,23 @@
       "hdr": "linear-display-bt709-v1",
       "semantics": "HDR evaluates the pinned [0, 1] curve tables on the extended sRGB encoding (H5) of each linear channel; encoded light outside [0, 1] keeps its offset past the table; the result is decoded to linear light. An SDR source in an HDR project is therefore graded exactly as in an SDR project. Alpha unchanged; RGB limited to +-65504. SDR retains the pinned table and its range."
     },
+    "gpu-denoise": {
+      "sdrParity": true,
+      "sdrClamped": true,
+      "hdr": "refused",
+      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
+    },
     "gpu-dither": {
       "sdrParity": true,
       "sdrClamped": true,
       "hdr": "encoded-srgb-on-linear-bt709-v1",
       "semantics": "HDR encodes linear display-light BT.709 into extended sRGB (H5, odd) with zero coverage cleared, runs the pinned effect shader with FL_EXTENDED_RANGE enabled, and decodes the straight result back to linear light with signed binary16 RGB limits (+-65504) and binary16 coverage. SDR retains its pinned behaviour."
+    },
+    "gpu-drop-shadow": {
+      "sdrParity": true,
+      "sdrClamped": true,
+      "hdr": "refused",
+      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
     },
     "gpu-droste": {
       "sdrParity": true,
@@ -196,6 +208,12 @@
       "sdrClamped": true,
       "hdr": "linear-display-bt709-v1",
       "semantics": "HDR GRADE (C4): lift, gamma and gain run per channel on the extended sRGB encoding (H5, odd) of the pixel, the final [0, 1] clamp is lifted and the result is decoded to linear light. Alpha unchanged; RGB limited to +-65504. SDR retains the pinned equation."
+    },
+    "gpu-luma-key": {
+      "sdrParity": true,
+      "sdrClamped": false,
+      "hdr": "refused",
+      "semantics": "SDR retains pinned parameters, clamps, endpoints and directions. HDR is typed-refused until this operator is migrated and measured in the linear working domain."
     },
     "gpu-lut": {
       "sdrParity": true,

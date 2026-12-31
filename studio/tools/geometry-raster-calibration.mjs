@@ -495,7 +495,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             '88d7f96606689cc11a0cb6a28440aaceb10f8e50a51c16aab526614bfc80110b' ||
           // FL-1639: frame blending and optical-flow retiming; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '09fdc29e5abc32e124cf2c4fb2b2d6e3b4104e77f02f42cbd95c4d92e28a8679')),
+            '09fdc29e5abc32e124cf2c4fb2b2d6e3b4104e77f02f42cbd95c4d92e28a8679' ||
+          // FL-1619: chroma key custom colour, luma key, video noise reduction and drop shadow; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '63390246ef0dd316c37cd37585546062c07e9f93da1e1769e3d777055de505d4')),
     'SOURCE_BROWSER',
   )
   check(

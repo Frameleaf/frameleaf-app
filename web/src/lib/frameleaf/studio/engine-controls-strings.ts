@@ -501,6 +501,19 @@ export const ENGINE_CONTROLS_STRINGS = {
     host: 'frameleaf_studio_controls_multicam_cut_note_16',
     engine: 'engineControls.multicam.cutNote16',
   },
+  // FL-1619: chroma key custom colour, luma key threshold, spatial video noise reduction edge preserve.
+  controlsEffectCustomColor: {
+    host: 'frameleaf_studio_controls_effect_custom_color',
+    engine: 'effects.params.customColor',
+  },
+  controlsEffectThreshold: {
+    host: 'frameleaf_studio_controls_effect_threshold',
+    engine: 'effects.params.threshold',
+  },
+  controlsEffectEdgePreserve: {
+    host: 'frameleaf_studio_controls_effect_edge_preserve',
+    engine: 'effects.params.edgePreserve',
+  },
 } as const satisfies Record<string, { host: string; engine: string; values?: readonly string[] }>;
 
 export type EngineControlsString = keyof typeof ENGINE_CONTROLS_STRINGS;

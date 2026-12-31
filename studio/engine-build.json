@@ -1284,7 +1284,12 @@
       "path": "patches/0277-title-path-vertical-tracking-presets.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "8b801228508f8c7636f86e84aec99d710a1d16bd0093191b0be8322fc65c8466"
+    },
+    {
+      "path": "patches/0278-studio-keyer-denoise-drop-shadow.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "74c7973dea5b482d1fcfc03a5e87ad245478eb00703f8089a909d82b1faedfdb"
     }
   ],
-  "sourceSha256": "b5529e90ae5bbb04f6b6baa635b559c93a49d815e6b54d0dfbac3ca0beb891af"
+  "sourceSha256": "63390246ef0dd316c37cd37585546062c07e9f93da1e1769e3d777055de505d4"
 }

@@ -360,6 +360,22 @@
       }
     },
     {
+      "id": "gpu-denoise",
+      "category": "blur",
+      "temporal": false,
+      "spec": "effects/gpu-denoise.md",
+      "hdr": "refused",
+      "status": "full",
+      "notSpecifiable": [],
+      "goldens": {
+        "cases": 5,
+        "pixel": 4,
+        "edge": 0,
+        "statistical": 0,
+        "refused": 1
+      }
+    },
+    {
       "id": "gpu-pixelate",
       "category": "distort",
       "temporal": false,
@@ -878,6 +894,22 @@
       }
     },
     {
+      "id": "gpu-drop-shadow",
+      "category": "stylize",
+      "temporal": false,
+      "spec": "effects/gpu-drop-shadow.md",
+      "hdr": "refused",
+      "status": "full",
+      "notSpecifiable": [],
+      "goldens": {
+        "cases": 7,
+        "pixel": 6,
+        "edge": 0,
+        "statistical": 0,
+        "refused": 1
+      }
+    },
+    {
       "id": "gpu-chroma-key",
       "category": "keying",
       "temporal": false,
@@ -886,11 +918,27 @@
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 10,
-        "pixel": 10,
+        "cases": 18,
+        "pixel": 18,
         "edge": 0,
         "statistical": 0,
         "refused": 0
+      }
+    },
+    {
+      "id": "gpu-luma-key",
+      "category": "keying",
+      "temporal": false,
+      "spec": "effects/gpu-luma-key.md",
+      "hdr": "refused",
+      "status": "full",
+      "notSpecifiable": [],
+      "goldens": {
+        "cases": 5,
+        "pixel": 4,
+        "edge": 0,
+        "statistical": 0,
+        "refused": 1
       }
     },
     {

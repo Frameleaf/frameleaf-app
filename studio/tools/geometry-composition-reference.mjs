@@ -227,7 +227,11 @@ export function compositionSourcesFor(sourceSha256) {
         'de9573a68f6cb1f58394828e22dcbcb15dd1e922e10a39e0600028419db55d3c',
     }
   // FL-1639: frame blending and optical-flow retiming; gpu.ts bypasses single-frame DOM fast path when active, raster unchanged.
-  if (sourceSha256 === '09fdc29e5abc32e124cf2c4fb2b2d6e3b4104e77f02f42cbd95c4d92e28a8679')
+  if (
+    sourceSha256 === '09fdc29e5abc32e124cf2c4fb2b2d6e3b4104e77f02f42cbd95c4d92e28a8679' ||
+    // FL-1619: chroma key custom colour, luma key, video noise reduction and drop shadow; changes no composition or raster producer.
+    sourceSha256 === '63390246ef0dd316c37cd37585546062c07e9f93da1e1769e3d777055de505d4'
+  )
     return {
       ...COMPOSITION_SOURCES,
       'src/features/export/utils/canvas-item-renderer/gpu.ts':

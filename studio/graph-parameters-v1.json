@@ -9,7 +9,7 @@
   "generatedBy": "studio/adapters/web/test/graph-parameters.test.ts (the engine registries; never edit by hand)",
   "regenerate": "GRAPH_PARAMETERS_WRITE=1 node studio/tools/adapter.mjs test",
   "counts": {
-    "effects": 57,
+    "effects": 60,
     "transitions": 48,
     "blendModes": 25
   },
@@ -1170,6 +1170,39 @@
           "max": 256,
           "step": 1,
           "animatable": false
+        }
+      ]
+    },
+    {
+      "id": "gpu-denoise",
+      "category": "blur",
+      "parameters": [
+        {
+          "name": "strength",
+          "type": "number",
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.01,
+          "animatable": true
+        },
+        {
+          "name": "radius",
+          "type": "number",
+          "default": 2,
+          "min": 1,
+          "max": 5,
+          "step": 1,
+          "animatable": false
+        },
+        {
+          "name": "edgePreserve",
+          "type": "number",
+          "default": 0.15,
+          "min": 0.01,
+          "max": 1,
+          "step": 0.01,
+          "animatable": true
         }
       ]
     },
@@ -2870,6 +2903,54 @@
       ]
     },
     {
+      "id": "gpu-drop-shadow",
+      "category": "stylize",
+      "parameters": [
+        {
+          "name": "offsetX",
+          "type": "number",
+          "default": 8,
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "animatable": true
+        },
+        {
+          "name": "offsetY",
+          "type": "number",
+          "default": 8,
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "animatable": true
+        },
+        {
+          "name": "blur",
+          "type": "number",
+          "default": 10,
+          "min": 0,
+          "max": 50,
+          "step": 1,
+          "animatable": true
+        },
+        {
+          "name": "opacity",
+          "type": "number",
+          "default": 0.6,
+          "min": 0,
+          "max": 1,
+          "step": 0.01,
+          "animatable": true
+        },
+        {
+          "name": "colorShadow",
+          "type": "color",
+          "default": "#000000",
+          "animatable": true
+        }
+      ]
+    },
+    {
       "id": "gpu-chroma-key",
       "category": "keying",
       "parameters": [
@@ -2879,9 +2960,16 @@
           "default": "green",
           "options": [
             "green",
-            "blue"
+            "blue",
+            "custom"
           ],
           "animatable": false
+        },
+        {
+          "name": "customColor",
+          "type": "color",
+          "default": "#00ff00",
+          "animatable": true
         },
         {
           "name": "tolerance",
@@ -2909,6 +2997,36 @@
           "max": 1,
           "step": 0.01,
           "animatable": true
+        }
+      ]
+    },
+    {
+      "id": "gpu-luma-key",
+      "category": "keying",
+      "parameters": [
+        {
+          "name": "threshold",
+          "type": "number",
+          "default": 0.2,
+          "min": 0,
+          "max": 1,
+          "step": 0.01,
+          "animatable": true
+        },
+        {
+          "name": "softness",
+          "type": "number",
+          "default": 0.1,
+          "min": 0,
+          "max": 0.5,
+          "step": 0.01,
+          "animatable": true
+        },
+        {
+          "name": "invert",
+          "type": "boolean",
+          "default": false,
+          "animatable": false
         }
       ]
     },
@@ -6884,5 +7002,5 @@
       "section": "13.8.5"
     }
   ],
-  "contentSha256": "2fe279c1b0e2ea6ffd0389fbecda0c7c9229596b9db6137fcee5c365b137e284"
+  "contentSha256": "41e0afb6b6dadefe074c75d315710f86b54351196b0324f188632f2427990962"
 }

@@ -36,24 +36,52 @@ export function tableReference(input, sdrOfClamped) {
 export const clampedEncoding = (input) => input.map((v, i) => (i % 4 === 3 ? v : clamp01(srgbEncode(v))));
 
 /** gpu-chroma-key, HDR: matte, tolerances and spill on the extended encoding; RGB decoded. */
+function parseHexRgb(color, fallback) {
+  if (typeof color !== 'string' || !color.startsWith('#')) return fallback;
+  const hex = color.slice(1);
+  if ((hex.length === 3 || hex.length === 4) && /^[0-9a-fA-F]+$/.test(hex)) {
+    return [0, 1, 2].map((i) => parseInt(hex[i] + hex[i], 16) / 255);
+  }
+  if ((hex.length === 6 || hex.length === 8) && /^[0-9a-fA-F]+$/.test(hex)) {
+    return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  }
+  return fallback;
+}
+
 export function chromaKeyReference(input, params) {
-  const key = params.keyColor === 'blue' ? [0, 0, 1] : [0, 1, 0];
+  const key = params.keyColor === 'blue'
+    ? [0, 0, 1]
+    : params.keyColor === 'custom'
+      ? parseHexRgb(params.customColor, [0, 1, 0])
+      : [0, 1, 0];
   const tolerance = params.tolerance ?? 0.2;
   const softness = params.softness ?? 0.1;
   const spill = params.spillSuppression ?? 0.5;
-  const ycc = ([r, g, b]) => { const y = 0.299 * r + 0.587 * g + 0.114 * b; return [0.564 * (b - y), 0.713 * (r - y)]; };
-  const [kb, kr] = ycc(key);
+  const ycc = ([r, g, b]) => { const y = 0.299 * r + 0.587 * g + 0.114 * b; return [y, 0.564 * (b - y), 0.713 * (r - y)]; };
+  const [, kb, kr] = ycc(key);
+  const keyLen = Math.hypot(kb, kr);
   const out = [];
   for (let k = 0; k < input.length; k += 4) {
     const c = [0, 1, 2].map((ch) => srgbEncode(input[k + ch]));
-    const [cb, cr] = ycc(c);
+    const [yp, cb, cr] = ycc(c);
     const dist = Math.hypot(cb - kb, cr - kr);
     let alpha = dist > tolerance + 1 / 65536 ? 1 : 0;
     if (tolerance + softness > tolerance) alpha = smoothstep(tolerance, tolerance + softness, dist);
     if (spill > 0) {
-      const [hi, lo1, lo2] = key[1] === 1 ? [1, 0, 2] : [2, 0, 1];
-      const amount = Math.max(0, c[hi] - Math.max(c[lo1], c[lo2])) * spill;
-      c[hi] -= amount; c[lo1] += amount * 0.5; c[lo2] += amount * 0.5;
+      if (key[1] > key[0] && key[1] > key[2]) {
+        const amount = Math.max(0, c[1] - Math.max(c[0], c[2])) * spill;
+        c[1] -= amount; c[0] += amount * 0.5; c[2] += amount * 0.5;
+      } else if (key[2] > key[0] && key[2] > key[1]) {
+        const amount = Math.max(0, c[2] - Math.max(c[0], c[1])) * spill;
+        c[2] -= amount; c[0] += amount * 0.5; c[1] += amount * 0.5;
+      } else if (key[0] > key[1] && key[0] > key[2]) {
+        const amount = Math.max(0, c[0] - Math.max(c[1], c[2])) * spill;
+        c[0] -= amount; c[1] += amount * 0.5; c[2] += amount * 0.5;
+      } else if (keyLen > 0.0001) {
+        const proj = Math.max(0, (cb * kb + cr * kr) / (keyLen * keyLen));
+        const s = clamp01(proj) * spill;
+        for (let ch = 0; ch < 3; ch++) c[ch] = mix(c[ch], yp, s);
+      }
     }
     out.push(...c.map((v) => limit(srgbDecode(v))), input[k + 3] * alpha);
   }
