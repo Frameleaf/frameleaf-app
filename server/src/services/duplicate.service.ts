@@ -32,7 +32,7 @@ import { lockDuplicateOwner } from 'src/repositories/duplicate.repository.js';
 import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { recordAlbumContents } from 'src/services/partner-copy.service.js';
-import { duplicateDisposalReasons, reviewKindOf } from 'src/utils/duplicate-review.js';
+import { DUPLICATE_DISPOSAL_REFUSALS, duplicateDisposalReasons, reviewKindOf } from 'src/utils/duplicate-review.js';
 import { LOCKED_NOTE_REASON, type SuggestDuplicateOptions, suggestDuplicateKeepAssetIds } from 'src/utils/duplicate.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { effectiveVisibilityOf } from 'src/utils/locked.js';
@@ -579,8 +579,8 @@ export class DuplicateService extends BaseService {
     const disposalReasons = duplicateDisposalReasons(prospectiveAssets, keepAssetIds, editedTrash, damagedIds);
     if (disposalReasons.length > 0) {
       const errorMessage = disposalReasons.includes('damaged-keeper')
-        ? 'The kept copy is damaged or missing; keep a healthy copy as well'
-        : 'Keep copies with edits or distinct Live Photo motion; review them before disposal';
+        ? DUPLICATE_DISPOSAL_REFUSALS.damagedKeeper
+        : DUPLICATE_DISPOSAL_REFUSALS.protectedCopy;
       return {
         id: duplicateId,
         success: false,

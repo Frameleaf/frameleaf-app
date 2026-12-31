@@ -212,6 +212,12 @@ export const duplicateDisposalReasons = (
   return [...reasons];
 };
 
+/** What `DuplicateService.resolve` answers when it refuses to trash a protected copy. Trying again gives the same answer. */
+export const DUPLICATE_DISPOSAL_REFUSALS = {
+  damagedKeeper: 'The kept copy is damaged or missing; keep a healthy copy as well',
+  protectedCopy: 'Keep copies with edits or distinct Live Photo motion; review them before disposal',
+} as const;
+
 type ReviewAsset = Pick<AssetResponseDto, 'id' | 'type' | 'localDateTime' | 'originalFileName' | 'exifInfo'> &
   Partial<Pick<AssetResponseDto, 'dateAccuracy'>>;
 

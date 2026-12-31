@@ -32,3 +32,12 @@ When you resolve a duplicate group by keeping **exactly one** asset and trashing
 | Location     | Copies GPS coordinates when all geolocated items in the group share matching coordinates. |
 | Tags         | Combines all tags across the group onto the surviving asset.                              |
 | Private note | Adds each different note from the trashed copies below the kept asset's own.              |
+
+### When Frameleaf refuses to remove a copy
+
+Some removals would lose something the kept copy does not have. Frameleaf leaves the whole group as it was, and Duplicate review says why:
+
+- **A copy you did not keep has edits or its own Live Photo motion.** Keep that copy instead, or keep all.
+- **The copy you kept is damaged or missing, and a healthy copy would be removed.** Keep a healthy copy instead.
+
+When Frameleaf can tell beforehand that a group holds edits or motion to protect, Duplicate review says so before you decide. The server log also records why a group was not changed.

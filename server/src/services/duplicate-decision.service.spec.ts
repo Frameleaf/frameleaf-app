@@ -11,6 +11,7 @@ import {
 } from 'src/enum.js';
 import { DuplicateDecisionReason, DuplicateDecisionService } from 'src/services/duplicate-decision.service.js';
 import { LOCKED_NOTE_MESSAGE } from 'src/services/duplicate.service.js';
+import { DUPLICATE_DISPOSAL_REFUSALS } from 'src/utils/duplicate-review.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { newUuid, newUuidV7 } from 'test/small.factory.js';
 
@@ -49,6 +50,7 @@ describe(DuplicateDecisionService.name, () => {
   let tags: { removeAssets: any };
   let stacks: { create: any; delete: any };
   let trash: { restoreAssets: any };
+  let logger: { setContext: any; warn: any; log: any };
 
   const operationId = newUuidV7();
   const duplicateId = newUuid();
@@ -136,8 +138,10 @@ describe(DuplicateDecisionService.name, () => {
     trash = { restoreAssets: vi.fn().mockResolvedValue({ count: 0 }) };
 
     warn = vi.fn();
+    logger = { setContext: vi.fn(), warn, log: vi.fn() };
+
     sut = new DuplicateDecisionService(
-      { setContext: vi.fn(), warn, log: vi.fn() } as never,
+      logger as never,
       repository as never,
       access as never,
       duplicates as never,
@@ -581,6 +585,31 @@ describe(DuplicateDecisionService.name, () => {
       // the log must not tell that there is a Locked copy
       expect(warn).not.toHaveBeenCalled();
       expect(repository.markApplied).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [DUPLICATE_DISPOSAL_REFUSALS.damagedKeeper, DuplicateDecisionReason.DamagedKeeper],
+      [DUPLICATE_DISPOSAL_REFUSALS.protectedCopy, DuplicateDecisionReason.ProtectedCopy],
+    ])('says why a protected group was refused, without a retry: %s', async (errorMessage, reasonKey) => {
+      grantAll();
+      duplicates.resolve.mockResolvedValue([{ id: duplicateId, success: false, errorMessage }]);
+
+      const outcomes = await sut.applyGroup(owner, operationId, group());
+
+      // skipped, not failed: only failed items get the automatic retry
+      expect(outcomes).toEqual(members.map((id) => ({ id, status: MediaOperationItemStatus.Skipped, reasonKey })));
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(errorMessage));
+      expect(repository.markApplied).not.toHaveBeenCalled();
+    });
+
+    it('still fails, and logs, a group that could not be resolved for another reason', async () => {
+      grantAll();
+      duplicates.resolve.mockResolvedValue([{ id: duplicateId, success: false, error: 'unknown' }]);
+
+      const outcomes = await sut.applyGroup(owner, operationId, group());
+
+      expect(outcomes.every(({ status }) => status === MediaOperationItemStatus.Failed)).toBe(true);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('unknown'));
     });
 
     it('skips a group whose photos changed after the owner reviewed it', async () => {
