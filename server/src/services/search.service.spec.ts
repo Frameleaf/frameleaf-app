@@ -2111,4 +2111,22 @@ function suiteBlock_1() {
       expect(() => sut.getLandmarkIcon('Q1')).toThrow(NotFoundException);
     });
   });
+
+  describe('resolveSearchScopeV3 subtree expansion', () => {
+    it('expands readable albumSubtreeIds into albumIds to avoid correlated closure subqueries', async () => {
+      const rootId = newUuid();
+      const childId = newUuid();
+      const auth = AuthFactory.create();
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([rootId]));
+      mocks.album.getReadableSubtreeAlbumIds.mockResolvedValue(new Map([[rootId, [rootId, childId]]]));
+
+      const { filter } = await sut.resolveSearchScopeV3(auth, {
+        filter: { albumSubtreeIds: { any: [rootId] } },
+      });
+
+      expect(mocks.album.getReadableSubtreeAlbumIds).toHaveBeenCalledWith(auth.user.id, [rootId]);
+      expect(filter.albumSubtreeIds).toBeUndefined();
+      expect(filter.albumIds).toEqual({ any: [rootId, childId] });
+    });
+  });
 }

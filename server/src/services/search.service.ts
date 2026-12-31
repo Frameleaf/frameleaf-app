@@ -1637,10 +1637,14 @@ export class SearchService extends BaseService {
     if (albumIds.length > 0) {
       await this.requireAccess({ auth, ids: albumIds, permission: Permission.AlbumRead });
     }
+    const resolvedFilter =
+      subtreeIds.length > 0
+        ? await this.expandReadableSubtrees(auth.user.id, effectiveFilter, subtreeIds)
+        : effectiveFilter;
     const userIds = auth.desktopOfflineGrant ? [auth.user.id] : this.getUserIdsToSearch(auth);
 
     return {
-      filter: effectiveFilter,
+      filter: resolvedFilter,
       scope: {
         userIds,
         lockedOwnerId: auth.desktopOfflineGrant ? '' : auth.user.id,
@@ -1651,6 +1655,51 @@ export class SearchService extends BaseService {
         lockedMotion: getLockedVisibilityOptions(auth),
       },
     };
+  }
+
+  private async expandReadableSubtrees(
+    userId: string,
+    filter: SearchFilter,
+    subtreeIds: string[],
+  ): Promise<SearchFilter> {
+    const descendantsByRoot = await this.albumRepository.getReadableSubtreeAlbumIds?.(userId, subtreeIds);
+    if (!(descendantsByRoot instanceof Map)) {
+      return filter;
+    }
+
+    const collectDescendants = (roots: string[]) => [
+      ...new Set(roots.flatMap((rootId) => descendantsByRoot.get(rootId) ?? [])),
+    ];
+
+    const rewriteBranch = <T extends SearchFilter | NonNullable<SearchFilter['or']>[number]>(branch: T): T => {
+      const subtree = branch.albumSubtreeIds;
+      if (!subtree || branch.albumIds !== undefined) {
+        return branch;
+      }
+      // Multi-root `all` requires matching at least one album per root; keep the closure predicate for that case.
+      if (subtree.all && subtree.all.length > 1) {
+        return branch;
+      }
+      const expandedAny = [
+        ...(subtree.any ? collectDescendants(subtree.any) : []),
+        ...(subtree.all?.length === 1 ? collectDescendants(subtree.all) : []),
+      ];
+      if ((subtree.any || subtree.all?.length === 1) && expandedAny.length === 0) {
+        return branch;
+      }
+      const expandedNone = subtree.none ? collectDescendants(subtree.none) : undefined;
+      const { albumSubtreeIds: _removed, ...rest } = branch;
+      return {
+        ...rest,
+        albumIds: {
+          ...(subtree.any || subtree.all?.length === 1 ? { any: [...new Set(expandedAny)] } : {}),
+          ...(expandedNone !== undefined ? { none: expandedNone } : {}),
+        },
+      } as T;
+    };
+
+    const rewritten = rewriteBranch(filter);
+    return rewritten.or ? { ...rewritten, or: rewritten.or.map((branch) => rewriteBranch(branch)) } : rewritten;
   }
 
   private async resolveEmbedding(

@@ -177,8 +177,8 @@
   $effect(() => {
     void currentAlbumId;
     const scope = workspaceScope;
-    // Best effort: without the list the album itself still shows.
-    untrack(() => void railSession.loadAlbums(scope, { refresh: true }).catch(() => {}));
+    // Best effort: reuse the already-loaded directory rather than forcing a full rail refresh on every click.
+    untrack(() => void railSession.loadAlbums(scope).catch(() => {}));
   });
   const nestedChildAlbums = $derived(allDirectoryAlbums.filter((entry) => entry.parentId === currentAlbum.id));
   const breadcrumbAncestors = $derived(
