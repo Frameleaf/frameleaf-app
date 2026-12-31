@@ -39,7 +39,6 @@ import { CHILD_PUBLIC_LINK_MESSAGE, isChildAccount } from 'src/utils/account-kin
 import { withBasePath } from 'src/utils/base-path.js';
 import { sharedViewerCoverScope } from 'src/utils/cover-references.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
-import { JXL_MIME_TYPE, JXL_VARIANT_FORMAT } from 'src/utils/jxl-variant.js';
 import { identityDirectory } from 'src/utils/frameleaf-cloud-gateway.js';
 import {
   type HiddenContentQueryOptions,
@@ -47,6 +46,7 @@ import {
   everyOwnersRules,
   getHiddenContentQueryOptions,
 } from 'src/utils/hidden-content.js';
+import { JXL_MIME_TYPE, JXL_VARIANT_FORMAT } from 'src/utils/jxl-variant.js';
 import { getLockedOwnerId } from 'src/utils/locked-visibility.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { OpenGraphTags, findOrFail, getExternalDomain } from 'src/utils/misc.js';

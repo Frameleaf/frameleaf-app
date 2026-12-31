@@ -24,6 +24,7 @@ import {
   studioFontSignature,
 } from './studio-font-file.js';
 
+// eslint-disable-next-line no-restricted-imports -- Shared pure parser must also load in the verified worker without server aliases.
 import { sniffImageSequenceFrame } from './studio-image-sequence.js';
 
 /** Largest single direct multipart import (2 GiB). Files above this use resumable upload (FL-1624). */

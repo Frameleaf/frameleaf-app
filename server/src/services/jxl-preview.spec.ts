@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AssetMediaSize } from 'src/dtos/asset-media.dto.js';
 import { AssetFileType, ImageFormat, JobName, SystemMetadataKey } from 'src/enum.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
@@ -9,8 +10,7 @@ import { MediaService } from 'src/services/media.service.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { JXL_MIME_TYPE, JXL_VARIANT_FORMAT } from 'src/utils/jxl-variant.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
-import { newTestService, ServiceMocks } from 'test/utils.js';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ServiceMocks, newTestService } from 'test/utils.js';
 
 describe('JPEG XL preview negotiation and lifecycle (FL-1031)', () => {
   describe('AssetMediaService.viewThumbnail JXL negotiation', () => {
@@ -45,13 +45,9 @@ describe('JPEG XL preview negotiation and lifecycle (FL-1031)', () => {
         size: 12_345,
       });
 
-      const result = await sut.viewThumbnail(
-        authStub.user1,
-        'asset-1',
-        { size: AssetMediaSize.PREVIEW },
-        null,
-        { acceptsJxl: true },
-      );
+      const result = await sut.viewThumbnail(authStub.user1, 'asset-1', { size: AssetMediaSize.PREVIEW }, null, {
+        acceptsJxl: true,
+      });
 
       expect(result).toBeInstanceOf(FileDownloadResponse);
       const download = result as FileDownloadResponse;
@@ -65,13 +61,9 @@ describe('JPEG XL preview negotiation and lifecycle (FL-1031)', () => {
         image: { preview: { jxlVariant: true } },
       } as never);
 
-      const result = await sut.viewThumbnail(
-        authStub.user1,
-        'asset-1',
-        { size: AssetMediaSize.PREVIEW },
-        null,
-        { acceptsJxl: false },
-      );
+      const result = await sut.viewThumbnail(authStub.user1, 'asset-1', { size: AssetMediaSize.PREVIEW }, null, {
+        acceptsJxl: false,
+      });
 
       expect(result).toBeInstanceOf(FileDownloadResponse);
       const download = result as FileDownloadResponse;
@@ -90,13 +82,9 @@ describe('JPEG XL preview negotiation and lifecycle (FL-1031)', () => {
         size: 12_345,
       });
 
-      const result = await sut.viewThumbnail(
-        authStub.user1,
-        'asset-1',
-        { size: AssetMediaSize.PREVIEW },
-        null,
-        { acceptsJxl: true },
-      );
+      const result = await sut.viewThumbnail(authStub.user1, 'asset-1', { size: AssetMediaSize.PREVIEW }, null, {
+        acceptsJxl: true,
+      });
 
       expect(result).toBeInstanceOf(FileDownloadResponse);
       const download = result as FileDownloadResponse;
@@ -112,7 +100,7 @@ describe('JPEG XL preview negotiation and lifecycle (FL-1031)', () => {
       } as never);
       mocks.assetFile.getVariantByAssetFilePath.mockResolvedValue({
         path: '/library/thumbs/asset-1_preview.jpeg.jxl',
-        size: 8_000,
+        size: 8000,
       });
 
       const sharedResult = await sut.viewThumbnail(
@@ -197,14 +185,14 @@ describe('JPEG XL preview negotiation and lifecycle (FL-1031)', () => {
         .jpeg({ quality: 92 })
         .toFile(previewPath);
 
-      mocks.systemMetadata.get.mockImplementation(async (key) => {
+      mocks.systemMetadata.get.mockImplementation((key) => {
         if (key === SystemMetadataKey.SystemConfig) {
-          return {
+          return Promise.resolve({
             image: { preview: { jxlVariant: true, format: ImageFormat.Jpeg, quality: 80 } },
             nightlyTasks: { quietHours: false },
-          } as never;
+          } as never);
         }
-        return undefined as never;
+        return Promise.resolve(undefined as never);
       });
       mocks.assetFile.deleteDisabledVariants.mockResolvedValue([]);
       mocks.assetFile.getAssetFilesMissingVariant.mockResolvedValue([

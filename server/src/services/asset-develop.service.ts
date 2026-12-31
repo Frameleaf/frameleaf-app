@@ -18,6 +18,7 @@ import type { SystemConfig } from 'src/dtos/config.dto.js';
 import type { HdrHistogram } from 'src/queue/image-hdr-histogram.js';
 import type { BatchReturnAdmission } from 'src/repositories/develop-batch.repository.js';
 import type { JobOf, RawImageInfo } from 'src/types.js';
+import type { ContentCredentialDigitalSourceType } from 'src/utils/content-credential-signing.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import {
@@ -97,7 +98,6 @@ import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { CloudMlJobService } from 'src/services/cloud-ml-job.service.js';
 import { ContentCredentialSigningService } from 'src/services/content-credential-signing.service.js';
-import type { ContentCredentialDigitalSourceType } from 'src/utils/content-credential-signing.js';
 import { checkAccess, isGranted, requireAccess } from 'src/utils/access.js';
 import { getDimensions } from 'src/utils/asset.util.js';
 import { getConfig } from 'src/utils/config.js';

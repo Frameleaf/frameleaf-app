@@ -145,6 +145,7 @@ describe('MediaService', () => {
     ...decodeOpts(colorspace),
     quality: 80,
     progressive: false,
+    ...(overrides.size === undefined ? {} : { jxlVariant: false }),
     raw,
     edits: [],
     ...overrides,
@@ -181,6 +182,7 @@ describe('MediaService', () => {
     // a file with no picture is recorded as such, so catch-up does not queue it again (FL-1777)
     mocks.assetJob.setNoPicture.mockResolvedValue();
     mocks.assetJob.setHdrRenditionGivenUp.mockResolvedValue();
+    mocks.assetFile.getVariantPathsByAssetFilePaths.mockResolvedValue([]);
     // Keep the child batch orchestration real while stubbing its native I/O. The pool tests exercise IPC.
     let decodeFailure: unknown;
     const operations = Object.assign(new SharpOperations(), {

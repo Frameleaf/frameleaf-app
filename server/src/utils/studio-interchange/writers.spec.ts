@@ -159,17 +159,20 @@ describe('writers', () => {
   const firstChild = (timeline: Timeline, kind: Track['kind'] = 'video') =>
     timeline.tracks.find((track) => track.kind === kind)!.children.at(0) as unknown as Child;
 
-  it.each(['otio', 'fcpxml', 'fcp7', 'aaf'] as const)('plays the same part of a retimed or reversed clip in %s', (format) => {
-    for (const speed of [2, 0.5, -1, -2]) {
-      const back = firstChild(
-        readBack[format](
-          SEND_BACK_FILES[format].write(project([{ kind: 'video', name: 'V1', children: [clip({ speed })] }])),
-        ),
-      );
-      expect(back.frameleaf?.speed).toBe(speed);
-      expect(seconds(back.sourceRange.startTime)).toBeCloseTo(10);
-    }
-  });
+  it.each(['otio', 'fcpxml', 'fcp7', 'aaf'] as const)(
+    'plays the same part of a retimed or reversed clip in %s',
+    (format) => {
+      for (const speed of [2, 0.5, -1, -2]) {
+        const back = firstChild(
+          readBack[format](
+            SEND_BACK_FILES[format].write(project([{ kind: 'video', name: 'V1', children: [clip({ speed })] }])),
+          ),
+        );
+        expect(back.frameleaf?.speed).toBe(speed);
+        expect(seconds(back.sourceRange.startTime)).toBeCloseTo(10);
+      }
+    },
+  );
 
   it('maps a retimed clip over its own time in Final Cut Pro XML', () => {
     const xml = SEND_BACK_FILES.fcpxml.write(project([{ kind: 'video', name: 'V1', children: [clip({ speed: 2 })] }]));

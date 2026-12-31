@@ -47,10 +47,7 @@ export const hasExplicitExifOrientation = (orientation: string | null | undefine
     return false;
   }
   const normalized = orientation.trim().toLowerCase();
-  if (!normalized || normalized === '1' || normalized === 'horizontal (normal)' || normalized === 'normal') {
-    return false;
-  }
-  return true;
+  return !(!normalized || normalized === '1' || normalized === 'horizontal (normal)' || normalized === 'normal');
 };
 
 const meanCosine = (image: Float32Array, prompts: readonly Float32Array[]): number => {
@@ -95,13 +92,11 @@ export const scoreRotationEmbeddings = (
     scores[angle] = pos - neg;
   }
 
-  const nonZero: Array<{ degrees: SuggestedRotationDegrees; score: number }> = (
-    [
-      { degrees: 90 as const, score: scores[90] },
-      { degrees: 180 as const, score: scores[180] },
-      { degrees: 270 as const, score: scores[270] },
-    ]
-  ).sort((a, b) => b.score - a.score);
+  const nonZero: Array<{ degrees: SuggestedRotationDegrees; score: number }> = [
+    { degrees: 90 as const, score: scores[90] },
+    { degrees: 180 as const, score: scores[180] },
+    { degrees: 270 as const, score: scores[270] },
+  ].sort((a, b) => b.score - a.score);
 
   const best = nonZero[0];
   const second = nonZero[1];

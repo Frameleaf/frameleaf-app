@@ -722,11 +722,13 @@ describe('SmugMug source', () => {
     it('requests a temporary token and returns SmugMug read-only authorize URL', async () => {
       const seen: Array<{ url: string; auth: string }> = [];
       const result = await smugmugRequestToken(SECRETS.apiKey, SECRETS.apiSecret, {
-        http: async (url, init) => {
+        http: (url, init) => {
           seen.push({ url, auth: String((init.headers as Record<string, string>)?.Authorization ?? '') });
-          return new Response('oauth_token=REQ_TOKEN_123&oauth_token_secret=REQ_SECRET_456&oauth_callback_confirmed=true', {
-            status: 200,
-          });
+          return Promise.resolve(
+            new Response('oauth_token=REQ_TOKEN_123&oauth_token_secret=REQ_SECRET_456&oauth_callback_confirmed=true', {
+              status: 200,
+            }),
+          );
         },
         now: () => 1_700_000_000_000,
         nonce: () => 'fixed-nonce',
@@ -752,9 +754,11 @@ describe('SmugMug source', () => {
         'REQ_SECRET_456',
         ' 654321 ',
         {
-          http: async (url, init) => {
+          http: (url, init) => {
             seen.push({ url, auth: String((init.headers as Record<string, string>)?.Authorization ?? '') });
-            return new Response('oauth_token=ACC_TOKEN_789&oauth_token_secret=ACC_SECRET_000', { status: 200 });
+            return Promise.resolve(
+              new Response('oauth_token=ACC_TOKEN_789&oauth_token_secret=ACC_SECRET_000', { status: 200 }),
+            );
           },
           now: () => 1_700_000_000_000,
           nonce: () => 'fixed-nonce',
@@ -771,15 +775,15 @@ describe('SmugMug source', () => {
       await expect(smugmugRequestToken('short', SECRETS.apiSecret)).rejects.toThrow('Enter a valid SmugMug API key');
       await expect(
         smugmugRequestToken(SECRETS.apiKey, SECRETS.apiSecret, {
-          http: async () => new Response('nope', { status: 401 }),
+          http: () => Promise.resolve(new Response('nope', { status: 401 })),
         }),
       ).rejects.toThrow('SmugMug did not accept that API key and secret. Check them and try again.');
       await expect(
-        smugmugAccessToken(SECRETS.apiKey, SECRETS.apiSecret, 'REQ_TOKEN_123', 'REQ_SECRET_456', '   '),
+        smugmugAccessToken(SECRETS.apiKey, SECRETS.apiSecret, 'REQ_TOKEN_123', 'REQ_SECRET_456', ' '.repeat(3)),
       ).rejects.toThrow('Enter the verification code shown by SmugMug');
       await expect(
         smugmugAccessToken(SECRETS.apiKey, SECRETS.apiSecret, 'REQ_TOKEN_123', 'REQ_SECRET_456', '123456', {
-          http: async () => new Response('nope', { status: 401 }),
+          http: () => Promise.resolve(new Response('nope', { status: 401 })),
         }),
       ).rejects.toThrow('SmugMug did not accept that verification code. Check the code and try again.');
     });

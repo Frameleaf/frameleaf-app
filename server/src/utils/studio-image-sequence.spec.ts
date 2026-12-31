@@ -8,7 +8,11 @@ import {
   parseImageSequenceManifest,
   sniffImageSequenceFrame,
 } from 'src/utils/studio-image-sequence.js';
-import { STUDIO_IMPORT_MAX_BYTES, STUDIO_IMPORT_RESUMABLE_MAX_BYTES, sniffStudioImport } from 'src/utils/studio-imports.js';
+import {
+  STUDIO_IMPORT_MAX_BYTES,
+  STUDIO_IMPORT_RESUMABLE_MAX_BYTES,
+  sniffStudioImport,
+} from 'src/utils/studio-imports.js';
 
 describe('studio-image-sequence', () => {
   it('sniffs DPX (BE/LE), OpenEXR, and TIFF (classic & BigTIFF) magic bytes', () => {
@@ -135,7 +139,7 @@ describe('studio-image-sequence', () => {
       ]),
     ).toThrow(/Duplicate frame number/);
 
-    expect(isValidImageSequenceFrameRate({ num: 24000, den: 1001 })).toBe(true);
+    expect(isValidImageSequenceFrameRate({ num: 24_000, den: 1001 })).toBe(true);
     expect(isValidImageSequenceFrameRate({ num: 0, den: 1 })).toBe(false);
     expect(isValidImageSequenceFrameRate({ num: 300, den: 1 })).toBe(false);
   });
@@ -145,7 +149,7 @@ describe('studio-image-sequence', () => {
       inputPattern: '/tmp/seq/frame_%06d.exr',
       outputPath: '/tmp/seq/out.mov',
       format: 'exr',
-      frameRate: { num: 24000, den: 1001 },
+      frameRate: { num: 24_000, den: 1001 },
     });
     expect(exrArgs).toContain('-apply_trc');
     expect(exrArgs).toContain('iec61966_2_1');

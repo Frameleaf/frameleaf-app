@@ -2,8 +2,8 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { acceptsJxl, encodeJxlVariant, jxlVariantPath } from 'src/utils/jxl-variant.js';
 import { afterEach, describe, expect, it } from 'vitest';
+import { acceptsJxl, encodeJxlVariant, jxlVariantPath } from 'src/utils/jxl-variant.js';
 
 describe('jxl-variant (FL-1031)', () => {
   const dirs: string[] = [];

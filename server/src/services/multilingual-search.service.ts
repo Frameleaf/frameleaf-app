@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { DateTime } from 'luxon';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { SystemConfig } from 'src/dtos/config.dto.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { SystemConfig } from 'src/dtos/config.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import { OnEvent } from 'src/decorators.js';
 import { MultilingualSearchStatusResponseDto } from 'src/dtos/search.dto.js';
@@ -72,9 +72,7 @@ export const composeMultilingualSearchText = ({
     return null;
   }
   const combined = parts.join('\n');
-  return combined.length > MAX_COMBINED_TEXT_CHARS
-    ? combined.slice(0, MAX_COMBINED_TEXT_CHARS).trimEnd()
-    : combined;
+  return combined.length > MAX_COMBINED_TEXT_CHARS ? combined.slice(0, MAX_COMBINED_TEXT_CHARS).trimEnd() : combined;
 };
 
 /**
@@ -348,6 +346,8 @@ export class MultilingualSearchService extends BaseService {
   }
 
   private passFailed(error: unknown): void {
-    this.logger.warn(`Multilingual text search backfill paused on error: ${error instanceof Error ? error.message : error}`);
+    this.logger.warn(
+      `Multilingual text search backfill paused on error: ${error instanceof Error ? error.message : error}`,
+    );
   }
 }

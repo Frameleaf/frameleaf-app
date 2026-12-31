@@ -6,8 +6,8 @@
  *
  * Files are named by their file name alone: the other editor relinks them on its own disk.
  */
-import { writeAaf } from 'src/utils/studio-interchange/aaf-writer.js';
 import type { Clip, Marker, Stack, Timeline, Track, TrackChild } from 'src/utils/studio-interchange/model.js';
+import { writeAaf } from 'src/utils/studio-interchange/aaf-writer.js';
 import { seconds } from 'src/utils/studio-interchange/model.js';
 
 export { writeAaf } from 'src/utils/studio-interchange/aaf-writer.js';
@@ -529,7 +529,7 @@ export const sendBackReport = (timeline: Timeline, format: SendBackFormat): Send
     for (const track of tracks) {
       for (const child of track.children) {
         if (child.type === 'stack') {
-          if (format === 'edl' || format === 'fcpxml' || format === 'aaf') {
+          if (['edl', 'fcpxml', 'aaf'].includes(format)) {
             add('nests', child.name);
           }
           visit(child.tracks, true);
@@ -556,7 +556,7 @@ export const sendBackReport = (timeline: Timeline, format: SendBackFormat): Send
         if (format === 'edl' && !nested && track !== firstVideo && !edlSound.has(track)) {
           add('upper-tracks', child.name);
         }
-        if ((format === 'edl' || format === 'otio' || format === 'aaf') && child.frameleaf?.transform) {
+        if (['edl', 'otio', 'aaf'].includes(format) && child.frameleaf?.transform) {
           add('picture-moves', child.name);
         }
       }

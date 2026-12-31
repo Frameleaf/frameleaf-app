@@ -27,7 +27,7 @@ const DIR_ENTRY_SIZE = 128;
 const AAF_ROOT_CLSID = '42464141-000d-4d4f-060e-2b34010101ff';
 
 const guidBytes = (uuid: string): Buffer => {
-  const [d1, d2, d3, d4, d5] = uuid.split('-');
+  const [d1, d2, d3, d4, d5] = uuid.split('-', 5);
   return Buffer.concat([
     Buffer.from(d1, 'hex').reverse(),
     Buffer.from(d2, 'hex').reverse(),
@@ -73,7 +73,7 @@ const compareCfbName = (a: string, b: string): number => {
   const ua = a.toUpperCase();
   const ub = b.toUpperCase();
   for (let i = 0; i < ua.length; i++) {
-    const diff = ua.charCodeAt(i) - ub.charCodeAt(i);
+    const diff = (ua.codePointAt(i) ?? 0) - (ub.codePointAt(i) ?? 0);
     if (diff !== 0) {
       return diff;
     }
@@ -593,7 +593,13 @@ class AafObjectBuilder {
     return this;
   }
 
-  set(pid: number, baseName: string, keyPid: number, keySize: number, items: { key: Buffer; obj: AafObjectBuilder }[]): this {
+  set(
+    pid: number,
+    baseName: string,
+    keyPid: number,
+    keySize: number,
+    items: { key: Buffer; obj: AafObjectBuilder }[],
+  ): this {
     if (items.length === 0) {
       return this;
     }
@@ -751,11 +757,9 @@ export const writeAaf = (timeline: Timeline): Buffer => {
     }
 
     for (const [idx, tr] of pendingTransitions) {
-      const prev = idx > 0 ? items[idx - 1] : undefined;
-      const next = idx < items.length ? items[idx] : undefined;
-      if (prev && next) {
-        prev.extendRight = tr.outFrames;
-        next.extendLeft = tr.inFrames;
+      if (idx > 0 && idx < items.length) {
+        items[idx - 1].extendRight = tr.outFrames;
+        items[idx].extendLeft = tr.inFrames;
       }
     }
 

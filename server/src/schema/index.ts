@@ -83,6 +83,7 @@ import { AssetCommunityTable } from 'src/schema/tables/asset-community.table.js'
 import { AssetCompanionFileTable } from 'src/schema/tables/asset-companion-file.table.js';
 import { AssetContentCredentialTable } from 'src/schema/tables/asset-content-credential.table.js';
 import { AssetDateFindingTable } from 'src/schema/tables/asset-date-finding.table.js';
+import { AssetDepthMapTable } from 'src/schema/tables/asset-depth-map.table.js';
 import { AssetDocumentEditTable } from 'src/schema/tables/asset-document-edit.table.js';
 import { AssetEditAuditTable } from 'src/schema/tables/asset-edit-audit.table.js';
 import { AssetEditTable } from 'src/schema/tables/asset-edit.table.js';
@@ -90,8 +91,8 @@ import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { AssetFaceAuditTable } from 'src/schema/tables/asset-face-audit.table.js';
 import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import { AssetFavoriteTable } from 'src/schema/tables/asset-favorite.table.js';
-import { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
 import { AssetFileVariantTable } from 'src/schema/tables/asset-file-variant.table.js';
+import { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
 import { AssetFontTable } from 'src/schema/tables/asset-font.table.js';
 import { AssetGenerativeEditTable } from 'src/schema/tables/asset-generative-edit.table.js';
 import { AssetGeonameTable } from 'src/schema/tables/asset-geoname.table.js';
@@ -112,7 +113,6 @@ import {
 import { AssetLockTable } from 'src/schema/tables/asset-lock.table.js';
 import { AssetMetadataAuditTable } from 'src/schema/tables/asset-metadata-audit.table.js';
 import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
-import { AssetDepthMapTable } from 'src/schema/tables/asset-depth-map.table.js';
 import { AssetNoteTable } from 'src/schema/tables/asset-note.table.js';
 import { AssetOcrAuditTable } from 'src/schema/tables/asset-ocr-audit.table.js';
 import { AssetOcrTable } from 'src/schema/tables/asset-ocr.table.js';
@@ -270,7 +270,6 @@ import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
 import { PersonMergeCandidateTable } from 'src/schema/tables/person-merge-candidate.table.js';
 import { PersonProfileTable } from 'src/schema/tables/person-profile.table.js';
 import { PersonRelationshipTable } from 'src/schema/tables/person-relationship.table.js';
-import { TreePersonTable } from 'src/schema/tables/tree-person.table.js';
 import { PersonResetTable } from 'src/schema/tables/person-reset.table.js';
 import { PersonSplitCandidateTable } from 'src/schema/tables/person-split-candidate.table.js';
 import { PersonSummaryStateTable } from 'src/schema/tables/person-summary-state.table.js';
@@ -400,6 +399,7 @@ import {
 } from 'src/schema/tables/takeout.table.js';
 import { TimelineChangeTable } from 'src/schema/tables/timeline-change.table.js';
 import { TimelineSummaryTable } from 'src/schema/tables/timeline-summary.table.js';
+import { TreePersonTable } from 'src/schema/tables/tree-person.table.js';
 import { UserAuditTable } from 'src/schema/tables/user-audit.table.js';
 import {
   AlbumGroupGrantTable,

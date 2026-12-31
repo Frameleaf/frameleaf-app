@@ -54,13 +54,14 @@ describe('MultilingualSearchService (FL-1052)', () => {
     config.nightlyTasks = { ...config.nightlyTasks, quietHours: false } as SystemConfig['nightlyTasks'];
 
     let storedProgress: Record<string, unknown> | null = null;
-    mocks.systemMetadata.get.mockImplementation(async (key: unknown) => {
-      if (key === SystemMetadataKey.SystemConfig) return config as never;
-      if (key === 'multilingual-text-search') return storedProgress as never;
-      return null as never;
+    mocks.systemMetadata.get.mockImplementation((key: unknown) => {
+      if (key === SystemMetadataKey.SystemConfig) return Promise.resolve(config as never);
+      if (key === 'multilingual-text-search') return Promise.resolve(storedProgress as never);
+      return Promise.resolve(null as never);
     });
-    mocks.systemMetadata.set.mockImplementation(async (key: unknown, value: unknown) => {
+    mocks.systemMetadata.set.mockImplementation((key: unknown, value: unknown) => {
       if (key === 'multilingual-text-search') storedProgress = value as Record<string, unknown>;
+      return Promise.resolve();
     });
 
     mocks.search.countMultilingualTextCandidates.mockResolvedValue(1);
@@ -122,13 +123,14 @@ describe('MultilingualSearchService (FL-1052)', () => {
       mocks.config.getEnv.mockReturnValue({ environment: FrameleafEnvironment.Production } as never);
 
       let storedProgress: Record<string, unknown> | null = null;
-      mocks.systemMetadata.get.mockImplementation(async (key: unknown) => {
-        if (key === SystemMetadataKey.SystemConfig) return config as never;
-        if (key === 'multilingual-text-search') return storedProgress as never;
-        return null as never;
+      mocks.systemMetadata.get.mockImplementation((key: unknown) => {
+        if (key === SystemMetadataKey.SystemConfig) return Promise.resolve(config as never);
+        if (key === 'multilingual-text-search') return Promise.resolve(storedProgress as never);
+        return Promise.resolve(null as never);
       });
-      mocks.systemMetadata.set.mockImplementation(async (key: unknown, value: unknown) => {
+      mocks.systemMetadata.set.mockImplementation((key: unknown, value: unknown) => {
         if (key === 'multilingual-text-search') storedProgress = value as Record<string, unknown>;
+        return Promise.resolve();
       });
 
       mocks.search.countMultilingualTextCandidates.mockResolvedValue(42);

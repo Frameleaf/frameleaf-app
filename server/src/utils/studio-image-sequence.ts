@@ -134,7 +134,7 @@ export function parseImageSequenceFileName(fileName: string): ParsedImageSequenc
   const extension = rawExt.toLowerCase();
   const format = FORMAT_BY_EXTENSION[extension];
   if (!format) return null;
-  const frameNumber = Number.parseInt(digits, 10);
+  const frameNumber = Number(digits);
   if (!Number.isSafeInteger(frameNumber) || frameNumber < 0) return null;
   // Padding width is the digit count when zero-padded or >= 2 digits starting with '0'.
   const padding = digits.length > 1 && digits.startsWith('0') ? digits.length : 0;
@@ -185,7 +185,9 @@ export function groupImageSequenceFiles(
       buckets.set(key, bucket);
     }
     if (bucket.seenNumbers.has(parsed.frameNumber)) {
-      throw new Error(`Duplicate frame number ${parsed.frameNumber} in image sequence "${parsed.prefix || parsed.format}"`);
+      throw new Error(
+        `Duplicate frame number ${parsed.frameNumber} in image sequence "${parsed.prefix || parsed.format}"`,
+      );
     }
     bucket.seenNumbers.add(parsed.frameNumber);
     if (parsed.padding > bucket.padding) {
@@ -203,7 +205,7 @@ export function groupImageSequenceFiles(
   for (const [key, bucket] of buckets) {
     bucket.frames.sort((a, b) => a.frameNumber - b.frameNumber);
     const startFrame = bucket.frames[0].frameNumber;
-    const endFrame = bucket.frames[bucket.frames.length - 1].frameNumber;
+    const endFrame = bucket.frames.at(-1)?.frameNumber ?? startFrame;
     const missingFrames: number[] = [];
     // Cap gap scanning so pathological sparse numbering cannot allocate huge arrays.
     if (endFrame - startFrame <= STUDIO_IMAGE_SEQUENCE_MAX_FRAMES) {

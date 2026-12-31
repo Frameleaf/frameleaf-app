@@ -67,6 +67,7 @@ describe('SharedLinkController', () => {
         { slug: 'summer.trip' },
         { size: 'fullsize' },
         null,
+        { acceptsJxl: false },
       );
       expect(response.headers['cache-control']).not.toBe('public, max-age=3600');
     });
@@ -94,7 +95,7 @@ describe('SharedLinkController', () => {
         expect(response.headers['cache-control']).toBe('public, max-age=3600');
         expect(response.headers['cross-origin-resource-policy']).toBe('cross-origin');
         expect(response.headers['content-disposition']).toMatch(/^inline;/);
-        expect(harness.sharedLinkService.getDirectImage).toHaveBeenCalledWith({ key }, {}, null);
+        expect(harness.sharedLinkService.getDirectImage).toHaveBeenCalledWith({ key }, {}, null, { acceptsJxl: false });
       } finally {
         await rm(tempDir, { recursive: true, force: true });
       }

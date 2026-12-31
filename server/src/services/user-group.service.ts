@@ -269,7 +269,7 @@ export class UserGroupService extends BaseService {
       }
     }
 
-    const albumIds = [...albums.keys()];
+    const albumIds = albums.keys().toArray();
     const countByAlbum = new Map<string, number>();
     const coverByAlbum = new Map<string, string | null>();
     if (withAlbums && albumIds.length > 0) {

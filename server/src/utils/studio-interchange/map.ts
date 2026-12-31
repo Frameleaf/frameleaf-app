@@ -218,12 +218,10 @@ const classifyStudioGenerator = (
   reference: Extract<MediaReference, { kind: 'generator' }>,
 ): StudioGeneratorKind | null => {
   if (
-    reference.generator === 'bars-and-tone' ||
-    reference.generator === 'gradient' ||
-    reference.generator === 'countdown' ||
-    reference.generator === 'slug'
+    reference.generator &&
+    (['bars-and-tone', 'gradient', 'countdown', 'slug'] as const).includes(reference.generator as StudioGeneratorKind)
   ) {
-    return reference.generator;
+    return reference.generator as StudioGeneratorKind;
   }
   const name = reference.name.toLowerCase();
   if (/bars|smpte|color\s*bars|colour\s*bars|tone/.test(name)) {
@@ -968,7 +966,8 @@ export const applyStandInsToGraph = (
     if (!switchedOffIds.has(item.id)) {
       return item;
     }
-    const existingTransform = (item.transform as Record<string, unknown> | undefined) ?? fittedTransform(canvas, canvas.width, canvas.height);
+    const existingTransform =
+      (item.transform as Record<string, unknown> | undefined) ?? fittedTransform(canvas, canvas.width, canvas.height);
     return {
       ...item,
       muted: true,

@@ -1,8 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import { defaultFrameSettings } from 'src/dtos/frame.dto.js';
 import { StorageCore } from 'src/cores/storage.core.js';
+import { defaultFrameSettings } from 'src/dtos/frame.dto.js';
 import {
   AssetFileType,
   AssetType,
@@ -26,20 +26,22 @@ vi.mock('node:fs/promises', () => ({
 
 StorageCore.setMediaLocation('/tmp/frameleaf-test');
 
-const makeSut = (overrides: {
-  depthMotion?: boolean;
-  quietHours?: boolean;
-  countToday?: number;
-  existingIds?: string[];
-  existingMap?: Record<string, unknown> | undefined;
-  asset?: Record<string, unknown> | null;
-} = {}) => {
+const makeSut = (
+  overrides: {
+    depthMotion?: boolean;
+    quietHours?: boolean;
+    countToday?: number;
+    existingIds?: string[];
+    existingMap?: Record<string, unknown> | undefined;
+    asset?: Record<string, unknown> | null;
+  } = {},
+) => {
   const settings = defaultFrameSettings();
   settings.look.depthMotion = overrides.depthMotion ?? true;
 
   const frameRepository = {
     countDepthMapsCreatedSince: vi.fn().mockResolvedValue(overrides.countToday ?? 0),
-    getExistingDepthMapAssetIds: vi.fn().mockResolvedValue(new Set(overrides.existingIds ?? [])),
+    getExistingDepthMapAssetIds: vi.fn().mockResolvedValue(new Set(overrides.existingIds)),
     getDepthMap: vi.fn().mockResolvedValue(overrides.existingMap ?? undefined),
     upsertDepthMap: vi.fn().mockResolvedValue(undefined),
   };

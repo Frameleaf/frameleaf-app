@@ -166,11 +166,7 @@ const StudioImportResumableCreateSchema = z
       .describe('Exact total byte size of the file to upload (up to 64 GiB)'),
     contentType: z.string().max(128).optional().describe('Optional declared MIME type hint'),
     publicationId: z.uuid().optional().describe('Already registered publication id; required with provenance'),
-    processingProvenance: z
-      .string()
-      .max(4096)
-      .optional()
-      .describe('Processing provenance JSON, encoded exactly once'),
+    processingProvenance: z.string().max(4096).optional().describe('Processing provenance JSON, encoded exactly once'),
   })
   .meta({ id: 'StudioImportResumableCreateDto' });
 export class StudioImportResumableCreateDto extends createZodDto(StudioImportResumableCreateSchema) {}

@@ -78,6 +78,8 @@ describe('public queue job compatibility (FL-283)', () => {
       JobName.SharedSpaceCopyAlbum,
       JobName.SharedSpaceRemoveCopies,
       JobName.FrameDepthMap,
+      JobName.AssetDetectRotation,
+      JobName.AssetDetectRotationQueueAll,
     ]);
     const legacyNames = Object.values(JobName).filter((name) => !internal.has(name));
     const schema = QueueJobResponseDto.schema.shape.name;

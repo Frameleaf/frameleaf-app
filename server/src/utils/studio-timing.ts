@@ -275,9 +275,7 @@ export const evaluateTimeRemapSeconds = (
   }
   const clamp = (raw: number): number => {
     const nonNegative = Number.isFinite(raw) ? Math.max(0, raw) : 0;
-    return sourceDurationSeconds !== undefined &&
-      Number.isFinite(sourceDurationSeconds) &&
-      sourceDurationSeconds > 0
+    return sourceDurationSeconds !== undefined && Number.isFinite(sourceDurationSeconds) && sourceDurationSeconds > 0
       ? Math.min(nonNegative, sourceDurationSeconds)
       : nonNegative;
   };

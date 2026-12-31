@@ -10,8 +10,8 @@ import { Permission } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { asDateString, asDateTimeString } from 'src/utils/date.js';
 import {
-  type GedcomParsedFile,
   GedcomParseError,
+  type GedcomParsedFile,
   exportGedcom as buildGedcomDocument,
   parseGedcom,
   proposeGedcomMatches,
@@ -193,11 +193,7 @@ export class GedcomService extends BaseService {
     };
   }
 
-  async applyImport(
-    auth: AuthDto,
-    importId: string,
-    dto: GedcomImportApplyDto,
-  ): Promise<GedcomImportApplyResponseDto> {
+  async applyImport(auth: AuthDto, importId: string, dto: GedcomImportApplyDto): Promise<GedcomImportApplyResponseDto> {
     this.pruneExpiredImports();
     const session = this.pendingImports.get(importId);
     if (!session || session.ownerId !== auth.user.id) {
@@ -210,11 +206,7 @@ export class GedcomService extends BaseService {
 
     // Validate all matched library person IDs belong to the caller
     const matchedPersonIds = [
-      ...new Set(
-        dto.decisions
-          .filter((d) => d.action === 'match' && d.personId)
-          .map((d) => d.personId!),
-      ),
+      ...new Set(dto.decisions.filter((d) => d.action === 'match' && d.personId).map((d) => d.personId!)),
     ];
     if (matchedPersonIds.length > 0) {
       const [allowed, ownPeople] = await Promise.all([

@@ -2,6 +2,7 @@ import request from 'supertest';
 import { PersonController } from 'src/controllers/person.controller.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.service.js';
+import { GedcomService } from 'src/services/gedcom.service.js';
 import { PersonCategoryService } from 'src/services/person-category.service.js';
 import { PersonLinkService } from 'src/services/person-link.service.js';
 import { PersonRelationshipService } from 'src/services/person-relationship.service.js';
@@ -23,6 +24,7 @@ function createPersonHarness() {
       { provide: PersonService, useValue: personService },
       { provide: PersonCategoryService, useValue: categoryService },
       { provide: PersonRelationshipService, useValue: relationshipService },
+      { provide: GedcomService, useValue: mockBaseService(GedcomService) },
       { provide: PersonLinkService, useValue: mockBaseService(PersonLinkService) },
       { provide: PersonResetService, useValue: mockBaseService(PersonResetService) },
       { provide: FaceFolderExclusionService, useValue: exclusionService },

@@ -51,7 +51,6 @@ import { CronRepository } from 'src/repositories/cron.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { DateDoctorRepository } from 'src/repositories/date-doctor.repository.js';
-import { RotationSuggestionRepository } from 'src/repositories/rotation-suggestion.repository.js';
 import { DerivativePrivacyRepository } from 'src/repositories/derivative-privacy.repository.js';
 import { DesktopClipIndexRepository } from 'src/repositories/desktop-clip-index.repository.js';
 import { DesktopDeviceRepository } from 'src/repositories/desktop-device.repository.js';
@@ -157,6 +156,7 @@ import { PushDeviceRepository } from 'src/repositories/push-device.repository.js
 import { RateLimitRepository } from 'src/repositories/rate-limit.repository.js';
 import { RawSupportRepository } from 'src/repositories/raw-support.repository.js';
 import { RenderWorkerRepository } from 'src/repositories/render-worker.repository.js';
+import { RotationSuggestionRepository } from 'src/repositories/rotation-suggestion.repository.js';
 import { SamePhotoRepository } from 'src/repositories/same-photo.repository.js';
 import { ScanSplitRepository } from 'src/repositories/scan-split.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { Timeline } from 'src/utils/studio-interchange/model.js';
 import { applyStandInsToGraph, mapInterchangeTimeline } from 'src/utils/studio-interchange/map.js';
 import {
   CLOSE_MATCH_THRESHOLD,
@@ -11,7 +12,6 @@ import {
   extractStandInClip,
   parseSsimScore,
 } from 'src/utils/studio-interchange/match-check.js';
-import type { Timeline } from 'src/utils/studio-interchange/model.js';
 import { detectClosedEngine } from 'src/utils/studio-interchange/readers/common.js';
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
@@ -29,9 +29,9 @@ describe('FL-1565 match check and stand-ins', () => {
 
   describe('parseSsimScore', () => {
     it('parses ffmpeg ssim summary lines into 0..100 scores', () => {
-      expect(
-        parseSsimScore('[Parsed_ssim_4 @ 0x1] SSIM Y:0.950000 U:0.960000 V:0.960000 All:0.953210 (13.30)'),
-      ).toBe(95);
+      expect(parseSsimScore('[Parsed_ssim_4 @ 0x1] SSIM Y:0.950000 U:0.960000 V:0.960000 All:0.953210 (13.30)')).toBe(
+        95,
+      );
       expect(parseSsimScore('SSIM Y:1.000000 All:1.000000 (inf)')).toBe(100);
       expect(parseSsimScore('SSIM All:inf')).toBe(100);
       expect(parseSsimScore('no ssim output here')).toBeNull();
@@ -190,7 +190,7 @@ describe('FL-1565 match check and stand-ins', () => {
           ['a1', '/tmp/a1.mp4'],
           ['a2', '/tmp/a2.mp4'],
         ]),
-        compareClip: async (_movie, clip) => (clip === '/tmp/a1.mp4' ? 99 : 88),
+        compareClip: (_movie, clip) => Promise.resolve(clip === '/tmp/a1.mp4' ? 99 : 88),
       });
 
       expect(result.clips).toBe(3);
@@ -200,40 +200,43 @@ describe('FL-1565 match check and stand-ins', () => {
     });
   });
 
-  it.skipIf(!hasFfmpeg)('extracts a stand-in and measures high SSIM against the same movie with real ffmpeg', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'fl-1565-'));
-    try {
-      const movie = join(dir, 'movie.mp4');
-      const standIn = join(dir, 'standin.mp4');
-      const gen = spawnSync('ffmpeg', [
-        '-v',
-        'error',
-        '-y',
-        '-f',
-        'lavfi',
-        '-i',
-        'testsrc=duration=2:size=320x180:rate=24',
-        '-c:v',
-        'libx264',
-        '-pix_fmt',
-        'yuv420p',
-        movie,
-      ]);
-      expect(gen.status).toBe(0);
+  it.skipIf(!hasFfmpeg)(
+    'extracts a stand-in and measures high SSIM against the same movie with real ffmpeg',
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'fl-1565-'));
+      try {
+        const movie = join(dir, 'movie.mp4');
+        const standIn = join(dir, 'standin.mp4');
+        const gen = spawnSync('ffmpeg', [
+          '-v',
+          'error',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'testsrc=duration=2:size=320x180:rate=24',
+          '-c:v',
+          'libx264',
+          '-pix_fmt',
+          'yuv420p',
+          movie,
+        ]);
+        expect(gen.status).toBe(0);
 
-      const dims = await extractStandInClip(movie, 0.5, 1, standIn);
-      expect(dims).toEqual({ width: 320, height: 180 });
+        const dims = await extractStandInClip(movie, 0.5, 1, standIn);
+        expect(dims).toEqual({ width: 320, height: 180 });
 
-      const score = await compareClipWithMovie(movie, standIn, {
-        atSeconds: 0.5,
-        durationSeconds: 1,
-        sourceStartSeconds: 0,
-        isImage: false,
-      });
-      expect(score).not.toBeNull();
-      expect(score!).toBeGreaterThanOrEqual(CLOSE_MATCH_THRESHOLD);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+        const score = await compareClipWithMovie(movie, standIn, {
+          atSeconds: 0.5,
+          durationSeconds: 1,
+          sourceStartSeconds: 0,
+          isImage: false,
+        });
+        expect(score).not.toBeNull();
+        expect(score!).toBeGreaterThanOrEqual(CLOSE_MATCH_THRESHOLD);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

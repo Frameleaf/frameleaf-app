@@ -318,7 +318,7 @@ export const readAnyPlist = (data: Buffer, limits: KeyedArchiveLimits = {}): Arc
       maxDepth: limits.maxDepth ?? DEFAULT_MAX_DEPTH,
       maxElements: limits.maxObjects ?? DEFAULT_MAX_OBJECTS,
     });
-    const first = root.children[0];
+    const [first] = root.children;
     return first ? xmlPlistValue(first) : null;
   }
   throw new InterchangeReadError('malformed', 'A property list inside this library could not be read');
@@ -396,7 +396,7 @@ export const unarchiveKeyedArchive = (data: Buffer, limits: KeyedArchiveLimits =
   };
 
   const resolveUid = (uid: number, depth: number): unknown => {
-    if (uid === 0 || uid < 0 || uid >= objects.length) {
+    if (uid <= 0 || uid >= objects.length) {
       return null;
     }
     if (resolved.has(uid)) {
@@ -406,7 +406,10 @@ export const unarchiveKeyedArchive = (data: Buffer, limits: KeyedArchiveLimits =
       return null;
     }
     const rawValue = objects[uid];
-    if (rawValue === '$null' || rawValue === null || rawValue === undefined) {
+    if (rawValue === null || rawValue === undefined) {
+      return null;
+    }
+    if (rawValue === '$null') {
       return null;
     }
     const raw = asPlistDict(rawValue);
@@ -418,12 +421,10 @@ export const unarchiveKeyedArchive = (data: Buffer, limits: KeyedArchiveLimits =
     try {
       const className = classNameOf(raw);
       if (
-        className === 'NSArray' ||
-        className === 'NSMutableArray' ||
-        className === 'NSSet' ||
-        className === 'NSMutableSet' ||
-        className === 'NSOrderedSet' ||
-        className === 'NSMutableOrderedSet'
+        className &&
+        ['NSArray', 'NSMutableArray', 'NSSet', 'NSMutableSet', 'NSOrderedSet', 'NSMutableOrderedSet'].includes(
+          className,
+        )
       ) {
         const items = Array.isArray(raw['NS.objects']) ? raw['NS.objects'] : [];
         const list: unknown[] = [];
@@ -439,9 +440,11 @@ export const unarchiveKeyedArchive = (data: Buffer, limits: KeyedArchiveLimits =
         const values = Array.isArray(raw['NS.objects']) ? raw['NS.objects'] : [];
         const dict: Record<string, unknown> = {};
         resolved.set(uid, dict);
-        const count = Math.min(keys.length, values.length);
-        for (let index = 0; index < count; index++) {
-          const key = resolveValue(keys[index], depth + 1);
+        for (const [index, rawKey] of keys.entries()) {
+          if (index >= values.length) {
+            break;
+          }
+          const key = resolveValue(rawKey, depth + 1);
           if (typeof key === 'string' && !FORBIDDEN_KEYS.has(key)) {
             dict[key] = resolveValue(values[index], depth + 1);
           }

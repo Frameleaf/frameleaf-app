@@ -16,16 +16,16 @@ import { dropboxRemoteSourceProvider } from 'src/import-connectors/dropbox.sourc
 import { googleDriveRemoteSourceProvider } from 'src/import-connectors/google-drive.source.js';
 import { onedriveRemoteSourceProvider } from 'src/import-connectors/onedrive.source.js';
 import {
+  RemoteSourceError,
+  type RemoteSourceProvider,
+  remoteSourceProvider,
+} from 'src/import-connectors/remote-source.js';
+import {
   SMUGMUG_PROVIDER,
   SmugMugSource,
   smugmugAccessToken,
   smugmugRequestToken,
 } from 'src/import-connectors/smugmug.source.js';
-import {
-  RemoteSourceError,
-  type RemoteSourceProvider,
-  remoteSourceProvider,
-} from 'src/import-connectors/remote-source.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
@@ -259,10 +259,7 @@ export class ImportSignInService {
     });
   }
 
-  private async completeSmugMug(
-    auth: AuthDto,
-    dto: ImportSignInCompleteDto,
-  ): Promise<ImportSignInCompleteResponseDto> {
+  private async completeSmugMug(auth: AuthDto, dto: ImportSignInCompleteDto): Promise<ImportSignInCompleteResponseDto> {
     if (!remoteSourceProvider(SMUGMUG_PROVIDER)) {
       throw new BadRequestException('SmugMug import is not available on this server');
     }

@@ -313,6 +313,7 @@ const EXPECTED_RATE_LIMIT_POLICY: Record<string, RateLimitRule> = {
   },
   'POST frames/pair/claim': RATE_LIMITS.framePair,
   'POST frames/pair/offer': RATE_LIMITS.framePair,
+  'GET frames/assets/:id/depth': RATE_LIMITS.frameRead,
   'GET frames/pair/offer/:id': RATE_LIMITS.frameRead,
   'POST frames/v1/pair/start': RATE_LIMITS.framePair,
   'POST frames/v1/pair/redeem': RATE_LIMITS.framePair,

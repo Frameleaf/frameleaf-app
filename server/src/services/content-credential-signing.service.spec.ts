@@ -1,12 +1,12 @@
 import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { StorageCore } from 'src/cores/storage.core.js';
-import { SystemMetadataKey } from 'src/enum.js';
 import type { ContentCredentialRepository } from 'src/repositories/content-credential.repository.js';
 import type { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import type { LoggingRepository } from 'src/repositories/logging.repository.js';
 import type { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { StorageCore } from 'src/cores/storage.core.js';
+import { SystemMetadataKey } from 'src/enum.js';
 import { ContentCredentialSigningService } from 'src/services/content-credential-signing.service.js';
 import { CONTENT_CREDENTIAL_SIGNING_FAILED_CODE } from 'src/utils/content-credential-signing.js';
 
@@ -37,11 +37,12 @@ describe('ContentCredentialSigningService', () => {
       serverKeyedHash: vi.fn().mockResolvedValue('fixed-server-keyed-hash'),
     } as unknown as CryptoRepository;
     const systemMetadataRepository = {
-      get: vi.fn(async (key: string) => store.get(key) ?? null),
-      set: vi.fn(async (key: string, value: unknown, overwrite = true) => {
+      get: vi.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
+      set: vi.fn((key: string, value: unknown, overwrite = true) => {
         if (overwrite || !store.has(key)) {
           store.set(key, value);
         }
+        return Promise.resolve();
       }),
     } as unknown as SystemMetadataRepository;
     const contentCredentialRepository = {

@@ -17,6 +17,7 @@ import type { Transaction } from 'kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DB } from 'src/schema/index.js';
 import type { AudioStreamInfo } from 'src/types.js';
+import type { SignContentCredentialResult } from 'src/utils/content-credential-signing.js';
 import type { RenderArtifact } from 'src/utils/render-artifact.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { OnEvent } from 'src/decorators.js';
@@ -75,8 +76,6 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { AssetRestorationService } from 'src/services/asset-restoration.service.js';
 import { ContentCredentialSigningService } from 'src/services/content-credential-signing.service.js';
-import type { SignContentCredentialResult } from 'src/utils/content-credential-signing.js';
-import { detectStudioAiFeatures } from 'src/utils/studio-ai-features.js';
 import { mapOperation } from 'src/services/media-operation.service.js';
 import { StudioProjectService } from 'src/services/studio-project.service.js';
 import {
@@ -104,6 +103,7 @@ import { settleOperationStop, withOperationExecution } from 'src/utils/operation
 import { RenderOutputRequest, evaluateRenderOutput, operationOutputRequest } from 'src/utils/render-admission.js';
 import { openRenderArtifact } from 'src/utils/render-artifact.js';
 import { serverTimeZone, systemTimeZone } from 'src/utils/server-time-zone.js';
+import { detectStudioAiFeatures } from 'src/utils/studio-ai-features.js';
 import {
   embeddedSubtitleSealOf,
   findEmbeddedSubtitleMismatch,
@@ -515,11 +515,7 @@ export class StudioExportService {
       assetIds: (authorized.manifest.sourceEpochs ?? []).map((source) => source.assetId),
     };
     await this.requireRenderableOutput(dto.destination, sources, settings);
-    const { timing, contract } = await this.declareOutput(
-      targetGraph,
-      authorized.manifest.entries,
-      settings,
-    );
+    const { timing, contract } = await this.declareOutput(targetGraph, authorized.manifest.entries, settings);
     if (reframe && contract.video.transfer !== null) {
       throw new BadRequestException(
         'Vertical and square exports are SDR video; this project keeps an HDR picture. Export it in its original shape',

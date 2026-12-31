@@ -413,7 +413,9 @@ const AnalyticsMagicSchema = z
           .describe('JPEG XL preview and thumbnail variants stored alongside primary copies (admin only)'),
         jxlAverageBytesSaved: bytes()
           .optional()
-          .describe('Average bytes saved per JPEG XL preview or thumbnail variant compared to its primary copy (admin only)'),
+          .describe(
+            'Average bytes saved per JPEG XL preview or thumbnail variant compared to its primary copy (admin only)',
+          ),
         jxlTotalBytesSaved: bytes()
           .optional()
           .describe('Total bytes saved across all JPEG XL preview and thumbnail variants (admin only)'),

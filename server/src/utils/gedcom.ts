@@ -172,11 +172,7 @@ export const formatGedcomDate = (date: string | null | undefined, precision?: st
 };
 
 /** Cleans a GEDCOM NAME value like `Margaret /Morgan/` or `Margaret /Hale/ (née)` into display text. */
-const cleanGedcomName = (raw: string): string =>
-  raw
-    .replaceAll('/', ' ')
-    .replaceAll(/\s+/g, ' ')
-    .trim();
+const cleanGedcomName = (raw: string): string => raw.replaceAll('/', ' ').replaceAll(/\s+/g, ' ').trim();
 
 /** Formats a display name into GEDCOM 5.5.1 `Given /Surname/` syntax. */
 export const formatGedcomName = (name: string): string => {
@@ -208,7 +204,7 @@ const LINE_RE = /^(\d+)[ \t]+(?:(@[^@\s]+@)[ \t]+)?([A-Za-z0-9_]+)(?:[ \t](.*))?
  * Throws `GedcomParseError` with the 1-based line number on any syntax or structural error.
  */
 export const parseGedcom = (input: string): GedcomParsedFile => {
-  const text = input.startsWith('\uFEFF') ? input.slice(1) : input;
+  const text = input.startsWith('\u{FEFF}') ? input.slice(1) : input;
   const rawLines = text.split(/\r\n|\n|\r/);
 
   const roots: RawNode[] = [];
@@ -300,7 +296,7 @@ export const parseGedcom = (input: string): GedcomParsedFile => {
 
     const rawSex = sexNode?.value.trim().toUpperCase();
     const sex: GedcomIndividual['sex'] =
-      rawSex === 'M' || rawSex === 'F' || rawSex === 'X' || rawSex === 'U' ? rawSex : null;
+      rawSex && ['M', 'F', 'X', 'U'].includes(rawSex) ? (rawSex as GedcomIndividual['sex']) : null;
 
     const individual: GedcomIndividual = {
       gedcomId: record.xref,
@@ -471,7 +467,7 @@ for (const group of NICKNAME_GROUPS) {
 const normalizeName = (value: string): string =>
   value
     .normalize('NFD')
-    .replaceAll(/[\u0300-\u036F]/g, '')
+    .replaceAll(/[\u{0300}-\u{036F}]/gu, '')
     .replaceAll(/\([^)]*\)/g, ' ')
     .toLowerCase()
     .replaceAll(/[^a-z0-9\s]/g, ' ')
@@ -518,7 +514,7 @@ export const proposeGedcomMatches = (
         person,
         norm,
         first: tokens[0] ?? '',
-        last: tokens.length > 1 ? tokens[tokens.length - 1] : '',
+        last: tokens.length > 1 ? tokens.at(-1) : '',
         birthYear: yearOf(person.birthDate),
       };
     })
@@ -544,7 +540,7 @@ export const proposeGedcomMatches = (
     }
     const tokens = norm.split(' ');
     const first = tokens[0] ?? '';
-    const last = tokens.length > 1 ? tokens[tokens.length - 1] : '';
+    const last = tokens.length > 1 ? tokens.at(-1) : '';
     const birthYear = yearOf(indi.birthDate);
 
     for (const lib of normalizedLibrary) {
@@ -552,7 +548,7 @@ export const proposeGedcomMatches = (
       if (birthYear !== null && lib.birthYear !== null && Math.abs(birthYear - lib.birthYear) > 2) {
         continue;
       }
-      const exactYear = birthYear !== null && lib.birthYear !== null && birthYear === lib.birthYear;
+      const exactYear = birthYear !== null && birthYear === lib.birthYear;
       const closeYear = birthYear !== null && lib.birthYear !== null && Math.abs(birthYear - lib.birthYear) <= 1;
 
       let score = 0;
@@ -653,7 +649,7 @@ const imageFormFromFile = (fileName: string): string => {
   if (ext === 'jpg' || ext === 'jpeg') {
     return 'jpeg';
   }
-  if (ext === 'png' || ext === 'webp' || ext === 'gif' || ext === 'bmp' || ext === 'tif' || ext === 'tiff') {
+  if (['png', 'webp', 'gif', 'bmp', 'tif', 'tiff'].includes(ext)) {
     return ext === 'tif' ? 'tiff' : ext;
   }
   return 'jpeg';

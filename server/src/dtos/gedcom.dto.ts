@@ -21,9 +21,7 @@ const GedcomImportIndividualSchema = z
       .nullable()
       .describe('Updated timestamp of the proposed matching library person (for avatar cache busting)'),
     suggestedPersonHasThumbnail: z.boolean().describe('Whether the proposed matching library person has a face photo'),
-    matchConfidence: z
-      .string()
-      .describe('Confidence of the proposed library match: high, low, or none'),
+    matchConfidence: z.string().describe('Confidence of the proposed library match: high, low, or none'),
     existingTreePersonId: z
       .uuidv4()
       .nullable()

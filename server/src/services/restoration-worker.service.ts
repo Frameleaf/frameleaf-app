@@ -1232,7 +1232,9 @@ export class RestorationWorkerService {
     if (stage === 'full' && this.contentCredentialSigningService) {
       const mainFile = output.files.find((file) => file.column === 'resultPath');
       if (mainFile) {
-        const sourceAsset = await this.assetJobRepository.getForGenerateThumbnailJob(snapshot.assetId).catch(() => null);
+        const sourceAsset = await this.assetJobRepository
+          .getForGenerateThumbnailJob(snapshot.assetId)
+          .catch(() => null);
         await this.contentCredentialSigningService.signFile({
           filePath: mainFile.tmp,
           action: 'c2pa.edited',
