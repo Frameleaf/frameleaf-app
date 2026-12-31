@@ -501,7 +501,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             '63390246ef0dd316c37cd37585546062c07e9f93da1e1769e3d777055de505d4' ||
           // FL-1628: sound effects stack on sound clips and sample-accurate edges; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '4712e6406d7d5d872eb035480b2b642b296e376c5435c0746a3e04f3e1960ed5')),
+            '4712e6406d7d5d872eb035480b2b642b296e376c5435c0746a3e04f3e1960ed5' ||
+          // FL-1621/FL-1616/FL-1620: timeline generators, gradient wipe transition, and grade nodes; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            'b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5')),
     'SOURCE_BROWSER',
   )
   check(

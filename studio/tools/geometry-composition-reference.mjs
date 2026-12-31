@@ -241,6 +241,20 @@ export function compositionSourcesFor(sourceSha256) {
       'src/features/export/utils/client-render-engine.ts':
         'de9573a68f6cb1f58394828e22dcbcb15dd1e922e10a39e0600028419db55d3c',
     }
+  // FL-1621/FL-1616/FL-1620: timeline generators, gradient wipe transition, and grade nodes
+  // (updates gpu.ts, client-render-engine.ts, effects-pipeline.ts, and distort.ts); raster producer unchanged.
+  if (sourceSha256 === 'b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5')
+    return {
+      ...COMPOSITION_SOURCES,
+      'src/features/export/utils/canvas-item-renderer/gpu.ts':
+        'cce5b7fd6a13bd561d948d4f324f6b5ba8180965a366e97fdd63930951104016',
+      'src/features/export/utils/client-render-engine.ts':
+        '1ac05eb76ecd226cfef77672b7009554b6ab1471a989f084e3f1fc10aebb59e3',
+      'src/infrastructure/gpu-effects/effects-pipeline.ts':
+        'bfa89e97673ca24508b4cadb549a67ebbb0a7c55dbe210cea138000352ef921d',
+      'src/infrastructure/gpu-effects/effects/distort.ts':
+        '577b7c2639e76047f9bac088ff1c8795994e1be5873863f040cb0868145686ea',
+    }
   // FL-639 Cut out the subject: client-render-engine.ts refuses cut-outs on the linear HDR route; raster unchanged.
   if (
     sourceSha256 === 'fbcf007e30b50cb076f5be5ed4b159b4da91a5e8fbedd092f663fb33268f71c2' ||
