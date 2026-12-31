@@ -1662,7 +1662,7 @@ export class SearchService extends BaseService {
     filter: SearchFilter,
     subtreeIds: string[],
   ): Promise<SearchFilter> {
-    const descendantsByRoot = await this.albumRepository.getReadableSubtreeAlbumIds?.(userId, subtreeIds);
+    const descendantsByRoot = await this.albumRepository?.getReadableSubtreeAlbumIds?.(userId, subtreeIds);
     if (!(descendantsByRoot instanceof Map)) {
       return filter;
     }

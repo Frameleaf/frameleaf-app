@@ -18,6 +18,7 @@ import {
   UserMetadataKey,
 } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
+import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { BestPhotosRepository } from 'src/repositories/best-photos.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
@@ -46,6 +47,7 @@ const createSearchHarness = (database?: Kysely<DB>) =>
     database: database ?? sharedDb,
     real: [
       AccessRepository,
+      AlbumRepository,
       AssetRepository,
       ConfigRepository,
       DatabaseRepository,
