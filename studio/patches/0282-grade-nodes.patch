@@ -1,0 +1,1072 @@
+diff --git a/src/features/export/utils/canvas-effects.ts b/src/features/export/utils/canvas-effects.ts
+index d5146ca..16374ca 100644
+--- a/src/features/export/utils/canvas-effects.ts
++++ b/src/features/export/utils/canvas-effects.ts
+@@ -5,10 +5,15 @@
+  */
+ 
+ import type { ItemKeyframes } from '@/types/keyframe'
+-import type { ItemEffect, GpuEffect } from '@/types/effects'
++import type { GradeNode, ItemEffect, GpuEffect } from '@/types/effects'
+ import type { AdjustmentItem, TimelineItem } from '@/types/timeline'
+ import { createLogger } from '@/shared/logging/logger'
+-import type { EffectsPipeline, GpuEffectInstance } from '@/infrastructure/gpu-effects'
++import {
++  gradeNodesToGpuInstances,
++  hasEnabledGradeNodes,
++  type EffectsPipeline,
++  type GpuEffectInstance,
++} from '@/infrastructure/gpu-effects'
+ import { resolveLutReferenceEffect } from '@/infrastructure/gpu-effects/lut/lut-references'
+ import { INPUT_COLOR_SPACE_EFFECT_ID } from '@/infrastructure/gpu-effects/effects/input-color-space'
+ import {
+@@ -105,20 +110,38 @@ export interface EffectSourceMask {
+  * Get GPU effects from an effects array and convert to GpuEffectInstance format.
+  */
+ export function getGpuEffectInstances(effects: ItemEffect[]): GpuEffectInstance[] {
+-  return effects
+-    .filter((e) => e.enabled && e.effect.type === 'gpu-effect')
+-    .map((e) => {
+-      const gpuEffect = e.effect as GpuEffect
+-      // Frameleaf (FL-1558): a LUT kept with the project renders as its verified file LUT.
+-      const { type, params } = resolveLutReferenceEffect(gpuEffect.gpuEffectType, gpuEffect.params)
+-      return {
+-        id: e.id,
+-        type,
+-        name: gpuEffect.gpuEffectType,
+-        enabled: true,
+-        params: { ...params },
+-      }
++  const out: GpuEffectInstance[] = []
++  for (const e of effects) {
++    if (!e.enabled) continue
++    if (e.gradeNode) {
++      out.push(...gradeNodesToGpuInstances([e.gradeNode]))
++      continue
++    }
++    if (e.effect.type !== 'gpu-effect') continue
++    const gpuEffect = e.effect as GpuEffect
++    // Frameleaf (FL-1558): a LUT kept with the project renders as its verified file LUT.
++    const { type, params } = resolveLutReferenceEffect(gpuEffect.gpuEffectType, gpuEffect.params)
++    out.push({
++      id: e.id,
++      type,
++      name: gpuEffect.gpuEffectType,
++      enabled: true,
++      params: { ...params },
+     })
++  }
++  return out
++}
++
++function gradeNodeCarriers(gradeNodes: GradeNode[] | undefined): ItemEffect[] {
++  if (!hasEnabledGradeNodes(gradeNodes)) return []
++  return gradeNodes!
++    .filter((node) => node.enabled)
++    .map((node) => ({
++      id: node.id,
++      enabled: true,
++      effect: { type: 'gpu-effect' as const, gpuEffectType: '__grade-node__', params: {} },
++      gradeNode: node,
++    }))
+ }
+ 
+ /**
+@@ -212,7 +235,10 @@ export function getAdjustmentLayerEffects(
+         frame - layer.from,
+         fps,
+       )
+-      return animatedEffects?.filter((e) => e.enabled) ?? []
++      return [
++        ...(animatedEffects?.filter((e) => e.enabled) ?? []),
++        ...gradeNodeCarriers(layer.gradeNodes),
++      ]
+     })
+ }
+ 
+@@ -309,11 +335,15 @@ export function prependInputColorSpaceEffect(
+ export function combineEffects(
+   itemEffects: ItemEffect[] | undefined,
+   adjustmentEffects: ItemEffect[],
++  itemGradeNodes?: GradeNode[],
+ ): ItemEffect[] {
+   const combined = [...adjustmentEffects]
+   if (itemEffects) {
+     combined.push(...itemEffects.filter((e) => e.enabled))
+   }
++  if (itemGradeNodes) {
++    combined.push(...gradeNodeCarriers(itemGradeNodes))
++  }
+   return combined
+ }
+ 
+diff --git a/src/features/export/utils/canvas-item-renderer/composition.ts b/src/features/export/utils/canvas-item-renderer/composition.ts
+index 9f97680..d90aaac 100644
+--- a/src/features/export/utils/canvas-item-renderer/composition.ts
++++ b/src/features/export/utils/canvas-item-renderer/composition.ts
+@@ -204,7 +204,7 @@ export async function renderCompositionItem(
+         )
+         const combinedEffects = prependInputColorSpaceEffect(
+           subItem,
+-          combineEffects(itemEffects, adjEffects),
++          combineEffects(itemEffects, adjEffects, subItem.gradeNodes),
+           {
+             referenceWhiteNits: rctx.referenceWhiteNits,
+             hdrIngestDecoded: isHdrIngestDecodedItem(subItem, rctx),
+diff --git a/src/features/export/utils/canvas-item-renderer/gpu.ts b/src/features/export/utils/canvas-item-renderer/gpu.ts
+index 279c216..c70a451 100644
+--- a/src/features/export/utils/canvas-item-renderer/gpu.ts
++++ b/src/features/export/utils/canvas-item-renderer/gpu.ts
+@@ -1173,7 +1173,7 @@ async function renderGpuSubCompChildrenToTexture(
+         (itemId) => subData.keyframesMap.get(itemId),
+         subData.fps,
+       )
+-      const effects = prependInputColorSpaceEffect(item, combineEffects(itemEffects, adjEffects), {
++      const effects = prependInputColorSpaceEffect(item, combineEffects(itemEffects, adjEffects, item.gradeNodes), {
+         referenceWhiteNits: rctx.referenceWhiteNits,
+         hdrIngestDecoded: isHdrIngestDecodedItem(item, rctx),
+       })
+diff --git a/src/features/export/utils/canvas-item-renderer/transition.ts b/src/features/export/utils/canvas-item-renderer/transition.ts
+index d4c319e..57b4056 100644
+--- a/src/features/export/utils/canvas-item-renderer/transition.ts
++++ b/src/features/export/utils/canvas-item-renderer/transition.ts
+@@ -741,7 +741,7 @@ function resolveParticipantRenderStateForSpan<TItem extends TimelineItem>(
+     transform,
+     effects: prependInputColorSpaceEffect(
+       effectiveClip,
+-      combineEffects(itemEffects, adjustmentEffects),
++      combineEffects(itemEffects, adjustmentEffects, effectiveClip.gradeNodes),
+       {
+         referenceWhiteNits: rctx.referenceWhiteNits,
+         hdrIngestDecoded: isHdrIngestDecodedItem(effectiveClip, rctx),
+diff --git a/src/features/export/utils/frame-render-tasks.ts b/src/features/export/utils/frame-render-tasks.ts
+index 2f60f1a..71df0da 100644
+--- a/src/features/export/utils/frame-render-tasks.ts
++++ b/src/features/export/utils/frame-render-tasks.ts
+@@ -156,7 +156,7 @@ export async function renderItemWithEffects(
+   )
+   const combinedEffects = prependInputColorSpaceEffect(
+     effectiveItem,
+-    combineEffects(itemEffects, adjEffects),
++    combineEffects(itemEffects, adjEffects, effectiveItem.gradeNodes),
+     {
+       referenceWhiteNits: itemRenderContext.referenceWhiteNits,
+       hdrIngestDecoded: isHdrIngestDecodedItem(effectiveItem, itemRenderContext),
+diff --git a/src/features/export/utils/packet-remux-plan.ts b/src/features/export/utils/packet-remux-plan.ts
+index bf22038..4b3bc89 100644
+--- a/src/features/export/utils/packet-remux-plan.ts
++++ b/src/features/export/utils/packet-remux-plan.ts
+@@ -7,6 +7,7 @@
+  * The actual remux execution stays in the orchestrator.
+  */
+ 
++import { hasEnabledGradeNodes } from '@/infrastructure/gpu-effects'
+ import type { CompositionInputProps } from '@/types/export'
+ import type { TimelineTrack, TimelineItem, VideoItem } from '@/types/timeline'
+ import type { ClientExportSettings } from './client-renderer'
+@@ -76,7 +77,7 @@ export function clipBlocksRemux(videoItem: VideoItem, composition: CompositionIn
+   if (getTimeRemapKeyframes(videoKeyframes).length > 0) return true
+   if (videoItem.from !== 0) return true
+   if (videoItem.durationInFrames !== composition.durationInFrames) return true
+-  if ((videoItem.effects?.length ?? 0) > 0) return true
++  if ((videoItem.effects?.length ?? 0) > 0 || hasEnabledGradeNodes(videoItem.gradeNodes)) return true
+   if (!isIdentityTransform(videoItem)) return true
+ 
+   const speed = videoItem.speed ?? 1
+diff --git a/src/features/export/utils/render-engine-predicates.ts b/src/features/export/utils/render-engine-predicates.ts
+index b484471..7d5c45a 100644
+--- a/src/features/export/utils/render-engine-predicates.ts
++++ b/src/features/export/utils/render-engine-predicates.ts
+@@ -8,6 +8,7 @@
+  */
+ 
+ import type { TimelineItem, ImageItem, ShapeItem } from '@/types/timeline'
++import { hasEnabledGradeNodes } from '@/infrastructure/gpu-effects'
+ import type { ItemEffect } from '@/types/effects'
+ import { isGifUrl, isWebpUrl } from '@/shared/utils/media-utils'
+ import { type SubCompRenderData } from './canvas-item-renderer'
+@@ -50,7 +51,7 @@ export function itemHasEnabledGpuEffect(
+   getPreviewEffectsOverride?: (itemId: string) => ItemEffect[] | undefined,
+ ): boolean {
+   const previewEffects = getPreviewEffectsOverride?.(item.id)
+-  return hasEnabledGpuEffect(previewEffects ?? item.effects)
++  return hasEnabledGpuEffect(previewEffects ?? item.effects) || hasEnabledGradeNodes(item.gradeNodes)
+ }
+ 
+ export function subCompositionRenderDataHasGpuEffects(
+diff --git a/src/features/export/utils/smart-copy.ts b/src/features/export/utils/smart-copy.ts
+index 099af10..d5459d0 100644
+--- a/src/features/export/utils/smart-copy.ts
++++ b/src/features/export/utils/smart-copy.ts
+@@ -1,3 +1,4 @@
++import { hasEnabledGradeNodes } from '@/infrastructure/gpu-effects'
+ import type { AudioEqSettings } from '@/types/audio'
+ import type { ItemKeyframes } from '@/types/keyframe'
+ import type { MediaMetadata } from '@/types/storage'
+@@ -156,6 +157,7 @@ function hasVisualProcessing(item: VideoItem, width: number, height: number): bo
+   ].some(Boolean)
+   const collectionsChanged = [
+     hasEntries(item.effects),
++    hasEnabledGradeNodes(item.gradeNodes),
+     hasEntries(item.motionModifiers),
+     hasEntries(item.motionLayers),
+   ].some(Boolean)
+diff --git a/src/infrastructure/gpu-effects/effects-pipeline.ts b/src/infrastructure/gpu-effects/effects-pipeline.ts
+index ab373e4..b4ac391 100644
+--- a/src/infrastructure/gpu-effects/effects-pipeline.ts
++++ b/src/infrastructure/gpu-effects/effects-pipeline.ts
+@@ -29,8 +29,10 @@ import {
+   GPU_EFFECT_REGISTRY,
+   getGpuEffect,
+   isEncodedHdrEffectType,
+-  isLinearHdrEffectType,
+ } from './registry'
++import { areGpuEffectsLinearHdrSupported, clampGradeKey, gradeBlendModeIndex } from './grade-nodes'
++import { MAX_GRADE_NODE_DEPTH } from '@/types/effects'
++import type { GpuGradeMixerInstance } from './types'
+ 
+ function getLogger() {
+   return createLogger('EffectsPipeline')
+@@ -117,6 +119,82 @@ fn bridgeFragment(input: VertexOutput) -> @location(0) vec4f {
+ }
+ `
+ 
++/**
++ * FL-1620 grade node mixer and per-node key blend shader (studio/spec/grade-nodes.md).
++ * op: 0 = key-mix, 1 = parallel first branch, 2 = layer blend, 3 = parallel accumulate.
++ */
++function gradeMixShader(extended: boolean): string {
++  return /* wgsl */ `
++${FULLSCREEN_VERTEX}
++${MANAGED_COLOR_WGSL}
++${effectRangeWgsl(extended)}
++struct GradeMixParams {
++  op: f32,
++  blendMode: f32,
++  key: f32,
++  weight: f32,
++};
++@group(0) @binding(0) var baseTex: texture_2d<f32>;
++@group(0) @binding(1) var topTex: texture_2d<f32>;
++@group(0) @binding(2) var accumTex: texture_2d<f32>;
++@group(0) @binding(3) var<uniform> params: GradeMixParams;
++
++fn grade_blend_channel(d: f32, s: f32, mode: i32) -> f32 {
++  switch (mode) {
++    case 1: { return d * s; }
++    case 2: { return d + s - d * s; }
++    case 3: { return select(1.0 - 2.0 * (1.0 - d) * (1.0 - s), 2.0 * d * s, d <= 0.5); }
++    case 4: { return select(d + (2.0 * s - 1.0) * (sqrt(max(d, 0.0)) - d), d - (1.0 - 2.0 * s) * d * (1.0 - d), s <= 0.5); }
++    case 5: { return select(1.0 - 2.0 * (1.0 - d) * (1.0 - s), 2.0 * d * s, s <= 0.5); }
++    case 6: { return min(d, s); }
++    case 7: { return max(d, s); }
++    case 8: { return abs(d - s); }
++    default: { return s; }
++  }
++}
++
++fn grade_blend_rgb(d: vec3f, s: vec3f, mode: i32) -> vec3f {
++  if (mode == 0) { return s; }
++  if (mode == 9) { return d + s; }
++  let bd = select(d, fl_srgb_encode(d), FL_EXTENDED_RANGE);
++  let bs = select(s, fl_srgb_encode(s), FL_EXTENDED_RANGE);
++  let out = vec3f(
++    grade_blend_channel(bd.r, bs.r, mode),
++    grade_blend_channel(bd.g, bs.g, mode),
++    grade_blend_channel(bd.b, bs.b, mode),
++  );
++  return select(out, fl_srgb_decode(out), FL_EXTENDED_RANGE);
++}
++
++@fragment
++fn gradeMixFragment(input: VertexOutput) -> @location(0) vec4f {
++  let coord = vec2i(input.position.xy);
++  let base = textureLoad(baseTex, coord, 0);
++  let top = textureLoad(topTex, coord, 0);
++  let op = i32(round(params.op));
++  let k = clamp(params.key, 0.0, 1.0);
++  if (op == 0) {
++    let out = mix(base, top, k);
++    return vec4f(fl_range3(out.rgb), clamp(out.a, 0.0, 1.0));
++  }
++  if (op == 1) {
++    let out = mix(base, top, k) * params.weight;
++    return vec4f(fl_range3(out.rgb), clamp(out.a, 0.0, 1.0));
++  }
++  if (op == 3) {
++    let acc = textureLoad(accumTex, coord, 0);
++    let out = acc + mix(base, top, k) * params.weight;
++    return vec4f(fl_range3(out.rgb), clamp(out.a, 0.0, 1.0));
++  }
++  let mode = i32(round(params.blendMode));
++  let blended = grade_blend_rgb(base.rgb, top.rgb, mode);
++  let rgb = mix(base.rgb, blended, k);
++  let a = mix(base.a, top.a, k);
++  return vec4f(fl_range3(rgb), clamp(a, 0.0, 1.0));
++}
++`
++}
++
+ type GpuExternalImageSource =
+   | OffscreenCanvas
+   | HTMLCanvasElement
+@@ -153,6 +231,17 @@ export class EffectsPipeline {
+   private computeBindGroupLayouts = new Map<string, GPUBindGroupLayout>()
+   private conversionPipelines = new Map<string, GPURenderPipeline>()
+   private encodedBridgePipelines = new Map<'encode' | 'decode', GPURenderPipeline>()
++  private gradeMixPipelines = new Map<string, GPURenderPipeline>()
++  private gradeMixBindGroupLayout: GPUBindGroupLayout | null = null
++  private gradeScratchSlots: Array<{
++    savedInput: GPUTexture
++    savedInputView: GPUTextureView
++    accumA: GPUTexture
++    accumAView: GPUTextureView
++    accumB: GPUTexture
++    accumBView: GPUTextureView
++  }> = []
++  private gradeScratchFormat: EffectTextureFormat | null = null
+   private sampler: GPUSampler
+   private blitPipeline: GPURenderPipeline | null = null
+   private blitBindGroupLayout: GPUBindGroupLayout | null = null
+@@ -437,6 +526,7 @@ export class EffectsPipeline {
+     if (this.pingTexture?.format === format && this.texW === w && this.texH === h) return
+     this.pingTexture?.destroy()
+     this.pongTexture?.destroy()
++    this.destroyGradeScratchSlots()
+     const desc: GPUTextureDescriptor = {
+       size: { width: w, height: h },
+       format,
+@@ -557,6 +647,221 @@ export class EffectsPipeline {
+     return buf
+   }
+ 
++  private destroyGradeScratchSlots(): void {
++    for (const slot of this.gradeScratchSlots) {
++      slot.savedInput.destroy()
++      slot.accumA.destroy()
++      slot.accumB.destroy()
++    }
++    this.gradeScratchSlots = []
++    this.gradeScratchFormat = null
++  }
++
++  private getOrCreateGradeScratchSlot(depth: number, w: number, h: number, format: EffectTextureFormat) {
++    if (this.gradeScratchFormat !== format) {
++      this.destroyGradeScratchSlots()
++      this.gradeScratchFormat = format
++    }
++    while (this.gradeScratchSlots.length <= depth) {
++      const desc: GPUTextureDescriptor = {
++        size: { width: w, height: h },
++        format,
++        usage:
++          GPUTextureUsage.TEXTURE_BINDING |
++          GPUTextureUsage.RENDER_ATTACHMENT |
++          GPUTextureUsage.COPY_SRC |
++          GPUTextureUsage.COPY_DST,
++      }
++      const savedInput = this.device.createTexture(desc)
++      const accumA = this.device.createTexture(desc)
++      const accumB = this.device.createTexture(desc)
++      this.gradeScratchSlots.push({
++        savedInput,
++        savedInputView: savedInput.createView(),
++        accumA,
++        accumAView: accumA.createView(),
++        accumB,
++        accumBView: accumB.createView(),
++      })
++    }
++    return this.gradeScratchSlots[depth]!
++  }
++
++  private getOrCreateGradeMixPipeline(format: EffectTextureFormat, extended: boolean): GPURenderPipeline {
++    const key = `${format}${extended ? ':hdr' : ''}`
++    const existing = this.gradeMixPipelines.get(key)
++    if (existing) return existing
++
++    if (!this.gradeMixBindGroupLayout) {
++      this.gradeMixBindGroupLayout = this.device.createBindGroupLayout({
++        entries: [
++          { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
++          { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
++          { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
++          { binding: 3, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
++        ],
++      })
++    }
++
++    const module = this.device.createShaderModule({ code: gradeMixShader(extended) })
++    const pipeline = this.device.createRenderPipeline({
++      layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.gradeMixBindGroupLayout] }),
++      vertex: { module, entryPoint: 'vertexMain' },
++      fragment: { module, entryPoint: 'gradeMixFragment', targets: [{ format }] },
++      primitive: { topology: 'triangle-list' },
++    })
++    this.gradeMixPipelines.set(key, pipeline)
++    return pipeline
++  }
++
++  private runGradeMixPass(
++    commandEncoder: GPUCommandEncoder,
++    format: EffectTextureFormat,
++    extended: boolean,
++    passCounter: { value: number },
++    baseView: GPUTextureView,
++    topView: GPUTextureView,
++    accumView: GPUTextureView,
++    targetView: GPUTextureView,
++    op: number,
++    blendMode: number,
++    key: number,
++    weight: number,
++  ): void {
++    const pipeline = this.getOrCreateGradeMixPipeline(format, extended)
++    const uniformData = new Float32Array([op, blendMode, key, weight])
++    const uniformBuffer = this.getOrCreateUniformBuffer(passCounter.value++, uniformData.byteLength)
++    this.device.queue.writeBuffer(uniformBuffer, 0, uniformData.buffer)
++    const bindGroup = this.device.createBindGroup({
++      layout: this.gradeMixBindGroupLayout!,
++      entries: [
++        { binding: 0, resource: baseView },
++        { binding: 1, resource: topView },
++        { binding: 2, resource: accumView },
++        { binding: 3, resource: { buffer: uniformBuffer } },
++      ],
++    })
++    const pass = commandEncoder.beginRenderPass({
++      colorAttachments: [{ view: targetView, loadOp: 'clear', storeOp: 'store' }],
++    })
++    pass.setPipeline(pipeline)
++    pass.setBindGroup(0, bindGroup)
++    pass.draw(6)
++    pass.end()
++  }
++
++  private runGradeMixer(
++    commandEncoder: GPUCommandEncoder,
++    mixer: GpuGradeMixerInstance,
++    mixerOpacity: number,
++    inputTex: GPUTexture,
++    outputTex: GPUTexture,
++    outputView: GPUTextureView,
++    w: number,
++    h: number,
++    format: EffectTextureFormat,
++    extended: boolean,
++    depth: number,
++    passCounter: { value: number },
++  ): void {
++    const enabledBranches = mixer.branches.filter((b) => b.enabled)
++    const key = clampGradeKey(mixerOpacity)
++    if (enabledBranches.length === 0 || key <= 0 || depth > MAX_GRADE_NODE_DEPTH) {
++      commandEncoder.copyTextureToTexture({ texture: inputTex }, { texture: outputTex }, { width: w, height: h })
++      return
++    }
++
++    const slot = this.getOrCreateGradeScratchSlot(depth, w, h, format)
++    commandEncoder.copyTextureToTexture({ texture: inputTex }, { texture: slot.savedInput }, { width: w, height: h })
++
++    let accumReadTex = slot.accumA
++    let accumReadView = slot.accumAView
++    let accumWriteTex = slot.accumB
++    let accumWriteView = slot.accumBView
++
++    if (mixer.mode === 'layer') {
++      commandEncoder.copyTextureToTexture({ texture: slot.savedInput }, { texture: accumReadTex }, { width: w, height: h })
++    }
++
++    const weight = 1 / enabledBranches.length
++    for (let i = 0; i < enabledBranches.length; i++) {
++      const branch = enabledBranches[i]!
++      commandEncoder.copyTextureToTexture({ texture: slot.savedInput }, { texture: this.pingTexture! }, { width: w, height: h })
++      const branchOutTex =
++        branch.effects.length > 0
++          ? this.runEffectChain(
++              commandEncoder,
++              branch.effects,
++              this.pingTexture!,
++              this.pongTexture!,
++              w,
++              h,
++              depth + 1,
++              passCounter,
++            )
++          : this.pingTexture!
++      const branchOutView = branchOutTex === this.pingTexture ? this.pingView! : this.pongView!
++
++      if (mixer.mode === 'parallel') {
++        this.runGradeMixPass(
++          commandEncoder,
++          format,
++          extended,
++          passCounter,
++          slot.savedInputView,
++          branchOutView,
++          accumReadView,
++          accumWriteView,
++          i === 0 ? 1 : 3,
++          0,
++          clampGradeKey(branch.key),
++          weight,
++        )
++      } else {
++        this.runGradeMixPass(
++          commandEncoder,
++          format,
++          extended,
++          passCounter,
++          accumReadView,
++          branchOutView,
++          accumReadView,
++          accumWriteView,
++          2,
++          gradeBlendModeIndex(branch.blendMode),
++          clampGradeKey(branch.key),
++          1,
++        )
++      }
++
++      const tmpTex = accumReadTex
++      accumReadTex = accumWriteTex
++      accumWriteTex = tmpTex
++      const tmpView = accumReadView
++      accumReadView = accumWriteView
++      accumWriteView = tmpView
++    }
++
++    if (key < 1) {
++      this.runGradeMixPass(
++        commandEncoder,
++        format,
++        extended,
++        passCounter,
++        slot.savedInputView,
++        accumReadView,
++        accumReadView,
++        outputView,
++        0,
++        0,
++        key,
++        1,
++      )
++    } else {
++      commandEncoder.copyTextureToTexture({ texture: accumReadTex }, { texture: outputTex }, { width: w, height: h })
++    }
++  }
++
+   private runEffectChain(
+     commandEncoder: GPUCommandEncoder,
+     effects: GpuEffectInstance[],
+@@ -564,22 +869,51 @@ export class EffectsPipeline {
+     startOutput: GPUTexture,
+     w: number,
+     h: number,
++    depth = 0,
++    passCounter: { value: number } = { value: 0 },
+   ): GPUTexture {
+     if (
++      depth === 0 &&
+       this.workingRange === 'hdr' &&
+-      (startInput.format !== 'rgba16float' || effects.some((e) => !isLinearHdrEffectType(e.type)))
++      (startInput.format !== 'rgba16float' || !areGpuEffectsLinearHdrSupported(effects))
+     )
+       throw new HdrRenderUnavailableError('Effects are not migrated to linear HDR working colour')
+     const format = startInput.format as EffectTextureFormat
++    const extended = format === 'rgba16float' && this.workingRange === 'hdr'
+     let inputTex = startInput
+     let outputTex = startOutput
+     let inputView = inputTex === this.pingTexture ? this.pingView! : this.pongView!
+     let outputView = outputTex === this.pingTexture ? this.pingView! : this.pongView!
+ 
+-    for (let effectIndex = 0; effectIndex < effects.length; effectIndex++) {
+-      const requested = effects[effectIndex]!
++    for (let i = 0; i < effects.length; i++) {
++      const requested = effects[i]!
++      if (requested.gradeMixer) {
++        this.runGradeMixer(
++          commandEncoder,
++          requested.gradeMixer,
++          requested.opacity ?? 1,
++          inputTex,
++          outputTex,
++          outputView,
++          w,
++          h,
++          format,
++          extended,
++          depth,
++          passCounter,
++        )
++        const tempTexM = inputTex
++        inputTex = outputTex
++        outputTex = tempTexM
++        const tempViewM = inputView
++        inputView = outputView
++        outputView = tempViewM
++        continue
++      }
++
+       const definition = getGpuEffect(requested.type)
+       if (!definition) continue
++      const effectIndex = passCounter.value++
+       // FL-99: out-of-range, non-finite and unknown values draw as their declared meaning.
+       const params = sanitizeEffectParams(definition, requested.params)
+       const effect = params === requested.params ? requested : { ...requested, params }
+@@ -594,7 +928,6 @@ export class EffectsPipeline {
+       // Bind groups are cached by pass, effect type, and input view identity.
+       // Uniform contents change via writeBuffer, but each encoded pass gets a
+       // stable buffer object of its own, so the cached group stays valid.
+-      const extended = format === 'rgba16float' && this.workingRange === 'hdr'
+       const useEncodedBridge = extended && isEncodedHdrEffectType(effect.type)
+       const pipelineKey = `${effect.type}:${format}${extended ? ':hdr' : ''}`
+ 
+@@ -1368,6 +1701,9 @@ export class EffectsPipeline {
+   destroy(): void {
+     this.pingTexture?.destroy()
+     this.pongTexture?.destroy()
++    this.destroyGradeScratchSlots()
++    this.gradeMixPipelines.clear()
++    this.gradeMixBindGroupLayout = null
+     this.pingTexture = null
+     this.pongTexture = null
+     this.pingView = null
+diff --git a/src/infrastructure/gpu-effects/grade-nodes.test.ts b/src/infrastructure/gpu-effects/grade-nodes.test.ts
+new file mode 100644
+index 0000000..3d16daf
+--- /dev/null
++++ b/src/infrastructure/gpu-effects/grade-nodes.test.ts
+@@ -0,0 +1,113 @@
++// @vitest-environment node
++
++import { describe, expect, it } from 'vite-plus/test'
++import type { GradeNode, ItemEffect } from '@/types/effects'
++import {
++  areGpuEffectsLinearHdrSupported,
++  clampGradeKey,
++  gradeBlendModeIndex,
++  gradeNodesToGpuInstances,
++  hasEnabledGradeNodes,
++  normalizeGradeBlendMode,
++} from './grade-nodes'
++
++const fx = (id: string, gpuEffectType: string, params: Record<string, number> = {}): ItemEffect => ({
++  id,
++  enabled: true,
++  effect: { type: 'gpu-effect', gpuEffectType, params },
++})
++
++describe('FL-1620 grade nodes', () => {
++  it('clamps key to [0, 1] with default 1', () => {
++    expect(clampGradeKey(undefined)).toBe(1)
++    expect(clampGradeKey(Number.NaN)).toBe(1)
++    expect(clampGradeKey(-0.5)).toBe(0)
++    expect(clampGradeKey(0.4)).toBe(0.4)
++    expect(clampGradeKey(2)).toBe(1)
++  })
++
++  it('normalizes blend modes and maps indexes deterministically', () => {
++    expect(normalizeGradeBlendMode('multiply')).toBe('multiply')
++    expect(normalizeGradeBlendMode('unknown')).toBe('normal')
++    expect(gradeBlendModeIndex('normal')).toBe(0)
++    expect(gradeBlendModeIndex('add')).toBe(9)
++  })
++
++  it('flattens serial nodes with key=1 and wraps partial-key serial nodes', () => {
++    const nodes: GradeNode[] = [
++      { id: 's1', kind: 'serial', enabled: true, effects: [fx('e1', 'gpu-exposure', { exposure: 1 })] },
++      {
++        id: 's2',
++        kind: 'serial',
++        enabled: true,
++        key: 0.5,
++        effects: [fx('e2', 'gpu-saturation', { amount: 1.5 })],
++      },
++      {
++        id: 's3',
++        kind: 'serial',
++        enabled: true,
++        key: 0,
++        effects: [fx('e3', 'gpu-contrast', { amount: 1.4 })],
++      },
++    ]
++    const out = gradeNodesToGpuInstances(nodes)
++    expect(out).toHaveLength(2)
++    expect(out[0]?.type).toBe('gpu-exposure')
++    expect(out[1]?.gradeMixer?.mode).toBe('layer')
++    expect(out[1]?.gradeMixer?.branches[0]?.key).toBe(0.5)
++    expect(out[1]?.gradeMixer?.branches[0]?.effects[0]?.type).toBe('gpu-saturation')
++  })
++
++  it('converts parallel and layer mixers and skips disabled branches', () => {
++    const nodes: GradeNode[] = [
++      {
++        id: 'p1',
++        kind: 'parallel',
++        enabled: true,
++        key: 0.8,
++        branches: [
++          {
++            id: 'b1',
++            enabled: true,
++            key: 0.6,
++            nodes: [{ id: 'n1', kind: 'serial', enabled: true, effects: [fx('e1', 'gpu-exposure', { exposure: 1 })] }],
++          },
++          {
++            id: 'b2',
++            enabled: false,
++            nodes: [{ id: 'n2', kind: 'serial', enabled: true, effects: [fx('e2', 'gpu-grain', { amount: 0.5 })] }],
++          },
++        ],
++      },
++    ]
++    expect(hasEnabledGradeNodes(nodes)).toBe(true)
++    const out = gradeNodesToGpuInstances(nodes)
++    expect(out).toHaveLength(1)
++    expect(out[0]?.opacity).toBe(0.8)
++    expect(out[0]?.gradeMixer?.mode).toBe('parallel')
++    expect(out[0]?.gradeMixer?.branches).toHaveLength(1)
++    expect(out[0]?.gradeMixer?.branches[0]?.key).toBe(0.6)
++    expect(areGpuEffectsLinearHdrSupported(out)).toBe(true)
++  })
++
++  it('flags non-HDR effects nested inside mixer branches', () => {
++    const nodes: GradeNode[] = [
++      {
++        id: 'l1',
++        kind: 'layer',
++        enabled: true,
++        branches: [
++          {
++            id: 'b1',
++            enabled: true,
++            blendMode: 'multiply',
++            nodes: [{ id: 'n1', kind: 'serial', enabled: true, effects: [fx('e1', 'gpu-grain', { amount: 0.2 })] }],
++          },
++        ],
++      },
++    ]
++    const out = gradeNodesToGpuInstances(nodes)
++    expect(areGpuEffectsLinearHdrSupported(out)).toBe(false)
++  })
++})
+diff --git a/src/infrastructure/gpu-effects/grade-nodes.ts b/src/infrastructure/gpu-effects/grade-nodes.ts
+new file mode 100644
+index 0000000..4b820f9
+--- /dev/null
++++ b/src/infrastructure/gpu-effects/grade-nodes.ts
+@@ -0,0 +1,160 @@
++import {
++  GRADE_BLEND_MODES,
++  MAX_GRADE_NODE_DEPTH,
++  type GradeBlendMode,
++  type GradeNode,
++  type GpuEffect,
++  type ItemEffect,
++} from '@/types/effects'
++import { resolveLutReferenceEffect } from './lut/lut-references'
++import { isLinearHdrEffectType } from './registry'
++import type { GpuEffectInstance, GpuGradeBranchInstance } from './types'
++
++const BLEND_MODE_SET = new Set<string>(GRADE_BLEND_MODES)
++
++/** Clamp a grade node / branch key (opacity) to [0, 1], defaulting to 1 when absent or non-finite. */
++export function clampGradeKey(key: unknown): number {
++  if (typeof key !== 'number' || !Number.isFinite(key)) return 1
++  if (key <= 0) return 0
++  if (key >= 1) return 1
++  return key
++}
++
++/** Validate a grade layer blend mode, defaulting to 'normal'. */
++export function normalizeGradeBlendMode(mode: unknown): GradeBlendMode {
++  return typeof mode === 'string' && BLEND_MODE_SET.has(mode) ? (mode as GradeBlendMode) : 'normal'
++}
++
++/** Integer index matching GRADE_MIX_SHADER blendMode uniform. */
++export function gradeBlendModeIndex(mode: GradeBlendMode): number {
++  const idx = GRADE_BLEND_MODES.indexOf(mode)
++  return idx >= 0 ? idx : 0
++}
++
++function itemEffectToGpuInstance(entry: ItemEffect): GpuEffectInstance | null {
++  if (!entry.enabled || entry.effect.type !== 'gpu-effect') return null
++  const gpuEffect = entry.effect as GpuEffect
++  const { type, params } = resolveLutReferenceEffect(gpuEffect.gpuEffectType, gpuEffect.params)
++  return {
++    id: entry.id,
++    type,
++    name: gpuEffect.gpuEffectType,
++    enabled: true,
++    params: { ...params },
++  }
++}
++
++/**
++ * Convert FL-1620 grade nodes into EffectsPipeline GpuEffectInstance entries.
++ * Serial nodes with key = 1 flatten directly into the chain; serial nodes with 0 < key < 1
++ * become a 1-branch normal layer mixer; parallel and layer mixers keep their branch structure
++ * up to MAX_GRADE_NODE_DEPTH.
++ */
++export function gradeNodesToGpuInstances(
++  nodes: GradeNode[] | undefined,
++  depth = 0,
++): GpuEffectInstance[] {
++  if (!nodes || nodes.length === 0 || depth > MAX_GRADE_NODE_DEPTH) return []
++  const instances: GpuEffectInstance[] = []
++
++  for (const node of nodes) {
++    if (!node.enabled) continue
++    const nodeKey = clampGradeKey(node.key)
++    if (nodeKey <= 0) continue
++
++    if (node.kind === 'serial') {
++      const leafEffects: GpuEffectInstance[] = []
++      for (const entry of node.effects) {
++        const inst = itemEffectToGpuInstance(entry)
++        if (inst) leafEffects.push(inst)
++      }
++      if (leafEffects.length === 0) continue
++      if (nodeKey >= 1) {
++        instances.push(...leafEffects)
++      } else {
++        instances.push({
++          id: node.id,
++          type: '__grade-mixer__',
++          name: node.label ?? 'Serial Node',
++          enabled: true,
++          params: {},
++          opacity: 1,
++          gradeMixer: {
++            mode: 'layer',
++            branches: [
++              {
++                id: `${node.id}:serial`,
++                enabled: true,
++                key: nodeKey,
++                blendMode: 'normal',
++                effects: leafEffects,
++              },
++            ],
++          },
++        })
++      }
++      continue
++    }
++
++    if (depth >= MAX_GRADE_NODE_DEPTH) continue
++
++    const branches: GpuGradeBranchInstance[] = []
++    for (const branch of node.branches) {
++      if (!branch.enabled) continue
++      branches.push({
++        id: branch.id,
++        enabled: true,
++        key: clampGradeKey(branch.key),
++        blendMode: normalizeGradeBlendMode(branch.blendMode),
++        effects: gradeNodesToGpuInstances(branch.nodes, depth + 1),
++      })
++    }
++    if (branches.length === 0) continue
++
++    instances.push({
++      id: node.id,
++      type: '__grade-mixer__',
++      name: node.label ?? (node.kind === 'parallel' ? 'Parallel Mixer' : 'Layer Mixer'),
++      enabled: true,
++      params: {},
++      opacity: nodeKey,
++      gradeMixer: {
++        mode: node.kind,
++        branches,
++      },
++    })
++  }
++
++  return instances
++}
++
++/** True when at least one enabled grade node contains an enabled effect. */
++export function hasEnabledGradeNodes(nodes: GradeNode[] | undefined, depth = 0): boolean {
++  if (!nodes || nodes.length === 0 || depth > MAX_GRADE_NODE_DEPTH) return false
++  for (const node of nodes) {
++    if (!node.enabled || clampGradeKey(node.key) <= 0) continue
++    if (node.kind === 'serial') {
++      if (node.effects.some((e) => e.enabled && e.effect.type === 'gpu-effect')) return true
++    } else if (depth < MAX_GRADE_NODE_DEPTH) {
++      for (const branch of node.branches) {
++        if (branch.enabled && hasEnabledGradeNodes(branch.nodes, depth + 1)) return true
++      }
++    }
++  }
++  return false
++}
++
++/** Recursively verify that every leaf effect in a chain (including mixer branches) supports linear HDR. */
++export function areGpuEffectsLinearHdrSupported(effects: GpuEffectInstance[]): boolean {
++  for (const effect of effects) {
++    if (!effect.enabled) continue
++    if (effect.gradeMixer) {
++      for (const branch of effect.gradeMixer.branches) {
++        if (branch.enabled && !areGpuEffectsLinearHdrSupported(branch.effects)) return false
++      }
++    } else if (!isLinearHdrEffectType(effect.type)) {
++      return false
++    }
++  }
++  return true
++}
+diff --git a/src/infrastructure/gpu-effects/index.ts b/src/infrastructure/gpu-effects/index.ts
+index 0f5cb31..6e3ff1f 100644
+--- a/src/infrastructure/gpu-effects/index.ts
++++ b/src/infrastructure/gpu-effects/index.ts
+@@ -1,5 +1,18 @@
+-export type { GpuEffectDefinition, GpuEffectInstance } from './types'
++export type {
++  GpuEffectDefinition,
++  GpuEffectInstance,
++  GpuGradeBranchInstance,
++  GpuGradeMixerInstance,
++} from './types'
+ export { ENCODED_EFFECT_BRIDGE_SHADER, EffectsPipeline } from './effects-pipeline'
++export {
++  areGpuEffectsLinearHdrSupported,
++  clampGradeKey,
++  gradeBlendModeIndex,
++  gradeNodesToGpuInstances,
++  hasEnabledGradeNodes,
++  normalizeGradeBlendMode,
++} from './grade-nodes'
+ export {
+   GPU_EFFECT_REGISTRY,
+   getGpuEffect,
+diff --git a/src/infrastructure/gpu-effects/types.ts b/src/infrastructure/gpu-effects/types.ts
+index 3a94ed4..fdd9051 100644
+--- a/src/infrastructure/gpu-effects/types.ts
++++ b/src/infrastructure/gpu-effects/types.ts
+@@ -1,3 +1,5 @@
++import type { GradeBlendMode } from '@/types/effects'
++
+ /** Color transport uses straight RGB and bounded coverage alpha; masks/data remain rgba8. */
+ export type EffectTextureFormat = 'rgba8unorm' | 'rgba16float'
+ 
+@@ -83,10 +85,27 @@ export interface GpuEffectDefinition {
+ 
+ export type GpuEffectCategory = 'color' | 'blur' | 'distort' | 'stylize' | 'keying'
+ 
++export interface GpuGradeBranchInstance {
++  id: string
++  enabled: boolean
++  key: number
++  blendMode: GradeBlendMode
++  effects: GpuEffectInstance[]
++}
++
++export interface GpuGradeMixerInstance {
++  mode: 'parallel' | 'layer'
++  branches: GpuGradeBranchInstance[]
++}
++
+ export interface GpuEffectInstance {
+   id: string
+   type: string
+   name: string
+   enabled: boolean
+   params: Record<string, number | boolean | string>
++  /** Optional per-node key / opacity in [0, 1]. Default 1. */
++  opacity?: number
++  /** Optional FL-1620 parallel/layer grade mixer node. */
++  gradeMixer?: GpuGradeMixerInstance
+ }
+diff --git a/src/types/effects.ts b/src/types/effects.ts
+index 14e7e4f..523fa67 100644
+--- a/src/types/effects.ts
++++ b/src/types/effects.ts
+@@ -39,8 +39,66 @@ export interface ItemEffect {
+   enabled: boolean
+   /** Procedural audio-reactive driver for this effect's params (trigger-wave). */
+   audioPulse?: AudioPulseModulation
++  /** Runtime carrier for FL-1620 grade nodes; never persisted inside `item.effects`. */
++  gradeNode?: GradeNode
+ }
+ 
++/** Blend modes supported by FL-1620 layer grade mixers (studio/spec/grade-nodes.md). */
++export const GRADE_BLEND_MODES = [
++  'normal',
++  'multiply',
++  'screen',
++  'overlay',
++  'soft-light',
++  'hard-light',
++  'darken',
++  'lighten',
++  'difference',
++  'add',
++] as const
++
++export type GradeBlendMode = (typeof GRADE_BLEND_MODES)[number]
++
++/** Maximum nesting depth of parallel/layer grade mixers. */
++export const MAX_GRADE_NODE_DEPTH = 4
++
++/** Serial grade node: runs its effect stack in order, mixed with its input by `key`. */
++export interface SerialGradeNode {
++  id: string
++  kind: 'serial'
++  label?: string
++  enabled: boolean
++  /** Per-node key / opacity in [0, 1]. Default 1. */
++  key?: number
++  effects: ItemEffect[]
++}
++
++/** One branch of a parallel or layer grade mixer. */
++export interface GradeBranch {
++  id: string
++  label?: string
++  enabled: boolean
++  /** Per-branch key / opacity in [0, 1]. Default 1. */
++  key?: number
++  /** Layer mixer blend mode (ignored by parallel mixers). Default 'normal'. */
++  blendMode?: GradeBlendMode
++  /** Nodes run serially on this branch from the mixer's shared input. */
++  nodes: GradeNode[]
++}
++
++/** Parallel or layer mixer node: splits input into branches and blends them back. */
++export interface MixerGradeNode {
++  id: string
++  kind: 'parallel' | 'layer'
++  label?: string
++  enabled: boolean
++  /** Per-node key / opacity in [0, 1]. Default 1. */
++  key?: number
++  branches: GradeBranch[]
++}
++
++export type GradeNode = SerialGradeNode | MixerGradeNode
++
+ // Effect presets (combinations of multiple effects)
+ interface EffectPreset {
+   id: string
+diff --git a/src/types/timeline.ts b/src/types/timeline.ts
+index a5be349..ce07579 100644
+--- a/src/types/timeline.ts
++++ b/src/types/timeline.ts
+@@ -1,6 +1,6 @@
+ import type { VideoStabilisation } from './stabilisation'
+ import type { CropSettings, TransformParentBinding, TransformProperties } from './transform'
+-import type { ItemEffect } from './effects'
++import type { GradeNode, ItemEffect } from './effects'
+ import type { MotionAnimationLayer, MotionModifier } from './motion'
+ import type { BlendMode } from './blend-modes'
+ import type { AudioEqSettings } from './audio'
+@@ -189,6 +189,8 @@ type BaseTimelineItem = {
+   fadeOut?: number // Video fade out duration in seconds (default: 0)
+   // Visual effects (GPU shader effects)
+   effects?: ItemEffect[]
++  // Colour grade nodes (FL-1620: serial, parallel and layer mixers with per-node key/opacity)
++  gradeNodes?: GradeNode[]
+   // Procedural motion modifiers — continuous drift/breath/shake evaluated at
+   // render time (no baked keyframes). See @/types/motion.
+   motionModifiers?: MotionModifier[]

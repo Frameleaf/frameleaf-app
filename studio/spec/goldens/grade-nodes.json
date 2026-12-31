@@ -1,0 +1,2122 @@
+{
+  "schemaVersion": 1,
+  "spec": "studio/spec/grade-nodes.md",
+  "size": {
+    "width": 8,
+    "height": 6
+  },
+  "encoding": "f16le-deflate-base64",
+  "inputs": {
+    "sdr": "hdDNbYNAEAXg14AboAZjRbB/s8yBBjj6QgHbgBvYGnykDQ6+0kAacO7UkTdESnyJzBP62NnRMlqcr20doOhopp4KjTRBa7q2iFSop5l2dKBn9ins0ZcXR1Vfan8rRYID//OZi3399HPn/mGhzgL9ChaukwX6EAvr2fJ7pi79LIvnqf6ZzD7MhyWu0ZzSGsw9rd6ssjqzyaU/+ocSygV4Y/7XrrqG81RXvd3b7mvYOe8Ua5zonEbOAj3Jxtmgm4xi93jLmyw99Bs=",
+    "hdr": "Y3BmcEizYrBhcAFDGwndC/KPzRhsVAwvyOeaMNjkmlyQVzFksHlsdkFeQheozvKCfLM6g81LqwvyHrJAvl2a0dkNQJoBjkEkBMLEEDybm0bNWnoWDDadlmYmzVpQ9UCZOSogyGBjrwOCDDZvDECQwWaKCQgy2NSbgyCDzRJLEISbafNEs8osT4/BQkLX3BREf9GXMQHRpwz9jUA0k8l6AxAdarpGD0Q/NqvTAdFhFjM0QbSvlYOBkiIDAwHaChf9R11WJwzoH1kdIz1QuGnrpxqEmjLYLDD8ZsgEdLeMyQXjU8Dw22z62+SLPoPNLHMzM1A4vrKYZf5Ek8EGAA=="
+  },
+  "cases": [
+    {
+      "name": "serial/full-key",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "s1",
+          "kind": "serial",
+          "enabled": true,
+          "key": 1,
+          "effects": [
+            {
+              "id": "warm",
+              "enabled": true,
+              "effect": {
+                "type": "gpu-effect",
+                "gpuEffectType": "gpu-cdl",
+                "params": {
+                  "slopeR": 1.25,
+                  "slopeG": 1,
+                  "slopeB": 0.8,
+                  "offsetR": 0.04,
+                  "offsetG": 0,
+                  "offsetB": -0.02,
+                  "powerR": 1,
+                  "powerG": 1,
+                  "powerB": 1,
+                  "saturation": 1.15
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "S9C/oNNrxWCzwmSizixLBpsK80CdZRYMNiqWgjqp5gw2PVaLtOtMGWy+WCtp6xkz2DDYLNI6oAeilbQYGEA0AwOYhuKlGgwMktZgcbiYrRWEdwJIr7csM35uAeJ7W0jqM9js0oTo9zFuNijSZbCZYtZuYmHEYHPQ4qzZbRMGGwurTotZZkB91mssdcH6zlvxWILoT9ZvgPRVkwrL60YMFvPM3lp8BdImFokWwsYMFhKWq82NgPQfyylmAUD6oVWtaT6QPmqdZtILpBls5hqtAdNCZhAX4KWtcNHlJkUmAkB3BJsVmuYDTRO3KDSbCww3VssC82igu79YWlhIAcPvkdV2iw3A8LtgbW6pYwhy/3bLIKB/AQ==",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "serial/half-key",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "s1",
+          "kind": "serial",
+          "enabled": true,
+          "key": 0.5,
+          "effects": [
+            {
+              "id": "warm",
+              "enabled": true,
+              "effect": {
+                "type": "gpu-effect",
+                "gpuEffectType": "gpu-cdl",
+                "params": {
+                  "slopeR": 1.25,
+                  "slopeG": 1,
+                  "slopeB": 0.8,
+                  "offsetR": 0.04,
+                  "offsetG": 0,
+                  "offsetB": -0.02,
+                  "powerR": 1,
+                  "powerG": 1,
+                  "powerB": 1,
+                  "saturation": 1.15
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "26ArrMtuzWCzwvizDq8Vg42N2WUdYUsGmyCLzTqSFgw2bZaTdezNGGx2WRXr+Jgw2DhYB+tsMGCwOWBtrMOgwWADhCBgA8NLVRgYeq3B4nAxeQifIQVIX7fYbVwMND/NOsLimCHQXFWI/veG3QY++gw2k017TdYZM9iIW1wxu23KYJNq2Wdx35zBZrPVJstPQPfkWV+1+mIJMu+n9TegewNNMi2bTBgszps+tugC0r7msRaTgHSaxXrzmUBa1XKJ2UIg/cRyhukKIL3YqsdkA5DmtWYy3gGkZ1nbmKVpMTAQoK1w0ROMK02mAt2TaVpp+gPoPm7zCrMoIB1mUWFeBXS3uqWNhQMw/L5b7rFgA/rnhJWN5TSg/6ysd1sqAv0PAA==",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "serial/zero-key",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "s1",
+          "kind": "serial",
+          "enabled": true,
+          "key": 0,
+          "effects": [
+            {
+              "id": "warm",
+              "enabled": true,
+              "effect": {
+                "type": "gpu-effect",
+                "gpuEffectType": "gpu-cdl",
+                "params": {
+                  "slopeR": 1.25,
+                  "slopeG": 1,
+                  "slopeB": 0.8,
+                  "offsetR": 0.04,
+                  "offsetG": 0,
+                  "offsetB": -0.02,
+                  "powerR": 1,
+                  "powerG": 1,
+                  "powerB": 1,
+                  "saturation": 1.15
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "hdDNbYNAEAXg14AboAZjRbB/s8yBBjj6QgHbgBvYGnykDQ6+0kAacO7UkTdESnyJzBP62NnRMlqcr20doOhopp4KjTRBa7q2iFSop5l2dKBn9ins0ZcXR1Vfan8rRYID//OZi3399HPn/mGhzgL9ChaukwX6EAvr2fJ7pi79LIvnqf6ZzD7MhyWu0ZzSGsw9rd6ssjqzyaU/+ocSygV4Y/7XrrqG81RXvd3b7mvYOe8Ua5zonEbOAj3Jxtmgm4xi93jLmyw99Bs=",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "serial/disabled",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "s1",
+          "kind": "serial",
+          "enabled": false,
+          "effects": [
+            {
+              "id": "warm",
+              "enabled": true,
+              "effect": {
+                "type": "gpu-effect",
+                "gpuEffectType": "gpu-cdl",
+                "params": {
+                  "slopeR": 1.25,
+                  "slopeG": 1,
+                  "slopeB": 0.8,
+                  "offsetR": 0.04,
+                  "offsetG": 0,
+                  "offsetB": -0.02,
+                  "powerR": 1,
+                  "powerG": 1,
+                  "powerB": 1,
+                  "saturation": 1.15
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "hdDNbYNAEAXg14AboAZjRbB/s8yBBjj6QgHbgBvYGnykDQ6+0kAacO7UkTdESnyJzBP62NnRMlqcr20doOhopp4KjTRBa7q2iFSop5l2dKBn9ins0ZcXR1Vfan8rRYID//OZi3399HPn/mGhzgL9ChaukwX6EAvr2fJ7pi79LIvnqf6ZzD7MhyWu0ZzSGsw9rd6ssjqzyaU/+ocSygV4Y/7XrrqG81RXvd3b7mvYOe8Ua5zonEbOAj3Jxtmgm4xi93jLmyw99Bs=",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "parallel/two-equal",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "p1",
+          "kind": "parallel",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "key": 1,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "key": 1,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "cool",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 0.8,
+                          "slopeG": 1,
+                          "slopeB": 1.25,
+                          "offsetR": -0.02,
+                          "offsetG": 0,
+                          "offsetB": 0.05,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 0.9
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "hdDPK8NxGAfwR0rJ2QlZ09qW73fNvt/Pr+f7XJQfObj6kSSlpf0Bao0j0fgHdqER2WxWCCkXuTjsQElyWFlCazloiovnH5DTq6dPn8/zfn/a7FF72AO6iQn7GIFWRZedN0A51WJnNdCLrluOAvoy95ZfAE3hpeWLAZ3hnjVvAVVwzFcPAmVCz16qF+ghUO7c4PfC3qc3yOeRcM3r5vkNd/1z7IR+cnp4TwYnddUBug68t5YDQNi3Fq1EgZpF2j1xgRLqVv5IoFe9rrc4RweWzBXnusA7XOH7jtfwGmy7O232BehZ8ahzbFGO6zz7rXLqgN3WO7LAjphNUWQ/TMY9ZPsx5JTYIxySyQjAP+JfVmNL7gDnqLkpkeV8cZmUTWxFLagZzl3QqBf5/xLmXBvuE0RtGtxvGU9NnPv/Ag==",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "parallel/asymmetric-keys",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "p1",
+          "kind": "parallel",
+          "enabled": true,
+          "key": 0.8,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "key": 0.6,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "key": 0.25,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "bright",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-brightness",
+                        "params": {
+                          "amount": 0.25
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "y9Q7rxdkzWAzw/iAXr4Vg80/0w169ZYMNhIWC/WaLBhsDC0n6XGZM9h4WTXpCZgy2DBbF+vpGDHYrLFO0Vuiw2DDYJOmlqYGIiE4QCNN7aQ1SBwhNsUawtsKpGdbhJl8AJpvaj3ZYrcxg81kDYh+dqNow3cGDDYlpt9M5psw2Dw1tzM/bsZgo2152KIc6I5kq+eW3UB99tbfrLqsQOb9tW4AmldsMsWyypTB4pSpoGUdkFY077doBNI2FjwWrUD6hYWQeSeQnmzJa9YDpO2t2E0nAOn9VowmU4B0pfUOs3I9BgYCtBUueoXxYxNuoHvCTB+bFgHdd9Pssdk1oHv1LB6bWwPp9xaFFg7A8Nto+dGCE+ifIqtCy0tA//2y+mhpDvQ/AA==",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "parallel/three-branches-one-disabled",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "p1",
+          "kind": "parallel",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": false,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "inv",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-invert",
+                        "params": {}
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b3",
+              "enabled": true,
+              "nodes": [
+                {
+                  "id": "n3",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "desat",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-saturation",
+                        "params": {
+                          "amount": 0.2
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "26DfpVdlwWDjYXxX76U5g02MqYH+fTMGGxHzZv1rpgw2aRbX9M+YMNg4WYoaNBsz2BRY2hnkGzLYzLDMMFDVZ7CptizULdRlsJliIm49BaiOVStVfSrQvKPWR60/APVzmQZZF1ox2Gyz9NKXsmSwCbEoMFEGyk+2qrYQAcrvUmUAAZv3ht0GPkDzJpv2mqwD2iNuccXsNlA+1bLP4j7QXZutNll+AurLs75q9QVoDoPNT+tvQHMjzLgtL5oyWOiYL7RYCaQZLMwtmoB0lsVM8yggfcXiqJkxkLaz/GjKDaRXWMqYPjFhsNhr6WGyB0i7Wh03azNiYCBAW+Gii0ymmEgA3fXYtMf0PNCdweYtZnlAOsmixpwPSEtZWlmsBYbnZcttFj5AutvKyPI10F9PrdZZdgNpAA==",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "layer/normal",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "key": 1,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "normal",
+              "key": 0.75,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "cool",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 0.8,
+                          "slopeG": 1,
+                          "slopeB": 1.25,
+                          "offsetR": -0.02,
+                          "offsetG": 0,
+                          "offsetB": 0.05,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 0.9
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "hc65S0NBEAbwaYIR0mmjjQdB1LCSmH37ZnenUKysvECEoKhVbEQLC68Qo6CgMb3EKlVAvFALBYuHqIhNwFQSFAKm0kIbAxbOPyBWP2aPbz4vtC1yFmgrsil62YzcEMIAxVRSNGqgOlwRNQhUxUVRcfidXhDJKFC9mRfZLqBBk2r97ACqdBZtVgA1B52mW865Nh82zvc3obLN8DxhfoKn7Jjrlx7nv+kp9HNeqWUuEGsH6g7vhL8iQFamZYrPx9WT8vHeHtzFfu4xpE90mv81mKLp45xHU7XLbDw6oO8VoCcL6LEFZwSv2BeVd8/Zd/dAHbEJPHbyrE+fyRw7rWej+2zATKrnMMA/mr98jazLEvfSMukQu+asqj3u+6CW3G/uX4sWR9lDvMQZF2hYo25TQHf6Qpcl0C8=",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "layer/multiply",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "key": 1,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "multiply",
+              "key": 0.75,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "cool",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 0.8,
+                          "slopeG": 1,
+                          "slopeB": 1.25,
+                          "offsetR": -0.02,
+                          "offsetG": 0,
+                          "offsetB": 0.05,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 0.9
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "09CQV+u1YrBp1buoWm/JYONg1KwqYsFgw2hqorrNlMHGxfyZSqgxg81Xi2kqXAYMNh2W7ir6Wgw2IlZvlRkYGGwCrBhAwIaB4ao1iD6mwMAgac1gs8/qnTVE/LG1LdD8OKC6E0Cay2y+3lyg+c8sN5rO02aw2a0I0b9bp0CrVYPBJsvQ2OCkHoPNfpPDxpOMGGx8zNXMQoHu0LcstrhmzmAjaSVoxQN05xmg+W+A9E19AQs7AwaLh4YPzHyANK/JTtNoIO1rutokE0ivN8sxLgfSUhZbDFuB9DsLPYPJQDrJcpPuQiDNY7XDCOQAArQVLrpeT9bgPNA/DoZdhs+A7ltorGYcYsZgY2RaYfLChMHmqFmpqSsw/FwsusxYDRls7Cy3masC/XfcstZigyaDDQA=",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "layer/screen",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "key": 1,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "screen",
+              "key": 0.75,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "cool",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 0.8,
+                          "slopeG": 1,
+                          "slopeB": 1.25,
+                          "offsetR": -0.02,
+                          "offsetG": 0,
+                          "offsetB": 0.05,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 0.9
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "m26QZbDYmsHmtGmQQTSQLrGwMjhgxWBz0VLJ4JMlg81fKy6DjxYMNj+tn+hXmjPYMNhs0V9lAqJb9efogegmpU+aDDbPtRhs5ugy2DRrmsofswaJM9hkAOWPaDPY9IP5f1Q2AekwK2kzbjD/suUtUwabQ5oFPNEaDDYTTIqNe4wZbHgtfpu9MQPyLR9YnAPae8mKxeoN0B0XrV9bnbcC6Zts7Qwxz7oaSE82227FZcFgYWHha8UNpEUtr1vyAOmHliGWvEB6ttVRCz4g7WKtacEPpO9YM5kLAGkGm5mmgmC62+K2AQMDAdoKF33c9LmZHNAdr83FLHYART9YrLWwA4efpeUmoLtnW+2wFALSPtY6VvFA255YT7EyBofjB6tGoP8B",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "layer/overlay",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "key": 1,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "overlay",
+              "key": 0.75,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "cool",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 0.8,
+                          "slopeG": 1,
+                          "slopeB": 1.25,
+                          "offsetR": -0.02,
+                          "offsetG": 0,
+                          "offsetB": 0.05,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 0.9
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "W6CRq77YmsHG0EBQPQBIJ5lsVQuzYrCJtIhQO2nBYBNh9Uv1qymDzRfrOaqeRgw2DDY2qvU6IPqOCgMDiGZgANNQ/EKBgeGYNVgcLtYP4TNsAtIOlgcN7lqB+JMtbugy2OxVhOg/r6uvE6DFYNNtrGRkbchg88Cc3ywaaK+o1TOLJqA7tltnWU0G6yu0dgab98e6GkjnGwpaHTNisLA0SbC8A6RtzKZZfATSNRY55mzGDBY7LE+YSgPpC1ahJvpA+pi1hpEzkGaw4TIIB9MmphAX4KWtcNHOBoxGP4G8MGNdkxAgvdm00zTBksEm0ULUXBZo+g7LZIt/QH/ct9Ky5DdhsLlifcvylgHI/cVWMcBwBAA=",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "layer/soft-light",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "key": 1,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "soft-light",
+              "key": 0.75,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "cool",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 0.8,
+                          "slopeG": 1,
+                          "slopeB": 1.25,
+                          "offsetR": -0.02,
+                          "offsetG": 0,
+                          "offsetB": 0.05,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 0.9
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "O62poSFozWCz3vCeeqIVg81l02z1REsGm0UWP9XMLBhsEq061C6ZMth8sRZXqzVisGGwWa66RwdEm6syMIBoBgYwDcXpigwMudZgcbjYHSsIzwIonmCZbHjYEsTPtPity2DTqATRf0H/ns4WLQabtybfjHIMGWxcLRLMXID2ylpttPhkzmCz2ZrZSg+sT9aaHWzed+slQHqb0V7LU0YMFuam8pYPgbSzeYXFTyC91aLLXMCYweKkpYyZOpC+bLXLxA5IH7N+ZBQKpBlsJhvkgOkOU4gL8NJWuOgJhueMXgLdtcNkjokdkH5l9ty0GWjqPAt78xKgu09YelmcAvrjvtVLCyETBptL1g2Wzw1A7ue1KgCGIwA=",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "layer/hard-light",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "key": 1,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "hard-light",
+              "key": 0.75,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "cool",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 0.8,
+                          "slopeG": 1,
+                          "slopeB": 1.25,
+                          "offsetR": -0.02,
+                          "offsetG": 0,
+                          "offsetB": 0.05,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 0.9
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "W6CRq77YmsHG0EBQPQBIJ5lsVQuzYrDJN49Q+27BYLPQ8pdqkhmDzRvrOaqeRgw2DDY2qvU6IPqOCgMDiGZgANNQ/EKBgeGYNVgcLtYP4TNsAtLzLA4a3LUC8Sdb3NBlsNmrCNF/XldfJ0CLwabbWMnI2pDBRs6c34wJaO8+y2cWLJYMNtuts6wmg/UVWjuDzftjXQ2k8w0FrY4ZMVhYmiRY3gHSjGbTLD4CaXaLHHM2YwYLA8sTptJAusYq1EQfSB+z1jByBtIMNlwG4WDaxBTiAry0FS7a2YDR6CeQF2asaxICpKeZdpp2At37yFzUfAbQdA/LZAsmc6D/rLQs200YbK5Y37K8ZQByf7FVDDAcAQ==",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "layer/darken",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "key": 1,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "darken",
+              "key": 0.75,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "cool",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 0.8,
+                          "slopeG": 1,
+                          "slopeB": 1.25,
+                          "offsetR": -0.02,
+                          "offsetG": 0,
+                          "offsetB": 0.05,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 0.9
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "O6R9QafXisGmw3CizixLBpt+k0CdZRYMNtFmgjqp5gw2whaLtOtMGWx+Wihp6xkD1Vku0jqgx2AjYqWkxcDAYBNgxQACNgwMV61BtIIKA4OkNYPNPqt31hDxx9a2QPPjgOpOAOkI8zLj50Dzn1l6W0jqM9jcVYToNzJoNijSZbCxNmk3sTBisIk1O2t224TBxsGi02KWGYNNoOUaS12gPkmr81Y8QHeesfpk/QZIZxj7W143YrA4ZHLR4iuQvmgabCFszGBx32yluRGQfms+xSwASNdZ1JrmA2lWyzSTXiCdZDnXaA2Q5rESMgM5gABthYt+YFhkIgB0h6VJoWk+0H2NpoVmc4HhdsqswDwa6G5OCwsLKWD4rbPYbrEBGH5BluaWOoYMNsctt1kGAf0LAA==",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "layer/lighten",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "key": 1,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "lighten",
+              "key": 0.75,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "cool",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 0.8,
+                          "slopeG": 1,
+                          "slopeB": 1.25,
+                          "offsetR": -0.02,
+                          "offsetG": 0,
+                          "offsetB": 0.05,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 0.9
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "S9Dv1l1szWCzwqRd1xFIV5i36OpaMdioWDboSlky2PRY1eiyWzDYfLGu1H1uymDDYFOq22AMogt15+iB6CalT5oMNs+1GGzm6DLYLNUwlT9mDRJnsMkAyh/RZrDpB/P/qGwC0ustOUwOWYH4iRYcQPN2aRbwRGsw2PgY9xh8NmSwmWLWa9IEFD9occWMFWivhVWfhSfQHeutN1r2gvVdtXIGm/fTuhpIXzWpsDxhxmAxz+ytxSEgbWKRaLEbSEtYrjbfCqT/WK4xWw+kH1ptMF0JpI9abzFZDKQZbPKM54LpBLPbBgwMBGgrXHS5SbPJXSAv2KzB1AZIi1vUms0CupfVssr8ByjcLK0twoD0I6tdFpnmDDYXrC0s1cxA7t9u+diEwQYA",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "layer/difference",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "key": 1,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "difference",
+              "key": 0.75,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "cool",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 0.8,
+                          "slopeG": 1,
+                          "slopeB": 1.25,
+                          "offsetR": -0.02,
+                          "offsetG": 0,
+                          "offsetB": 0.05,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 0.9
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "C9fdrV5symAjY2SmIW3GYHPcpF8jCcivN3uuscIEKG5hr3nPmMHmh8UMzWwjBpsKiw+aPwwYbG6ae2rN0WOwiTdvUvqkyWDzXCvMZI4ug02Nuqn8c6C+FjNlkwyg/BFta5PDQPNczP+oWADpe2ZvdTSB9khZLDFIA5q7UbOAJ1qDweadwXKNi/oMNn+M5+tEAe1pNX2tlwY0h8d8tsF8oD4vi4OGN4D6zps/N/oCpDPM2ExEgPRaAzkjcxMGC3bjWEM1IL3BZLaBCJC+a7pVnxlIc5l/03tszGAhbeGpdwBIb7KYqzsXSM+z+KhTBaSfm3vp3zZgYCBAW+GiPQ236igB3RFnvFr3AtCdO00W6NUB6SOm0/R1gPQ5MzeDW0B/3DA/YNAOpAstrA1NgbSlxXbDY0D/AwA=",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "layer/add",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "key": 1,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "add",
+              "key": 0.75,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "cool",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 0.8,
+                          "slopeG": 1,
+                          "slopeB": 1.25,
+                          "offsetR": -0.02,
+                          "offsetG": 0,
+                          "offsetB": 0.05,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 0.9
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "22owxYDBhsHGyawKTItaJoBpTms3gwfWIJaOgZgViBY28LEA0Z/0WUxB9D79OXoguknpkyaDzXMtBps5ugw23Zqm8iBREMwAyh/RhvH+qIDI99ZXzCD8mdYxQNYhzQKeaA0Gm6sm74z/GTPYTLX4bH7dnMFmv9V3y+uWIHVfrQ9bw8zAhCFAtWssGCzuAt22HkjzW8223gikHa23Wm0B0gw25yy3g+nnFrvANIPFHjBtZLYfTJdZ3jZgYCBAW+GiPc1umoPcUW1xChw6lyxXgl2tad1uFQV2d6q1gxXErWqWEJrbAkI/AoYjAA==",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "layer/priority-and-mixer-key",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "key": 0.5,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "key": 1,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "normal",
+              "key": 1,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "cool",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 0.8,
+                          "slopeG": 1,
+                          "slopeB": 1.25,
+                          "offsetR": -0.02,
+                          "offsetG": 0,
+                          "offsetB": 0.05,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 0.9
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "hdC7SwNBEAbwAUG4SiwUi4AakHiJGxNub183WCh2iSCI/0KsJHaC4AtBmyAXFF+FVsFCJKDiI0Su1CIBm0A6wcogpkkngnP2YvVjF/abb/Y2vssCDzCaPmQxMsPP2IAB7BbnzNKAgSyzjgSsqjvWcAFPdMDyDuCyeWYLScBXMz/0GQM8Hn3zVhKA9Ug9Aghoex1vegwwaX944fndlKKhIHt5mfLB5FQP5bWsllUfAayM+6laGrCL+3yJ7vtFU3zR3D7lqynqMahv9A69s03TLFKi433/5g47WR0IUEX+ou7JPXdOXZH74lJekAfyWpTIjHpwT8maCvgROaMLTpHMmrxopAD+0fzldnqLP5mw96YbJyfddVGgvhtiVbZV+H8TapZcU1WVk+EeqBMC8FFXdJsD/gA=",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "nested/parallel-in-layer",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "desat",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-saturation",
+                        "params": {
+                          "amount": 0.2
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "screen",
+              "key": 0.6,
+              "nodes": [
+                {
+                  "id": "p1",
+                  "kind": "parallel",
+                  "enabled": true,
+                  "branches": [
+                    {
+                      "id": "pb1",
+                      "enabled": true,
+                      "nodes": [
+                        {
+                          "id": "pn1",
+                          "kind": "serial",
+                          "enabled": true,
+                          "effects": [
+                            {
+                              "id": "warm",
+                              "enabled": true,
+                              "effect": {
+                                "type": "gpu-effect",
+                                "gpuEffectType": "gpu-cdl",
+                                "params": {
+                                  "slopeR": 1.25,
+                                  "slopeG": 1,
+                                  "slopeB": 0.8,
+                                  "offsetR": 0.04,
+                                  "offsetG": 0,
+                                  "offsetB": -0.02,
+                                  "powerR": 1,
+                                  "powerG": 1,
+                                  "powerB": 1,
+                                  "saturation": 1.15
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "pb2",
+                      "enabled": true,
+                      "nodes": [
+                        {
+                          "id": "pn2",
+                          "kind": "serial",
+                          "enabled": true,
+                          "effects": [
+                            {
+                              "id": "bright",
+                              "enabled": true,
+                              "effect": {
+                                "type": "gpu-effect",
+                                "gpuEffectType": "gpu-brightness",
+                                "params": {
+                                  "amount": 0.25
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "hdAvSMNBFAfwZzQowsqComASN9j43XbvvTuEMWazqGBQhGkSkYkyQQQVZCC4ICaDWAyixbiixgmDhYU58M8QtAgG/2Ey+F0wilz4wN33fXncflAM8kK+mHgOkjBm+80tk5/kUZOFXbJpriz5kpyZcpL8hzTNZYJ8SDsSF4b8t+SCXEC+zhlXR34x1h1bQE/N1VxYyacl76Yd+UHdM1+4j8q2PYB32qaPyJ9Eq5FqhHzDrJkU+mo2a0O2lXvjMt6tkjaQb3f3eo6+Hbfu5tH3e554SDuFOCSf8sLEaTmSClyRETmGp/LOBfgguzwLwzrAKRjXVdsHDzFdsET/qH/5mly2W9gvzsO8BG+4wjNwWTIyIa3/KckYzGuvjsOmbugU7HHXOgd/AA==",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "nested/layer-in-parallel",
+      "domain": "sdr",
+      "nodes": [
+        {
+          "id": "p1",
+          "kind": "parallel",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "nodes": [
+                {
+                  "id": "l1",
+                  "kind": "layer",
+                  "enabled": true,
+                  "branches": [
+                    {
+                      "id": "lb1",
+                      "enabled": true,
+                      "blendMode": "normal",
+                      "nodes": [
+                        {
+                          "id": "ln1",
+                          "kind": "serial",
+                          "enabled": true,
+                          "effects": [
+                            {
+                              "id": "cool",
+                              "enabled": true,
+                              "effect": {
+                                "type": "gpu-effect",
+                                "gpuEffectType": "gpu-cdl",
+                                "params": {
+                                  "slopeR": 0.8,
+                                  "slopeG": 1,
+                                  "slopeB": 1.25,
+                                  "offsetR": -0.02,
+                                  "offsetG": 0,
+                                  "offsetB": 0.05,
+                                  "powerR": 1,
+                                  "powerG": 1,
+                                  "powerB": 1,
+                                  "saturation": 0.9
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "lb2",
+                      "enabled": true,
+                      "blendMode": "multiply",
+                      "key": 0.5,
+                      "nodes": [
+                        {
+                          "id": "ln2",
+                          "kind": "serial",
+                          "enabled": true,
+                          "effects": [
+                            {
+                              "id": "desat",
+                              "enabled": true,
+                              "effect": {
+                                "type": "gpu-effect",
+                                "gpuEffectType": "gpu-saturation",
+                                "params": {
+                                  "amount": 0.2
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "K9bh0nlgyWDzzPCldiCQvmCyV7vMgsFmq9lEbStzBptAizTtblMGGy9LK+19xgw2My35tXMNgOotn2qlaDLY/LAUll2swmBjo15k/RDId1cVlRS0YrARsr5uXajNYGOhMd36BJAvYiWqYA+k95mXGQkB7VG2OmGeb8Rgs1/1Fes5RQabXgM5/b16DDZpJqXGWkB7lpvdMF0HtLfVgt/iF9AdJyzdLW2A+jqtpljZAs0xtv5m/Q1IBxift9hswmBxw8TPYhWQZjebb74QSJuaLzObAaQNLTaZTgDSJywOmXQA6VjLNcYNQHqe5V3DCiAtZ5Vp2qfDwECAtsJFMxslGisA3RVuMt1kKTDctpm2mGoAaTnzSjN/oLvdLUrNvcwYbFgsbSwcgP45annIwsCEwUbHytvSHOh/AA==",
+      "tolerance": {
+        "abs": 0.00784313725490196,
+        "relative": 0,
+        "meanAbs": 0.00392156862745098,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "hdr/serial-half-key",
+      "domain": "hdr",
+      "nodes": [
+        {
+          "id": "s1",
+          "kind": "serial",
+          "enabled": true,
+          "key": 0.5,
+          "effects": [
+            {
+              "id": "exp",
+              "enabled": true,
+              "effect": {
+                "type": "gpu-effect",
+                "gpuEffectType": "gpu-exposure",
+                "params": {
+                  "exposure": 0.5,
+                  "offset": 0,
+                  "gamma": 1
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "hZA9S8NQFIZfcBDE2anIJWAIJk2Tm4/epC/q0E1wEjr6Bxw6u7gpjk4dxN1NnC50EtyUIpXQqYu/QFxKl4I5KY4iD4fnHDgcOG/Zr47GPbDqC6AbWuUZMNNWDTJwkFmVadAzVrkhuFVadeOBAa062wUPDsfJ2xMIVHWJm44Vf+emayaxk8797QJ8LHeyub/el73bPQFUbQH8jgXwOhPAKyOA76Wwvi/3Wv60+9KBccPjXDyJFql4pe8T8Sx9iMXDfDMSe+a8LWbxvC++6zmxdoB/XP7lD28ZsP5nGVx0JLfT6CQe5uCr1sksBRepTVd1fp/5Rj6JwJG57EqOX8XItOr/fwA=",
+      "tolerance": {
+        "abs": 0.004,
+        "relative": 0.002,
+        "meanAbs": 0.002,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "hdr/parallel-two-equal",
+      "domain": "hdr",
+      "nodes": [
+        {
+          "id": "p1",
+          "kind": "parallel",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "exp",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-exposure",
+                        "params": {
+                          "exposure": 0.5,
+                          "offset": 0,
+                          "gamma": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "desat",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-saturation",
+                        "params": {
+                          "amount": 0.2
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "K3BmcdSwY7C54gKCDDbVurzqz0wZbF4ZrFV/Ycxgw2eyRkPekMHG3IxHa68eg02txW9tWV0GG30rO105ID3BtsJ0ljaDzRSTeCBmsElVT1XfYMVgsx0IPwDN4TKttam1YbCJs/bSj7NmsOE33qjbbM5g02c5yXQF0FwGCLCZqAqCDDYKuiDIYPPREAQZbNpNQZDBps0CBBlszluBINC9YMhgI2toYN5qxGARaXjb9LEhg8U/w60miUBawLja+I8Bg4WXyVPDbUDaw3SZQS+QbjYr0G8A0n/MjfQmAOm3lmeNHPUZGAjQVrjoN9prdKcD/WOr91rfy4zB5rBBlqEt0L1fjKyMC4Hhcc9ki8kxYDhONPtrqgqkfSwqzX8ZMdjUWE6zcATyAQ==",
+      "tolerance": {
+        "abs": 0.004,
+        "relative": 0.002,
+        "meanAbs": 0.002,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "hdr/layer-add",
+      "domain": "hdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "desat",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-saturation",
+                        "params": {
+                          "amount": 0.2
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "add",
+              "key": 0.25,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "exp",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-exposure",
+                        "params": {
+                          "exposure": -1,
+                          "offset": 0,
+                          "gamma": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "hZCxS8NQEId/m2gRRwdBXIrYJs3Ly0vymtwQwTp0cBTqokOCYAuKi6urCE510qXQQf8BZwdB2kEUFS0KjkoHyeAmVS91Fu8bPo67g7vrzb9EkxFodyEDFBvduUcblJTqhXUBuhE5I7BAU07d7JdA4+6KdcV533sXr1zvBNfetwI1tRk2Nc8Vk+KMB6owaRk0Vm6H7RDU0FWnwfWqbVkR96f+mXvExm+QyGeALo0M0J6dAZp1M0B6GKBakMH7DgEV1Ii3raA3nIFqOdBPclodS+hTeSdvbeh7eW4vstecL/EhoPNqXzyzuyoWn+wdf0I9SOAfB3+5Zo6WBg7IsHpWwn4TRdtln8gLucneUqsqx3d23AP3kB37qbfM97R0RS/xn34A",
+      "tolerance": {
+        "abs": 0.004,
+        "relative": 0.002,
+        "meanAbs": 0.002,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "hdr/layer-multiply",
+      "domain": "hdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "multiply",
+              "key": 0.75,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "cool",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 0.8,
+                          "slopeG": 1,
+                          "slopeB": 1.25,
+                          "offsetR": -0.02,
+                          "offsetG": 0,
+                          "offsetB": 0.05,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 0.9
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "U/E667TOjMHmtXerV4cng81HLX9xY2MGm379s2Kf9BhsHI0DxJi0GGxKzK6LJqgAactk0XYZBpscmy8iTH0MNpGO13VUVjDY8E3Ts3k+h8FmhmBol5gNg02o7QPr7fMZbHyma9mctwKK2/pM6bdmsBE3nKS83oTBRs4qTb9blsHmmFBEY8gEBhtZpc2yDlIMNv6aE1TnKDHYdOvVaV/SYLB5Z+Rj8FmXwWaXWaXJBCMGG1WrIIv5QPeG296wNgGae0C12rhehcFikWa84Rwg/VSnT383kH6gb6h7E0gzGb3W+gGkM03yNMRUGSy8zOJVzYB0kgWTUiiQ7rQ+rPm9l4GBAG2Fi16rEqeqYMpg80bDTWMb0H1NOo1aVgYMNjP1T+uIAN3Nb/RIb7cmg80yk+sGb1QZbN6abTSKVGSw4bTsM1kizWADAA==",
+      "tolerance": {
+        "abs": 0.004,
+        "relative": 0.002,
+        "meanAbs": 0.002,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "hdr/layer-screen",
+      "domain": "hdr",
+      "nodes": [
+        {
+          "id": "l1",
+          "kind": "layer",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "blendMode": "normal",
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "warm",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 1.25,
+                          "slopeG": 1,
+                          "slopeB": 0.8,
+                          "offsetR": 0.04,
+                          "offsetG": 0,
+                          "offsetB": -0.02,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 1.15
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "b2",
+              "enabled": true,
+              "blendMode": "screen",
+              "key": 0.5,
+              "nodes": [
+                {
+                  "id": "n2",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "cool",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-cdl",
+                        "params": {
+                          "slopeR": 0.8,
+                          "slopeG": 1,
+                          "slopeB": 1.25,
+                          "offsetR": -0.02,
+                          "offsetG": 0,
+                          "offsetB": 0.05,
+                          "powerR": 1,
+                          "powerG": 1,
+                          "powerB": 1,
+                          "saturation": 0.9
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "rendered",
+      "class": "pixel",
+      "output": "k3dOsGW0YrCZ5MzhMNOGweas8Ual6RYMNmbmuUqnzBhsFlpqK5WaMNi8sX6jeM2AwcbIdp2iizaDTZ1dseI7OQabDAdP0807GWy2zDS2+TGfwYZfckafjTWDjbkdk83yRQw2E2dp2JwFmq9uf3gmO1A8zSJdT8CSwUbDdrvZbV0Gm2OSna0hrQw23dp7NA5pMNi4GnkYSAPtyTarMNED2mtr6Wa+CuiOemsFyxlAd72zmWq1D6hfye6D9UaguUf0T1rsMWSwOGgkarEPSOuZnjY7AKT9zatNDwPpOxYOJseAtIGVk9FJID3P2sfgDJCeaBOsex5In7adZrxBmYGBAG2Fi2bV0zUwB7rnnSGHUSPQfXdNhEz6zRlsFMwtTaWB7r5uUWK2FegPK6vd5ueMGGw2WbdYNAL9N9tGx9IS6H8A",
+      "tolerance": {
+        "abs": 0.004,
+        "relative": 0.002,
+        "meanAbs": 0.002,
+        "outliers": 0
+      }
+    },
+    {
+      "name": "hdr/refused-in-branch",
+      "domain": "hdr",
+      "nodes": [
+        {
+          "id": "p1",
+          "kind": "parallel",
+          "enabled": true,
+          "branches": [
+            {
+              "id": "b1",
+              "enabled": true,
+              "nodes": [
+                {
+                  "id": "n1",
+                  "kind": "serial",
+                  "enabled": true,
+                  "effects": [
+                    {
+                      "id": "grain",
+                      "enabled": true,
+                      "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": "gpu-grain",
+                        "params": {
+                          "amount": 0.3
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "outcome": "refused"
+    }
+  ]
+}

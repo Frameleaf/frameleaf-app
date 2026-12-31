@@ -79,6 +79,8 @@ The same story adds `shape.add` and `shape.setStyle` (sections 17.4 and 17.5) an
 
 `spec/layers.md` (layer compositing, masks and shapes) and `spec/text.md` (titles, text layout, text motion and the bundled title fonts) follow the same rules, with `spec/goldens/layers.json` and `spec/goldens/text.json` rendered by the engine. `tools/layer-goldens.*` and `tools/text-goldens.*` hold their cases, prose references, engine runs and engine-free checks; the render-goldens test and drift gate run them.
 
+`spec/grade-nodes.md` (FL-1620) specifies the `gradeNodes` visual-item model for Resolve serial, parallel and layer mixers with per-node key/opacity (rules G1 to G10), with `spec/goldens/grade-nodes.json` and `tools/grade-nodes-goldens.{mjs,test.mjs}`.
+
 ## Local source preflight
 
 The local source preflight (`node scripts/frameleaf-studio-preflight.mjs /absolute/path/to/local-plan.json`)

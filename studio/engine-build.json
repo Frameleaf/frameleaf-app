@@ -1304,7 +1304,12 @@
       "path": "patches/0281-studio-gradient-wipe.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "14a86afefb2f10f2194926c2dbb1c3bdbf00d9b410507f264a0b988188c17f8a"
+    },
+    {
+      "path": "patches/0282-grade-nodes.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "19af7a726c3e650a0dcc923d301fd4ada465378ff212b8337d7277a577fb4346"
     }
   ],
-  "sourceSha256": "59f909d0c0c1b49e3f6c58eaea088531f605b317949f441b93c19d0002cc1280"
+  "sourceSha256": "b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5"
 }

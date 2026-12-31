@@ -316,6 +316,51 @@ test('FL-1628: audioEffects stack and sample-accurate edge fields validate on vi
   assert.notDeepEqual(withFields({ audioSourceStartSamples: 100 }, 'image'), []);
 });
 
+test('FL-1620: gradeNodes models serial, parallel and layer mixers with per-node key on visual items', () => {
+  const [, graph] = normalGraphs().find(([, candidate]) => candidate.timeline.items.some((item) => item.type === 'video'));
+  const withGrade = (gradeNodes, type) => {
+    const copy = structuredClone(graph);
+    const index = copy.timeline.items.findIndex((item) => item.type === 'video');
+    copy.timeline.items[index] = { ...copy.timeline.items[index], ...(type ? { type } : {}), gradeNodes };
+    return validate(schema, copy);
+  };
+  const fx = { id: 'e1', enabled: true, effect: { type: 'gpu-effect', gpuEffectType: 'gpu-exposure', params: { exposure: 0.5 } } };
+  const serial = { id: 's1', kind: 'serial', enabled: true, key: 0.5, effects: [fx] };
+  const parallel = {
+    id: 'p1',
+    kind: 'parallel',
+    enabled: true,
+    key: 0.8,
+    branches: [
+      { id: 'b1', enabled: true, key: 0.6, nodes: [serial] },
+      { id: 'b2', enabled: true, key: 1, nodes: [] },
+    ],
+  };
+  const layer = {
+    id: 'l1',
+    kind: 'layer',
+    enabled: true,
+    branches: [
+      { id: 'lb1', enabled: true, blendMode: 'normal', nodes: [serial] },
+      { id: 'lb2', enabled: true, blendMode: 'multiply', key: 0.5, nodes: [parallel] },
+    ],
+  };
+  assert.deepEqual(withGrade([serial, parallel, layer]), []);
+  assert.deepEqual(withGrade([parallel], 'adjustment'), []);
+  for (const bad of [
+    [{ id: 's1', kind: 'serial', enabled: true }], // missing effects
+    [{ id: 'p1', kind: 'parallel', enabled: true }], // missing branches
+    [{ id: 'p1', kind: 'parallel', enabled: true, branches: [] }], // empty branches
+    [{ id: 's1', kind: 'serial', enabled: true, key: 1.5, effects: [fx] }], // key > 1
+    [{ id: 's1', kind: 'serial', enabled: true, key: -0.1, effects: [fx] }], // key < 0
+    [{ id: 'x1', kind: 'unknown', enabled: true, effects: [fx] }], // bad kind
+    [{ id: 'l1', kind: 'layer', enabled: true, branches: [{ id: 'b1', enabled: true, blendMode: 'hue', nodes: [] }] }], // bad blendMode
+    [{ id: 's1', kind: 'serial', enabled: true, effects: [fx], extra: 1 }], // additionalProperties
+  ])
+    assert.notDeepEqual(withGrade(bad), [], JSON.stringify(bad));
+  assert.notDeepEqual(withGrade([serial], 'audio'), []);
+});
+
 test('FL-1563: markers may be ranges with notes, and clips may carry source-frame markers', () => {
   const [, graph] = normalGraphs().find(([, candidate]) => candidate.timeline.items.some((item) => item.type === 'video'));
   const withChange = (change) => {
