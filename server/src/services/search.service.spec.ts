@@ -2126,7 +2126,7 @@ function suiteBlock_1() {
 
       expect(mocks.album.getReadableSubtreeAlbumIds).toHaveBeenCalledWith(auth.user.id, [rootId]);
       expect(filter.albumSubtreeIds).toBeUndefined();
-      expect(filter.albumIds).toEqual({ any: [rootId, childId] });
+      expect(filter.albumIds).toEqual({ any: [rootId, childId].toSorted() });
     });
 
     it('preserves albumSubtreeIds when both any and all are set so the conjunction is kept', async () => {
