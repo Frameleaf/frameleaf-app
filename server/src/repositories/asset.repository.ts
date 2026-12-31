@@ -319,7 +319,10 @@ const cloneTimelineHighlights = (items: TimelineHighlightItem[]): TimelineHighli
 export class AssetRepository {
   private readonly smartAlbums: SmartAlbumRepository;
   private readonly calendarPageCache = new Map<string, CalendarMonths>();
-  private readonly calendarPageInFlight = new Map<string, Promise<TimeBucketItem[]>>();
+  private readonly calendarPageInFlight = new Map<
+    string,
+    Promise<{ items: TimeBucketItem[]; snapshot?: { snapshot: string; takenAt: number } }>
+  >();
   private readonly calendarSnapshots = new Map<string, { snapshot: string; takenAt: number }>();
   private timelineWatchedTables?: Promise<Set<string>>;
   private readonly timelinePlanWatchedCache = new Map<string, boolean>();
@@ -2335,10 +2338,20 @@ export class AssetRepository {
 
       const inFlight = this.calendarPageInFlight.get(key);
       if (inFlight) {
-        return inFlight;
+        const joined = await inFlight;
+        if (
+          !options.datesToCheck &&
+          joined.snapshot &&
+          (await this.timelineUnchangedSince(joined.snapshot)) !== undefined
+        ) {
+          return joined.items;
+        }
       }
 
-      const load = (async (): Promise<TimeBucketItem[]> => {
+      const load = (async (): Promise<{
+        items: TimeBucketItem[];
+        snapshot?: { snapshot: string; takenAt: number };
+      }> => {
         const fingerprintQuery = sql<{ timeBucket: string; fingerprint: string }>`
           select ("timeBucket" at time zone 'UTC')::date::text as "timeBucket",
             count(*) || ':' || sum(hashtextextended(id::text, 0)) || ':' || max("updateId"::text) as fingerprint
@@ -2412,15 +2425,16 @@ export class AssetRepository {
           await this.touchTimelineSummary(storedKey, !inMemory).catch(() => {});
         }
 
-        return next
+        const items = next
           .values()
           .flatMap(({ pages: bucketPages }) => bucketPages)
           .toArray();
+        return { items, snapshot };
       })();
 
       this.calendarPageInFlight.set(key, load);
       try {
-        return await load;
+        return (await load).items;
       } finally {
         if (this.calendarPageInFlight.get(key) === load) {
           this.calendarPageInFlight.delete(key);

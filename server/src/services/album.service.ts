@@ -238,7 +238,11 @@ export class AlbumService extends BaseService {
   /** In-flight `loadDirectory` calls keyed by viewer and scope so concurrent tree/hierarchy reads share one query set. */
   private readonly directoryInFlight = new Map<
     string,
-    Promise<{ tree: AlbumTreeResponseDto; positions: Map<string, number> }>
+    Promise<{
+      tree: AlbumTreeResponseDto;
+      positions: Map<string, number>;
+      snapshot?: { snapshot: string; takenAt: number };
+    }>
   >();
 
   /**
@@ -728,10 +732,14 @@ export class AlbumService extends BaseService {
     const key = `${auth.user.id}:${albumViewerKey(privacyOptions)}:${scope}:${Boolean(dto.sharedOnly)}`;
     const existing = this.directoryInFlight.get(key);
     if (existing) {
-      return existing;
+      const joined = await existing;
+      if (joined.snapshot && (await this.assetRepository.timelineUnchangedSince(joined.snapshot)) !== undefined) {
+        return { tree: joined.tree, positions: joined.positions };
+      }
     }
 
     const load = (async () => {
+      const snapshot = (await this.assetRepository.currentSnapshot().catch(() => {})) || undefined;
       const hiddenPartnerAlbums = await this.hiddenPartnerAlbumIds(auth.user.id);
       const albums: MapAlbumDto[] = await this.albumRepository.getAll(auth.user.id, {
         libraryScope: scope,
@@ -739,7 +747,7 @@ export class AlbumService extends BaseService {
         ...(hiddenPartnerAlbums.length > 0 ? { excludeIds: hiddenPartnerAlbums } : {}),
       });
       if (albums.length === 0) {
-        return { tree: buildAlbumTree([]), positions: new Map<string, number>() };
+        return { tree: buildAlbumTree([]), positions: new Map<string, number>(), snapshot };
       }
 
       // Every group comes back in the person's own custom order (FL-52); the client's "Custom order"
@@ -752,12 +760,13 @@ export class AlbumService extends BaseService {
         buildAlbumTree(await this.withBoardsCovers(items, dto, auth.hiddenContent, positions)),
         positions,
       );
-      return { tree, positions };
+      return { tree, positions, snapshot };
     })();
 
     this.directoryInFlight.set(key, load);
     try {
-      return await load;
+      const { tree, positions } = await load;
+      return { tree, positions };
     } finally {
       if (this.directoryInFlight.get(key) === load) {
         this.directoryInFlight.delete(key);

@@ -48,6 +48,8 @@ class RailSession {
   #albumVersion = new Map<string, number>();
   /** The newest read of each workspace, for a caller whose own read a newer one replaced. */
   #newestRead = new Map<string, Promise<void>>();
+  /** Active in-flight reads only (cleared on settle), so a failed read is never reused. */
+  #activeRead = new Map<string, Promise<void>>();
   #fullAlbums = new Map<string, Promise<AlbumResponseDto[]>>();
   #railJson = new Map<string, string>();
   /** Counts read from the albums themselves, for the ones the rail's list has not caught up with (`recount`). */
@@ -65,6 +67,7 @@ class RailSession {
     this.covers.clear();
     this.#wantedCovers.clear();
     this.#newestRead.clear();
+    this.#activeRead.clear();
     this.#fullAlbums.clear();
     this.#railJson.clear();
     this.#counted.clear();
@@ -85,8 +88,17 @@ class RailSession {
    * leaving the last tree in place.
    */
   refreshAlbums(scope?: LibraryViewScope): Promise<void> {
+    const key = scope ?? '';
     const read = this.#readAlbums(scope);
-    this.#newestRead.set(scope ?? '', read);
+    this.#newestRead.set(key, read);
+    this.#activeRead.set(key, read);
+    void read
+      .catch(() => {})
+      .finally(() => {
+        if (this.#activeRead.get(key) === read) {
+          this.#activeRead.delete(key);
+        }
+      });
     return read;
   }
 
@@ -168,7 +180,7 @@ class RailSession {
         this.refreshAlbums(scope).catch(() => {});
       }
     } else {
-      const inFlight = refresh ? undefined : this.#newestRead.get(key);
+      const inFlight = refresh ? undefined : this.#activeRead.get(key);
       await (inFlight ?? this.refreshAlbums(scope));
       // A newer read (the rail's, after a change) replaced this one: its answer is the one kept.
       await this.#newestRead.get(key);

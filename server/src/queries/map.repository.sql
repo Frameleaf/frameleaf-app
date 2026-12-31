@@ -1798,13 +1798,7 @@ with
   ),
   usual as (
     select
-      (
-        array_agg(
-          id
-          order by
-            id
-        )
-      ) [1] as id
+      min(id::text)::uuid as id
     from
       photo,
       origin
@@ -2030,20 +2024,45 @@ with
   )
 select
   count(*)::int as "assetCount",
-  (
-    array_agg(
-      matched."assetId"
-      order by
-        asset_best_photo_score.score is not null desc,
-        coalesce(
-          matched.width::float / nullif(matched.height, 0),
-          1.5
-        ) >= 0.9 desc,
-        asset_best_photo_score.score desc nulls last,
-        matched."localDateTime" desc,
-        matched."assetId"
-    )
-  ) [1] as "coverAssetId",
+  encode(
+    substring(
+      max(
+        (
+          (
+            case
+              when asset_best_photo_score.score is not null then decode('01', 'hex')
+              else decode('00', 'hex')
+            end
+          ) || (
+            case
+              when coalesce(
+                matched.width::float / nullif(matched.height, 0),
+                1.5
+              ) >= 0.9 then decode('01', 'hex')
+              else decode('00', 'hex')
+            end
+          ) || int4send (
+            greatest(
+              0,
+              least(
+                1000000,
+                round(
+                  coalesce(asset_best_photo_score.score, 0) * 1000000
+                )::int
+              )
+            )
+          ) || set_byte(
+            timestamptz_send (matched."localDateTime"),
+            0,
+            get_byte(timestamptz_send (matched."localDateTime"), 0) # 128
+          ) || uuid_send (matched."assetId")
+        )
+      )
+      from
+        15 for 16
+    ),
+    'hex'
+  )::uuid as "coverAssetId",
   to_char(
     min("localDateTime") filter (
       where
@@ -2154,20 +2173,45 @@ select
           landmark.name,
           landmark.kind,
           count(*)::int as "assetCount",
-          (
-            array_agg(
-              matched."assetId"
-              order by
-                asset_best_photo_score.score is not null desc,
-                coalesce(
-                  matched.width::float / nullif(matched.height, 0),
-                  1.5
-                ) >= 0.9 desc,
-                asset_best_photo_score.score desc nulls last,
-                matched."localDateTime" desc,
-                matched."assetId"
-            )
-          ) [1] as "coverAssetId"
+          encode(
+            substring(
+              max(
+                (
+                  (
+                    case
+                      when asset_best_photo_score.score is not null then decode('01', 'hex')
+                      else decode('00', 'hex')
+                    end
+                  ) || (
+                    case
+                      when coalesce(
+                        matched.width::float / nullif(matched.height, 0),
+                        1.5
+                      ) >= 0.9 then decode('01', 'hex')
+                      else decode('00', 'hex')
+                    end
+                  ) || int4send (
+                    greatest(
+                      0,
+                      least(
+                        1000000,
+                        round(
+                          coalesce(asset_best_photo_score.score, 0) * 1000000
+                        )::int
+                      )
+                    )
+                  ) || set_byte(
+                    timestamptz_send (matched."localDateTime"),
+                    0,
+                    get_byte(timestamptz_send (matched."localDateTime"), 0) # 128
+                  ) || uuid_send (matched."assetId")
+                )
+              )
+              from
+                15 for 16
+            ),
+            'hex'
+          )::uuid as "coverAssetId"
         from
           (
             select
@@ -2217,20 +2261,45 @@ select
           ) [1] as name,
           min(i.insight ->> 'relation') as relation,
           count(*)::int as "assetCount",
-          (
-            array_agg(
-              matched."assetId"
-              order by
-                asset_best_photo_score.score is not null desc,
-                coalesce(
-                  matched.width::float / nullif(matched.height, 0),
-                  1.5
-                ) >= 0.9 desc,
-                asset_best_photo_score.score desc nulls last,
-                matched."localDateTime" desc,
-                matched."assetId"
-            )
-          ) [1] as "coverAssetId"
+          encode(
+            substring(
+              max(
+                (
+                  (
+                    case
+                      when asset_best_photo_score.score is not null then decode('01', 'hex')
+                      else decode('00', 'hex')
+                    end
+                  ) || (
+                    case
+                      when coalesce(
+                        matched.width::float / nullif(matched.height, 0),
+                        1.5
+                      ) >= 0.9 then decode('01', 'hex')
+                      else decode('00', 'hex')
+                    end
+                  ) || int4send (
+                    greatest(
+                      0,
+                      least(
+                        1000000,
+                        round(
+                          coalesce(asset_best_photo_score.score, 0) * 1000000
+                        )::int
+                      )
+                    )
+                  ) || set_byte(
+                    timestamptz_send (matched."localDateTime"),
+                    0,
+                    get_byte(timestamptz_send (matched."localDateTime"), 0) # 128
+                  ) || uuid_send (matched."assetId")
+                )
+              )
+              from
+                15 for 16
+            ),
+            'hex'
+          )::uuid as "coverAssetId"
         from
           matched
           left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"
@@ -2312,20 +2381,45 @@ with
       country,
       asset_community.name as community,
       count(*)::int as "assetCount",
-      (
-        array_agg(
-          matched."assetId"
-          order by
-            asset_best_photo_score.score is not null desc,
-            coalesce(
-              matched.width::float / nullif(matched.height, 0),
-              1.5
-            ) >= 0.9 desc,
-            asset_best_photo_score.score desc nulls last,
-            matched."localDateTime" desc,
-            matched."assetId"
-        )
-      ) [1] as "coverAssetId",
+      encode(
+        substring(
+          max(
+            (
+              (
+                case
+                  when asset_best_photo_score.score is not null then decode('01', 'hex')
+                  else decode('00', 'hex')
+                end
+              ) || (
+                case
+                  when coalesce(
+                    matched.width::float / nullif(matched.height, 0),
+                    1.5
+                  ) >= 0.9 then decode('01', 'hex')
+                  else decode('00', 'hex')
+                end
+              ) || int4send (
+                greatest(
+                  0,
+                  least(
+                    1000000,
+                    round(
+                      coalesce(asset_best_photo_score.score, 0) * 1000000
+                    )::int
+                  )
+                )
+              ) || set_byte(
+                timestamptz_send (matched."localDateTime"),
+                0,
+                get_byte(timestamptz_send (matched."localDateTime"), 0) # 128
+              ) || uuid_send (matched."assetId")
+            )
+          )
+          from
+            15 for 16
+        ),
+        'hex'
+      )::uuid as "coverAssetId",
       max("localDateTime") filter (
         where
           dated

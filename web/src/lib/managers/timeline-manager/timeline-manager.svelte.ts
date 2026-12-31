@@ -234,6 +234,7 @@ export class TimelineManager extends VirtualScrollManager {
 
   #projectionGeneration = 0;
   #summaryGeneration = 0;
+  #datesToCheckLoadId = 0;
   #assetMutationSequence = 0;
   #assetMutationRevisions = new Map<string, number>();
   #viewAccessRevision = sessionAccess.revision;
@@ -928,6 +929,7 @@ export class TimelineManager extends VirtualScrollManager {
     };
 
     this.#datesToCheckApart = this.#sortsByCaptureDate;
+    const datesToCheckLoadId = ++this.#datesToCheckLoadId;
     const isCurrentLoad = () =>
       !signal.aborted &&
       revision === sessionAccess.revision &&
@@ -949,7 +951,7 @@ export class TimelineManager extends VirtualScrollManager {
       const pendingDatesToCheck = fetchDatesToCheck();
       buckets = await fetchBuckets();
       void pendingDatesToCheck.then((checked) => {
-        if (isCurrentLoad()) {
+        if (datesToCheckLoadId === this.#datesToCheckLoadId && isCurrentLoad()) {
           this.datesToCheckCount = checked?.count ?? 0;
         }
       });

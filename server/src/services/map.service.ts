@@ -238,7 +238,10 @@ export class MapService extends BaseService {
       options: getHiddenContentQueryOptions(auth),
       home: home ? { latitude: home.latitude, longitude: home.longitude } : undefined,
     });
-    const localized = await this.localizeMarkerPlaces(auth, rows);
+    const localized = await this.localizeMarkerPlaces(
+      auth,
+      rows.map((row) => ({ ...row })),
+    );
     const find = (kind: HighlightRow['kind']) => localized.find((row) => row.kind === kind);
     const photo = ({ id, kind: _, value: __, localDateTime, ...row }: (typeof localized)[number]) => ({
       ...row,
@@ -316,7 +319,10 @@ export class MapService extends BaseService {
       scope: place?.scope,
       take,
     });
-    const localized = await this.localizeMarkerPlaces(auth, rows);
+    const localized = await this.localizeMarkerPlaces(
+      auth,
+      rows.map((row) => ({ ...row })),
+    );
     return localized.map(({ id, nowAt, thenId, thenAt, distance, ...row }) => ({
       ...row,
       distance: Math.round(distance),

@@ -452,6 +452,10 @@ export class SearchService extends BaseService {
       return this.searchStatisticsV3(auth, dto);
     }
     const legacyOpts = this.getLegacyStatisticsOptions(auth, dto);
+    // OCR completion writes `ocr_search` / `asset_job_status`, which are outside `timeline_change`.
+    if (legacyOpts.ocr) {
+      return this.searchRepository.searchStatistics(legacyOpts);
+    }
     const { result } = await this.statisticsReads(legacyOpts);
     return result;
   }
@@ -485,26 +489,39 @@ export class SearchService extends BaseService {
       library: { collapseStacks, withPartners },
     };
 
+    // Facets reading untracked tables (`user_place`, `person_category`, `asset_community`, `ocr_search`) bypass snapshot reuse.
+    const untrackedFacets = new Set([
+      SearchFacetField.NamedPlaces,
+      SearchFacetField.PersonCategories,
+      SearchFacetField.Community,
+      SearchFacetField.Landmarks,
+    ]);
+    const readsUntrackedFacet = Boolean(body.ocr) || facets.some((facet) => untrackedFacets.has(facet));
+
     // the total comes from the facet statement itself: one scan of the matched assets, not two
     let result: SearchFacetResult;
     if (isNewShapeRequest(body)) {
       const { filter, scope } = await this.resolveSearchScopeV3(auth, body);
-      ({ result } = await this.facetReads({
-        v3: {
-          options: {
-            filter,
-            ...getPrivacyQueryOptions(auth, body.suppressedOnly),
-            imageEnrichment: body.imageEnrichment,
-          },
-          scope,
-        },
-        facetOptions,
-      }));
+      const v3Options = {
+        filter,
+        ...getPrivacyQueryOptions(auth, body.suppressedOnly),
+        imageEnrichment: body.imageEnrichment,
+      };
+      if (readsUntrackedFacet) {
+        result = await this.searchRepository.searchFacetsV3(v3Options, scope, facetOptions);
+      } else {
+        ({ result } = await this.facetReads({
+          v3: { options: v3Options, scope },
+          facetOptions,
+        }));
+      }
     } else {
-      ({ result } = await this.facetReads({
-        legacy: this.getLegacyStatisticsOptions(auth, body),
-        facetOptions,
-      }));
+      const legacy = this.getLegacyStatisticsOptions(auth, body);
+      if (readsUntrackedFacet) {
+        result = await this.searchRepository.searchFacets(legacy, facetOptions);
+      } else {
+        ({ result } = await this.facetReads({ legacy, facetOptions }));
+      }
     }
     const { total, rows } = result;
 

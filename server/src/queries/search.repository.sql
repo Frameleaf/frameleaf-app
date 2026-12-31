@@ -1675,6 +1675,30 @@ with
       )
       and "asset"."libraryScope" in ($14, $15)
       and "asset"."deletedAt" is null
+  ),
+  "ranked" as (
+    select
+      "matched"."assetId",
+      "matched"."landmarkId",
+      "matched"."inference",
+      "matched"."localDateTime",
+      "matched"."position",
+      row_number() over (
+        partition by
+          matched."landmarkId"
+        order by
+          asset_best_photo_score.score is not null desc,
+          coalesce(
+            matched.width::float / nullif(matched.height, 0),
+            1.5
+          ) >= 0.9 desc,
+          asset_best_photo_score.score desc nulls last,
+          matched."localDateTime" desc,
+          matched."assetId"
+      ) as "coverRank"
+    from
+      "matched"
+      left join "asset_best_photo_score" on "asset_best_photo_score"."assetId" = "matched"."assetId"
   )
 select
   "landmark"."id",
@@ -1684,52 +1708,45 @@ select
   "landmark"."longitude",
   "landmark"."radiusM",
   count(*) as "assetCount",
-  min("matched"."localDateTime") as "firstTakenAt",
-  max("matched"."localDateTime") as "lastTakenAt",
-  (
-    array_agg(
-      matched."assetId"
-      order by
-        asset_best_photo_score.score is not null desc,
-        coalesce(
-          matched.width::float / nullif(matched.height, 0),
-          1.5
-        ) >= 0.9 desc,
-        asset_best_photo_score.score desc nulls last,
-        matched."localDateTime" desc,
-        matched."assetId"
-    )
-  ) [1:12] as "coverAssetIds",
+  min("ranked"."localDateTime") as "firstTakenAt",
+  max("ranked"."localDateTime") as "lastTakenAt",
+  array_agg(
+    ranked."assetId"
+    order by
+      ranked."coverRank"
+  ) filter (
+    where
+      ranked."coverRank" <= 12
+  ) as "coverAssetIds",
   mode() within group (
     order by
       asset_exif.city
   ) filter (
     where
-      matched.inference is null
+      ranked.inference is null
   ) as "city",
   mode() within group (
     order by
       asset_exif.state
   ) filter (
     where
-      matched.inference is null
+      ranked.inference is null
   ) as "state",
   mode() within group (
     order by
       asset_exif.country
   ) filter (
     where
-      matched.inference is null
+      ranked.inference is null
   ) as "country"
 from
-  "matched"
-  inner join "landmark" on "landmark"."id" = "matched"."landmarkId"
-  inner join "asset_exif" on "asset_exif"."assetId" = "matched"."assetId"
-  left join "asset_best_photo_score" on "asset_best_photo_score"."assetId" = "matched"."assetId"
+  "ranked"
+  inner join "landmark" on "landmark"."id" = "ranked"."landmarkId"
+  inner join "asset_exif" on "asset_exif"."assetId" = "ranked"."assetId"
 group by
   "landmark"."id"
 having
-  bool_or(matched.position = 1)
+  bool_or(ranked.position = 1)
   or landmark."radiusM" > $16
 order by
   "assetCount" desc,

@@ -571,13 +571,19 @@ export class PersonRepository {
       }
     }
 
-    // Coalesce concurrent rebuilds for the same viewer variant so parallel cold/stale requests
-    // share one full-table rebuild instead of queueing N rebuilds behind `summaryLock`.
+    // Coalesce concurrent rebuilds for the same viewer variant, then re-verify the stored change token
+    // so a face change committed after the joined rebuild started is never missed.
     const lockKey = `${userId}:${viewerKey}`;
     const existing = this.summaryInFlight.get(lockKey);
     if (existing) {
       await existing;
-      return viewerKey;
+      const updated = await getSummaryStateRow(this.db, userId, viewerKey);
+      if (updated) {
+        const currentToken = await computePeopleChangeToken(this.db, userId, new Date(updated.checkedFrom));
+        if (currentToken !== null && currentToken === updated.changeToken) {
+          return viewerKey;
+        }
+      }
     }
 
     // a person removed during the count takes their rows away under it: a lost lock, or a row for nobody
