@@ -94,6 +94,8 @@
   import { bannerIn, bannerOut, drawerIn, drawerOut, overlayOut, revealOut } from '$lib/frameleaf/studio/chrome-motion';
   import StudioHistoryPanel from '$lib/components/frameleaf/StudioHistoryPanel.svelte';
   import StudioRestorePanel, { type StudioRestoreFocus } from '$lib/components/frameleaf/StudioRestorePanel.svelte';
+  import StudioSequenceTabs from '$lib/components/frameleaf/StudioSequenceTabs.svelte';
+  import type { StudioSequenceTab } from '$lib/frameleaf/studio/sequences';
   import { type AssetRestorationResponseDto } from '@frameleaf/sdk';
   import { decodeRefusalMessageKey } from '$lib/frameleaf/decode-refusal';
   import { exportNotTakenKey } from '$lib/frameleaf/activity-text';
@@ -227,6 +229,14 @@
     onReacquire,
     onTakeOver,
     onSaveCopy,
+    sequences,
+    activeSequenceId = 'main',
+    onSelectSequence,
+    onAddSequence,
+    onRenameSequence,
+    onDuplicateSequence,
+    onRemoveSequence,
+    onExportSequence,
     /** Injected in tests; production always resolves the registered engine. */
     loadEngine = defaultLoadStudioEngine,
   }: {
@@ -290,6 +300,15 @@
      * false when the server refused, and the field goes back to the stored name.
      */
     onRename?: (name: string) => Promise<boolean>;
+    /** FL-1622: multi-sequence tabs above the timeline. */
+    sequences?: readonly StudioSequenceTab[];
+    activeSequenceId?: string;
+    onSelectSequence?: (sequenceId: string) => void;
+    onAddSequence?: () => void;
+    onRenameSequence?: (sequenceId: string, name: string) => void;
+    onDuplicateSequence?: (sequenceId: string) => void;
+    onRemoveSequence?: (sequenceId: string) => void;
+    onExportSequence?: (sequenceId: string) => void;
     /**
      * Basic or Advanced (`Studio.jsx:2626-2633`), handed to the engine as part of its context. The
      * header offers no switch for it: the editor does not read the value yet, and a control with
@@ -1313,6 +1332,21 @@
       <Icon icon={mdiAlertCircleOutline} size={ICON_SIZE.md} />
       <span>{$t(withoutWebGpuKey)}</span>
     </div>
+  {/if}
+
+  {#if editorUp && !blocked && sequences && sequences.length > 0 && onSelectSequence}
+    <StudioSequenceTabs
+      {sequences}
+      {activeSequenceId}
+      {mode}
+      disabled={accessLost}
+      onSelect={onSelectSequence}
+      onAdd={onAddSequence}
+      onRename={onRenameSequence}
+      onDuplicate={onDuplicateSequence}
+      onRemove={onRemoveSequence}
+      onExport={onExportSequence}
+    />
   {/if}
 
   <div class="fl-studio-body" style:--fl-studio-drawer-width={drawerWidth}>

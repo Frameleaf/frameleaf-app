@@ -121,6 +121,8 @@ function open(graph, media) {
       ...composition,
       tracks: composition.tracks.map((track) => ({ ...track, syncLock: track.syncLock ?? true })),
     })),
+    topLevelSequenceIds: [...(timeline.topLevelSequenceIds ?? [])],
+    activeSequenceId: timeline.activeSequenceId,
     media: new Map(media.map((record) => [record.id, record])),
     tracks: timeline.tracks,
     items: timeline.items,
@@ -134,12 +136,15 @@ function open(graph, media) {
 }
 
 function close(graph, state) {
-  const { transitions, keyframes, markers, inPoint, outPoint, compositions, topLevelSequenceIds, ...rest } = state.timeline;
+  const { transitions, keyframes, markers, inPoint, outPoint, compositions, topLevelSequenceIds: _ignoredTabs, activeSequenceId: _ignoredActive, ...rest } = state.timeline;
   const timeline = { ...rest, tracks: state.tracks, items: state.items };
   if (state.compositions.length > 0) timeline.compositions = state.compositions.map(storedComposition);
   // 14.2.1: a timeline tab that names no sequence left in the graph is dropped.
-  const tabs = (topLevelSequenceIds ?? []).filter((id) => state.compositions.some((composition) => composition.id === id && composition.editorKind !== 'composite-2d'));
+  const tabs = (state.topLevelSequenceIds ?? []).filter((id) => state.compositions.some((composition) => composition.id === id && composition.editorKind !== 'composite-2d'));
   if (tabs.length > 0) timeline.topLevelSequenceIds = tabs;
+  if (state.activeSequenceId && state.activeSequenceId !== 'main' && tabs.includes(state.activeSequenceId)) {
+    timeline.activeSequenceId = state.activeSequenceId;
+  }
   if (state.transitions.length > 0) timeline.transitions = state.transitions;
   if (state.keyframes.length > 0) timeline.keyframes = state.keyframes.map(tidy);
   if (state.markers.length > 0) timeline.markers = state.markers;
@@ -3847,6 +3852,233 @@ Object.assign(commands, {
     const templateId = text(payload, 'templateId');
     const template = catalogue.project.templates.find((entry) => entry.id === templateId) ?? invalid(`templateId: template "${templateId}" does not exist`);
     applySettings(state, 'main', { rate: exactRate(template.fps), width: template.width, height: template.height }, timingOf(payload));
+  },
+
+  /* 14.6.3 (FL-1622) */
+  'sequence.add'(state, payload, draw) {
+    const name = text(payload, 'name').trim();
+    if (name.length === 0) invalid('name must not be empty');
+    let fps = state.fps;
+    if (payload.fps !== undefined) {
+      const { fps: raw } = payload;
+      const exact = isRational(raw) && raw.num > 0 ? exactRate(raw.num / raw.den) : null;
+      const matches = exact && exact.num * raw.den === raw.num * exact.den;
+      const offered = exact && (exact.den === 1 ? catalogue.project.rates.includes(exact.num) : catalogue.project.ntscRates.some((entry) => entry.num === exact.num));
+      if (!matches || !offered) invalid('fps must be a project frame rate');
+      fps = exact.num / exact.den;
+    }
+    const side = (field, least, most, fallback) => {
+      const value = payload[field];
+      if (value === undefined) return fallback;
+      if (!Number.isSafeInteger(value) || value < least || value > most) invalid(`${field} must be a whole number of pixels from ${least} to ${most}`);
+      return value;
+    };
+    const width = side('width', 320, 7680, state.canvas.width);
+    const height = side('height', 240, 4320, state.canvas.height);
+    const id = draw();
+    const videoTrackId = draw();
+    const audioTrackId = draw();
+    const composition = {
+      id,
+      name,
+      editorKind: 'sequence',
+      fps,
+      width,
+      height,
+      durationInFrames: 0,
+      tracks: [
+        { id: videoTrackId, name: 'V1', kind: 'video', height: 80, locked: false, syncLock: true, visible: true, muted: false, solo: false, volume: 0, order: 0, items: [] },
+        { id: audioTrackId, name: 'A1', kind: 'audio', height: 64, locked: false, syncLock: true, visible: true, muted: false, solo: false, volume: 0, order: 1, items: [] },
+      ],
+      items: [],
+    };
+    state.compositions = [...state.compositions, composition];
+    state.topLevelSequenceIds = [...state.topLevelSequenceIds, id];
+  },
+
+  /* 14.6.4 (FL-1622) */
+  'sequence.duplicate'(state, payload, draw) {
+    const sequenceId = text(payload, 'sequenceId');
+    let source;
+    if (sequenceId === 'main') {
+      source = {
+        name: state.timeline.mainSequenceName ?? 'Main',
+        fps: state.fps,
+        width: state.canvas.width,
+        height: state.canvas.height,
+        tracks: state.tracks,
+        items: state.items,
+        transitions: state.transitions,
+        keyframes: state.keyframes,
+        markers: state.markers,
+        inPoint: state.inPoint,
+        outPoint: state.outPoint,
+        captionLanguage: state.timeline.captionLanguage,
+        captionsBurnIn: state.timeline.captionsBurnIn,
+      };
+    } else {
+      const comp = compositionOf(state, sequenceId);
+      if (!comp || comp.editorKind === 'composite-2d' || !state.topLevelSequenceIds.includes(sequenceId)) {
+        invalid(`sequenceId: sequence "${sequenceId}" does not exist`);
+      }
+      source = comp;
+    }
+    let name;
+    if (payload.name !== undefined) {
+      if (typeof payload.name !== 'string' || payload.name.trim().length === 0) invalid('name must be a non-empty string');
+      name = payload.name.trim();
+    } else {
+      name = `${source.name} copy`;
+    }
+    const id = draw();
+    const trackIds = new Map();
+    const tracks = source.tracks.map((track) => {
+      const nextId = draw();
+      trackIds.set(track.id, nextId);
+      return { ...structuredClone(track), id: nextId, syncLock: track.syncLock ?? true, items: [] };
+    });
+    const itemIds = new Map();
+    const items = source.items.map((item) => {
+      const nextId = draw();
+      itemIds.set(item.id, nextId);
+      return { ...structuredClone(item), id: nextId, trackId: trackIds.get(item.trackId) ?? item.trackId };
+    });
+    const transitions = (source.transitions ?? []).map((transition) => ({
+      ...structuredClone(transition),
+      id: draw(),
+      trackId: trackIds.get(transition.trackId) ?? transition.trackId,
+      ...(transition.leftClipId !== undefined ? { leftClipId: itemIds.get(transition.leftClipId) ?? transition.leftClipId } : {}),
+      ...(transition.rightClipId !== undefined ? { rightClipId: itemIds.get(transition.rightClipId) ?? transition.rightClipId } : {}),
+    }));
+    const keyframes = (source.keyframes ?? []).map((entry) => ({
+      ...structuredClone(entry),
+      itemId: itemIds.get(entry.itemId) ?? entry.itemId,
+    }));
+    const markers = (source.markers ?? []).map((marker) => ({ ...structuredClone(marker), id: draw() }));
+    const durationInFrames = items.reduce((max, item) => Math.max(max, item.from + item.durationInFrames), 0);
+    const composition = {
+      id,
+      name,
+      editorKind: 'sequence',
+      fps: source.fps,
+      width: source.width,
+      height: source.height,
+      durationInFrames,
+      tracks,
+      items,
+      ...(transitions.length > 0 ? { transitions } : {}),
+      ...(keyframes.length > 0 ? { keyframes } : {}),
+      ...(markers.length > 0 ? { markers } : {}),
+      ...(source.inPoint !== undefined ? { inPoint: source.inPoint } : {}),
+      ...(source.outPoint !== undefined ? { outPoint: source.outPoint } : {}),
+      ...(source.captionLanguage !== undefined ? { captionLanguage: source.captionLanguage } : {}),
+      ...(source.captionsBurnIn !== undefined ? { captionsBurnIn: source.captionsBurnIn } : {}),
+    };
+    state.compositions = [...state.compositions, composition];
+    state.topLevelSequenceIds = [...state.topLevelSequenceIds, id];
+  },
+
+  /* 14.6.5 (FL-1622) */
+  'sequence.remove'(state, payload) {
+    const sequenceId = text(payload, 'sequenceId');
+    if (sequenceId === 'main') {
+      if (state.topLevelSequenceIds.length === 0) invalid('sequence.remove: a project keeps at least one sequence');
+      const [promotedId, ...restTabs] = state.topLevelSequenceIds;
+      const promoted = compositionOf(state, promotedId);
+      if (!promoted || promoted.editorKind === 'composite-2d') invalid('sequence.remove: replacement sequence does not exist');
+      const rate = exactRate(promoted.fps);
+      if (!rate) invalid('the promoted sequence frame rate has no exact reading');
+      state.tracks = promoted.tracks.map((track) => ({ ...structuredClone(track), syncLock: track.syncLock ?? true, items: [] }));
+      state.items = structuredClone(promoted.items);
+      state.transitions = structuredClone(promoted.transitions ?? []);
+      state.keyframes = structuredClone(promoted.keyframes ?? []);
+      state.markers = structuredClone(promoted.markers ?? []);
+      state.inPoint = promoted.inPoint;
+      state.outPoint = promoted.outPoint;
+      state.metadata = { ...state.metadata, width: promoted.width, height: promoted.height, fps: promoted.fps, frameRate: rate };
+      state.fps = promoted.fps;
+      state.rate = rate;
+      state.canvas = { width: promoted.width, height: promoted.height };
+      state.timeline = {
+        ...state.timeline,
+        mainSequenceName: promoted.name,
+        ...(promoted.captionLanguage !== undefined ? { captionLanguage: promoted.captionLanguage } : {}),
+        ...(promoted.captionsBurnIn !== undefined ? { captionsBurnIn: promoted.captionsBurnIn } : {}),
+      };
+      if (promoted.captionLanguage === undefined) delete state.timeline.captionLanguage;
+      if (promoted.captionsBurnIn === undefined) delete state.timeline.captionsBurnIn;
+      state.topLevelSequenceIds = restTabs;
+      const stillReferenced = [state.items, ...state.compositions.filter((c) => c.id !== promotedId).map((c) => c.items)].some((list) =>
+        list.some((item) => item.compositionId === promotedId),
+      );
+      if (!stillReferenced) state.compositions = state.compositions.filter((c) => c.id !== promotedId);
+      if (state.activeSequenceId === promotedId || state.activeSequenceId === 'main') state.activeSequenceId = undefined;
+      return;
+    }
+    const comp = compositionOf(state, sequenceId);
+    if (!comp || comp.editorKind === 'composite-2d' || !state.topLevelSequenceIds.includes(sequenceId)) {
+      invalid(`sequenceId: sequence "${sequenceId}" does not exist`);
+    }
+    state.topLevelSequenceIds = state.topLevelSequenceIds.filter((id) => id !== sequenceId);
+    const stillReferenced = [state.items, ...state.compositions.filter((c) => c.id !== sequenceId).map((c) => c.items)].some((list) =>
+      list.some((item) => item.compositionId === sequenceId),
+    );
+    if (!stillReferenced) state.compositions = state.compositions.filter((c) => c.id !== sequenceId);
+    if (state.activeSequenceId === sequenceId) state.activeSequenceId = undefined;
+  },
+
+  /* 14.6.6 (FL-1622) */
+  'sequence.setActive'(state, payload) {
+    const sequenceId = text(payload, 'sequenceId');
+    if (sequenceId === 'main') {
+      state.activeSequenceId = undefined;
+      return;
+    }
+    const comp = compositionOf(state, sequenceId);
+    if (!comp || comp.editorKind === 'composite-2d' || !state.topLevelSequenceIds.includes(sequenceId)) {
+      invalid(`sequenceId: sequence "${sequenceId}" does not exist`);
+    }
+    state.activeSequenceId = sequenceId;
+  },
+
+  /* 14.6.7 (FL-1622) */
+  'sequence.setFields'(state, payload) {
+    const hasName = payload.name !== undefined;
+    const hasLang = payload.captionLanguage !== undefined;
+    const hasBurn = payload.captionsBurnIn !== undefined;
+    if (!hasName && !hasLang && !hasBurn) invalid('sequence.setFields needs name, captionLanguage or captionsBurnIn');
+    let name;
+    if (hasName) {
+      if (typeof payload.name !== 'string' || payload.name.trim().length === 0) invalid('name must be a non-empty string');
+      name = payload.name.trim();
+    }
+    let captionLanguage;
+    if (hasLang) {
+      if (typeof payload.captionLanguage !== 'string' || payload.captionLanguage.trim().length === 0) invalid('captionLanguage must be a non-empty string');
+      captionLanguage = payload.captionLanguage.trim();
+    }
+    if (hasBurn && typeof payload.captionsBurnIn !== 'boolean') invalid('captionsBurnIn must be a boolean');
+    const targetId = payload.sequenceId !== undefined ? text(payload, 'sequenceId') : (state.activeSequenceId ?? 'main');
+    if (targetId === 'main') {
+      state.timeline = {
+        ...state.timeline,
+        ...(name !== undefined ? { mainSequenceName: name } : {}),
+        ...(captionLanguage !== undefined ? { captionLanguage } : {}),
+        ...(hasBurn ? { captionsBurnIn: payload.captionsBurnIn } : {}),
+      };
+      return;
+    }
+    const comp = compositionOf(state, targetId);
+    if (!comp || comp.editorKind === 'composite-2d' || !state.topLevelSequenceIds.includes(targetId)) {
+      invalid(`sequenceId: sequence "${targetId}" does not exist`);
+    }
+    const updated = {
+      ...comp,
+      ...(name !== undefined ? { name } : {}),
+      ...(captionLanguage !== undefined ? { captionLanguage } : {}),
+      ...(hasBurn ? { captionsBurnIn: payload.captionsBurnIn } : {}),
+    };
+    state.compositions = state.compositions.map((other) => (other.id === targetId ? updated : other));
   },
 });
 

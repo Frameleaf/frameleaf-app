@@ -15,7 +15,7 @@
 export const STUDIO_COMMAND_SCHEMA_VERSION = 1;
 export const STUDIO_ENGINE_REVISION = '4d62e8082c5eb387a96275bcbd323d28f6e41a62';
 /** The adapted engine source with every patch (`studio/engine-build.json`): what this release's own workers report. */
-export const STUDIO_ENGINE_SOURCE = '8f424290d3b5229ccdf3158099acf66afc6db38dba1fa91002bf95a4133d5faa';
+export const STUDIO_ENGINE_SOURCE = 'b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5';
 
 export type StudioCommandScope =
   | 'clip'
@@ -969,6 +969,7 @@ export const studioCommandMirror = {
       captionLanguage: 'string?',
       captionsBurnIn: 'boolean?',
       name: 'string?',
+      sequenceId: 'string?',
     },
   },
   'sequence.setSettings': {

@@ -12,7 +12,9 @@ import {
   checkStudioEnvelope,
   diffStudioGraphs,
   formatStudioTime,
+  extractStudioSequenceGraph,
   isEmptyStudioExport,
+  listStudioSequences,
   isStudioLeaseHeld,
   mergeCommandSummaries,
   normalizeCommandSummary,
@@ -105,6 +107,68 @@ describe('isEmptyStudioExport (FL-677, FL-2117)', () => {
   it('calls a new project nobody has touched empty, though it has no timeline yet', () => {
     expect(isEmptyStudioExport({ id: 'p', name: 'Untitled project', metadata: { width: 1920 } })).toBe(true);
     expect(isEmptyStudioExport(null)).toBe(true);
+  });
+});
+
+describe('listStudioSequences and extractStudioSequenceGraph (FL-1622)', () => {
+  const multiGraph = {
+    metadata: { width: 1920, height: 1080, fps: 30, frameRate: { num: 30, den: 1 } },
+    timeline: {
+      mainSequenceName: 'Main Cut',
+      tracks: [{ id: 'v1', name: 'V1', items: [] }],
+      items: [{ id: 'c1', trackId: 'v1', from: 0, durationInFrames: 60 }],
+      topLevelSequenceIds: ['seq-trailer'],
+      activeSequenceId: 'seq-trailer',
+      compositions: [
+        {
+          id: 'seq-trailer',
+          name: 'Trailer',
+          editorKind: 'sequence',
+          fps: 24,
+          width: 1080,
+          height: 1920,
+          tracks: [{ id: 'tv1', name: 'V1', items: [{ id: 'tc1', trackId: 'tv1', from: 0, durationInFrames: 48 }] }],
+          items: [{ id: 'tc1', trackId: 'tv1', from: 0, durationInFrames: 48 }],
+        },
+        {
+          id: 'grp-1',
+          name: 'Group',
+          editorKind: 'composite-2d',
+          fps: 30,
+          width: 1920,
+          height: 1080,
+          tracks: [],
+          items: [],
+        },
+      ],
+    },
+  };
+
+  it('lists main and top-level sequences, excluding composite-2d groups', () => {
+    expect(listStudioSequences(multiGraph)).toEqual([
+      { id: 'main', name: 'Main Cut', isMain: true, fps: 30, width: 1920, height: 1080 },
+      { id: 'seq-trailer', name: 'Trailer', isMain: false, fps: 24, width: 1080, height: 1920 },
+    ]);
+  });
+
+  it('extracts a secondary sequence as a standalone root timeline for export', () => {
+    const extracted = extractStudioSequenceGraph(multiGraph, 'seq-trailer');
+    expect(extracted.ok).toBe(true);
+    if (!extracted.ok) return;
+    expect(extracted.sequenceId).toBe('seq-trailer');
+    expect(extracted.sequenceName).toBe('Trailer');
+    const g = extracted.graph as { metadata: { width: number; height: number; fps: number }; timeline: { items: { id: string }[]; topLevelSequenceIds?: unknown } };
+    expect(g.metadata.width).toBe(1080);
+    expect(g.metadata.height).toBe(1920);
+    expect(g.metadata.fps).toBe(24);
+    expect(g.timeline.items.map((item) => item.id)).toEqual(['tc1']);
+    expect(g.timeline.topLevelSequenceIds).toBeUndefined();
+    expect(isEmptyStudioExport(extracted.graph)).toBe(false);
+  });
+
+  it('refuses unknown or group sequence ids', () => {
+    expect(extractStudioSequenceGraph(multiGraph, 'missing')).toMatchObject({ ok: false, code: 'studio_export_sequence_not_found' });
+    expect(extractStudioSequenceGraph(multiGraph, 'grp-1')).toMatchObject({ ok: false, code: 'studio_export_sequence_not_found' });
   });
 });
 

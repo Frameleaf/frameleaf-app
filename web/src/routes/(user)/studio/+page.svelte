@@ -100,6 +100,16 @@
   import { rational } from '$lib/frameleaf/studio/rational-time';
   import { coverAssetsOf, inCoverTurn, offerCover } from '$lib/frameleaf/studio/project-cover';
   import {
+    addSequenceToGraph,
+    duplicateSequenceInGraph,
+    isEmptyStudioSequenceExport,
+    listStudioProjectSequences,
+    nextStudioSequenceName,
+    removeSequenceFromGraph,
+    renameSequenceInGraph,
+    setActiveSequenceInGraph,
+  } from '$lib/frameleaf/studio/sequences';
+  import {
     createStudioProjectSession,
     isEmptyStudioExport,
     studioProjectSize,
@@ -1618,6 +1628,51 @@
    * not staged yet (it stages after a short pause) is waited for, then the draft is flushed. A save
    * that fails, or a session that can no longer write, leaves the dialog closed and says why.
    */
+  let exportSequenceId = $state('main');
+  const projectSequenceState = $derived(
+    listStudioProjectSequences(project.graph, $t('frameleaf_studio_sequence_main')),
+  );
+
+  const stageSequenceGraph = (nextGraph: Record<string, unknown>) => {
+    dirty = true;
+    session.stageDraft(nextGraph);
+  };
+
+  const onSelectSequence = (sequenceId: string) => {
+    stageSequenceGraph(setActiveSequenceInGraph(project.graph, sequenceId));
+  };
+
+  const onAddSequence = () => {
+    const name = nextStudioSequenceName(projectSequenceState.sequences, (number) =>
+      $t('frameleaf_studio_sequence_default_name', { values: { number } }),
+    );
+    const { graph: nextGraph } = addSequenceToGraph(project.graph, name);
+    stageSequenceGraph(nextGraph);
+  };
+
+  const onRenameSequence = (sequenceId: string, name: string) => {
+    stageSequenceGraph(renameSequenceInGraph(project.graph, sequenceId, name));
+  };
+
+  const onDuplicateSequence = (sequenceId: string) => {
+    const duplicated = duplicateSequenceInGraph(project.graph, sequenceId);
+    if (duplicated) {
+      stageSequenceGraph(duplicated.graph);
+    }
+  };
+
+  const onRemoveSequence = (sequenceId: string) => {
+    const updated = removeSequenceFromGraph(project.graph, sequenceId);
+    if (updated) {
+      stageSequenceGraph(updated);
+    }
+  };
+
+  const onExportSequence = (sequenceId: string) => {
+    exportSequenceId = sequenceId;
+    void openVideoExport();
+  };
+
   const openVideoExport = async () => {
     if (!(await saveWork())) {
       toastManager.danger($t('frameleaf_studio_export_failed'));
@@ -1625,6 +1680,9 @@
     }
     if (!pendingDeliveries) {
       deliveryResults = [];
+    }
+    if (!projectSequenceState.sequences.some((s) => s.id === exportSequenceId)) {
+      exportSequenceId = projectSequenceState.activeSequenceId;
     }
     videoExportOpen = true;
   };
@@ -2138,8 +2196,21 @@
         void readReceipts();
       }
     : undefined}
-  onExport={canExportVideo ? () => void openVideoExport() : undefined}
+  onExport={canExportVideo
+    ? () => {
+        exportSequenceId = projectSequenceState.activeSequenceId;
+        void openVideoExport();
+      }
+    : undefined}
   onRename={canRename ? onRename : undefined}
+  sequences={projectSequenceState.sequences}
+  activeSequenceId={projectSequenceState.activeSequenceId}
+  {onSelectSequence}
+  {onAddSequence}
+  {onRenameSequence}
+  {onDuplicateSequence}
+  {onRemoveSequence}
+  onExportSequence={canExportVideo ? onExportSequence : undefined}
   {workspace}
   {opening}
   {exportJob}
@@ -2174,6 +2245,8 @@
 <StudioExportDialog
   bind:open={videoExportOpen}
   sequenceName={project.name}
+  sequences={projectSequenceState.sequences}
+  bind:selectedSequenceId={exportSequenceId}
   outputIntent={(() => {
     const cm = (
       project.graph as { metadata?: { colorManagement?: { workingRange?: string; workingSpace?: string } } } | null
@@ -2191,7 +2264,9 @@
   projectId={storedRevision === null ? null : project.id}
   revision={storedRevision}
   captionLanguages={captionExportLanguages}
-  empty={isEmptyStudioExport(project.graph)}
+  empty={exportSequenceId === 'main'
+    ? isEmptyStudioExport(project.graph)
+    : isEmptyStudioSequenceExport(project.graph, exportSequenceId)}
   graph={project.graph}
   projectSize={studioProjectSize(project.graph)}
   hdrPicture={studioKeepsHdrPicture(project.graph, sessionState?.resources)}

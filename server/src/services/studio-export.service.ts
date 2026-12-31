@@ -151,7 +151,7 @@ import {
 } from 'src/utils/studio-export.js';
 import { syncAncestors } from 'src/utils/studio-import-durability.js';
 import { isManagedStudioExportPath } from 'src/utils/studio-managed-paths.js';
-import { canonicalJson, isEmptyStudioExport } from 'src/utils/studio-project.js';
+import { canonicalJson, extractStudioSequenceGraph, isEmptyStudioExport } from 'src/utils/studio-project.js';
 import {
   StudioReframeError,
   StudioReframeSeal,
@@ -460,21 +460,31 @@ export class StudioExportService {
         refusedCount: authorized.manifest.refusedCount,
       });
     }
-    // FL-677: nothing on the main timeline renders nothing (a nested sequence placed nowhere is not
-    // output); refused before a job is queued for a worker to fail with empty_timeline.
-    if (isEmptyStudioExport(authorized.envelope.graph)) {
+    // FL-1622: extract the chosen sequence (`main` by default) so multi-sequence projects export per sequence.
+    const sequenceTarget = extractStudioSequenceGraph(authorized.envelope.graph, dto.sequenceId);
+    if (!sequenceTarget.ok) {
+      throw new BadRequestException({
+        message: sequenceTarget.message,
+        code: sequenceTarget.code,
+      });
+    }
+    const targetGraph = sequenceTarget.graph;
+    // FL-677: nothing on the target sequence timeline renders nothing (a nested sequence placed
+    // nowhere is not output); refused before a job is queued for a worker to fail with empty_timeline.
+    if (isEmptyStudioExport(targetGraph)) {
       throw new BadRequestException({
         message: 'There is nothing on the timeline to export yet',
         code: 'studio_export_empty',
       });
     }
 
-    const reframe = this.sealReframe(dto, authorized.envelope.graph);
+    const reframe = this.sealReframe(dto, targetGraph);
     const settings = {
       format: dto.format,
       color: dto.color,
       resolution: dto.resolution,
       quality: dto.quality ?? 'high',
+      ...(sequenceTarget.sequenceId !== 'main' && { sequenceId: sequenceTarget.sequenceId }),
       ...(dto.subtitleMode !== undefined && { subtitleMode: dto.subtitleMode }),
       ...(dto.range && { range: dto.range }),
       audio: dto.audio ?? 'preserve',
@@ -506,7 +516,7 @@ export class StudioExportService {
     };
     await this.requireRenderableOutput(dto.destination, sources, settings);
     const { timing, contract } = await this.declareOutput(
-      authorized.envelope.graph,
+      targetGraph,
       authorized.manifest.entries,
       settings,
     );
@@ -515,7 +525,7 @@ export class StudioExportService {
         'Vertical and square exports are SDR video; this project keeps an HDR picture. Export it in its original shape',
       );
     }
-    if (contract.video.transfer && isBelowProjectSize(authorized.envelope.graph, dto.resolution)) {
+    if (contract.video.transfer && isBelowProjectSize(targetGraph, dto.resolution)) {
       // FL-2511: every worker refuses this, only much later (`bundled_hdr_resolution`).
       throw new ConflictException({
         message: "HDR video is always made at the project's own size",
@@ -555,7 +565,7 @@ export class StudioExportService {
     if (dto.subtitleMode === 'sidecar') {
       try {
         subtitleSeal = sealStudioSidecar(
-          authorized.envelope.graph as Record<string, unknown>,
+          targetGraph as Record<string, unknown>,
           {
             revisionDigest: authorized.revision.digest,
             manifestDigest: authorized.manifest.digest,
@@ -575,7 +585,7 @@ export class StudioExportService {
     if (dto.subtitleMode === 'embedded') {
       try {
         embeddedSubtitleSeal = sealStudioEmbeddedSubtitles(
-          authorized.envelope.graph as Record<string, unknown>,
+          targetGraph as Record<string, unknown>,
           {
             revisionDigest: authorized.revision.digest,
             manifestDigest: authorized.manifest.digest,
@@ -604,7 +614,14 @@ export class StudioExportService {
         kind: MediaOperationKind.StudioExport,
         destination: dto.destination,
         destinationDetail: null,
-        label: options.batch && dto.shape ? `${authorized.project.name} · ${dto.shape}` : authorized.project.name,
+        label:
+          sequenceTarget.sequenceId !== 'main' && sequenceTarget.sequenceName
+            ? options.batch && dto.shape
+              ? `${authorized.project.name} · ${sequenceTarget.sequenceName} · ${dto.shape}`
+              : `${authorized.project.name} · ${sequenceTarget.sequenceName}`
+            : options.batch && dto.shape
+              ? `${authorized.project.name} · ${dto.shape}`
+              : authorized.project.name,
         assetId: null,
         resultAssetId: null,
         retryOfId: null,

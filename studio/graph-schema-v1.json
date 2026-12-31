@@ -156,7 +156,11 @@
         "transitions": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/transition" } },
         "keyframes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/itemKeyframes" } },
         "compositions": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/composition" } },
-        "topLevelSequenceIds": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/id" } }
+        "topLevelSequenceIds": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/id" } },
+        "activeSequenceId": { "$ref": "#/$defs/id" },
+        "mainSequenceName": { "type": "string", "minLength": 1 },
+        "captionLanguage": { "type": "string", "minLength": 1 },
+        "captionsBurnIn": { "type": "boolean" }
       },
       "additionalProperties": false
     },
@@ -1087,7 +1091,9 @@
         },
         "markers": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/marker" } },
         "inPoint": { "$ref": "#/$defs/frame" },
-        "outPoint": { "$ref": "#/$defs/frame" }
+        "outPoint": { "$ref": "#/$defs/frame" },
+        "captionLanguage": { "type": "string", "minLength": 1 },
+        "captionsBurnIn": { "type": "boolean" }
       },
       "additionalProperties": true
     },

@@ -142804,136 +142804,6 @@
       }
     },
     {
-      "id": "not-implemented/sequence.add",
-      "story": "FL-309",
-      "covers": [
-        "sequence.add"
-      ],
-      "summary": "The engine refuses sequence.add as not-implemented, whatever its payload.",
-      "base": "linked-pair",
-      "envelopes": [
-        {
-          "id": "sequence.add",
-          "payload": {
-            "name": "Second"
-          },
-          "revision": 1,
-          "idempotencyKey": "fl309:not-implemented/sequence.add",
-          "issuedAt": 1758800000000
-        }
-      ],
-      "expect": {
-        "status": "rejected",
-        "index": 0,
-        "reason": "not-implemented",
-        "detail": "sequence.add is not an engine command"
-      }
-    },
-    {
-      "id": "not-implemented/sequence.duplicate",
-      "story": "FL-309",
-      "covers": [
-        "sequence.duplicate"
-      ],
-      "summary": "The engine refuses sequence.duplicate as not-implemented, whatever its payload.",
-      "base": "linked-pair",
-      "envelopes": [
-        {
-          "id": "sequence.duplicate",
-          "payload": {
-            "sequenceId": "main"
-          },
-          "revision": 1,
-          "idempotencyKey": "fl309:not-implemented/sequence.duplicate",
-          "issuedAt": 1758800000000
-        }
-      ],
-      "expect": {
-        "status": "rejected",
-        "index": 0,
-        "reason": "not-implemented",
-        "detail": "sequence.duplicate is not an engine command"
-      }
-    },
-    {
-      "id": "not-implemented/sequence.remove",
-      "story": "FL-309",
-      "covers": [
-        "sequence.remove"
-      ],
-      "summary": "The engine refuses sequence.remove as not-implemented, whatever its payload.",
-      "base": "linked-pair",
-      "envelopes": [
-        {
-          "id": "sequence.remove",
-          "payload": {
-            "sequenceId": "main"
-          },
-          "revision": 1,
-          "idempotencyKey": "fl309:not-implemented/sequence.remove",
-          "issuedAt": 1758800000000
-        }
-      ],
-      "expect": {
-        "status": "rejected",
-        "index": 0,
-        "reason": "not-implemented",
-        "detail": "sequence.remove is not an engine command"
-      }
-    },
-    {
-      "id": "not-implemented/sequence.setActive",
-      "story": "FL-309",
-      "covers": [
-        "sequence.setActive"
-      ],
-      "summary": "The engine refuses sequence.setActive as not-implemented, whatever its payload.",
-      "base": "linked-pair",
-      "envelopes": [
-        {
-          "id": "sequence.setActive",
-          "payload": {
-            "sequenceId": "main"
-          },
-          "revision": 1,
-          "idempotencyKey": "fl309:not-implemented/sequence.setActive",
-          "issuedAt": 1758800000000
-        }
-      ],
-      "expect": {
-        "status": "rejected",
-        "index": 0,
-        "reason": "not-implemented",
-        "detail": "sequence.setActive is not an engine command"
-      }
-    },
-    {
-      "id": "not-implemented/sequence.setFields",
-      "story": "FL-309",
-      "covers": [
-        "sequence.setFields"
-      ],
-      "summary": "The engine refuses sequence.setFields as not-implemented, whatever its payload.",
-      "base": "linked-pair",
-      "envelopes": [
-        {
-          "id": "sequence.setFields",
-          "payload": {
-            "name": "Main"
-          },
-          "revision": 1,
-          "idempotencyKey": "fl309:not-implemented/sequence.setFields",
-          "issuedAt": 1758800000000
-        }
-      ],
-      "expect": {
-        "status": "rejected",
-        "index": 0,
-        "reason": "not-implemented",
-        "detail": "sequence.setFields is not an engine command"
-      }
-    },
-    {
       "id": "not-implemented/voiceover.add",
       "story": "FL-309",
       "covers": [
@@ -192995,6 +192865,833 @@
           "fixedPoint": true
         }
       }
+    },
+    {
+      "id": "sequence.add/new-sequence",
+      "story": "FL-1622",
+      "covers": [
+        "sequence.add"
+      ],
+      "summary": "Adds a new top-level sequence with default V1/A1 tracks and project cadence/canvas.",
+      "base": "empty-30",
+      "envelopes": [
+        {
+          "id": "sequence.add",
+          "payload": {
+            "name": "Teaser"
+          },
+          "revision": 1,
+          "idempotencyKey": "fl1622:add-base",
+          "issuedAt": 1758800000000
+        }
+      ],
+      "expect": {
+        "status": "applied",
+        "digest": "3bb3f2b07e3f66ca2a2da7da3fb329a68d08cc018cdf96302252b3a24aefd5c8",
+        "envelopeDigest": "599bd7a9ef863447ca4162ba205e13921ae9f52b3874be5298ea38ef5ddb2089",
+        "fixedPoint": true,
+        "clockIndependent": true,
+        "draws": [
+          [
+            {
+              "draw": 0,
+              "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f"
+            },
+            {
+              "draw": 1,
+              "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a"
+            },
+            {
+              "draw": 2,
+              "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef"
+            }
+          ]
+        ],
+        "graph": {
+          "id": "fl-graph-protocol",
+          "name": "Graph protocol",
+          "description": "",
+          "createdAt": 0,
+          "updatedAt": 0,
+          "duration": 0,
+          "schemaVersion": 15,
+          "metadata": {
+            "width": 1920,
+            "height": 1080,
+            "fps": 30,
+            "frameRate": {
+              "num": 30,
+              "den": 1
+            }
+          },
+          "timeline": {
+            "tracks": [
+              {
+                "id": "v1",
+                "name": "V1",
+                "kind": "video",
+                "height": 100,
+                "locked": false,
+                "visible": true,
+                "muted": false,
+                "solo": false,
+                "order": 0,
+                "syncLock": true,
+                "volume": 0,
+                "items": []
+              },
+              {
+                "id": "a1",
+                "name": "A1",
+                "kind": "audio",
+                "height": 100,
+                "locked": false,
+                "visible": true,
+                "muted": false,
+                "solo": false,
+                "order": 1,
+                "syncLock": true,
+                "volume": 0,
+                "items": []
+              }
+            ],
+            "items": [],
+            "masterBusDb": 0,
+            "masterBusMuted": false,
+            "currentFrame": 0,
+            "zoomLevel": 1,
+            "scrollPosition": 0,
+            "compositions": [
+              {
+                "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f",
+                "name": "Teaser",
+                "editorKind": "sequence",
+                "fps": 30,
+                "width": 1920,
+                "height": 1080,
+                "durationInFrames": 0,
+                "tracks": [
+                  {
+                    "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a",
+                    "name": "V1",
+                    "kind": "video",
+                    "height": 80,
+                    "locked": false,
+                    "syncLock": true,
+                    "visible": true,
+                    "muted": false,
+                    "solo": false,
+                    "volume": 0,
+                    "order": 0,
+                    "items": []
+                  },
+                  {
+                    "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef",
+                    "name": "A1",
+                    "kind": "audio",
+                    "height": 64,
+                    "locked": false,
+                    "syncLock": true,
+                    "visible": true,
+                    "muted": false,
+                    "solo": false,
+                    "volume": 0,
+                    "order": 1,
+                    "items": []
+                  }
+                ],
+                "items": []
+              }
+            ],
+            "topLevelSequenceIds": [
+              "bd7067bb-bf16-4e77-a943-8568c792cd1f"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "sequence.add/empty-name-refused",
+      "story": "FL-1622",
+      "covers": [
+        "sequence.add"
+      ],
+      "summary": "Refuses sequence.add when name is blank.",
+      "base": "empty-30",
+      "envelopes": [
+        {
+          "id": "sequence.add",
+          "payload": {
+            "name": "   "
+          },
+          "revision": 1,
+          "idempotencyKey": "fl1622:add-blank",
+          "issuedAt": 1758800000000
+        }
+      ],
+      "expect": {
+        "status": "rejected",
+        "index": 0,
+        "reason": "invalid",
+        "detail": "name must not be empty"
+      }
+    },
+    {
+      "id": "sequence.duplicate/main-timeline",
+      "story": "FL-1622",
+      "covers": [
+        "sequence.duplicate"
+      ],
+      "summary": "Duplicates the main timeline into a new top-level sequence with freshly drawn ids.",
+      "base": "empty-30",
+      "envelopes": [
+        {
+          "id": "sequence.duplicate",
+          "payload": {
+            "sequenceId": "main",
+            "name": "Director cut"
+          },
+          "revision": 1,
+          "idempotencyKey": "fl1622:dup-main",
+          "issuedAt": 1758800000000
+        }
+      ],
+      "expect": {
+        "status": "applied",
+        "digest": "65cfccd4222844fa531f61470c2a3f23110fd8c3a6bd12c47a0dd2464a3ec80e",
+        "envelopeDigest": "445567576950bd1a7ac74b463c81becdd8ed8aa04676f1ccb1e495ba9f77f629",
+        "fixedPoint": true,
+        "clockIndependent": true,
+        "draws": [
+          [
+            {
+              "draw": 0,
+              "id": "a46ea748-9033-4460-bcbe-a29d9752414a"
+            },
+            {
+              "draw": 1,
+              "id": "e0b8028a-4b47-4fd9-9317-cb5ba600e930"
+            },
+            {
+              "draw": 2,
+              "id": "d10e5d41-09ae-4b07-a2d5-1040121cc817"
+            }
+          ]
+        ],
+        "graph": {
+          "id": "fl-graph-protocol",
+          "name": "Graph protocol",
+          "description": "",
+          "createdAt": 0,
+          "updatedAt": 0,
+          "duration": 0,
+          "schemaVersion": 15,
+          "metadata": {
+            "width": 1920,
+            "height": 1080,
+            "fps": 30,
+            "frameRate": {
+              "num": 30,
+              "den": 1
+            }
+          },
+          "timeline": {
+            "tracks": [
+              {
+                "id": "v1",
+                "name": "V1",
+                "kind": "video",
+                "height": 100,
+                "locked": false,
+                "visible": true,
+                "muted": false,
+                "solo": false,
+                "order": 0,
+                "syncLock": true,
+                "volume": 0,
+                "items": []
+              },
+              {
+                "id": "a1",
+                "name": "A1",
+                "kind": "audio",
+                "height": 100,
+                "locked": false,
+                "visible": true,
+                "muted": false,
+                "solo": false,
+                "order": 1,
+                "syncLock": true,
+                "volume": 0,
+                "items": []
+              }
+            ],
+            "items": [],
+            "masterBusDb": 0,
+            "masterBusMuted": false,
+            "currentFrame": 0,
+            "zoomLevel": 1,
+            "scrollPosition": 0,
+            "compositions": [
+              {
+                "id": "a46ea748-9033-4460-bcbe-a29d9752414a",
+                "name": "Director cut",
+                "editorKind": "sequence",
+                "fps": 30,
+                "width": 1920,
+                "height": 1080,
+                "durationInFrames": 0,
+                "tracks": [
+                  {
+                    "id": "e0b8028a-4b47-4fd9-9317-cb5ba600e930",
+                    "name": "V1",
+                    "kind": "video",
+                    "height": 100,
+                    "locked": false,
+                    "visible": true,
+                    "muted": false,
+                    "solo": false,
+                    "order": 0,
+                    "syncLock": true,
+                    "volume": 0,
+                    "items": []
+                  },
+                  {
+                    "id": "d10e5d41-09ae-4b07-a2d5-1040121cc817",
+                    "name": "A1",
+                    "kind": "audio",
+                    "height": 100,
+                    "locked": false,
+                    "visible": true,
+                    "muted": false,
+                    "solo": false,
+                    "order": 1,
+                    "syncLock": true,
+                    "volume": 0,
+                    "items": []
+                  }
+                ],
+                "items": []
+              }
+            ],
+            "topLevelSequenceIds": [
+              "a46ea748-9033-4460-bcbe-a29d9752414a"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "sequence.duplicate/missing-sequence-refused",
+      "story": "FL-1622",
+      "covers": [
+        "sequence.duplicate"
+      ],
+      "summary": "Refuses duplicating a sequence id that does not exist.",
+      "base": "empty-30",
+      "envelopes": [
+        {
+          "id": "sequence.duplicate",
+          "payload": {
+            "sequenceId": "missing-seq"
+          },
+          "revision": 1,
+          "idempotencyKey": "fl1622:dup-missing",
+          "issuedAt": 1758800000000
+        }
+      ],
+      "expect": {
+        "status": "rejected",
+        "index": 0,
+        "reason": "invalid",
+        "detail": "sequenceId: sequence \"missing-seq\" does not exist"
+      }
+    },
+    {
+      "id": "sequence.remove/secondary-sequence",
+      "story": "FL-1622",
+      "covers": [
+        "sequence.remove"
+      ],
+      "summary": "Adds and then removes a secondary top-level sequence.",
+      "base": "empty-30",
+      "envelopes": [
+        {
+          "id": "sequence.add",
+          "payload": {
+            "name": "Teaser"
+          },
+          "revision": 1,
+          "idempotencyKey": "fl1622:add-base",
+          "issuedAt": 1758800000000
+        },
+        {
+          "id": "sequence.remove",
+          "payload": {
+            "sequenceId": "bd7067bb-bf16-4e77-a943-8568c792cd1f"
+          },
+          "revision": 1,
+          "idempotencyKey": "fl1622:remove-teaser",
+          "issuedAt": 1758800000000
+        }
+      ],
+      "expect": {
+        "status": "applied",
+        "digest": "b83a494617f71d301be9860a470eb8883dab6944f1848972c53ca9d0491f2ea1",
+        "envelopeDigest": "26405a427313653d121d5a3d96e8f0b8094d5d212272d83c0f64a9b74908be7c",
+        "fixedPoint": true,
+        "clockIndependent": true,
+        "draws": [
+          [],
+          []
+        ],
+        "graph": {
+          "id": "fl-graph-protocol",
+          "name": "Graph protocol",
+          "description": "",
+          "createdAt": 0,
+          "updatedAt": 0,
+          "duration": 0,
+          "schemaVersion": 15,
+          "metadata": {
+            "width": 1920,
+            "height": 1080,
+            "fps": 30,
+            "frameRate": {
+              "num": 30,
+              "den": 1
+            }
+          },
+          "timeline": {
+            "tracks": [
+              {
+                "id": "v1",
+                "name": "V1",
+                "kind": "video",
+                "height": 100,
+                "locked": false,
+                "visible": true,
+                "muted": false,
+                "solo": false,
+                "order": 0,
+                "syncLock": true,
+                "volume": 0,
+                "items": []
+              },
+              {
+                "id": "a1",
+                "name": "A1",
+                "kind": "audio",
+                "height": 100,
+                "locked": false,
+                "visible": true,
+                "muted": false,
+                "solo": false,
+                "order": 1,
+                "syncLock": true,
+                "volume": 0,
+                "items": []
+              }
+            ],
+            "items": [],
+            "masterBusDb": 0,
+            "masterBusMuted": false,
+            "currentFrame": 0,
+            "zoomLevel": 1,
+            "scrollPosition": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "sequence.remove/last-sequence-refused",
+      "story": "FL-1622",
+      "covers": [
+        "sequence.remove"
+      ],
+      "summary": "Refuses removing main when it is the only sequence in the project.",
+      "base": "empty-30",
+      "envelopes": [
+        {
+          "id": "sequence.remove",
+          "payload": {
+            "sequenceId": "main"
+          },
+          "revision": 1,
+          "idempotencyKey": "fl1622:remove-last",
+          "issuedAt": 1758800000000
+        }
+      ],
+      "expect": {
+        "status": "rejected",
+        "index": 0,
+        "reason": "invalid",
+        "detail": "sequence.remove: a project keeps at least one sequence"
+      }
+    },
+    {
+      "id": "sequence.setActive/switch-to-secondary",
+      "story": "FL-1622",
+      "covers": [
+        "sequence.setActive"
+      ],
+      "summary": "Switches activeSequenceId to a newly added top-level sequence.",
+      "base": "empty-30",
+      "envelopes": [
+        {
+          "id": "sequence.add",
+          "payload": {
+            "name": "Teaser"
+          },
+          "revision": 1,
+          "idempotencyKey": "fl1622:add-base",
+          "issuedAt": 1758800000000
+        },
+        {
+          "id": "sequence.setActive",
+          "payload": {
+            "sequenceId": "bd7067bb-bf16-4e77-a943-8568c792cd1f"
+          },
+          "revision": 1,
+          "idempotencyKey": "fl1622:set-active",
+          "issuedAt": 1758800000000
+        }
+      ],
+      "expect": {
+        "status": "applied",
+        "digest": "60a976190540066f0cadba7671d7b903b69fcb7d1cbf1cdbb05e7e50db795f4b",
+        "envelopeDigest": "1e5adf5433906bcb2926ef8d4c684086de691d8e091c9e29522bdd4e2165f1fc",
+        "fixedPoint": true,
+        "clockIndependent": true,
+        "draws": [
+          [
+            {
+              "draw": 0,
+              "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f"
+            },
+            {
+              "draw": 1,
+              "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a"
+            },
+            {
+              "draw": 2,
+              "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef"
+            }
+          ],
+          []
+        ],
+        "graph": {
+          "id": "fl-graph-protocol",
+          "name": "Graph protocol",
+          "description": "",
+          "createdAt": 0,
+          "updatedAt": 0,
+          "duration": 0,
+          "schemaVersion": 15,
+          "metadata": {
+            "width": 1920,
+            "height": 1080,
+            "fps": 30,
+            "frameRate": {
+              "num": 30,
+              "den": 1
+            }
+          },
+          "timeline": {
+            "tracks": [
+              {
+                "id": "v1",
+                "name": "V1",
+                "kind": "video",
+                "height": 100,
+                "locked": false,
+                "visible": true,
+                "muted": false,
+                "solo": false,
+                "order": 0,
+                "syncLock": true,
+                "volume": 0,
+                "items": []
+              },
+              {
+                "id": "a1",
+                "name": "A1",
+                "kind": "audio",
+                "height": 100,
+                "locked": false,
+                "visible": true,
+                "muted": false,
+                "solo": false,
+                "order": 1,
+                "syncLock": true,
+                "volume": 0,
+                "items": []
+              }
+            ],
+            "items": [],
+            "masterBusDb": 0,
+            "masterBusMuted": false,
+            "currentFrame": 0,
+            "zoomLevel": 1,
+            "scrollPosition": 0,
+            "compositions": [
+              {
+                "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f",
+                "name": "Teaser",
+                "editorKind": "sequence",
+                "fps": 30,
+                "width": 1920,
+                "height": 1080,
+                "durationInFrames": 0,
+                "tracks": [
+                  {
+                    "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a",
+                    "name": "V1",
+                    "kind": "video",
+                    "height": 80,
+                    "locked": false,
+                    "syncLock": true,
+                    "visible": true,
+                    "muted": false,
+                    "solo": false,
+                    "volume": 0,
+                    "order": 0,
+                    "items": []
+                  },
+                  {
+                    "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef",
+                    "name": "A1",
+                    "kind": "audio",
+                    "height": 64,
+                    "locked": false,
+                    "syncLock": true,
+                    "visible": true,
+                    "muted": false,
+                    "solo": false,
+                    "volume": 0,
+                    "order": 1,
+                    "items": []
+                  }
+                ],
+                "items": []
+              }
+            ],
+            "topLevelSequenceIds": [
+              "bd7067bb-bf16-4e77-a943-8568c792cd1f"
+            ],
+            "activeSequenceId": "bd7067bb-bf16-4e77-a943-8568c792cd1f"
+          }
+        }
+      }
+    },
+    {
+      "id": "sequence.setActive/unknown-sequence-refused",
+      "story": "FL-1622",
+      "covers": [
+        "sequence.setActive"
+      ],
+      "summary": "Refuses switching activeSequenceId to an unknown sequence.",
+      "base": "empty-30",
+      "envelopes": [
+        {
+          "id": "sequence.setActive",
+          "payload": {
+            "sequenceId": "missing-seq"
+          },
+          "revision": 1,
+          "idempotencyKey": "fl1622:set-active-missing",
+          "issuedAt": 1758800000000
+        }
+      ],
+      "expect": {
+        "status": "rejected",
+        "index": 0,
+        "reason": "invalid",
+        "detail": "sequenceId: sequence \"missing-seq\" does not exist"
+      }
+    },
+    {
+      "id": "sequence.setFields/rename-sequence",
+      "story": "FL-1622",
+      "covers": [
+        "sequence.setFields"
+      ],
+      "summary": "Renames a top-level sequence and updates its caption fields.",
+      "base": "empty-30",
+      "envelopes": [
+        {
+          "id": "sequence.add",
+          "payload": {
+            "name": "Teaser"
+          },
+          "revision": 1,
+          "idempotencyKey": "fl1622:add-base",
+          "issuedAt": 1758800000000
+        },
+        {
+          "id": "sequence.setFields",
+          "payload": {
+            "sequenceId": "bd7067bb-bf16-4e77-a943-8568c792cd1f",
+            "name": "Social cut",
+            "captionLanguage": "en",
+            "captionsBurnIn": true
+          },
+          "revision": 1,
+          "idempotencyKey": "fl1622:set-fields",
+          "issuedAt": 1758800000000
+        }
+      ],
+      "expect": {
+        "status": "applied",
+        "digest": "ea228c61653b13d2aad69eda8340f99b39c97eec507c8e0202aae6130079b5cc",
+        "envelopeDigest": "216ed5d8a4d884d8c11f01577b362d3f9fefdb9e74fdbbb5827047510e3851ce",
+        "fixedPoint": true,
+        "clockIndependent": true,
+        "draws": [
+          [
+            {
+              "draw": 0,
+              "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f"
+            },
+            {
+              "draw": 1,
+              "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a"
+            },
+            {
+              "draw": 2,
+              "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef"
+            }
+          ],
+          []
+        ],
+        "graph": {
+          "id": "fl-graph-protocol",
+          "name": "Graph protocol",
+          "description": "",
+          "createdAt": 0,
+          "updatedAt": 0,
+          "duration": 0,
+          "schemaVersion": 15,
+          "metadata": {
+            "width": 1920,
+            "height": 1080,
+            "fps": 30,
+            "frameRate": {
+              "num": 30,
+              "den": 1
+            }
+          },
+          "timeline": {
+            "tracks": [
+              {
+                "id": "v1",
+                "name": "V1",
+                "kind": "video",
+                "height": 100,
+                "locked": false,
+                "visible": true,
+                "muted": false,
+                "solo": false,
+                "order": 0,
+                "syncLock": true,
+                "volume": 0,
+                "items": []
+              },
+              {
+                "id": "a1",
+                "name": "A1",
+                "kind": "audio",
+                "height": 100,
+                "locked": false,
+                "visible": true,
+                "muted": false,
+                "solo": false,
+                "order": 1,
+                "syncLock": true,
+                "volume": 0,
+                "items": []
+              }
+            ],
+            "items": [],
+            "masterBusDb": 0,
+            "masterBusMuted": false,
+            "currentFrame": 0,
+            "zoomLevel": 1,
+            "scrollPosition": 0,
+            "compositions": [
+              {
+                "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f",
+                "name": "Social cut",
+                "editorKind": "sequence",
+                "fps": 30,
+                "width": 1920,
+                "height": 1080,
+                "durationInFrames": 0,
+                "tracks": [
+                  {
+                    "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a",
+                    "name": "V1",
+                    "kind": "video",
+                    "height": 80,
+                    "locked": false,
+                    "syncLock": true,
+                    "visible": true,
+                    "muted": false,
+                    "solo": false,
+                    "volume": 0,
+                    "order": 0,
+                    "items": []
+                  },
+                  {
+                    "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef",
+                    "name": "A1",
+                    "kind": "audio",
+                    "height": 64,
+                    "locked": false,
+                    "syncLock": true,
+                    "visible": true,
+                    "muted": false,
+                    "solo": false,
+                    "volume": 0,
+                    "order": 1,
+                    "items": []
+                  }
+                ],
+                "items": [],
+                "captionLanguage": "en",
+                "captionsBurnIn": true
+              }
+            ],
+            "topLevelSequenceIds": [
+              "bd7067bb-bf16-4e77-a943-8568c792cd1f"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "sequence.setFields/empty-payload-refused",
+      "story": "FL-1622",
+      "covers": [
+        "sequence.setFields"
+      ],
+      "summary": "Refuses sequence.setFields when no field is provided.",
+      "base": "empty-30",
+      "envelopes": [
+        {
+          "id": "sequence.setFields",
+          "payload": {},
+          "revision": 1,
+          "idempotencyKey": "fl1622:set-fields-empty",
+          "issuedAt": 1758800000000
+        }
+      ],
+      "expect": {
+        "status": "rejected",
+        "index": 0,
+        "reason": "invalid",
+        "detail": "sequence.setFields needs name, captionLanguage or captionsBurnIn"
+      }
     }
   ],
   "history": [
@@ -194454,29 +195151,29 @@
       "section": "13.6.2"
     },
     "sequence.add": {
-      "status": "not-implemented",
-      "story": "FL-306",
-      "section": "8.2"
+      "status": "engine",
+      "section": "14.6.3",
+      "story": "FL-1622"
     },
     "sequence.duplicate": {
-      "status": "not-implemented",
-      "story": "FL-306",
-      "section": "8.2"
+      "status": "engine",
+      "section": "14.6.4",
+      "story": "FL-1622"
     },
     "sequence.remove": {
-      "status": "not-implemented",
-      "story": "FL-306",
-      "section": "8.2"
+      "status": "engine",
+      "section": "14.6.5",
+      "story": "FL-1622"
     },
     "sequence.setActive": {
-      "status": "not-implemented",
-      "story": "FL-306",
-      "section": "8.2"
+      "status": "engine",
+      "section": "14.6.6",
+      "story": "FL-1622"
     },
     "sequence.setFields": {
-      "status": "not-implemented",
-      "story": "FL-306",
-      "section": "8.2"
+      "status": "engine",
+      "section": "14.6.7",
+      "story": "FL-1622"
     },
     "sequence.setSettings": {
       "status": "engine",
