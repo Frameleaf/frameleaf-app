@@ -30,12 +30,12 @@ beforeEach(() => {
 });
 
 describe('SharedSpaceLockedNotice', () => {
-  it('stays hidden when no contributor shares Locked items or the session is already unlocked', () => {
+  it('stays hidden when no contributor shares Locked items or the session is already unlocked', async () => {
     const { rerender } = render(SharedSpaceLockedNotice, { lockedItemsShared: false });
     expect(screen.queryByRole('status')).toBeNull();
 
     state.isElevated = true;
-    rerender({ lockedItemsShared: true });
+    await rerender({ lockedItemsShared: true });
     expect(screen.queryByRole('status')).toBeNull();
   });
 
