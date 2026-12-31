@@ -321,7 +321,9 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   },
   // Editing & playback › Pictures and Video playback copies
   'image.thumbnail.format': { label: 'frameleaf_play_thumbnail_format', values: formats() },
+  'image.thumbnail.jxlVariant': { label: 'frameleaf_play_thumbnail_jxl' },
   'image.preview.format': { label: 'frameleaf_play_preview_format', values: formats() },
+  'image.preview.jxlVariant': { label: 'frameleaf_play_preview_jxl' },
   'image.fullsize.format': { label: 'frameleaf_play_full_format', values: formats() },
   'image.colorspace': {
     label: 'frameleaf_play_colour',

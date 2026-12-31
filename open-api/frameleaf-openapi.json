@@ -26647,6 +26647,12 @@
                   "type": "string"
                 }
               },
+              "image/jxl": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "image/webp": {
                 "schema": {
                   "format": "binary",
@@ -74608,6 +74614,12 @@
                   "type": "string"
                 }
               },
+              "image/jxl": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "image/webp": {
                 "schema": {
                   "format": "binary",
@@ -77174,6 +77186,12 @@
                 }
               },
               "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jxl": {
                 "schema": {
                   "format": "binary",
                   "type": "string"
@@ -99116,6 +99134,10 @@
           "format": {
             "$ref": "#/components/schemas/ImageFormat"
           },
+          "jxlVariant": {
+            "description": "JPEG XL variant",
+            "type": "boolean"
+          },
           "progressive": {
             "description": "Progressive",
             "type": "boolean"
@@ -105801,6 +105823,26 @@
           },
           "faceVectors": {
             "description": "Face embeddings",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "jxlAverageBytesSaved": {
+            "description": "Average bytes saved per JPEG XL preview or thumbnail variant compared to its primary copy (admin only)",
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "jxlTotalBytesSaved": {
+            "description": "Total bytes saved across all JPEG XL preview and thumbnail variants (admin only)",
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "jxlVariants": {
+            "description": "JPEG XL preview and thumbnail variants stored alongside primary copies (admin only)",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"

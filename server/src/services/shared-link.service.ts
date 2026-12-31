@@ -39,6 +39,7 @@ import { CHILD_PUBLIC_LINK_MESSAGE, isChildAccount } from 'src/utils/account-kin
 import { withBasePath } from 'src/utils/base-path.js';
 import { sharedViewerCoverScope } from 'src/utils/cover-references.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
+import { JXL_MIME_TYPE, JXL_VARIANT_FORMAT } from 'src/utils/jxl-variant.js';
 import { identityDirectory } from 'src/utils/frameleaf-cloud-gateway.js';
 import {
   type HiddenContentQueryOptions,
@@ -442,6 +443,7 @@ export class SharedLinkService extends BaseService {
     address: DirectImageAddress,
     dto: SharedLinkDirectImageDto,
     via: FrameleafVia | null = null,
+    negotiation?: { acceptsJxl?: boolean },
   ): Promise<FileDownloadResponse> {
     const rejectNotFound = () => new NotFoundException('Image not found');
 
@@ -476,16 +478,33 @@ export class SharedLinkService extends BaseService {
       throw rejectNotFound();
     }
 
-    const lease = await this.metadataRepository.acquireLocationFreeOriginal(chosenFile.path).catch(() => {
+    let servePath = chosenFile.path;
+    let serveContentType = mimeTypes.lookup(chosenFile.path);
+    let serveExt = '.jpg';
+    const isPreview = !fullSizeFile?.path;
+    if (isPreview && negotiation?.acceptsJxl) {
+      const config = await this.getConfig({ withCache: true });
+      if (config.image.preview.jxlVariant) {
+        const variant = await this.assetFileRepository.getVariantByAssetFilePath(chosenFile.path, JXL_VARIANT_FORMAT);
+        if (variant?.path && (await this.storageRepository.checkFileExists(variant.path))) {
+          servePath = variant.path;
+          serveContentType = JXL_MIME_TYPE;
+          serveExt = '.jxl';
+        }
+      }
+    }
+
+    const lease = await this.metadataRepository.acquireLocationFreeOriginal(servePath).catch(() => {
       throw rejectNotFound();
     });
 
     return new FileDownloadResponse({
       path: lease.path,
       release: lease.release,
-      fileName: `${asset.id}${fullSizeFile?.path ? '_fullsize' : ''}.jpg`,
-      contentType: mimeTypes.lookup(chosenFile.path),
+      fileName: `${asset.id}${fullSizeFile?.path ? '_fullsize' : ''}${serveExt}`,
+      contentType: serveContentType,
       cacheControl: CacheControl.None,
+      vary: isPreview ? 'Accept' : undefined,
     });
   }
 

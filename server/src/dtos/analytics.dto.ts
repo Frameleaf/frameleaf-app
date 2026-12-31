@@ -408,6 +408,15 @@ const AnalyticsMagicSchema = z
         faceVectors: count().describe('Face embeddings'),
         previews: count().describe('Thumbnails, previews and other copies made from the originals'),
         databaseRows: count().describe("Rows in the whole server's database, estimated"),
+        jxlVariants: count()
+          .optional()
+          .describe('JPEG XL preview and thumbnail variants stored alongside primary copies (admin only)'),
+        jxlAverageBytesSaved: bytes()
+          .optional()
+          .describe('Average bytes saved per JPEG XL preview or thumbnail variant compared to its primary copy (admin only)'),
+        jxlTotalBytesSaved: bytes()
+          .optional()
+          .describe('Total bytes saved across all JPEG XL preview and thumbnail variants (admin only)'),
       })
       .meta({ id: 'AnalyticsUnderTheHoodDto' }),
     shutter: z

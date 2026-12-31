@@ -653,6 +653,12 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     evidence: 'preview.format',
   },
   {
+    pattern: 'image.preview.jxlVariant',
+    kind: 'control',
+    file: 'src/routes/admin/system-settings/ImageSettings.svelte',
+    evidence: 'preview.jxlVariant',
+  },
+  {
     pattern: 'image.preview.progressive',
     kind: 'control',
     file: 'src/routes/admin/system-settings/ImageSettings.svelte',
@@ -675,6 +681,12 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     kind: 'control',
     file: 'src/routes/admin/system-settings/ImageSettings.svelte',
     evidence: 'thumbnail.format',
+  },
+  {
+    pattern: 'image.thumbnail.jxlVariant',
+    kind: 'control',
+    file: 'src/routes/admin/system-settings/ImageSettings.svelte',
+    evidence: 'thumbnail.jxlVariant',
   },
   {
     pattern: 'image.thumbnail.progressive',

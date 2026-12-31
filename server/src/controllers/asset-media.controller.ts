@@ -55,6 +55,7 @@ import {
 import { AssetRestorationService } from 'src/services/asset-restoration.service.js';
 import { isGranted } from 'src/utils/access.js';
 import { FileDownloadResponse, sendFile } from 'src/utils/file.js';
+import { acceptsJxl } from 'src/utils/jxl-variant.js';
 import { downloadVisitorOf } from 'src/utils/shared-link-activity.js';
 import { MAX_XMP_BYTES } from 'src/utils/xmp-sidecar.js';
 import { FileNotEmptyValidator, UUIDParamDto } from 'src/validation.js';
@@ -256,7 +257,7 @@ export class AssetMediaController {
   // =========================================================================
 
   @Get(':id/thumbnail')
-  @FileResponse('image/jpeg', 'image/webp', 'image/*')
+  @FileResponse('image/jpeg', 'image/webp', 'image/jxl', 'image/*')
   @Authenticated({ permission: Permission.AssetView, sharedLink: true })
   @RemoteMediaCeiling()
   @Endpoint({
@@ -287,7 +288,16 @@ export class AssetMediaController {
       options.edited = true;
     }
 
-    const delivery = await this.loadThumbnailDelivery(auth, params.id, options, playbackView, isFaceSource, via);
+    const jxlAccepted = acceptsJxl(request.headers.accept);
+    const delivery = await this.loadThumbnailDelivery(
+      auth,
+      params.id,
+      options,
+      playbackView,
+      isFaceSource,
+      via,
+      jxlAccepted,
+    );
     const bearerClient = hasExplicitAuthorization(request);
 
     if (delivery instanceof FileDownloadResponse) {
@@ -308,6 +318,7 @@ export class AssetMediaController {
         delivery.targetSize,
         isFaceSource,
         via,
+        jxlAccepted,
         response,
         next,
       );
@@ -386,18 +397,19 @@ export class AssetMediaController {
     playbackView: 'preview' | 'fullsize' | null,
     isFaceSource: boolean,
     via: FrameleafVia | null,
+    jxlAccepted = false,
   ): Promise<MediaDeliveryResult> {
     if (playbackView && !isFaceSource) {
       return this.resolveWithPlaybackChoice(
         auth,
         assetId,
         playbackView,
-        () => this.mediaService.viewThumbnail(auth, assetId, options, via),
+        () => this.mediaService.viewThumbnail(auth, assetId, options, via, { acceptsJxl: jxlAccepted }),
         via,
         options.dynamicRange,
       );
     }
-    return this.mediaService.viewThumbnail(auth, assetId, options, via);
+    return this.mediaService.viewThumbnail(auth, assetId, options, via, { acceptsJxl: jxlAccepted });
   }
 
   private async resolveWithPlaybackChoice(
@@ -440,6 +452,7 @@ export class AssetMediaController {
     targetSize: string,
     isFaceSource: boolean,
     via: FrameleafVia | null,
+    jxlAccepted: boolean,
     response: Response,
     next: NextFunction,
   ): Promise<boolean> {
@@ -466,6 +479,7 @@ export class AssetMediaController {
       fallbackView,
       isFaceSource,
       via,
+      jxlAccepted,
     );
 
     if (resolved instanceof FileDownloadResponse) {

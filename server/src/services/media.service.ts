@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
+import { DateTime } from 'luxon';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
@@ -86,6 +87,9 @@ import { BaseService } from 'src/services/base.service.js';
 import { PartnerPeopleService } from 'src/services/partner-people.service.js';
 import { getAssetFile, getDimensions } from 'src/utils/asset.util.js';
 import { DesignPreviewUnavailableError } from 'src/utils/design-preview.js';
+import { JXL_VARIANT_FORMAT, encodeJxlVariant, jxlVariantPath } from 'src/utils/jxl-variant.js';
+import { isHeavyWorkWindow } from 'src/utils/overnight.js';
+import { serverTimeZone } from 'src/utils/server-time-zone.js';
 import { desktopAssistancePolicySchema } from 'src/utils/desktop-assistance-policy.js';
 import { desktopHardwareCommands } from 'src/utils/desktop-hardware-encode.js';
 import {
@@ -908,6 +912,10 @@ export class MediaService extends BaseService {
       (latest?.files ?? asset.files).filter((file) => madeHdrCopies || !isHdrCopy(file)),
       generated.files,
     );
+
+    if (config.image.preview.jxlVariant || config.image.thumbnail.jxlVariant) {
+      await this.generateJxlVariantsForFiles(generated.files, config);
+    }
 
     const thumbhash = editedGenerated?.thumbhash || generated.thumbhash;
     if (
@@ -4286,7 +4294,9 @@ export class MediaService extends BaseService {
     }
 
     if (pathsToDelete.length > 0) {
-      await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: pathsToDelete } });
+      const variantPaths = (await this.assetFileRepository.getVariantPathsByAssetFilePaths(pathsToDelete)) ?? [];
+      const allPaths = [...new Set([...pathsToDelete, ...variantPaths])];
+      await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: allPaths } });
     }
   }
 
@@ -4356,9 +4366,165 @@ export class MediaService extends BaseService {
 
     const paths = [...discarded, ...obsolete.map((file) => file.path)];
     if (paths.length > 0) {
+      const obsoletePaths = obsolete.map((file) => file.path);
+      const variantPaths =
+        obsoletePaths.length > 0
+          ? ((await this.assetFileRepository.getVariantPathsByAssetFilePaths(obsoletePaths)) ?? [])
+          : [];
+      const allPaths = [...new Set([...paths, ...variantPaths])];
       await this.jobRepository.collectFollowups(() =>
-        this.jobRepository.queue({ name: JobName.FileDelete, data: { files: paths } }),
+        this.jobRepository.queue({ name: JobName.FileDelete, data: { files: allPaths } }),
       );
+    }
+  }
+
+  /**
+   * FL-1031: generate sibling JPEG XL variants (`<path>.jxl`) for preview/thumbnail files when enabled,
+   * recording each variant in `asset_file_variant`.
+   */
+  private async generateJxlVariantsForFiles(files: UpsertFileOptions[], config: SystemConfig): Promise<void> {
+    const staged = STAGED_FILE_JOB_NAMES.has(queueExecution.getStore()?.claim.name as JobName);
+    const created: Array<{ assetFilePath: string; path: string; size: number; sourceSize: number }> = [];
+
+    for (const file of files) {
+      executionSignal()?.throwIfAborted();
+      const enabled =
+        (file.type === AssetFileType.Preview && Boolean(config.image.preview.jxlVariant)) ||
+        (file.type === AssetFileType.Thumbnail && Boolean(config.image.thumbnail.jxlVariant));
+      if (!enabled) {
+        continue;
+      }
+
+      const quality =
+        file.type === AssetFileType.Preview ? config.image.preview.quality : config.image.thumbnail.quality;
+      const encoded = await encodeJxlVariant(file.path, { quality, targetPath: jxlVariantPath(file.path) });
+      if (encoded) {
+        created.push({
+          assetFilePath: file.path,
+          path: encoded.path,
+          size: encoded.size,
+          sourceSize: encoded.sourceSize,
+        });
+      }
+    }
+
+    if (created.length === 0) {
+      return;
+    }
+
+    if (staged) {
+      deferJobAdoption(async (tx) => {
+        for (const variant of created) {
+          await sql`
+            INSERT INTO public.asset_file_variant ("assetFileId", format, path, size, "sourceSize")
+            SELECT af.id, ${JXL_VARIANT_FORMAT}, ${variant.path}, ${variant.size}, ${variant.sourceSize}
+            FROM public.asset_file af
+            WHERE af.path = ${variant.assetFilePath}
+            ON CONFLICT ("assetFileId", format) DO UPDATE
+            SET path = EXCLUDED.path,
+                size = EXCLUDED.size,
+                "sourceSize" = EXCLUDED."sourceSize",
+                "updatedAt" = now()
+          `.execute(tx);
+        }
+      });
+    } else {
+      for (const variant of created) {
+        await this.assetFileRepository.upsertVariantByAssetFilePath({
+          assetFilePath: variant.assetFilePath,
+          format: JXL_VARIANT_FORMAT,
+          path: variant.path,
+          size: variant.size,
+          sourceSize: variant.sourceSize,
+        });
+      }
+    }
+  }
+
+  /**
+   * FL-1031: on nightly cleanup, delete JPEG XL variants whose setting is turned off, and during
+   * quiet hours backfill existing preview/thumbnail files that are missing a JPEG XL variant.
+   */
+  @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
+  async handleNightlyJxlVariants(): Promise<void> {
+    const config = await this.getConfig({ withCache: false });
+    const previewOn = Boolean(config.image.preview.jxlVariant);
+    const thumbnailOn = Boolean(config.image.thumbnail.jxlVariant);
+
+    // 1. Clean up variants for any type whose setting is off.
+    const disabledTypes: AssetFileType[] = [];
+    if (!previewOn) {
+      disabledTypes.push(AssetFileType.Preview);
+    }
+    if (!thumbnailOn) {
+      disabledTypes.push(AssetFileType.Thumbnail);
+    }
+    if (disabledTypes.length > 0) {
+      let totalRemoved = 0;
+      while (true) {
+        const removedPaths = await this.assetFileRepository.deleteDisabledVariants(
+          disabledTypes,
+          JXL_VARIANT_FORMAT,
+          1000,
+        );
+        if (removedPaths.length === 0) {
+          break;
+        }
+        totalRemoved += removedPaths.length;
+        await this.jobRepository.queue({ name: JobName.FileDelete, data: { files: removedPaths } });
+        if (removedPaths.length < 1000) {
+          break;
+        }
+      }
+      if (totalRemoved > 0) {
+        this.logger.log(`Removed ${totalRemoved} disabled JPEG XL preview/thumbnail variants`);
+      }
+    }
+
+    // 2. Backfill missing JXL variants for enabled types during quiet hours.
+    const enabledTypes: AssetFileType[] = [];
+    if (previewOn) {
+      enabledTypes.push(AssetFileType.Preview);
+    }
+    if (thumbnailOn) {
+      enabledTypes.push(AssetFileType.Thumbnail);
+    }
+    if (enabledTypes.length === 0) {
+      return;
+    }
+
+    const zone = serverTimeZone();
+    const quietState = await this.systemMetadataRepository.get(SystemMetadataKey.OvernightSequence);
+    const isWindowOpen = () =>
+      !config.nightlyTasks.quietHours ||
+      isHeavyWorkWindow(DateTime.now(), config.nightlyTasks, zone, quietState?.quiet?.caughtUpAt);
+
+    if (!isWindowOpen()) {
+      return;
+    }
+
+    const missing = await this.assetFileRepository.getAssetFilesMissingVariant(enabledTypes, JXL_VARIANT_FORMAT, 200);
+    let createdCount = 0;
+    for (const file of missing) {
+      if (!isWindowOpen()) {
+        break;
+      }
+      const quality =
+        file.type === AssetFileType.Preview ? config.image.preview.quality : config.image.thumbnail.quality;
+      const encoded = await encodeJxlVariant(file.path, { quality, targetPath: jxlVariantPath(file.path) });
+      if (encoded) {
+        await this.assetFileRepository.upsertVariant({
+          assetFileId: file.id,
+          format: JXL_VARIANT_FORMAT,
+          path: encoded.path,
+          size: encoded.size,
+          sourceSize: encoded.sourceSize,
+        });
+        createdCount += 1;
+      }
+    }
+    if (createdCount > 0) {
+      this.logger.log(`Backfilled ${createdCount} JPEG XL preview/thumbnail variants during quiet hours`);
     }
   }
 

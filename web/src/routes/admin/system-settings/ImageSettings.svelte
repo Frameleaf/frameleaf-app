@@ -386,6 +386,17 @@
           }}
         />
       </Row>
+
+      <Row label={$t('frameleaf_play_jxl_variant')} help={$t('frameleaf_play_jxl_variant_thumb_help')}>
+        <Switch
+          label={$t('frameleaf_play_thumbnail_jxl')}
+          checked={imageDraft.thumbnail.jxlVariant ?? false}
+          held={isLocked}
+          onChange={(enabled) => {
+            draftStore.draft.image.thumbnail.jxlVariant = enabled;
+          }}
+        />
+      </Row>
     </Advanced>
 
     <Advanced summary={$t('frameleaf_play_adv_previews')}>
@@ -433,6 +444,17 @@
           held={isLocked || imageDraft.preview.format === ImageFormat.Webp}
           onChange={(enabled) => {
             draftStore.draft.image.preview.progressive = enabled;
+          }}
+        />
+      </Row>
+
+      <Row label={$t('frameleaf_play_jxl_variant')} help={$t('frameleaf_play_jxl_variant_preview_help')}>
+        <Switch
+          label={$t('frameleaf_play_preview_jxl')}
+          checked={imageDraft.preview.jxlVariant ?? false}
+          held={isLocked}
+          onChange={(enabled) => {
+            draftStore.draft.image.preview.jxlVariant = enabled;
           }}
         />
       </Row>

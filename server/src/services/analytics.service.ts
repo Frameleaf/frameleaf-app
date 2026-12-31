@@ -121,7 +121,19 @@ const mapMagic = (
     topTags: magic.topTags,
     farAndWide: magic.farAndWide,
     // FL-1243: the whole server's row count is the administrator's to know
-    underTheHood: { ...magic.underTheHood, databaseRows: isAdmin ? magic.underTheHood.databaseRows : 0 },
+    underTheHood: {
+      searchVectors: magic.underTheHood.searchVectors,
+      faceVectors: magic.underTheHood.faceVectors,
+      previews: magic.underTheHood.previews,
+      databaseRows: isAdmin ? magic.underTheHood.databaseRows : 0,
+      ...(isAdmin
+        ? {
+            jxlVariants: magic.underTheHood.jxlVariants,
+            jxlAverageBytesSaved: magic.underTheHood.jxlAverageBytesSaved,
+            jxlTotalBytesSaved: magic.underTheHood.jxlTotalBytesSaved,
+          }
+        : {}),
+    },
     shutter: magic.shutter.map((row) => ({
       camera: cameraName(row.make, row.model) ?? row.make ?? '',
       count: row.count,
