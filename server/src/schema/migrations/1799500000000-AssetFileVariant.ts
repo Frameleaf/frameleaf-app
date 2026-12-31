@@ -28,7 +28,7 @@ export async function up(db: Kysely<any>): Promise<void> {
   await sql`
     CREATE TRIGGER "asset_file_variant_updatedAt"
       BEFORE UPDATE ON public.asset_file_variant
-      FOR EACH ROW EXECUTE FUNCTION public.set_updated_at()
+      FOR EACH ROW EXECUTE FUNCTION public.updated_at()
   `.execute(db);
 }
 
