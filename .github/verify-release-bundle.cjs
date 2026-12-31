@@ -25,6 +25,7 @@ const {
   COSIGN_PREVIOUS_PUBLIC_KEY,
   runFromUrl,
   FORGEJO_SOURCE,
+  isPrereleaseVersion,
 } = require("./frameleaf-release.cjs");
 const FORGEJO_RUN = new RegExp(`^${FORGEJO_SOURCE}/actions/runs/[0-9]+$`);
 // One check is a few registry requests; a registry that stops answering must not hold the rest.
@@ -111,7 +112,7 @@ function mirroredImages(images) {
 async function verifyBundle(
   directory,
   expectedTag,
-  { authenticate = false, mirror = false, run, request = github } = {},
+  { authenticate = false, mirror = false, channel, run, request = github } = {},
 ) {
   assert.match(expectedTag, /^frameleaf-v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
   const names = MANAGER_ASSETS.filter((name) => name !== "SHA256SUMS");
@@ -189,12 +190,17 @@ async function verifyBundle(
   );
   verifyNasManifest(nas, manifest);
   const env = await fs.readFile(path.join(directory, "example.env"), "utf8");
+  const expectedEnvVersion =
+    channel === "beta" ||
+    (channel === undefined && isPrereleaseVersion(expectedTag))
+      ? "beta"
+      : "latest";
   assert.deepEqual(
     // FL-294: FRAMELEAF_VERSION only; a leftover IMMICH_VERSION line would be a second, ignored setting
     env.match(
       /^[ \t]*(?:export[ \t]+)?(?:FRAMELEAF|IMMICH)_VERSION[ \t]*(?:=|:).*$/gm,
     ),
-    ["FRAMELEAF_VERSION=latest"],
+    [`FRAMELEAF_VERSION=${expectedEnvVersion}`],
     "Environment version differs",
   );
   assert.deepEqual(

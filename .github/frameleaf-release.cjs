@@ -9,6 +9,33 @@ const { execFileSync } = require("node:child_process");
 const REPOSITORY = "Frameleaf/frameleaf-app";
 const SOURCE = `https://github.com/${REPOSITORY}`;
 const MAIN = "main";
+const PRERELEASE_SUFFIX = /-(?:alpha|beta|rc)\.\d+$/;
+const isPrereleaseVersion = (value) => PRERELEASE_SUFFIX.test(String(value));
+function releaseChannel(env = process.env) {
+  const channel = (env.RELEASE_CHANNEL || "stable").trim();
+  assert(
+    channel === "stable" || channel === "beta",
+    "Unsupported release channel",
+  );
+  return channel;
+}
+function assertChannelVersion(version, channel = "stable") {
+  assert(
+    /^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/.test(version),
+    "Unsupported base version",
+  );
+  if (channel === "beta") {
+    assert(
+      isPrereleaseVersion(version),
+      "Beta releases require a prerelease version such as 2.0.0-beta.1 or 2.0.0-rc.1",
+    );
+  } else {
+    assert(
+      !isPrereleaseVersion(version),
+      "Production releases require a stable version without a prerelease suffix; use Deploy beta for prereleases",
+    );
+  }
+}
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
 const SHA = /^[a-f0-9]{40}$/;
 const INDEX_TYPES = new Set([
@@ -511,7 +538,7 @@ async function requireTestQualification(sha, request = ci, expected) {
 }
 // GitHub's generated notes otherwise compare from the newest release of any kind, which can be a
 // manager-v* release. The previous app release is the highest published frameleaf-v* below this one.
-function previousReleaseTag(tag, releases) {
+function previousReleaseTag(tag, releases, { includePrerelease = false } = {}) {
   const parse = (value) => {
     const match = /^frameleaf-v(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/.exec(value);
     return match && [...match.slice(1, 4).map(Number), match[4]];
@@ -527,7 +554,10 @@ function previousReleaseTag(tag, releases) {
   assert(current, "Invalid release tag");
   return (
     releases
-      .filter((release) => !release.draft && !release.prerelease)
+      .filter(
+        (release) =>
+          !release.draft && (includePrerelease || !release.prerelease),
+      )
       .map((release) => [release.tag_name, parse(release.tag_name)])
       .filter(([, version]) => version && compare(version, current) < 0)
       .sort(([, a], [, b]) => compare(b, a))[0]?.[0] ?? null
@@ -794,15 +824,20 @@ function identicalBuildInputs(
     "Image build inputs changed",
   );
 }
-async function releaseEvidence(tag = "latest") {
+async function releaseEvidence(
+  tag = "latest",
+  { allowPrerelease = false } = {},
+) {
   const record = await github(
     tag === "latest"
       ? "releases/latest"
       : `releases/tags/${encodeURIComponent(tag)}`,
   );
   assert(
-    !record.draft && !record.prerelease,
-    "Reuse requires a published stable release",
+    !record.draft && (allowPrerelease || !record.prerelease),
+    allowPrerelease
+      ? "Restore requires a published release"
+      : "Reuse requires a published stable release",
   );
   assert(
     /^frameleaf-v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(record.tag_name),
@@ -1621,11 +1656,18 @@ async function releaseFlags(
   run = execFileSync,
 ) {
   assert.equal(env.GITHUB_REPOSITORY, REPOSITORY);
+  const channel = releaseChannel(env);
+  const isBeta = channel === "beta";
   const tag = env.RELEASE_TAG;
   assert(
     /^frameleaf-v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag || ""),
     "Invalid release tag",
   );
+  if (isBeta)
+    assert(
+      isPrereleaseVersion(tag),
+      "Beta rollout/withdraw requires a prerelease tag (e.g. frameleaf-v2.0.0-beta.1)",
+    );
   const restoreTag = env.RESTORE_TAG;
   if (env.ACTION === "withdraw") {
     // Check the inputs before any lookup: a missing restore tag would otherwise fall back to `latest`.
@@ -1649,6 +1691,11 @@ async function releaseFlags(
   }
   const record = await github(`releases/tags/${encodeURIComponent(tag)}`);
   assert(!record.draft, "The release is still a draft");
+  if (isBeta)
+    assert(
+      record.prerelease,
+      "Beta rollout/withdraw can only modify a prerelease",
+    );
   const dryRun = env.DRY_RUN === "true";
   if (env.ACTION === "rollout") {
     // A blank percentage would drop the rollout line and offer the release to every server.
@@ -1670,7 +1717,9 @@ async function releaseFlags(
     return;
   }
   assert.equal(env.ACTION, "withdraw", "Expected rollout or withdraw");
-  const evidence = await releaseEvidence(restoreTag);
+  const evidence = await releaseEvidence(restoreTag, {
+    allowPrerelease: isBeta,
+  });
   assert.notEqual(
     evidence.tag,
     tag,
@@ -1728,8 +1777,18 @@ async function releaseFlags(
         run,
       );
     }
-    await tagImage(registry, spec, image, "release");
-    await tagImage(registry, spec, image, "latest");
+    if (isBeta) {
+      await tagImage(registry, spec, image, "beta");
+    } else {
+      await tagImage(registry, spec, image, "release");
+      await tagImage(registry, spec, image, "latest");
+    }
+  }
+  if (isBeta) {
+    if (env.GITHUB_OUTPUT)
+      await fs.appendFile(env.GITHUB_OUTPUT, `tag=${restoreTag}\n`);
+    console.log(`Withdrew beta ${tag}; ${restoreTag} is beta again.`);
+    return;
   }
   run("gh", ["release", "edit", restoreTag, "--repo", REPOSITORY, "--latest"], {
     stdio: "inherit",
@@ -1743,7 +1802,12 @@ async function createBundle(
   tag,
   manifest,
   dependencies = new Map(),
+  { channel = "stable" } = {},
 ) {
+  assert(
+    channel === "stable" || channel === "beta",
+    "Unsupported release channel",
+  );
   assert(
     /^frameleaf-v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag),
     "Invalid release tag",
@@ -1753,15 +1817,16 @@ async function createBundle(
   for (const name of INSTALL_FILES) {
     let body = await fs.readFile(path.join(root, "docker", name), "utf8");
     if (name === "example.env") {
-      // Bundles never pin the release (owner 2026-10-18): installs follow :latest.
+      // Bundles never pin the release (owner 2026-10-18): stable installs follow :latest, beta installs follow :beta.
       assert(
         /^FRAMELEAF_VERSION=latest$/m.test(body),
         "Version setting must be latest",
       );
+      const envChannelTag = channel === "beta" ? "beta" : "latest";
       // Name this bundle's exact tag for anyone who pins it.
       body = body.replace(
         /^FRAMELEAF_VERSION=latest$/m,
-        `# This release: FRAMELEAF_VERSION=${tag}\n$&`,
+        `# This release: FRAMELEAF_VERSION=${tag}\nFRAMELEAF_VERSION=${envChannelTag}`,
       );
     } else if (name.startsWith("docker-compose")) {
       assert(
@@ -1966,6 +2031,8 @@ async function reserveAndStage({
 }
 async function release(env = process.env) {
   assert.equal(env.GITHUB_REPOSITORY, REPOSITORY);
+  const channel = releaseChannel(env);
+  const isBeta = channel === "beta";
   assert(SHA.test(env.SOURCE_SHA));
   assert(/^\d+$/.test(env.BUILD_RUN_ID), "Missing build run");
   assert(
@@ -1984,6 +2051,7 @@ async function release(env = process.env) {
   // never reserved, tagged or promoted.
   const dependencies = await verifyDependencyImages(registry, process.cwd());
   const version = JSON.parse(await fs.readFile("server/package.json")).version;
+  assertChannelVersion(version, channel);
   const summary = await releaseSummary(version);
   const releases = await listAll("releases");
   const refs = await github("git/matching-refs/tags/frameleaf-v");
@@ -2030,7 +2098,9 @@ async function release(env = process.env) {
     tag,
     images,
     reserve: async () => {
-      const previous = previousReleaseTag(tag, releases);
+      const previous = previousReleaseTag(tag, releases, {
+        includePrerelease: isBeta,
+      });
       const notes = await github("releases/generate-notes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2048,6 +2118,7 @@ async function release(env = process.env) {
         target_commitish: env.SOURCE_SHA,
         name: tag,
         draft: true,
+        prerelease: isBeta,
         body: releaseFlagsBody(
           releaseNotesBody({
             summary,
@@ -2068,6 +2139,8 @@ async function release(env = process.env) {
       tagImage(registry, spec, image, versionTag),
   });
   if (!existing.draft) {
+    if (env.GITHUB_OUTPUT)
+      await fs.appendFile(env.GITHUB_OUTPUT, `tag=${tag}\n`);
     console.log(
       `Release ${tag} already exists for this verified source; existing installation assets are retained.`,
     );
@@ -2084,6 +2157,7 @@ async function release(env = process.env) {
     tag,
     manifest,
     dependencies,
+    { channel },
   );
   if (env.SIGN === "1") {
     const signed = signImages(
@@ -2094,7 +2168,10 @@ async function release(env = process.env) {
   }
   // Check the bundle exactly as Manager will (signatures included when signed) before anything is uploaded.
   const { verifyBundle } = require("./verify-release-bundle.cjs");
-  await verifyBundle(directory, tag, { authenticate: env.SIGN === "1" });
+  await verifyBundle(directory, tag, {
+    authenticate: env.SIGN === "1",
+    channel,
+  });
   await requireTestQualification(env.SOURCE_SHA, ci, testQualification);
   assert(
     await currentMainline(env.SOURCE_SHA),
@@ -2114,6 +2191,31 @@ async function release(env = process.env) {
     [],
     `Draft ${tag} is missing Manager assets: ${missing.join(", ")}`,
   );
+  if (isBeta) {
+    for (let i = 0; i < VARIANTS.length; i++) {
+      await tagImage(registry, VARIANTS[i], images[i], "beta");
+    }
+    execFileSync(
+      "gh",
+      [
+        "release",
+        "edit",
+        tag,
+        "--repo",
+        REPOSITORY,
+        "--draft=false",
+        "--prerelease",
+        "--latest=false",
+      ],
+      { stdio: "inherit" },
+    );
+    if (env.GITHUB_OUTPUT)
+      await fs.appendFile(env.GITHUB_OUTPUT, `tag=${tag}\n`);
+    console.log(
+      `Published beta ${tag} with ${images.length} verified image variants and ${assets.length} installation assets.`,
+    );
+    return;
+  }
   for (let i = 0; i < VARIANTS.length; i++) {
     await tagImage(registry, VARIANTS[i], images[i], "release");
     await tagImage(registry, VARIANTS[i], images[i], "latest");
@@ -2123,6 +2225,7 @@ async function release(env = process.env) {
     ["release", "edit", tag, "--repo", REPOSITORY, "--draft=false", "--latest"],
     { stdio: "inherit" },
   );
+  if (env.GITHUB_OUTPUT) await fs.appendFile(env.GITHUB_OUTPUT, `tag=${tag}\n`);
   console.log(
     `Published ${tag} with ${images.length} verified image variants and ${assets.length} installation assets.`,
   );
@@ -2149,6 +2252,9 @@ module.exports = {
   githubJobNames,
   runFromUrl,
   FORGEJO_SOURCE,
+  isPrereleaseVersion,
+  releaseChannel,
+  assertChannelVersion,
   chooseTag,
   previousReleaseTag,
   releaseNotesBody,

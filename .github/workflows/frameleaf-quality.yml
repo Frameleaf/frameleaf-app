@@ -42,6 +42,7 @@ jobs:
         run: |
           node .github/check-runners.cjs
           node .github/check-release.cjs
+          node .github/check-beta-release.cjs
           node scripts/frameleaf-version.cjs --check
           node --test scripts/frameleaf-version.test.cjs packaging/nas/workflow.test.cjs
           node .github/check-jira.cjs

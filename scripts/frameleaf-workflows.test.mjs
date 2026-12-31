@@ -26,6 +26,7 @@ const excluded = new Set([
   "docker.yml",
   "local-multi-runner-build.yml",
   "deploy-production.yml",
+  "deploy-beta.yml",
   "frameleaf-quality.yml",
   "nsfw-unraid-docker.yml",
 ]);
@@ -1926,6 +1927,7 @@ test("only the integration image compiles the integration build channel (extra l
     "docker.yml",
     "local-multi-runner-build.yml",
     "deploy-production.yml",
+    "deploy-beta.yml",
   ])
     assert.doesNotMatch(
       readFileSync(path.join(root, ".github/workflows", name), "utf8"),
