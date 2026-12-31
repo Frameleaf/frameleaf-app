@@ -488,6 +488,7 @@ export const adminConfigDefaults = {
       },
       keyMode: 'server',
       include: { thumbs: false, encodedVideo: false },
+      compactPhotos: false,
       schedule: { cronExpression: '0 3 * * *' },
       retention: { keepDaily: 7, keepWeekly: 4, keepMonthly: 12 },
       verifyWeekly: true,

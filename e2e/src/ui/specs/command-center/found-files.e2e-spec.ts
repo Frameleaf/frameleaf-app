@@ -68,6 +68,8 @@ const setupFoundFilesMocks = async (context: BrowserContext, me: string) => {
     spareSizeInBytes: server.spare.length * 4_200_000,
     needs: server.orphans.length,
     left: server.left,
+    leftovers: 0,
+    leftoverSizeInBytes: 0,
     tidied: { previews: 18_306, previewSizeInBytes: 3_400_000_000, sidecars: 2114 },
     groups:
       server.orphans.length > 0
@@ -77,6 +79,9 @@ const setupFoundFilesMocks = async (context: BrowserContext, me: string) => {
   const all = () => [...server.back, ...server.added, ...server.spare, ...server.orphans];
 
   await context.route('**/api/admin/found-files', (route) => route.fulfill(json(summary())));
+  await context.route('**/api/admin/found-files/leftovers*', (route) =>
+    route.fulfill(json({ items: [], nextCursor: null })),
+  );
   await context.route('**/api/admin/found-files/files?*', (route) => {
     const outcome = new URL(route.request().url()).searchParams.get('outcome');
     const items = { back: server.back, added: server.added, spare: server.spare, needs: server.orphans }[outcome ?? ''];

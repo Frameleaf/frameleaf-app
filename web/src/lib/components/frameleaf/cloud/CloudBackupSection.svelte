@@ -149,7 +149,7 @@
   // FL-164: the schedule and retention are ordinary settings too
   const backupDraft = $derived(settingsDraft?.draft.frameleafCloud?.cloudBackup);
   const bytesSaved = $derived(status?.bytesSaved ?? 0);
-  const showCompactSaved = $derived(backupDraft ? backupDraft.compactPhotos : bytesSaved > 0);
+  const showCompactSaved = $derived(backupDraft ? (backupDraft.compactPhotos ?? false) : bytesSaved > 0);
   const configDisabled = $derived(featureFlagsManager.value.configFile);
 
   const linked = $derived(cloudManager.status?.state === 'linked');
@@ -697,7 +697,7 @@
           <Toggle
             label={$t('frameleaf_cloud_backup_compact_photos')}
             bind:checked={
-              () => backupDraft.compactPhotos,
+              () => backupDraft.compactPhotos ?? false,
               (value) => {
                 if (value) {
                   compactConfirmOpen = true;

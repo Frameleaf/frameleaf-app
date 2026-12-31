@@ -249,4 +249,13 @@ describe('CloudBackupSection compact photos (FL-2020)', () => {
     expect(mockDraft?.draft.frameleafCloud.cloudBackup.compactPhotos).toBe(false);
     expect(screen.getByText(en.frameleaf_cloud_backup_compact_off_notice)).toBeInTheDocument();
   });
+
+  it('defaults compact photo storage to off when omitted from a partial settings draft', async () => {
+    delete (mockDraft!.draft.frameleafCloud.cloudBackup as { compactPhotos?: boolean }).compactPhotos;
+    sdkMock.getCloudBackupStatus.mockResolvedValue(status(false, null));
+    render(CloudBackupSection);
+
+    const toggle = await screen.findByRole('switch', { name: en.frameleaf_cloud_backup_compact_photos });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+  });
 });

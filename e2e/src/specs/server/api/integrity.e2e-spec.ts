@@ -528,7 +528,7 @@ describe('/admin/integrity API', () => {
       const dismissed = await request(app)
         .post(`/admin/integrity/report/${items[0].id}/dismiss`)
         .set(bearer(adminSession));
-      expect(dismissed.status).toBe(200);
+      expect(dismissed.status).toBe(204);
       await request(app)
         .delete('/assets')
         .set(bearer(memberA))
@@ -584,7 +584,7 @@ describe('/admin/integrity API', () => {
       const dismissed = await request(app)
         .post(`/admin/integrity/report/${items[0].id}/dismiss`)
         .set(bearer(adminSession));
-      expect(dismissed.status).toBe(200);
+      expect(dismissed.status).toBe(204);
       await request(app)
         .delete('/assets')
         .set(bearer(memberB))
@@ -601,17 +601,16 @@ describe('/admin/integrity API', () => {
       const res = await fetchReport(adminSession, 'untracked_file');
       expect(res.status).toBe(200);
       expect(res.body).toEqual({
-        nextCursor: undefined,
         items: expect.arrayContaining([
           expect.objectContaining({
             id: expect.any(String),
             type: 'untracked_file',
             path: strayPath,
             assetId: null,
-            fileAssetId: null,
-            createdAt: expect.any(String),
             originalFileName: null,
             fileKind: 'photo',
+            ownerId: adminSession.userId,
+            ownerName: signupDto.admin.name,
             viewable: true,
           }),
         ]),
@@ -625,17 +624,16 @@ describe('/admin/integrity API', () => {
       const res = await fetchReport(adminSession, 'missing_file');
       expect(res.status).toBe(200);
       expect(res.body).toEqual({
-        nextCursor: undefined,
         items: expect.arrayContaining([
           expect.objectContaining({
             id: expect.any(String),
             type: 'missing_file',
             path: expect.any(String),
             assetId: adminAsset.id,
-            fileAssetId: null,
-            createdAt: expect.any(String),
             originalFileName: expect.any(String),
             fileKind: 'photo',
+            ownerId: adminSession.userId,
+            ownerName: signupDto.admin.name,
             viewable: true,
           }),
         ]),
@@ -649,17 +647,16 @@ describe('/admin/integrity API', () => {
       const res = await fetchReport(adminSession, 'checksum_mismatch');
       expect(res.status).toBe(200);
       expect(res.body).toEqual({
-        nextCursor: undefined,
         items: expect.arrayContaining([
           expect.objectContaining({
             id: expect.any(String),
             type: 'checksum_mismatch',
             path: expect.any(String),
             assetId: adminAsset.id,
-            fileAssetId: null,
-            createdAt: expect.any(String),
             originalFileName: expect.any(String),
             fileKind: 'photo',
+            ownerId: adminSession.userId,
+            ownerName: signupDto.admin.name,
             viewable: true,
           }),
         ]),
