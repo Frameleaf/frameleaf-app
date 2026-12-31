@@ -984,25 +984,30 @@ describe('2.0 counting a search by filters alone (FL-2499)', () => {
     expect(screen.getByTestId('search-count')).not.toHaveTextContent('40');
   });
 
-  it('does not auto-open the search dropdown when landing on /search in Classic mode', async () => {
-    const opened = vi.fn();
-    addEventListener('frameleaf:search-shortcut', opened);
-    let rendered: ReturnType<typeof render> | undefined;
-    try {
-      flags.assistant = true;
-      flags.smartSearch = false;
-      authManager.setUser({ id: 'user-1' } as never);
-      authManager.setPreferences(preferencesFactory.build({ search: { classic: true } }));
-      state.url = new URL('http://localhost/search');
-      rendered = render(SearchPage);
-      await tick();
-      await Promise.resolve();
-      expect(opened).not.toHaveBeenCalled();
-      expect(screen.getByRole('radio', { name: en.frameleaf_assistant_classic, checked: true })).toBeInTheDocument();
-    } finally {
-      rendered?.unmount();
-      removeEventListener('frameleaf:search-shortcut', opened);
-      authManager.reset();
-    }
-  });
+  it.each([true, false])(
+    'does not auto-open the search dropdown when landing on /search in Classic mode (isV2=%s)',
+    async (isV2) => {
+      const opened = vi.fn();
+      addEventListener('frameleaf:search-shortcut', opened);
+      const lookSpy = vi.spyOn(look, 'isV2', 'get').mockReturnValue(isV2);
+      let rendered: ReturnType<typeof render> | undefined;
+      try {
+        flags.assistant = true;
+        flags.smartSearch = false;
+        authManager.setUser({ id: 'user-1' } as never);
+        authManager.setPreferences(preferencesFactory.build({ search: { classic: true } }));
+        state.url = new URL('http://localhost/search');
+        rendered = render(SearchPage);
+        await tick();
+        await Promise.resolve();
+        expect(opened).not.toHaveBeenCalled();
+        expect(screen.getByRole('radio', { name: en.frameleaf_assistant_classic, checked: true })).toBeInTheDocument();
+      } finally {
+        rendered?.unmount();
+        lookSpy.mockRestore();
+        removeEventListener('frameleaf:search-shortcut', opened);
+        authManager.reset();
+      }
+    },
+  );
 });
