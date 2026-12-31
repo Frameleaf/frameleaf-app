@@ -161,7 +161,7 @@ const waitForCallback = async (entered: Promise<void>, operation: Promise<unknow
     }),
   ]);
 };
-const pathKey = (path: string) => createHash('sha1').update(path).digest().readBigInt64BE(0).toString();
+const pathKey = (path: string) => createHash('sha256').update(path).digest().readBigInt64BE(0).toString();
 
 const blockedOperation = async (
   take: (tx: Transaction<DB>) => Promise<unknown>,

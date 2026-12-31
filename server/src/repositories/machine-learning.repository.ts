@@ -3875,7 +3875,11 @@ export class MachineLearningRepository implements RestorationInference, OnModule
   }
 
   async readPhoneModelFile(modelName: string, name: PhoneModelFileName): Promise<PhoneModelStream | undefined> {
-    const response = await this.fetchPhoneModel(`clip/phone-model/${encodeURIComponent(modelName)}/${name}`);
+    const allowedName = Object.values(PhoneModelFileName).find((value) => value === name);
+    if (!allowedName || !modelName || modelName === '.' || modelName === '..') {
+      return;
+    }
+    const response = await this.fetchPhoneModel(`clip/phone-model/${encodeURIComponent(modelName)}/${allowedName}`);
     if (!response?.body) {
       return;
     }
@@ -3895,10 +3899,18 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       }
       throw error;
     }
+    const target = new URL(path, worker.base);
+    const expectedPrefix = new URL('clip/phone-model', worker.base).pathname;
+    if (
+      target.origin !== worker.base.origin ||
+      (target.pathname !== expectedPrefix && !target.pathname.startsWith(`${expectedPrefix}/`))
+    ) {
+      return;
+    }
     const auth = this.buildAuthHeaders({ url: worker.url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() });
     let response: Response;
     try {
-      response = await fetch(new URL(path, worker.base), {
+      response = await fetch(target, {
         ...init,
         headers: { ...auth, ...(init.headers as Record<string, string>) },
         redirect: 'error',

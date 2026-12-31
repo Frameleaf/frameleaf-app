@@ -4,7 +4,13 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
+const safePath = (root, urlPath) => {
+  const base = resolve(root);
+  const target = resolve(base, decodeURIComponent(urlPath.split('?')[0]).replace(/^\/+/, ''));
+  if (target !== base && !target.startsWith(`${base}${sep}`)) throw new Error('Invalid path');
+  return target;
+};
 const [low, dir, from, to, angle = 'metal', times = '1'] = process.argv.slice(2), here = new URL('.', import.meta.url).pathname, start = performance.now();
 const child = spawn(low, ['gpu', from, to], { stdio: ['pipe', 'pipe', 'inherit'] }), ended = new Promise((r) => child.on('close', r));
 const held = []; let size = 0, wake; child.stdout.on('data', (d) => { held.push(d); size += d.length; if (size > 2 ** 27) child.stdout.pause(); wake?.(); });
@@ -41,10 +47,12 @@ const work = async ({ w, h, gw, gh, rows, times }) => {
 };
 const server = createServer(async (q, r) => { if (q.url === '/log') { let t = ''; for await (const d of q) t += d; console.log(t); return r.end(); }
   if (q.method === 'POST') { for await (const d of q) if (!child.stdin.write(d)) await new Promise((k) => child.stdin.once('drain', k)); return r.end(); }
-  if (q.url === '/') { r.setHeader('content-type', 'text/html'); return r.end(`<canvas></canvas><script>const log = (body) => fetch('/log', { method: 'POST', body }); (${work})(${JSON.stringify({ w, h, gw, gh, rows, times: +times })}).catch((e) => log('ERROR ' + e.message));</script>`); }
+  if (q.url === '/') { r.setHeader('content-type', 'text/html'); return r.end(`<canvas></canvas><script>const log = (body) => fetch('/log', { method: 'POST', body }); (${work})(${JSON.stringify({ w, h, gw, gh, rows, times: +times }).replace(/</g, '\\u003c')}).catch((e) => log('ERROR ' + e.message));</script>`); }
   if (q.url === '/grid') return r.end(grid); if (q.url.startsWith('/strip')) return r.end(await take(+q.url.split('?')[1] * w * 12));
   if (q.url === '/favicon.ico') { r.statusCode = 404; return r.end(); }
-  r.end(readFileSync(q.url.startsWith('/shaders') ? here + q.url : dir + q.url)); }).listen(0, '127.0.0.1');
+  let file;
+  try { file = safePath(q.url.startsWith('/shaders') ? here : dir, q.url); } catch { r.statusCode = 400; return r.end(); }
+  r.end(readFileSync(file)); }).listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 // Started directly: a browser driven through its debugging port copies every request, which took 28 s of a 30 s save.
 const profile = mkdtempSync(join(tmpdir(), 'high-')), browser = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',

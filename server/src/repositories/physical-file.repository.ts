@@ -51,13 +51,13 @@ export const lockFilePath = async (db: Kysely<DB>, path: string): Promise<void> 
 };
 /** The advisory-lock key of one file path, shared by `lockFilePath` and the Locked file jobs (FL-721). */
 export const filePathLockKey = (path: string): string =>
-  createHash('sha1').update(normalize(path)).digest().readBigInt64BE(0).toString();
+  createHash('sha256').update(normalize(path)).digest().readBigInt64BE(0).toString();
 /**
  * Serializes universal-storage linking per content hash (see `linkUploadedOriginal`). Taken before any
  * path lock, never after one.
  */
 export const lockChecksum = async (db: Kysely<DB>, checksum: Buffer): Promise<void> => {
-  const key = createHash('sha1').update(checksum).digest().readInt32BE(0);
+  const key = createHash('sha256').update(checksum).digest().readInt32BE(0);
   await sql`SELECT pg_advisory_xact_lock(${DatabaseLock.UniversalStorageChecksum}::int, ${key}::int)`.execute(db);
 };
 /**

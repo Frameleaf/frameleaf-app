@@ -9,7 +9,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { StudioProjectInventoryDto } from 'src/dtos/studio-inventory.dto.js';
@@ -518,7 +518,15 @@ export class StudioProjectImportService {
   /* ------------------------------------------------------------------ */
 
   private resumableSessionPath(ownerId: string, uploadId: string): string {
-    return join(studioImportResumableFolder(ownerId), `${uploadId.toLowerCase()}.session.json`);
+    if (!isStudioUuid(uploadId)) {
+      throw new NotFoundException('Resumable upload session not found');
+    }
+    const folder = resolve(studioImportResumableFolder(ownerId));
+    const target = resolve(folder, `${uploadId.toLowerCase()}.session.json`);
+    if (!target.startsWith(`${folder}${sep}`)) {
+      throw new NotFoundException('Resumable upload session not found');
+    }
+    return target;
   }
 
   private async readResumableSession(

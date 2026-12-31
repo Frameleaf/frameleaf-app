@@ -249,6 +249,18 @@ describe(MachineLearningRepository.name, () => {
       await expect(text(read!.stream)).resolves.toBe('abc');
       expect(String(fetch.mock.calls[0][0])).toBe(`${localUrl}/clip/phone-model/ViT-B-32__openai/model.data`);
     });
+
+    it('rejects invalid phone model names and unknown file names without calling the worker', async () => {
+      const fetch = vi.fn();
+      vi.stubGlobal('fetch', fetch);
+      await expect(sut.readPhoneModelFile('..', PhoneModelFileName.Weights)).resolves.toBeUndefined();
+      await expect(sut.readPhoneModelFile('.', PhoneModelFileName.Weights)).resolves.toBeUndefined();
+      await expect(sut.readPhoneModelFile('', PhoneModelFileName.Weights)).resolves.toBeUndefined();
+      await expect(
+        sut.readPhoneModelFile('ViT-B-32__openai', '../secret' as PhoneModelFileName),
+      ).resolves.toBeUndefined();
+      expect(fetch).not.toHaveBeenCalled();
+    });
   });
 
   describe('getCustomClipDimSize', () => {
