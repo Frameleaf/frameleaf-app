@@ -1,9 +1,9 @@
-import { sdkMock } from '$lib/__mocks__/sdk.mock';
-import GedcomImportDialog from '$lib/components/frameleaf/people/GedcomImportDialog.svelte';
-import type { GedcomImportPreview } from '$lib/frameleaf/gedcom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import GedcomImportDialog from '$lib/components/frameleaf/people/GedcomImportDialog.svelte';
+import type { GedcomImportPreview } from '$lib/frameleaf/gedcom';
 
 const id = (digit: number) => `00000000-0000-4000-a000-00000000000${digit}`;
 const [margaretId, robertId] = [id(1), id(2)];

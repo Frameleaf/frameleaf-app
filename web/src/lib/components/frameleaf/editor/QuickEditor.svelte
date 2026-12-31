@@ -1010,7 +1010,7 @@
     if (!rotationSuggestion) {
       return;
     }
-    const turns = Math.round(((rotationSuggestion.degrees % 360) + 360) % 360 / 90);
+    const turns = Math.round((((rotationSuggestion.degrees % 360) + 360) % 360) / 90);
     for (let i = 0; i < turns; i++) {
       rotate(true);
     }

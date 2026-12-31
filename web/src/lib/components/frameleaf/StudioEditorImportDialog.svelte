@@ -791,7 +791,11 @@
                         })}
                       </strong>
                     </span>
-                    <small>{tr('frameleaf_studio_editor_import_match_compared_with', { movie: matchCheck.movieName })}</small>
+                    <small
+                      >{tr('frameleaf_studio_editor_import_match_compared_with', {
+                        movie: matchCheck.movieName,
+                      })}</small
+                    >
                   </span>
                 </li>
               </ul>

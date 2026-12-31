@@ -240,10 +240,7 @@
 </script>
 
 {#if pending}
-  <Section
-    title={$t('frameleaf_smugmug_verify_title')}
-    description={$t('frameleaf_smugmug_verify_description')}
-  >
+  <Section title={$t('frameleaf_smugmug_verify_title')} description={$t('frameleaf_smugmug_verify_description')}>
     <form onsubmit={finish} novalidate>
       <div class="form">
         {#if errorText}
@@ -273,10 +270,7 @@
     </form>
   </Section>
 {:else}
-  <Section
-    title={$t('frameleaf_smugmug_connect_title')}
-    description={$t('frameleaf_smugmug_connect_description')}
-  >
+  <Section title={$t('frameleaf_smugmug_connect_title')} description={$t('frameleaf_smugmug_connect_description')}>
     <form onsubmit={start} novalidate>
       <div class="form">
         {#if errorText}
@@ -331,11 +325,7 @@
         <Advanced summary={$t('frameleaf_smugmug_direct_summary')}>
           <div class="advanced-fields">
             <p class="hint">{$t('frameleaf_smugmug_direct_body')}</p>
-            <DriveField
-              label={$t('frameleaf_smugmug_access_token')}
-              bind:value={accessToken}
-              disabled={busy}
-            />
+            <DriveField label={$t('frameleaf_smugmug_access_token')} bind:value={accessToken} disabled={busy} />
             <DriveField
               label={$t('frameleaf_smugmug_access_token_secret')}
               type="password"

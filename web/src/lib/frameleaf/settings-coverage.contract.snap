@@ -755,6 +755,12 @@
   "machineLearning.clip.modelName": {
     "type": "string"
   },
+  "machineLearning.clip.multilingualText.enabled": {
+    "type": "boolean"
+  },
+  "machineLearning.clip.multilingualText.modelName": {
+    "type": "string"
+  },
   "machineLearning.clip.wildlife.enabled": {
     "type": "boolean"
   },

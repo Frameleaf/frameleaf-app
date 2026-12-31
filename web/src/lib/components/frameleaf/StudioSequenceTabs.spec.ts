@@ -1,7 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { describe, expect, it, vi } from 'vitest';
-import StudioSequenceTabs from './StudioSequenceTabs.svelte';
+import { addMessages } from 'svelte-i18n';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { StudioSequenceTab } from '$lib/frameleaf/studio/sequences';
+import en from '../../../../../i18n/en.json';
+import StudioSequenceTabs from './StudioSequenceTabs.svelte';
+
+beforeAll(() => addMessages('dev', en));
 
 const sequences: StudioSequenceTab[] = [
   { id: 'main', name: 'Main Cut', isMain: true, width: 1920, height: 1080, fps: 30, clipCount: 4 },

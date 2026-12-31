@@ -92,7 +92,8 @@ describe('importing a project from another editor', () => {
               code: 'stand-in',
               clip: 'Intro logo',
               what: 'After Effects composition',
-              became: 'The matching part of your movie stands in for it; the original clip is underneath, switched off.',
+              became:
+                'The matching part of your movie stands in for it; the original clip is underneath, switched off.',
               atSeconds: 41,
             },
           ],

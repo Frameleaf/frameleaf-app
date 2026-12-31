@@ -861,6 +861,18 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     evidence: 'clip.modelName',
   },
   {
+    pattern: 'machineLearning.clip.multilingualText.enabled',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/intelligence/VisualSearch.svelte',
+    evidence: 'multilingualText.enabled',
+  },
+  {
+    pattern: 'machineLearning.clip.multilingualText.modelName',
+    kind: 'api-only',
+    file: 'src/lib/components/frameleaf/settings/intelligence/VisualSearch.svelte',
+    evidence: 'multilingualSaved?.modelName',
+  },
+  {
     pattern: 'machineLearning.clip.wildlife.enabled',
     kind: 'control',
     file: 'src/lib/components/frameleaf/settings/intelligence/VisualSearch.svelte',

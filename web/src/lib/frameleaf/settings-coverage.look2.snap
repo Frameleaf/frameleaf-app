@@ -155,6 +155,7 @@ machineLearning.availabilityChecks.interval | intelligence | search | listed
 machineLearning.availabilityChecks.timeout | intelligence | search | listed
 machineLearning.clip.enabled | intelligence/smart-search | search | listed
 machineLearning.clip.modelName | intelligence/smart-search | search | listed
+machineLearning.clip.multilingualText.enabled | intelligence/smart-search | search | listed
 machineLearning.clip.wildlife.enabled | intelligence/smart-search | search | listed
 machineLearning.clip.wildlife.scope | intelligence/smart-search | search | listed
 machineLearning.clip.zeroShotTagging.enabled | intelligence/descriptions | search | listed
