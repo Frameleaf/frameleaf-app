@@ -35,6 +35,9 @@ describe('engine control strings (FL-1562, FL-1555, FL-1561, FL-1563, FL-1559)',
     expect(strings.controlsTimeInterpolationLabel).toBe('Slow-motion frames');
     expect(strings.controlsTimeInterpolationFrameBlend).toBe('Blend frames');
     expect(strings.controlsTimeInterpolationOpticalFlow).toBe('Optical flow');
+    expect(strings.controlsMulticamSyncByTimecode).toBe('Sync by timecode');
+    expect(strings.controlsMulticamMatchedByTimecode).toBe('Matched by timecode ({{timecode}})');
+    expect(strings.controlsMulticamPageOf).toBe('Page {{page}} of {{total}}');
     expect(Object.keys(strings)).toEqual(Object.keys(ENGINE_CONTROLS_STRINGS));
   });
 });

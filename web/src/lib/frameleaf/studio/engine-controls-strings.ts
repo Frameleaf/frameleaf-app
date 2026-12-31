@@ -397,6 +397,54 @@ export const ENGINE_CONTROLS_STRINGS = {
     host: 'frameleaf_studio_controls_time_interpolation_note',
     engine: 'engineControls.timeInterpolation.note',
   },
+  // Multicam beyond four angles and source timecode sync (FL-1623).
+  controlsMulticamSyncByTimecode: {
+    host: 'frameleaf_studio_controls_multicam_sync_by_timecode',
+    engine: 'engineControls.multicam.syncByTimecode',
+  },
+  controlsMulticamMatchedByTimecode: {
+    host: 'frameleaf_studio_controls_multicam_matched_by_timecode',
+    engine: 'engineControls.multicam.matchedByTimecode',
+    values: ['timecode'],
+  },
+  controlsMulticamFlagNoTimecode: {
+    host: 'frameleaf_studio_controls_multicam_flag_no_timecode',
+    engine: 'engineControls.multicam.flagNoTimecode',
+  },
+  controlsMulticamRefusalMissingTimecode: {
+    host: 'frameleaf_studio_controls_multicam_refusal_missing_timecode',
+    engine: 'engineControls.multicam.refusalMissingTimecode',
+  },
+  controlsMulticamRefusalAngleCount: {
+    host: 'frameleaf_studio_controls_multicam_refusal_angle_count',
+    engine: 'engineControls.multicam.refusalAngleCount',
+  },
+  controlsMulticamGridLayout: {
+    host: 'frameleaf_studio_controls_multicam_grid_layout',
+    engine: 'engineControls.multicam.gridLayout',
+  },
+  controlsMulticamGridSize: {
+    host: 'frameleaf_studio_controls_multicam_grid_size',
+    engine: 'engineControls.multicam.gridSize',
+    values: ['size'],
+  },
+  controlsMulticamPageOf: {
+    host: 'frameleaf_studio_controls_multicam_page_of',
+    engine: 'engineControls.multicam.pageOf',
+    values: ['page', 'total'],
+  },
+  controlsMulticamPreviousPage: {
+    host: 'frameleaf_studio_controls_multicam_previous_page',
+    engine: 'engineControls.multicam.previousPage',
+  },
+  controlsMulticamNextPage: {
+    host: 'frameleaf_studio_controls_multicam_next_page',
+    engine: 'engineControls.multicam.nextPage',
+  },
+  controlsMulticamCutNote16: {
+    host: 'frameleaf_studio_controls_multicam_cut_note_16',
+    engine: 'engineControls.multicam.cutNote16',
+  },
 } as const satisfies Record<string, { host: string; engine: string; values?: readonly string[] }>;
 
 export type EngineControlsString = keyof typeof ENGINE_CONTROLS_STRINGS;

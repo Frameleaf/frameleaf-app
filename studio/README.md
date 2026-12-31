@@ -192,6 +192,8 @@ mount/teardown callbacks. They qualify these ownership controls only; real
 Chromium/Firefox/Safari permission, hotplug and measured recording latency remain
 open. The adapted source digest still requires the artifact owner's binding.
 
+Patch 0276 (FL-1623) extends multicam editing (patches 0149 and 0153) to groups of up to 16 angles, adds syncing angles and standalone master audio by each media record's `sourceTimecode` (`algorithm: "source-timecode-v1"`, protocol 12.9, with drop-frame and midnight wrap), and updates the angle viewer with a switchable 2×2/3×3/4×4 grid, pagination, active-angle highlight and keyboard shortcuts for all 16 angles (`1`–`9`, `0` for 10, `Shift+1`–`Shift+6` for 11–16).
+
 Patch 0235 (FL-2495) lets a host build show another layout for the open project. `LoadedEditor` asks
 `features/editor/studio-layout.ts` for one and shows it in place of its toolbar, sidebars, preview and timeline;
 saving, shortcuts, dialogs and the render queue around them stay mounted. The module answers null, so the

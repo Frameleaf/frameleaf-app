@@ -28360,5 +28360,16 @@
   "frameleaf_rotation_section_description": "Controlla ogni anteprima prima di ruotare. I file originali non vengono mai modificati.",
   "frameleaf_rotation_section_title": "Correzioni suggerite",
   "frameleaf_rotation_select_all": "Seleziona tutte",
-  "frameleaf_rotation_title": "Foto ruotate"
+  "frameleaf_rotation_title": "Foto ruotate",
+  "frameleaf_studio_controls_multicam_sync_by_timecode": "Sincronizza per timecode",
+  "frameleaf_studio_controls_multicam_matched_by_timecode": "Allineato per timecode ({timecode})",
+  "frameleaf_studio_controls_multicam_flag_no_timecode": "Nessun timecode sorgente trovato: imposta lo scostamento a mano.",
+  "frameleaf_studio_controls_multicam_refusal_missing_timecode": "Servono almeno due clip con timecode sorgente per sincronizzare per timecode.",
+  "frameleaf_studio_controls_multicam_refusal_angle_count": "Seleziona da 2 a 16 clip video.",
+  "frameleaf_studio_controls_multicam_grid_layout": "Griglia inquadrature",
+  "frameleaf_studio_controls_multicam_grid_size": "{size}×{size}",
+  "frameleaf_studio_controls_multicam_page_of": "Pagina {page} di {total}",
+  "frameleaf_studio_controls_multicam_previous_page": "Inquadrature precedenti",
+  "frameleaf_studio_controls_multicam_next_page": "Inquadrature successive",
+  "frameleaf_studio_controls_multicam_cut_note_16": "Taglia alla testina fino al taglio successivo. Premi 1–9, 0 (10) o Maiusc+1–6 (11–16) mentre un pulsante inquadratura ha il focus. L’audio principale non cambia."
 }

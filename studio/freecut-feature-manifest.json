@@ -2264,9 +2264,10 @@
           "0128-persisted-subtitle-discriminator.patch",
           "0131-canonical-dotlottie-owned-source.patch",
           "0149-multicam-editing.patch",
-          "0153-multicam-viewer-master-audio-drift.patch"
+          "0153-multicam-viewer-master-audio-drift.patch",
+          "0276-multicam-16-angles-timecode-sync.patch"
         ],
-        "note": "All item kinds are reachable in the editor; Lottie and subtitle persistence fixed by patches. FL-595 adds multicam editing: angles synced by sound, a program track of cuts and one master audio; FL-628 adds angle previews, a standalone master audio and clock-drift correction.",
+        "note": "All item kinds are reachable in the editor; Lottie and subtitle persistence fixed by patches. FL-595 adds multicam editing: angles synced by sound, a program track of cuts and one master audio; FL-628 adds angle previews, a standalone master audio and clock-drift correction; FL-1623 raises the limit to 16 angles with a switchable 2×2/3×3/4×4 angle grid, keys beyond 4 (1–9, 0, Shift+1–6) and syncing by source timecode.",
         "status": "shipped"
       },
       "id": "readme.timeline-editing.1",

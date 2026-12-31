@@ -28360,5 +28360,16 @@
   "frameleaf_rotation_section_description": "Gennemgå hver forhåndsvisning før rotation. Originalfiler ændres aldrig.",
   "frameleaf_rotation_section_title": "Foreslåede rettelser",
   "frameleaf_rotation_select_all": "Vælg alle",
-  "frameleaf_rotation_title": "Vendte billeder"
+  "frameleaf_rotation_title": "Vendte billeder",
+  "frameleaf_studio_controls_multicam_sync_by_timecode": "Synkroniser efter tidskode",
+  "frameleaf_studio_controls_multicam_matched_by_timecode": "Matchet efter tidskode ({timecode})",
+  "frameleaf_studio_controls_multicam_flag_no_timecode": "Ingen kildetidskode fundet: angiv forskydningen manuelt.",
+  "frameleaf_studio_controls_multicam_refusal_missing_timecode": "Mindst to klip skal have kildetidskode for at synkronisere efter tidskode.",
+  "frameleaf_studio_controls_multicam_refusal_angle_count": "Vælg 2 til 16 videoklip.",
+  "frameleaf_studio_controls_multicam_grid_layout": "Vinkelgitter",
+  "frameleaf_studio_controls_multicam_grid_size": "{size}×{size}",
+  "frameleaf_studio_controls_multicam_page_of": "Side {page} af {total}",
+  "frameleaf_studio_controls_multicam_previous_page": "Forrige vinkler",
+  "frameleaf_studio_controls_multicam_next_page": "Næste vinkler",
+  "frameleaf_studio_controls_multicam_cut_note_16": "Klipper ved afspilningshovedet frem til næste klip. Tryk 1–9, 0 (10) eller Skift+1–6 (11–16), mens en vinkelknap har fokus. Hovedlyden ændres ikke."
 }

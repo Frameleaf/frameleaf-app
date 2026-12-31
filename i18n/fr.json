@@ -28360,5 +28360,16 @@
   "frameleaf_rotation_section_description": "Vérifiez chaque aperçu avant de pivoter. Les fichiers d’origine ne sont jamais modifiés.",
   "frameleaf_rotation_section_title": "Corrections suggérées",
   "frameleaf_rotation_select_all": "Tout sélectionner",
-  "frameleaf_rotation_title": "Photos de travers"
+  "frameleaf_rotation_title": "Photos de travers",
+  "frameleaf_studio_controls_multicam_sync_by_timecode": "Synchroniser par timecode",
+  "frameleaf_studio_controls_multicam_matched_by_timecode": "Aligné par timecode ({timecode})",
+  "frameleaf_studio_controls_multicam_flag_no_timecode": "Aucun timecode source trouvé : réglez le décalage à la main.",
+  "frameleaf_studio_controls_multicam_refusal_missing_timecode": "Au moins deux clips doivent contenir un timecode source pour synchroniser par timecode.",
+  "frameleaf_studio_controls_multicam_refusal_angle_count": "Sélectionnez de 2 à 16 clips vidéo.",
+  "frameleaf_studio_controls_multicam_grid_layout": "Grille des angles",
+  "frameleaf_studio_controls_multicam_grid_size": "{size}×{size}",
+  "frameleaf_studio_controls_multicam_page_of": "Page {page} sur {total}",
+  "frameleaf_studio_controls_multicam_previous_page": "Angles précédents",
+  "frameleaf_studio_controls_multicam_next_page": "Angles suivants",
+  "frameleaf_studio_controls_multicam_cut_note_16": "Coupe à la tête de lecture jusqu’à la coupe suivante. Appuyez sur 1–9, 0 (10) ou Maj+1–6 (11–16) lorsqu’un bouton d’angle a le focus. L’audio principal n’est pas modifié."
 }
