@@ -1034,7 +1034,7 @@ export class PreservationWorkerService {
     }
     if (name === PRESERVATION_ALBUMS_ENTRY) {
       const albums = checked.value as PreservationAlbum[];
-      if (albums.some((album) => (album.libraryScope !== undefined) !== (manifest.schemaVersion >= 2))) {
+      if (albums.some((album) => (album.libraryScope !== undefined) !== manifest.schemaVersion >= 2)) {
         throw new PreservationPackageError(
           'package_documents_invalid',
           'Album workspace metadata does not match the package version',

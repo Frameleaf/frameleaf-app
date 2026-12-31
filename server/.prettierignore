@@ -9,6 +9,8 @@ node_modules
 *.json
 coverage
 dist
+resources/library-import
+resources/studio
 **/migrations/**
 db.d.ts
 

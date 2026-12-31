@@ -18,8 +18,8 @@ export const CONTENT_CREDENTIAL_SIGNING_FAILED_CODE = 'frameleaf.signingFailed';
 
 export const DIGITAL_SOURCE_TYPE_URIS = {
   compositeWithTrainedAlgorithmicMedia:
-    'http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia',
-  trainedAlgorithmicMedia: 'http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia',
+    'https://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia',
+  trainedAlgorithmicMedia: 'https://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia',
 } as const;
 
 export type ContentCredentialDigitalSourceType = keyof typeof DIGITAL_SOURCE_TYPE_URIS;
@@ -73,7 +73,8 @@ const encodeDerLength = (length: number): Buffer => {
   return Buffer.from([0x80 | bytes.length, ...bytes]);
 };
 
-const derTag = (tag: number, content: Buffer): Buffer => Buffer.concat([Buffer.from([tag]), encodeDerLength(content.length), content]);
+const derTag = (tag: number, content: Buffer): Buffer =>
+  Buffer.concat([Buffer.from([tag]), encodeDerLength(content.length), content]);
 
 const derSequence = (items: Buffer[]): Buffer => derTag(0x30, Buffer.concat(items));
 const derSet = (items: Buffer[]): Buffer => derTag(0x31, Buffer.concat(items));

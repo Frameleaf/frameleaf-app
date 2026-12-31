@@ -1,7 +1,6 @@
 import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { readContentCredentials } from 'src/utils/content-credentials.js';
 import {
   CONTENT_CREDENTIAL_SIGNING_FAILED_CODE,
   buildUnsignedSigningFailureCredentials,
@@ -10,6 +9,7 @@ import {
   sealContentCredentialSigningKey,
   signFileWithContentCredentials,
 } from 'src/utils/content-credential-signing.js';
+import { readContentCredentials } from 'src/utils/content-credentials.js';
 
 const FIXTURES_DIR = resolve(import.meta.dirname, '../../test/fixtures/c2pa');
 const fixture = (name: string) => join(FIXTURES_DIR, name);

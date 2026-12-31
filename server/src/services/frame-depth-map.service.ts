@@ -50,8 +50,7 @@ export class FrameDepthMapService extends BaseService {
   private async isWithinAllowedWindow(now: Date): Promise<boolean> {
     const config = await this.getConfig({ withCache: true });
     const quietHours =
-      config.nightlyTasks.quietHours &&
-      this.configRepository.getEnv().environment !== FrameleafEnvironment.Testing;
+      config.nightlyTasks.quietHours && this.configRepository.getEnv().environment !== FrameleafEnvironment.Testing;
     if (!quietHours) {
       return true;
     }

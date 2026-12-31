@@ -224,10 +224,12 @@ describe(GedcomService.name, () => {
       mocks.person.getOwnPeople.mockResolvedValue([{ personGroupId: pTaylor } as never]);
 
       let treeSeq = 0;
-      mocks.person.upsertTreePerson.mockImplementation(async () => ({
-        id: `00000000-0000-4000-8000-${String(++treeSeq).padStart(12, '0')}`,
-        created: true,
-      }));
+      mocks.person.upsertTreePerson.mockImplementation(() =>
+        Promise.resolve({
+          id: `00000000-0000-4000-8000-${String(++treeSeq).padStart(12, '0')}`,
+          created: true,
+        }),
+      );
 
       const preview = await sut.previewImport(owner, { originalname: 'large-200.ged', buffer });
       expect(preview.peopleCount).toBe(200);
@@ -259,15 +261,15 @@ describe(GedcomService.name, () => {
     it('re-importing the same file reuses existing tree people by gedcomId without duplicating', async () => {
       const buffer = readFileSync(resolve(FIXTURES_DIR, 'family-tree.ged'));
       const store = new Map<string, string>();
-      mocks.person.upsertTreePerson.mockImplementation(async (_ownerId, data) => {
+      mocks.person.upsertTreePerson.mockImplementation((_ownerId, data) => {
         const key = data.gedcomId ?? data.name;
         const existing = store.get(key);
         if (existing) {
-          return { id: existing, created: false };
+          return Promise.resolve({ id: existing, created: false });
         }
         const id = `55555555-5555-4555-8555-${String(store.size + 1).padStart(12, '0')}`;
         store.set(key, id);
-        return { id, created: true };
+        return Promise.resolve({ id, created: true });
       });
 
       // First import
@@ -280,7 +282,7 @@ describe(GedcomService.name, () => {
 
       // Second import of the same file
       mocks.person.getTreePeople.mockResolvedValue(
-        [...store.entries()].map(([gedcomId, id]) => ({
+        [...store].map(([gedcomId, id]) => ({
           id,
           ownerId: owner.user.id,
           name: gedcomId,

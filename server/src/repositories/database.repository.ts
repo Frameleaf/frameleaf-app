@@ -60,7 +60,9 @@ const VECTOR_DIM_SCHEMA = z
 
 export const SCALAR_PATH_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['asset', ['originalPath', 'libraryPath']],
+  ['asset_depth_map', ['path']],
   ['asset_file', ['path']],
+  ['asset_file_variant', ['path']],
   ['asset_companion_file', ['path']],
   ['asset_source', ['posterPath']],
   ['person', ['thumbnailPath']],

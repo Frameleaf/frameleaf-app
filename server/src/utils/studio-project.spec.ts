@@ -11,11 +11,11 @@ import {
   canonicalJson,
   checkStudioEnvelope,
   diffStudioGraphs,
-  formatStudioTime,
   extractStudioSequenceGraph,
+  formatStudioTime,
   isEmptyStudioExport,
-  listStudioSequences,
   isStudioLeaseHeld,
+  listStudioSequences,
   mergeCommandSummaries,
   normalizeCommandSummary,
   normalizeStudioTime,
@@ -157,7 +157,10 @@ describe('listStudioSequences and extractStudioSequenceGraph (FL-1622)', () => {
     if (!extracted.ok) return;
     expect(extracted.sequenceId).toBe('seq-trailer');
     expect(extracted.sequenceName).toBe('Trailer');
-    const g = extracted.graph as { metadata: { width: number; height: number; fps: number }; timeline: { items: { id: string }[]; topLevelSequenceIds?: unknown } };
+    const g = extracted.graph as {
+      metadata: { width: number; height: number; fps: number };
+      timeline: { items: { id: string }[]; topLevelSequenceIds?: unknown };
+    };
     expect(g.metadata.width).toBe(1080);
     expect(g.metadata.height).toBe(1920);
     expect(g.metadata.fps).toBe(24);
@@ -167,8 +170,14 @@ describe('listStudioSequences and extractStudioSequenceGraph (FL-1622)', () => {
   });
 
   it('refuses unknown or group sequence ids', () => {
-    expect(extractStudioSequenceGraph(multiGraph, 'missing')).toMatchObject({ ok: false, code: 'studio_export_sequence_not_found' });
-    expect(extractStudioSequenceGraph(multiGraph, 'grp-1')).toMatchObject({ ok: false, code: 'studio_export_sequence_not_found' });
+    expect(extractStudioSequenceGraph(multiGraph, 'missing')).toMatchObject({
+      ok: false,
+      code: 'studio_export_sequence_not_found',
+    });
+    expect(extractStudioSequenceGraph(multiGraph, 'grp-1')).toMatchObject({
+      ok: false,
+      code: 'studio_export_sequence_not_found',
+    });
   });
 });
 

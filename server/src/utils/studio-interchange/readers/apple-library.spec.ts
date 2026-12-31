@@ -41,7 +41,7 @@ const library: Record<string, InterchangeMedia> = {
 // --- Minimal bplist00 encoder + NSKeyedArchiver builder + store-only ZIP builder for test fixtures ---
 
 type Encodable =
-  null | boolean | number | string | Buffer | { [PLIST_UID]: number } | Encodable[] | { [key: string]: Encodable };
+  boolean | number | string | Buffer | Encodable[] | { [PLIST_UID]: number } | { [key: string]: Encodable } | null;
 
 const encodeLength = (markerHigh: number, len: number): Buffer => {
   if (len < 15) {
@@ -50,7 +50,7 @@ const encodeLength = (markerHigh: number, len: number): Buffer => {
   if (len <= 0xff) {
     return Buffer.from([(markerHigh << 4) | 0xf, 0x10, len]);
   }
-  if (len <= 0xffff) {
+  if (len <= 0xff_ff) {
     const buf = Buffer.alloc(4);
     buf[0] = (markerHigh << 4) | 0xf;
     buf[1] = 0x11;
@@ -74,10 +74,10 @@ const encodeBinaryPlist = (root: Encodable): Buffer => {
     } else if (typeof value === 'boolean') {
       objects[ref] = Buffer.from([value ? 0x09 : 0x08]);
     } else if (typeof value === 'number') {
-      if (Number.isInteger(value) && value >= 0 && value <= 0xffff_ffff) {
+      if (Number.isSafeInteger(value) && value >= 0 && value <= 0xff_ff_ff_ff) {
         if (value <= 0xff) {
           objects[ref] = Buffer.from([0x10, value]);
-        } else if (value <= 0xffff) {
+        } else if (value <= 0xff_ff) {
           const b = Buffer.alloc(3);
           b[0] = 0x11;
           b.writeUInt16BE(value, 1);
@@ -95,7 +95,7 @@ const encodeBinaryPlist = (root: Encodable): Buffer => {
         objects[ref] = b;
       }
     } else if (typeof value === 'string') {
-      const ascii = /^[\u0000-\u007f]*$/.test(value);
+      const ascii = [...value].every((ch) => (ch.codePointAt(0) ?? 0x80) <= 0x7f);
       if (ascii) {
         const payload = Buffer.from(value, 'latin1');
         objects[ref] = Buffer.concat([encodeLength(0x5, payload.length), payload]);
@@ -118,15 +118,21 @@ const encodeBinaryPlist = (root: Encodable): Buffer => {
     } else if (Array.isArray(value)) {
       const refs = value.map((item) => add(item));
       const payload = Buffer.alloc(refs.length * 2);
-      refs.forEach((r, idx) => payload.writeUInt16BE(r, idx * 2));
+      for (const [idx, r] of refs.entries()) {
+        payload.writeUInt16BE(r, idx * 2);
+      }
       objects[ref] = Buffer.concat([encodeLength(0xa, refs.length), payload]);
     } else {
       const entries = Object.entries(value);
       const keyRefs = entries.map(([k]) => add(k));
       const valRefs = entries.map(([, v]) => add(v));
       const payload = Buffer.alloc(entries.length * 4);
-      keyRefs.forEach((r, idx) => payload.writeUInt16BE(r, idx * 2));
-      valRefs.forEach((r, idx) => payload.writeUInt16BE(r, (entries.length + idx) * 2));
+      for (const [idx, r] of keyRefs.entries()) {
+        payload.writeUInt16BE(r, idx * 2);
+      }
+      for (const [idx, r] of valRefs.entries()) {
+        payload.writeUInt16BE(r, (entries.length + idx) * 2);
+      }
       objects[ref] = Buffer.concat([encodeLength(0xd, entries.length), payload]);
     }
     return ref;
@@ -141,7 +147,7 @@ const encodeBinaryPlist = (root: Encodable): Buffer => {
     cursor += obj.length;
   }
   const offsetTable = Buffer.alloc(offsets.length * 4);
-  offsets.forEach((off, idx) => offsetTable.writeUInt32BE(off, idx * 4));
+  for (const [idx, off] of offsets.entries()) offsetTable.writeUInt32BE(off, idx * 4);
   const trailer = Buffer.alloc(32);
   trailer[6] = 4; // offsetSize
   trailer[7] = 2; // refSize
@@ -225,7 +231,7 @@ const crc32Table = (() => {
   for (let i = 0; i < 256; i++) {
     let c = i;
     for (let k = 0; k < 8; k++) {
-      c = (c & 1) === 1 ? 0xedb8_8320 ^ (c >>> 1) : c >>> 1;
+      c = (c & 1) === 1 ? 0xed_b8_83_20 ^ (c >>> 1) : c >>> 1;
     }
     table[i] = c >>> 0;
   }
@@ -233,11 +239,11 @@ const crc32Table = (() => {
 })();
 
 const crc32 = (data: Buffer): number => {
-  let crc = 0xffff_ffff;
+  let crc = 0xff_ff_ff_ff;
   for (const byte of data) {
     crc = crc32Table[(crc ^ byte) & 0xff] ^ (crc >>> 8);
   }
-  return (crc ^ 0xffff_ffff) >>> 0;
+  return (crc ^ 0xff_ff_ff_ff) >>> 0;
 };
 
 const buildZip = (entries: readonly { name: string; data: Buffer }[]): Buffer => {
@@ -249,9 +255,9 @@ const buildZip = (entries: readonly { name: string; data: Buffer }[]): Buffer =>
     const nameBytes = Buffer.from(entry.name, 'utf8');
     const crc = crc32(entry.data);
     const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x0403_4b50, 0);
+    local.writeUInt32LE(0x04_03_4b_50, 0);
     local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0x0800, 6);
+    local.writeUInt16LE(0x08_00, 6);
     local.writeUInt16LE(0, 8);
     local.writeUInt32LE(crc, 14);
     local.writeUInt32LE(entry.data.length, 18);
@@ -260,10 +266,10 @@ const buildZip = (entries: readonly { name: string; data: Buffer }[]): Buffer =>
     localParts.push(local, nameBytes, entry.data);
 
     const central = Buffer.alloc(46);
-    central.writeUInt32LE(0x0201_4b50, 0);
+    central.writeUInt32LE(0x02_01_4b_50, 0);
     central.writeUInt16LE(20, 4);
     central.writeUInt16LE(20, 6);
-    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(0x08_00, 8);
     central.writeUInt16LE(0, 10);
     central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(entry.data.length, 20);
@@ -277,7 +283,7 @@ const buildZip = (entries: readonly { name: string; data: Buffer }[]): Buffer =>
 
   const centralDir = Buffer.concat(centralParts);
   const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x0605_4b50, 0);
+  eocd.writeUInt32LE(0x06_05_4b_50, 0);
   eocd.writeUInt16LE(entries.length, 8);
   eocd.writeUInt16LE(entries.length, 10);
   eocd.writeUInt32LE(centralDir.length, 12);
@@ -383,7 +389,7 @@ describe('keyed-archive reader', () => {
   it('rejects malformed, truncated, or oversized binary plists', () => {
     expect(() => readArchiveBinaryPlist(Buffer.from('not a plist'))).toThrow(InterchangeReadError);
     const valid = encodeBinaryPlist({ a: 1 });
-    expect(() => readArchiveBinaryPlist(valid.subarray(0, valid.length - 5))).toThrow(InterchangeReadError);
+    expect(() => readArchiveBinaryPlist(valid.subarray(0, -5))).toThrow(InterchangeReadError);
     expect(() => readArchiveBinaryPlist(valid, { maxBytes: 16 })).toThrow(/too large/i);
   });
 });

@@ -54,7 +54,6 @@ import { ConnectMediaController } from 'src/controllers/connect-media.controller
 import { ConnectController } from 'src/controllers/connect.controller.js';
 import { DatabaseBackupController } from 'src/controllers/database-backup.controller.js';
 import { DateDoctorController } from 'src/controllers/date-doctor.controller.js';
-import { RotationSuggestionController } from 'src/controllers/rotation-suggestion.controller.js';
 import { DesktopDeviceController } from 'src/controllers/desktop-device.controller.js';
 import { DesktopOfflineAlbumController } from 'src/controllers/desktop-offline-album.controller.js';
 import { DesktopOfflineGrantController } from 'src/controllers/desktop-offline-grant.controller.js';
@@ -161,6 +160,7 @@ import { PushController } from 'src/controllers/push.controller.js';
 import { QueueController } from 'src/controllers/queue.controller.js';
 import { RawSupportController } from 'src/controllers/raw-support.controller.js';
 import { RenderWorkerAdminController, RenderWorkerController } from 'src/controllers/render-worker.controller.js';
+import { RotationSuggestionController } from 'src/controllers/rotation-suggestion.controller.js';
 import { SafetyController } from 'src/controllers/safety.controller.js';
 import { SamePhotoController } from 'src/controllers/same-photo.controller.js';
 import { ScanSplitController } from 'src/controllers/scan-split.controller.js';

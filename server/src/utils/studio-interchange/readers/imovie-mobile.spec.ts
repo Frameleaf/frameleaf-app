@@ -107,7 +107,7 @@ describe('readImovieMobile', () => {
     expect(result.document?.bytes.subarray(0, 8).toString('latin1')).toBe('bplist00');
 
     // Carried media entries are exposed by the exact keys the clips reference, excluding __MACOSX and Info.plist.
-    expect([...result.carried.keys()].toSorted()).toEqual([
+    expect(result.carried.keys().toArray().toSorted()).toEqual([
       'Media/Campfire.wav',
       'Media/Kayak.mp4',
       'Media/Lake morning.mov',
@@ -151,13 +151,13 @@ describe('readImovieMobile', () => {
       frameleaf: { speed: 2, volumeDb: -6.02 },
     });
 
-    expect(titles.children[0]).toMatchObject({
+    expect(titles.children.at(0)).toMatchObject({
       type: 'clip',
       mediaReference: { kind: 'generator', generator: 'title' },
       frameleaf: { title: { text: 'Morning on the lake', font: 'Inter', size: 72 } },
     });
 
-    expect(music.children[0]).toMatchObject({
+    expect(music.children.at(0)).toMatchObject({
       type: 'clip',
       name: 'Campfire',
       mediaReference: { kind: 'external', key: 'Media/Campfire.wav', name: 'Campfire.wav', facts: { kind: 'audio' } },

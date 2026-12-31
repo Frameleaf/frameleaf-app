@@ -15,6 +15,7 @@ import type {
   Timeline,
   Track,
 } from 'src/utils/studio-interchange/model.js';
+import type { InterchangeReadResult } from 'src/utils/studio-interchange/readers/index.js';
 import {
   StudioBundleArchiveError,
   ZipByteSource,
@@ -33,7 +34,6 @@ import {
   timeRange,
   versionNotice,
 } from 'src/utils/studio-interchange/readers/common.js';
-import type { InterchangeReadResult } from 'src/utils/studio-interchange/readers/index.js';
 import { exactRate } from 'src/utils/studio-interchange/readers/otio.js';
 import { PlistValue, isPlistDict, readPlist, unarchiveKeyedPlist } from 'src/utils/studio-interchange/readers/plist.js';
 import { INTERCHANGE_ZIP_LIMITS, MAX_DOCUMENT_BYTES } from 'src/utils/studio-interchange/readers/zip-limits.js';
@@ -189,7 +189,8 @@ const parseTitle = (value: PlistValue | undefined): ClipFrameleaf['title'] | und
   const size = num(value, 'size', 'fontSize');
   const color = str(value, 'color', 'textColor');
   const alignRaw = str(value, 'align', 'alignment')?.toLowerCase();
-  const align = alignRaw === 'left' || alignRaw === 'center' || alignRaw === 'right' ? alignRaw : undefined;
+  const align =
+    alignRaw && ['left', 'center', 'right'].includes(alignRaw) ? (alignRaw as 'left' | 'center' | 'right') : undefined;
   return {
     text,
     ...(font && { font }),

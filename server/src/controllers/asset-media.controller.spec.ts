@@ -272,6 +272,7 @@ describe(AssetMediaController.name, () => {
         assetId,
         expect.objectContaining({ size: 'preview', edited: true, faceSource: true }),
         null,
+        { acceptsJxl: false },
       );
       expect(restorationService.getPlaybackChoice).not.toHaveBeenCalled();
     });
@@ -375,6 +376,7 @@ describe(AssetMediaController.name, () => {
           assetId,
           expect.objectContaining({ size: 'preview', edited: true, dynamicRange: 'auto' }),
           null,
+          { acceptsJxl: false },
         );
       });
     });

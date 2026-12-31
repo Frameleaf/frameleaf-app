@@ -323,10 +323,11 @@ export const readPlist = (data: Buffer, limits: PlistReadLimits = {}): PlistValu
     maxDepth: (limits.maxDepth ?? DEFAULT_MAX_DEPTH) * 2,
     maxElements: (limits.maxReads ?? DEFAULT_MAX_READS) * 2,
   });
-  if (root.name !== 'plist' || root.children.length === 0) {
+  const [firstChild] = root.children;
+  if (root.name !== 'plist' || !firstChild) {
     throw new InterchangeReadError('malformed', 'This file is not a valid Apple property list');
   }
-  return xmlPlistNode(root.children[0]);
+  return xmlPlistNode(firstChild);
 };
 
 const uidOf = (value: PlistValue | undefined): number | undefined => {
@@ -418,7 +419,7 @@ export const unarchiveKeyedPlist = (root: PlistValue, limits: PlistReadLimits = 
     }
     const out: Record<string, PlistValue> = Object.create(null);
     for (const [key, entry] of Object.entries(value)) {
-      if (key === '$class' || key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      if (['$class', '__proto__', 'constructor', 'prototype'].includes(key)) {
         continue;
       }
       out[key] = resolve(entry, depth + 1);

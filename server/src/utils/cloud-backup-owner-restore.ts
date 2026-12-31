@@ -40,8 +40,9 @@ export const ownerRestoreHash = (
         albums: (asset.details?.albums ?? []).map(({ id }) => manifest.albums[id] ?? null),
         people: (asset.details?.faces ?? []).map(({ personId }) =>
           personId
-            ? ((asset.owner ? cloudBackupPersonFor(manifest.people, asset.owner, personId) : manifest.people[personId]) ??
-              null)
+            ? ((asset.owner
+                ? cloudBackupPersonFor(manifest.people, asset.owner, personId)
+                : manifest.people[personId]) ?? null)
             : null,
         ),
       }),

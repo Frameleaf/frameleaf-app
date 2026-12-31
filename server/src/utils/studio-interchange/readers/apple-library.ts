@@ -33,7 +33,7 @@ import type {
   Timeline,
   Track,
 } from 'src/utils/studio-interchange/model.js';
-import { ZipByteSource, ZipEntry, readZipDirectory, readZipEntry } from 'src/utils/studio-bundle.js';
+import { ZipByteSource, readZipDirectory, readZipEntry } from 'src/utils/studio-bundle.js';
 import {
   InterchangeNotice,
   InterchangeReadError,
@@ -133,14 +133,14 @@ const IMOVIE_FILTER_LOOKS: Readonly<Record<string, Cdl>> = {
   'b&w': { slope: [1.05, 1.05, 1.05], offset: [-0.02, -0.02, -0.02], power: [1, 1, 1], saturation: 0 },
   bw: { slope: [1.05, 1.05, 1.05], offset: [-0.02, -0.02, -0.02], power: [1, 1, 1], saturation: 0 },
   silvertone: { slope: [1.12, 1.12, 1.15], offset: [-0.03, -0.03, -0.02], power: [0.95, 0.95, 0.95], saturation: 0.05 },
-  sepia: { slope: [1.12, 1.0, 0.82], offset: [0.02, 0.0, -0.02], power: [1, 1, 1], saturation: 0.35 },
+  sepia: { slope: [1.12, 1, 0.82], offset: [0.02, 0, -0.02], power: [1, 1, 1], saturation: 0.35 },
   warm: { slope: [1.08, 1.02, 0.9], offset: [0.01, 0, -0.01], power: [1, 1, 1], saturation: 1.08 },
-  cool: { slope: [0.92, 1.0, 1.1], offset: [-0.01, 0, 0.02], power: [1, 1, 1], saturation: 1.02 },
-  vintage: { slope: [1.08, 1.02, 0.86], offset: [0.03, 0.02, 0.0], power: [1.06, 1.04, 1.0], saturation: 0.72 },
-  blockbuster: { slope: [1.08, 1.0, 0.94], offset: [-0.02, 0.0, 0.03], power: [0.94, 0.98, 1.04], saturation: 1.15 },
+  cool: { slope: [0.92, 1, 1.1], offset: [-0.01, 0, 0.02], power: [1, 1, 1], saturation: 1.02 },
+  vintage: { slope: [1.08, 1.02, 0.86], offset: [0.03, 0.02, 0], power: [1.06, 1.04, 1], saturation: 0.72 },
+  blockbuster: { slope: [1.08, 1, 0.94], offset: [-0.02, 0, 0.03], power: [0.94, 0.98, 1.04], saturation: 1.15 },
   duotone: { slope: [1.05, 0.95, 1.1], offset: [0, 0, 0.02], power: [1, 1, 1], saturation: 0.2 },
-  western: { slope: [1.14, 1.01, 0.8], offset: [0.02, 0.01, -0.02], power: [1.04, 1.02, 1.0], saturation: 0.6 },
-  scifi: { slope: [0.88, 1.04, 1.14], offset: [-0.02, 0.01, 0.03], power: [0.96, 1.0, 1.04], saturation: 0.9 },
+  western: { slope: [1.14, 1.01, 0.8], offset: [0.02, 0.01, -0.02], power: [1.04, 1.02, 1], saturation: 0.6 },
+  scifi: { slope: [0.88, 1.04, 1.14], offset: [-0.02, 0.01, 0.03], power: [0.96, 1, 1.04], saturation: 0.9 },
   dream: { slope: [1.06, 1.05, 1.08], offset: [0.04, 0.04, 0.05], power: [0.92, 0.92, 0.92], saturation: 0.85 },
   agedfilm: { slope: [1.06, 0.98, 0.84], offset: [0.02, 0.01, -0.01], power: [1.08, 1.05, 1.02], saturation: 0.5 },
   vignette: { slope: [0.96, 0.96, 0.96], offset: [-0.02, -0.02, -0.02], power: [1.04, 1.04, 1.04], saturation: 0.95 },
@@ -528,7 +528,9 @@ const buildTitleClip = (context: BuildContext, item: Rec, duration: number, mark
   const rawColor = parseColour(item['color'] ?? item['textColor']);
   const rawAlign = asString(item['align'] ?? item['alignment'])?.toLowerCase();
   const align =
-    rawAlign === 'left' || rawAlign === 'center' || rawAlign === 'right' ? rawAlign : (preset?.align ?? 'center');
+    rawAlign && ['left', 'center', 'right'].includes(rawAlign)
+      ? (rawAlign as 'left' | 'center' | 'right')
+      : (preset?.align ?? 'center');
 
   const font = rawFont ?? preset?.font;
   const size = rawSize ?? (preset ? Math.round(context.canvasHeight * preset.sizeRatio) : undefined);
@@ -758,7 +760,10 @@ const readChildren = (
 };
 
 const buildTracksFromBuckets = (context: BuildContext): Track[] => {
-  const ordered = [...context.buckets.values()].toSorted((a, b) => a.order - b.order);
+  const ordered = context.buckets
+    .values()
+    .toArray()
+    .toSorted((a, b) => a.order - b.order);
   const video = ordered.filter((bucket) => bucket.kind === 'video');
   const audio = ordered.filter((bucket) => bucket.kind === 'audio');
   return [
@@ -1054,7 +1059,10 @@ export const readAppleLibrary = async (
   let version: string | undefined;
 
   // Inspect Settings.plist / Info.plist if present for app & version metadata
-  for (const entry of entries.filter((item) => isSettingsPlist(item.name))) {
+  for (const entry of entries) {
+    if (!isSettingsPlist(entry.name)) {
+      continue;
+    }
     try {
       const bytes = await readZipEntry(source, entry, MAX_DOCUMENT_BYTES);
       const plist = asRecord(readAnyPlist(bytes));

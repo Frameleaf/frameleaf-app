@@ -3168,6 +3168,7 @@ function runOuterServiceSuite() {
               cacheControl: CacheControl.PrivateWithCache,
               contentType: 'image/jpeg',
               fileName: `IMG_${record.id}_thumbnail.jpg`,
+              vary: 'Accept',
             }),
           );
         },
@@ -3188,6 +3189,7 @@ function runOuterServiceSuite() {
               cacheControl: CacheControl.PrivateWithCache,
               contentType: 'image/jpeg',
               fileName: `IMG_${record.id}_preview.jpg`,
+              vary: 'Accept',
             }),
           );
         },
@@ -3212,6 +3214,7 @@ function runOuterServiceSuite() {
               cacheControl: CacheControl.PrivateWithCache,
               contentType: 'application/octet-stream',
               fileName: `IMG_${record.id}_thumbnail.ext`,
+              vary: 'Accept',
             }),
           );
           expect(mocks.asset.getForThumbnail).toHaveBeenCalledWith(record.id, AssetFileType.Thumbnail, false);
@@ -3241,6 +3244,7 @@ function runOuterServiceSuite() {
             cacheControl: CacheControl.PrivateWithCache,
             contentType: 'image/jpeg',
             fileName: `IMG_${record.id}_thumbnail.jpg`,
+            vary: 'Accept',
           }),
         );
         expect(mocks.asset.getForThumbnail).toHaveBeenCalledWith(record.id, AssetFileType.Thumbnail, expectedEdited);
@@ -3261,6 +3265,7 @@ function runOuterServiceSuite() {
               cacheControl: CacheControl.PrivateWithCache,
               contentType: 'image/jpeg',
               fileName: `IMG_${record.id}_thumbnail.jpg`,
+              vary: 'Accept',
             }),
           );
           expect(mocks.asset.getForThumbnail).toHaveBeenCalledWith(record.id, AssetFileType.Thumbnail, true);
@@ -3282,6 +3287,7 @@ function runOuterServiceSuite() {
               cacheControl: CacheControl.PrivateWithCache,
               contentType: 'image/jpeg',
               fileName: `${record.id}_preview.jpg`,
+              vary: 'Accept',
             }),
           );
         },

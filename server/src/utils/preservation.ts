@@ -619,7 +619,7 @@ export const newerPreservationSchemaVersion = (bytes: Buffer): number | null => 
       typeof parsed === 'object' &&
       parsed.format === PRESERVATION_FORMAT &&
       typeof parsed.schemaVersion === 'number' &&
-      Number.isInteger(parsed.schemaVersion) &&
+      Number.isSafeInteger(parsed.schemaVersion) &&
       parsed.schemaVersion > PRESERVATION_SCHEMA_VERSION
     ) {
       return parsed.schemaVersion;

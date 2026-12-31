@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { type Kysely, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
-import { sql, type Kysely } from 'kysely';
 import { AssetFileSearchDto } from 'src/dtos/asset-file.dto.js';
 import { AssetFileType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';

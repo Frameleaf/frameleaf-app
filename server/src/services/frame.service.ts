@@ -336,10 +336,12 @@ export class FrameService {
     const more = candidates.length === FRAME_FEED_PAGE_SIZE;
     const items = pickFramePage(candidates, now).map((candidate) => mapFrameItem(candidate, now, sources));
     if (resolvedSettings.look.depthMotion && this.frameDepthMapService) {
-      void this.frameDepthMapService.queueMissingForFeed(
-        items.map((item) => item.assetId),
-        now,
-      ).catch(() => undefined);
+      void this.frameDepthMapService
+        .queueMissingForFeed(
+          items.map((item) => item.assetId),
+          now,
+        )
+        .catch(() => {});
     }
     return {
       // ranked for today on every page: an anniversary counts on its day however long a pass takes

@@ -44,7 +44,7 @@ describe('Lychee pinned SQLite extraction', () => {
         }
         insert(table, row);
       }
-    database.exec('ANALYZE; COMMIT');
+    database.exec('ANALYZE; DROP TABLE IF EXISTS sqlite_stat4; COMMIT');
   });
   afterEach(async () => {
     database.close();

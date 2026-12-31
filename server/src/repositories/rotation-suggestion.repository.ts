@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { InjectKysely } from 'nestjs-kysely';
 import { Kysely, sql } from 'kysely';
-import { AssetFileType, AssetType, AssetVisibility } from 'src/enum.js';
+import { InjectKysely } from 'nestjs-kysely';
 import type { DB } from 'src/schema/index.js';
 import type { RotationSuggestionTables } from 'src/schema/tables/asset-rotation-suggestion.table.js';
+import { AssetFileType, AssetType, AssetVisibility } from 'src/enum.js';
 
 export type RotationSuggestionRow = {
   assetId: string;

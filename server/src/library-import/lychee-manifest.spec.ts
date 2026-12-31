@@ -102,7 +102,7 @@ describe('Lychee common manifest mapping', () => {
         }
         insert(table, row);
       }
-    database.exec('ANALYZE; COMMIT');
+    database.exec('ANALYZE; DROP TABLE IF EXISTS sqlite_stat4; COMMIT');
   });
   afterEach(async () => {
     for (const snapshot of opened.splice(0)) snapshot.close();

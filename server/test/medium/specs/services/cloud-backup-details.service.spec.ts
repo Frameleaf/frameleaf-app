@@ -618,11 +618,21 @@ describe(CloudBackupDetailsService.name, () => {
     });
     await personRepo.upsertProfile(
       { ownerId: first.id, personGroupId: personId },
-      { deathDate: '2021-06-01', notes: 'First owner private notes', birthDatePrecision: null, deathDatePrecision: 'month' },
+      {
+        deathDate: '2021-06-01',
+        notes: 'First owner private notes',
+        birthDatePrecision: null,
+        deathDatePrecision: 'month',
+      },
     );
     await personRepo.upsertProfile(
       { ownerId: second.id, personGroupId: personId },
-      { deathDate: '2021-06-15', notes: 'Second owner private notes', birthDatePrecision: 'year', deathDatePrecision: null },
+      {
+        deathDate: '2021-06-15',
+        notes: 'Second owner private notes',
+        birthDatePrecision: 'year',
+        deathDatePrecision: null,
+      },
     );
     await ctx.newAssetFace({
       assetId: firstAsset.id,
@@ -708,7 +718,11 @@ describe(CloudBackupDetailsService.name, () => {
     const { ctx, sut, index } = setup();
     const { user } = await ctx.newUser();
     const { asset } = await ctx.newAsset({ ownerId: user.id });
-    const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Nana', birthDate: new Date('1931-05-14T00:00:00Z') });
+    const { person } = await ctx.newPerson({
+      ownerId: user.id,
+      name: 'Nana',
+      birthDate: new Date('1931-05-14T00:00:00Z'),
+    });
     const personId = person.personGroupId!;
     const personRepo = ctx.get(PersonRepository);
     await personRepo.upsertProfile(
@@ -748,7 +762,14 @@ describe(CloudBackupDetailsService.name, () => {
           mode: 'replace',
           people,
         },
-        { db: trx, ownerId: user.id, jobs: [], buddyPeople: true, buddyPeopleMode: 'replace', buddyPeopleReplaced: replaced },
+        {
+          db: trx,
+          ownerId: user.id,
+          jobs: [],
+          buddyPeople: true,
+          buddyPeopleMode: 'replace',
+          buddyPeopleReplaced: replaced,
+        },
       );
     });
 

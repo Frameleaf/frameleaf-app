@@ -1896,8 +1896,7 @@ export class AssetMediaService extends BaseService {
     let servePath = resolvedPath;
     let serveContentType = mimeTypes.lookup(resolvedPath);
     let serveExtension = getFilenameExtension(resolvedPath);
-    const isNegotiableVariant =
-      requestedType === AssetFileType.Preview || requestedType === AssetFileType.Thumbnail;
+    const isNegotiableVariant = requestedType === AssetFileType.Preview || requestedType === AssetFileType.Thumbnail;
 
     if (negotiation?.acceptsJxl && isNegotiableVariant) {
       const config = await this.getConfig({ withCache: true });

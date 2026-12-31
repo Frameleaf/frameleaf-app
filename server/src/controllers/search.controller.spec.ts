@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import request from 'supertest';
 import { SearchController } from 'src/controllers/search.controller.js';
 import { SEARCH_FACET_MAX_LIMIT, SearchFacetField } from 'src/dtos/search.dto.js';
+import { MultilingualSearchService } from 'src/services/multilingual-search.service.js';
 import { SearchService } from 'src/services/search.service.js';
 import { errorDto } from 'test/medium/responses.js';
 import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.js';
@@ -11,7 +12,10 @@ function createSearchHarness() {
   let context: ControllerContext;
 
   const init = async () => {
-    context = await controllerSetup(SearchController, [{ provide: SearchService, useValue: searchService }]);
+    context = await controllerSetup(SearchController, [
+      { provide: SearchService, useValue: searchService },
+      { provide: MultilingualSearchService, useValue: mockBaseService(MultilingualSearchService) },
+    ]);
   };
 
   const dispose = () => context.close();

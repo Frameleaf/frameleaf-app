@@ -47,7 +47,7 @@ export type MatchCheckResult = {
 
 /** Parse ffmpeg's `ssim` filter summary line (`All:0.941234`) into an integer score 0..100. */
 export const parseSsimScore = (stderr: string): number | null => {
-  const matches = [...stderr.matchAll(/\bAll:([0-9]+(?:\.[0-9]+)?|inf)\b/gi)];
+  const matches = stderr.matchAll(/\bAll:([0-9]+(?:\.[0-9]+)?|inf)\b/gi).toArray();
   const last = matches.at(-1);
   if (!last) {
     return null;
@@ -70,7 +70,7 @@ export const probeVideoDimensions = async (
       ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', path],
       { timeout: 10_000 },
     );
-    const [widthStr, heightStr] = stdout.trim().split('x');
+    const [widthStr, heightStr] = stdout.trim().split('x', 2);
     const width = Number(widthStr);
     const height = Number(heightStr);
     return Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0 ? { width, height } : null;
@@ -201,10 +201,7 @@ export const compareTimelineWithMovie = async (params: {
       }
       // Skip original clips that were switched off underneath a stand-in.
       const transform = item.transform as { opacity?: number } | undefined;
-      if (transform?.opacity === 0 && item.muted === true) {
-        return false;
-      }
-      return true;
+      return !(transform?.opacity === 0 && item.muted === true);
     })
     .toSorted((a, b) => a.from - b.from)
     .slice(0, MAX_COMPARE_CLIPS);

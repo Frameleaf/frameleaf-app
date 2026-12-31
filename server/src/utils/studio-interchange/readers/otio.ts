@@ -126,7 +126,8 @@ const mediaReferenceOf = (value: unknown, fallback: string): MediaReference => {
       const prefix = text(value.name_prefix);
       const suffix = text(value.name_suffix);
       const startFrame = Number.isSafeInteger(Number(value.start_frame)) ? Number(value.start_frame) : 0;
-      const frameStep = Number.isSafeInteger(Number(value.frame_step)) && Number(value.frame_step) > 0 ? Number(value.frame_step) : 1;
+      const frameStep =
+        Number.isSafeInteger(Number(value.frame_step)) && Number(value.frame_step) > 0 ? Number(value.frame_step) : 1;
       const zeroPadding =
         Number.isSafeInteger(Number(value.frame_zero_padding)) && Number(value.frame_zero_padding) >= 0
           ? Number(value.frame_zero_padding)

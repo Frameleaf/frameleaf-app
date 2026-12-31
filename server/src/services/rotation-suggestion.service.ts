@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { MachineLearningConfig } from 'src/dtos/config.dto.js';
-import { AssetEditAction, type AssetEditActionItem } from 'src/dtos/editing.dto.js';
 import type {
   AssetRotationSuggestionResponseDto,
   RotationSuggestionActionDto,
@@ -13,13 +12,17 @@ import type {
   RotationSuggestionItemDto,
   RotationSuggestionListResponseDto,
 } from 'src/dtos/rotation-suggestion.dto.js';
+import type { JobOf } from 'src/types.js';
 import { OnJob } from 'src/decorators.js';
+import { AssetEditAction, type AssetEditActionItem } from 'src/dtos/editing.dto.js';
 import { AssetType, AssetVisibility, JobName, JobStatus, MlWorkload, QueueName } from 'src/enum.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
-import { RotationSuggestionRepository, type RotationSuggestionRow } from 'src/repositories/rotation-suggestion.repository.js';
+import {
+  RotationSuggestionRepository,
+  type RotationSuggestionRow,
+} from 'src/repositories/rotation-suggestion.repository.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
-import type { JobOf } from 'src/types.js';
 import { parseEmbedding } from 'src/utils/embedding.js';
 import { executionSignal } from 'src/utils/execution-signal.js';
 import { makeWorkDir, withPlainCopy } from 'src/utils/locked-read.js';
@@ -28,9 +31,9 @@ import { homeMlDestinationId } from 'src/utils/ml-destination.js';
 import {
   ROTATION_ROTATED_PROMPTS,
   ROTATION_UPRIGHT_PROMPTS,
+  type RotationCandidateAngle,
   hasExplicitExifOrientation,
   scoreRotationEmbeddings,
-  type RotationCandidateAngle,
 } from 'src/utils/rotation-detection.js';
 
 type PromptEmbeddings = {
@@ -39,11 +42,11 @@ type PromptEmbeddings = {
 };
 
 const PROMPT_CACHE = new Map<string, Promise<PromptEmbeddings>>();
-const SCAN_BATCH_LIMIT = 5_000;
+const SCAN_BATCH_LIMIT = 5000;
 
 const mapSuggestionItem = (row: RotationSuggestionRow): RotationSuggestionItemDto => ({
   assetId: row.assetId,
-  degrees: (row.degrees === 90 || row.degrees === 180 || row.degrees === 270 ? row.degrees : 90) as 90 | 180 | 270,
+  degrees: ([90, 180, 270].includes(row.degrees) ? row.degrees : 90) as 90 | 180 | 270,
   confidence: row.confidence,
   originalFileName: row.originalFileName,
   thumbhash: row.thumbhash ? row.thumbhash.toString('base64') : null,
@@ -64,7 +67,10 @@ export class RotationSuggestionService extends BaseService {
   @Inject(AssetService)
   private assetService!: AssetService;
 
-  private async getPromptEmbeddings(clipConfig: MachineLearningConfig['clip'], ownerId: string): Promise<PromptEmbeddings> {
+  private async getPromptEmbeddings(
+    clipConfig: MachineLearningConfig['clip'],
+    ownerId: string,
+  ): Promise<PromptEmbeddings> {
     const key = clipConfig.modelName;
     const cached = PROMPT_CACHE.get(key);
     if (cached) {
@@ -89,9 +95,7 @@ export class RotationSuggestionService extends BaseService {
         executionSignal(),
       );
 
-      const vectors = encoded
-        .map((raw) => parseEmbedding(raw))
-        .filter((v): v is Float32Array => v !== null);
+      const vectors = encoded.map((raw) => parseEmbedding(raw)).filter((v): v is Float32Array => v !== null);
 
       if (vectors.length !== allPrompts.length) {
         throw new Error('Could not parse CLIP prompt embeddings for rotation detection');
@@ -192,10 +196,25 @@ export class RotationSuggestionService extends BaseService {
           const path270 = join(workDir, 'rot-270.jpg');
 
           await Promise.all([
-            sharp(plainPreviewPath).resize(384, 384, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toFile(path0),
-            sharp(plainPreviewPath).rotate(90).resize(384, 384, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toFile(path90),
-            sharp(plainPreviewPath).rotate(180).resize(384, 384, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toFile(path180),
-            sharp(plainPreviewPath).rotate(270).resize(384, 384, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toFile(path270),
+            sharp(plainPreviewPath)
+              .resize(384, 384, { fit: 'inside', withoutEnlargement: true })
+              .jpeg({ quality: 85 })
+              .toFile(path0),
+            sharp(plainPreviewPath)
+              .rotate(90)
+              .resize(384, 384, { fit: 'inside', withoutEnlargement: true })
+              .jpeg({ quality: 85 })
+              .toFile(path90),
+            sharp(plainPreviewPath)
+              .rotate(180)
+              .resize(384, 384, { fit: 'inside', withoutEnlargement: true })
+              .jpeg({ quality: 85 })
+              .toFile(path180),
+            sharp(plainPreviewPath)
+              .rotate(270)
+              .resize(384, 384, { fit: 'inside', withoutEnlargement: true })
+              .jpeg({ quality: 85 })
+              .toFile(path270),
           ]);
 
           return [path0, path90, path180, path270] as const;

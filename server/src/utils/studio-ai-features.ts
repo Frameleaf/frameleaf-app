@@ -35,11 +35,7 @@ const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : [
 const collectGraphItems = (graph: unknown): Array<Record<string, unknown>> => {
   const root = asRecord(graph);
   const timeline = asRecord(root.timeline ?? root);
-  const items: Array<Record<string, unknown>> = [];
-
-  for (const item of asArray(timeline.items)) {
-    items.push(asRecord(item));
-  }
+  const items: Array<Record<string, unknown>> = Array.from(asArray(timeline.items), (item) => asRecord(item));
 
   for (const track of asArray(timeline.tracks)) {
     for (const item of asArray(asRecord(track).items)) {
@@ -88,7 +84,7 @@ const itemHasCutout = (item: Record<string, unknown>): boolean => {
     const rec = asRecord(effect);
     if (rec.enabled === false) continue;
     const kind = String(rec.type ?? rec.kind ?? rec.id ?? '').toLowerCase();
-    if (kind === 'cutout' || kind === 'subject-cutout' || kind === 'background-removal') {
+    if (['cutout', 'subject-cutout', 'background-removal'].includes(kind)) {
       return true;
     }
   }
@@ -107,10 +103,7 @@ const itemHasVoiceCleanup = (item: Record<string, unknown>): boolean => {
   return Boolean(record.original || record.cleanedStart !== undefined || record.enabled === true);
 };
 
-const itemHasMusicGen = (
-  item: Record<string, unknown>,
-  generatedProducers: Map<string, string>,
-): boolean => {
+const itemHasMusicGen = (item: Record<string, unknown>, generatedProducers: Map<string, string>): boolean => {
   if (item.muted === true) {
     return false;
   }

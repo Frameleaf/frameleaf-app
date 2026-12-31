@@ -1175,7 +1175,7 @@ export class StudioEditorImportService {
   ): Promise<InterchangeStandInPlacement[]> {
     const placements: InterchangeStandInPlacement[] = [];
     for (const candidate of candidates.slice(0, MAX_STAND_INS)) {
-      const safeName = candidate.clip.replace(/[^\w.-]+/g, '_').slice(0, 80) || 'stand-in';
+      const safeName = candidate.clip.replaceAll(/[^\w.-]+/g, '_').slice(0, 80) || 'stand-in';
       const fileName = `${safeName} (stand-in).mp4`;
       const destination = StorageCore.getNestedPath(StorageFolder.Upload, auth.user.id, `${randomUUID()}.mp4`);
       this.storage.mkdirSync(StorageCore.getNestedFolder(StorageFolder.Upload, auth.user.id, destination));

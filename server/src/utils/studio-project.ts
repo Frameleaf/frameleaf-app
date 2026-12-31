@@ -274,10 +274,10 @@ export const extractStudioSequenceGraph = (graph: unknown, sequenceId?: string):
   if (typeof target.height === 'number') nextMeta.height = target.height;
   if (typeof target.fps === 'number') {
     nextMeta.fps = target.fps;
-    if (Number.isInteger(target.fps)) {
+    if (Number.isSafeInteger(target.fps)) {
       nextMeta.frameRate = { num: target.fps, den: 1 };
     } else {
-      for (const num of [24000, 30000, 48000, 60000, 120000]) {
+      for (const num of [24_000, 30_000, 48_000, 60_000, 120_000]) {
         if (Math.abs(target.fps - num / 1001) < 1e-6) {
           nextMeta.frameRate = { num, den: 1001 };
           break;

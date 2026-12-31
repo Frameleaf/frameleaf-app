@@ -4,7 +4,7 @@ import z from 'zod';
 const RotationDegreesSchema = z
   .number()
   .int()
-  .refine((v) => v === 90 || v === 180 || v === 270, {
+  .refine((v) => [90, 180, 270].includes(v), {
     error: 'Degrees must be 90, 180, or 270',
   })
   .describe('Clockwise rotation in degrees needed to make the photo upright');

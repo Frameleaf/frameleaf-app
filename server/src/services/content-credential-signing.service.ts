@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { basename } from 'node:path';
+import { StorageCore } from 'src/cores/storage.core.js';
 import { StorageFolder, SystemMetadataKey } from 'src/enum.js';
 import {
   ContentCredentialRepository,
@@ -7,9 +8,7 @@ import {
 } from 'src/repositories/content-credential.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
-import { StorageCore } from 'src/cores/storage.core.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
-import { contentCredentialsMimeType } from 'src/utils/content-credentials.js';
 import {
   CONTENT_CREDENTIAL_SIGNING_SEAL_PURPOSE,
   type ContentCredentialSigningIdentity,
@@ -21,6 +20,7 @@ import {
   sealContentCredentialSigningKey,
   signFileWithContentCredentials,
 } from 'src/utils/content-credential-signing.js';
+import { contentCredentialsMimeType } from 'src/utils/content-credentials.js';
 
 export type RecordSignedAssetMeta = {
   title?: string | null;

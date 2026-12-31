@@ -644,7 +644,11 @@ export const smugmugRequestToken = async (
   rawApiSecret: string,
   options: SmugMugOptions = {},
 ): Promise<{ requestToken: string; requestTokenSecret: string; authorizationUrl: string }> => {
-  const apiKey = validateSecret(rawApiKey, 'API key', (label) => new RemoteSourceError(`Enter a valid SmugMug ${label}`));
+  const apiKey = validateSecret(
+    rawApiKey,
+    'API key',
+    (label) => new RemoteSourceError(`Enter a valid SmugMug ${label}`),
+  );
   const apiSecret = validateSecret(
     rawApiSecret,
     'API secret',
@@ -692,7 +696,11 @@ export const smugmugAccessToken = async (
   rawVerifier: string,
   options: SmugMugOptions = {},
 ): Promise<{ accessToken: string; accessTokenSecret: string }> => {
-  const apiKey = validateSecret(rawApiKey, 'API key', (label) => new RemoteSourceError(`Enter a valid SmugMug ${label}`));
+  const apiKey = validateSecret(
+    rawApiKey,
+    'API key',
+    (label) => new RemoteSourceError(`Enter a valid SmugMug ${label}`),
+  );
   const apiSecret = validateSecret(
     rawApiSecret,
     'API secret',

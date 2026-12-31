@@ -12,7 +12,18 @@ export const JXL_MIME_TYPE = 'image/jxl';
 
 const run = promisify(execFile);
 const CJXL_TIMEOUT_MS = 60_000;
-const CJXL_DIRECT_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.ppm', '.pnm', '.pfm', '.pam', '.pgx', '.exr']);
+const CJXL_DIRECT_EXTENSIONS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.gif',
+  '.ppm',
+  '.pnm',
+  '.pfm',
+  '.pam',
+  '.pgx',
+  '.exr',
+]);
 
 /** Sibling JXL path next to a generated preview or thumbnail (`<path>.jxl`). */
 export const jxlVariantPath = (sourcePath: string): string => `${sourcePath}.jxl`;
@@ -33,9 +44,9 @@ export const acceptsJxl = (acceptHeader: string | string[] | undefined): boolean
     }
     let quality = 1;
     for (const rawParam of rawParams) {
-      const [key, value] = rawParam.split('=');
+      const [key, value] = rawParam.split('=', 2);
       if (key?.trim().toLowerCase() === 'q' && value !== undefined) {
-        const parsed = Number.parseFloat(value.trim());
+        const parsed = Number(value.trim());
         quality = Number.isFinite(parsed) ? parsed : 0;
       }
     }
@@ -48,8 +59,10 @@ export const acceptsJxl = (acceptHeader: string | string[] | undefined): boolean
 
 const clampQuality = (quality: number): number => Math.max(1, Math.min(100, Math.round(quality)));
 
-const sharpSupportsJxlOutput = (): boolean =>
-  Boolean((sharp.format as unknown as Record<string, { output?: { file?: boolean } }>).jxl?.output?.file);
+const sharpSupportsJxlOutput = (): boolean => {
+  const { format } = sharp as unknown as { format?: Record<string, { output?: { file?: boolean } }> };
+  return Boolean(format?.jxl?.output?.file);
+};
 
 export type EncodedJxlVariant = {
   path: string;
@@ -107,7 +120,7 @@ export const encodeJxlVariant = async (
     }
 
     const encodedStat = await stat(tempJxl);
-    if (encodedStat.size <= 0 || encodedStat.size >= sourceSize) {
+    if (encodedStat.size === 0 || encodedStat.size >= sourceSize) {
       await rm(tempJxl, { force: true }).catch(() => {});
       return null;
     }
