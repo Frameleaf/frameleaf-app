@@ -427,6 +427,12 @@ const matchPriorApprovedFileConfig = async (
   if (get(partial, 'connectedApps.allowRegistration') === undefined) {
     candidates.push(...candidates.map((base) => set(cloneDeep(base), 'connectedApps.allowRegistration', true)));
   }
+  // FL-2376: a file approved while SigLIP 384 was the search model keeps it, so the library is not embedded again.
+  if (get(partial, 'machineLearning.clip.modelName') === undefined) {
+    candidates.push(
+      ...candidates.map((base) => set(cloneDeep(base), 'machineLearning.clip.modelName', 'ViT-B-16-SigLIP-384__webli')),
+    );
+  }
 
   for (const base of candidates) {
     if (computeDigest(base) === targetDigest) {

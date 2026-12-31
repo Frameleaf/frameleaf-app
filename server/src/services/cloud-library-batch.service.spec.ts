@@ -70,7 +70,14 @@ describe(CloudLibraryBatchService.name, () => {
     ({ sut, mocks } = newTestService(CloudLibraryBatchService));
     queue = { items: [] };
     mocks.systemMetadata.get.mockImplementation(
-      (key) => Promise.resolve(key === SystemMetadataKey.FrameleafCloudLibraryQueue ? queue : null) as never,
+      (key) =>
+        Promise.resolve(
+          key === SystemMetadataKey.FrameleafCloudLibraryQueue
+            ? queue
+            : key === SystemMetadataKey.SystemConfig
+              ? { machineLearning: { clip: { modelName: SIGLIP } } } // a search model Frameleaf Cloud runs
+              : null,
+        ) as never,
     );
     mocks.mediaOperation.createCloudDescriptionBatches.mockResolvedValue([]);
     mocks.mediaOperation.getOpenCloudLibraryAssetIds.mockResolvedValue(new Set());

@@ -220,6 +220,42 @@ describe('canonical system configuration storage', () => {
     expect(defaults.connectedApps.allowRegistration).toBe(false);
   });
 
+  it.each([false, true])(
+    'keeps the search model of a file approved while SigLIP 384 was the default, registration on: %s (FL-2376)',
+    async (allowRegistration) => {
+      const approved = cloneDeep(defaults);
+      approved.machineLearning.clip.modelName = 'ViT-B-16-SigLIP-384__webli';
+      approved.connectedApps.allowRegistration = allowRegistration;
+      const partial = { trash: { days: defaults.trash.days } };
+      mocks.config.getEnv.mockReturnValue({ ...mockEnvData({}), configFile: 'settings.json' });
+      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify(partial));
+      mocks.systemMetadata.getEffectiveConfigEpoch.mockResolvedValue({
+        format: 1 as const,
+        epoch: 1,
+        sourceKind: 'file' as const,
+        digest: createHash('sha256').update(canonicalJson(approved)).digest('hex'),
+        trashEnabled: approved.trash.enabled,
+      });
+
+      expect(defaults.machineLearning.clip.modelName).toBe('ViT-B-16-SigLIP2__webli');
+      await expect(readConfig(repos())).resolves.toEqual(approved);
+      expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
+
+      // a file that names its search model is read as written, so the old approval no longer matches
+      mocks.systemMetadata.readFile.mockResolvedValue(
+        JSON.stringify({
+          ...partial,
+          machineLearning: { clip: { modelName: defaults.machineLearning.clip.modelName } },
+        }),
+      );
+      const restarted = getMocks().config;
+      restarted.getEnv.mockReturnValue({ ...mockEnvData({}), configFile: 'settings.json' });
+      await expect(readConfig({ ...repos(), configRepo: restarted as never })).rejects.toThrow(
+        'effective_config_activation_required',
+      );
+    },
+  );
+
   it('keeps a file approved before "Who people can see when sharing" listing everyone (FL-865)', async () => {
     const approved = cloneDeep(defaults) as typeof defaults;
     delete (approved.server as Partial<typeof defaults.server>).userVisibility;

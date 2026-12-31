@@ -80,7 +80,7 @@ Adjust visual search under **Settings → Search & intelligence → Visual searc
 
 ### Choosing a CLIP or SigLIP model
 
-The default model balances fast indexing with solid recall. Larger models improve nuanced or descriptive queries at the cost of additional RAM and slower indexing.
+A new server starts with `ViT-B-16-SigLIP2__webli`, which understands searches in many languages and balances fast indexing with solid recall. A server set up before this default changed keeps the model it already uses, `ViT-B-16-SigLIP-384__webli` unless you chose another, because changing the search model reads the whole library again. Larger models improve nuanced or descriptive queries at the cost of additional RAM and slower indexing.
 
 Pick a model based on the languages your users search in:
 
@@ -93,8 +93,8 @@ The table below highlights Pareto-optimal models spanning lightweight to high-re
 | Model ID                                               | Language profile          | Est. RAM (MiB) | CPU Latency (ms) | English Recall (%) |
 | ------------------------------------------------------ | ------------------------- | -------------- | ---------------- | ------------------ |
 | `ViT-B-16-SigLIP__webli`                               | English (fast baseline)   | 1081           | 5.8              | 81.9               |
-| `ViT-B-16-SigLIP-384__webli`                           | English (compact, sharp)  | 1128           | 13.5             | 83.2               |
-| `ViT-B-16-SigLIP2__webli`                              | Multilingual (balanced)   | 3038           | 5.8              | 84.9               |
+| `ViT-B-16-SigLIP-384__webli`                           | English (earlier default) | 1128           | 13.5             | 83.2               |
+| `ViT-B-16-SigLIP2__webli`                              | Multilingual (default)    | 3038           | 5.8              | 84.9               |
 | `ViT-L-16-SigLIP2-256__webli`                          | Multilingual (high)       | 2830           | 23.8             | 85.0               |
 | `ViT-L-16-SigLIP2-384__webli`                          | Multilingual (higher)     | 3057           | 51.7             | 85.5               |
 | `ViT-SO400M-16-SigLIP2-384__webli`                     | Multilingual (top recall) | 3854           | 56.6             | 86.0               |

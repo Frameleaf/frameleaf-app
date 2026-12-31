@@ -20,7 +20,7 @@ test.describe('Smart album visual threshold (FL-144)', () => {
     await updateConfig({ adminConfigDto: originalConfig }, auth);
     const originalRoutes = await getMlWorkloadRoutes(auth);
     expect(originalConfig.machineLearning.urls).toEqual(['http://frameleaf-machine-learning-fixture:3003']);
-    expect(originalConfig.machineLearning.clip.modelName).toBe('ViT-B-16-SigLIP-384__webli');
+    expect(originalConfig.machineLearning.clip.modelName).toBe('ViT-B-16-SigLIP2__webli');
 
     try {
       const low = await utils.createAsset(admin.accessToken);
@@ -57,7 +57,7 @@ test.describe('Smart album visual threshold (FL-144)', () => {
         .toEqual([768]);
       const vector = (similarity: number) =>
         `[${[similarity, Math.sqrt(1 - similarity ** 2), ...Array.from({ length: 766 }, () => 0)].join(',')}]`;
-      // ViT-B-16-SigLIP-384__webli calibrates CLIP-scale thresholds 0.25 -> 0.09 and 0.50 -> ~0.2567.
+      // SigLIP models, the default included, calibrate CLIP-scale thresholds 0.25 -> 0.09 and 0.50 -> ~0.2567.
       await db.query('INSERT INTO smart_search ("assetId", embedding) VALUES ($1, $2::vector), ($3, $4::vector)', [
         low.id,
         vector(0.15),

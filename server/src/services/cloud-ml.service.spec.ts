@@ -82,6 +82,7 @@ describe(CloudMlService.name, () => {
     cloudMlEnabled = true,
     url = 'https://cloud.test' as string | null,
     routing = allBoth as Record<string, string>,
+    clipModel = undefined as string | undefined,
   } = {}) => {
     mocks.config.getEnv.mockReturnValue({
       ...mocks.config.getEnv(),
@@ -90,7 +91,10 @@ describe(CloudMlService.name, () => {
     mocks.systemMetadata.get.mockImplementation((key) =>
       Promise.resolve(
         (key === SystemMetadataKey.SystemConfig
-          ? { frameleafCloud: { cloudMl: { ...defaults.frameleafCloud.cloudMl, enabled: cloudMlEnabled, routing } } }
+          ? {
+              frameleafCloud: { cloudMl: { ...defaults.frameleafCloud.cloudMl, enabled: cloudMlEnabled, routing } },
+              ...(clipModel ? { machineLearning: { clip: { modelName: clipModel } } } : {}),
+            }
           : (metadata.get(key) ?? null)) as never,
       ),
     );
@@ -256,6 +260,7 @@ describe(CloudMlService.name, () => {
 
     it("offers smart search and faces only with a catalogue model that is exactly this server's model (FL-455)", async () => {
       link();
+      configure({ clipModel: 'ViT-B-16-SigLIP-384__webli' });
       const [descriptions] = catalogFixture.models;
       const clipIdentity = localPinnedIdentity(MlWorkload.Clip, 'ViT-B-16-SigLIP-384__webli')!;
       const faceIdentity = localPinnedIdentity(MlWorkload.Face, 'buffalo_l')!;
@@ -286,6 +291,37 @@ describe(CloudMlService.name, () => {
       expect(probe.workloads).toContain(MlWorkload.Clip);
       expect(probe.workloads).not.toContain(MlWorkload.Face);
       expect(probe.cloud?.localModels).toEqual({ [MlWorkload.Clip]: 'ms_C11P0000' });
+    });
+
+    it('does not offer smart search for the default search model, which the release does not pin yet (FL-2376)', async () => {
+      link();
+      const [descriptions] = catalogFixture.models;
+      mocks.frameleafCloudMl.getCapabilities.mockResolvedValue({
+        ...capabilities,
+        workloads: [...capabilities.workloads, 'clip'],
+      });
+      mocks.frameleafCloudMl.getCatalog.mockResolvedValue(
+        catalogSchema.parse({
+          etag: catalogFixture.etag,
+          models: [
+            descriptions,
+            {
+              ...descriptions,
+              sku: 'ms_C11P0000',
+              workload: 'clip',
+              default: true,
+              identity: localPinnedIdentity(MlWorkload.Clip, 'ViT-B-16-SigLIP-384__webli')!,
+            },
+          ],
+        }),
+      );
+
+      const probe = await sut.probe();
+
+      expect(defaults.machineLearning.clip.modelName).toBe('ViT-B-16-SigLIP2__webli');
+      expect(localPinnedIdentity(MlWorkload.Clip, defaults.machineLearning.clip.modelName)).toBeNull();
+      expect(probe.workloads).not.toContain(MlWorkload.Clip);
+      expect(probe.cloud?.localModels).toEqual({});
     });
 
     it('offers neither while the catalogue lists no smart search or face model, as today (FL-455)', async () => {

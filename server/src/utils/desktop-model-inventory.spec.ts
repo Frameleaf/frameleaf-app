@@ -18,11 +18,17 @@ const spaces = parseDesktopClipSpaces(
   JSON.parse(readFileSync('resources/desktop/model-spaces.json', 'utf8')),
   catalogue,
 );
+/** The shipped settings with a search model the desktop catalogue has profiles for (FL-2376). */
+const desktopDefaults = () => {
+  const config = structuredClone(defaults);
+  config.machineLearning.clip.modelName = 'ViT-B-16-SigLIP-384__webli';
+  return config;
+};
 const request = { provider: 'CPUExecutionProvider', runtimeSourceRevision: 'f2c451a6bf71ca3f3aec986e07f0852937268e2f' };
 // The protocol 1 inventory offers text reading only under the PP-OCRv5 release keys: the default,
 // PP-OCRv6_small, is qualified for protocol 3 runtimes alone (FL-2373).
 const setup = () => {
-  const config = structuredClone(defaults.machineLearning);
+  const config = desktopDefaults().machineLearning;
   config.ocr.modelName = 'PP-OCRv5_mobile';
   return { ...request, catalogue, spaces, config };
 };
@@ -91,6 +97,25 @@ it.each(['CPUExecutionProvider', 'CoreMLExecutionProvider'])(
     ).toBeDefined();
   },
 );
+it('offers a desktop no search work for the default search model until the catalogue has a profile (FL-2376)', () => {
+  expect(defaults.machineLearning.clip.modelName).toBe('ViT-B-16-SigLIP2__webli');
+  expect(catalogue.profiles.some((profile) => profile.modelName === defaults.machineLearning.clip.modelName)).toBe(
+    false,
+  );
+
+  const [clip, , face] = selectDesktopModelInventory({
+    ...setup(),
+    config: structuredClone(defaults.machineLearning),
+  });
+  expect([clip.workload, clip.state, clip.modelKeys]).toEqual([MlWorkload.Clip, 'unsupported', []]);
+  // face recognition is offered as before (the default OCR model is protocol 3 only)
+  expect(face.state).toBe('eligible');
+
+  const v3 = selectDesktopV3ModelInventory({ ...setup(), config: structuredClone(defaults) });
+  const search = v3.find((entry) => entry.workload === 'clip');
+  expect([search?.state, search?.modelKeys]).toEqual(['unsupported', []]);
+});
+
 it.each(['model', 'options', 'provider', 'source'])('does not substitute another %s', (change) => {
   const input = setup();
   switch (change) {
@@ -247,7 +272,7 @@ it('excludes unmirrored placeholder models while keeping code-only scan-split an
   expect(scanSplit).toBeDefined();
   expect(Object.keys(scanSplit!.artifactBytes)).toEqual(['models--frameleaf--scan-split/refs/main']);
 
-  const config = structuredClone(defaults);
+  const config = desktopDefaults();
   config.machineLearning.enabled = true;
   config.machineLearning.nsfwDetection.enabled = true;
   const v3 = selectDesktopV3ModelInventory({
@@ -289,7 +314,7 @@ it('excludes unmirrored placeholder models while keeping code-only scan-split an
 });
 
 it('only marks workloads routed to computers as eligible, returning pinned for unrouted workloads', () => {
-  const config = structuredClone(defaults);
+  const config = desktopDefaults();
   config.machineLearning.clip.enabled = true;
   config.machineLearning.facialRecognition.enabled = true;
   config.machineLearning.ocr.enabled = true;
@@ -342,7 +367,7 @@ it('only marks workloads routed to computers as eligible, returning pinned for u
 });
 
 it('refuses models whose minMemoryBytes exceed the computer static hardware spec with exact byte metadata', () => {
-  const config = structuredClone(defaults);
+  const config = desktopDefaults();
   const gib = 1024 ** 3;
   const heavy = catalogue.profiles.find(
     (item) =>

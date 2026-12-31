@@ -154,7 +154,7 @@ export const modelTiers: readonly {
     label: 'frameleaf_setup_tier_balanced',
     summary: 'frameleaf_setup_tier_balanced_summary',
     // The server's default models (config.dto), which the image stages: choosing it downloads nothing.
-    model: 'ViT-B-16-SigLIP-384__webli',
+    model: 'ViT-B-16-SigLIP2__webli',
     face: 'buffalo_l',
     speed: 1,
   },

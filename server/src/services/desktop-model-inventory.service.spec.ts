@@ -30,12 +30,18 @@ const service = new DesktopQualificationService(
   {} as never,
 );
 
+/** The shipped settings with a search model the desktop catalogue has profiles for (FL-2376). */
+const desktopDefaults = () => {
+  const config = structuredClone(defaults);
+  config.machineLearning.clip.modelName = 'ViT-B-16-SigLIP-384__webli';
+  return config;
+};
 beforeEach(() => {
   vi.resetAllMocks();
   auth.authenticate.mockResolvedValue(grant);
   workers.owner.mockResolvedValue('owner');
   policies.read.mockResolvedValue({ revisionId: 'policy' });
-  vi.mocked(getConfig).mockResolvedValue(structuredClone(defaults));
+  vi.mocked(getConfig).mockResolvedValue(desktopDefaults());
 });
 
 it('authenticates exact inventory bytes and returns only advisory selected-model facts', async () => {
@@ -76,7 +82,7 @@ it('offers every enabled task from the machine-learning settings alone, with no 
   expect(result.workloads.map((item) => item.state)).not.toContain('pinned');
   expect(result.workloads.map((item) => item.state)).not.toContain('legacy');
   expect(result.workloads.map((item) => item.state)).not.toContain('unavailable');
-  const config = structuredClone(defaults);
+  const config = desktopDefaults();
   config.machineLearning.clip.enabled = false;
   vi.mocked(getConfig).mockResolvedValue(config);
   const disabled = await service.inventory('token', 'proof', payload);
@@ -156,7 +162,7 @@ it('only serves workloads explicitly routed to computers when processing order r
 
 it('excludes Cloud-only workloads (e.g. descriptions on Frameleaf Cloud) and Nowhere routes even when Desktops is first', async () => {
   const { MlDestinationKind, MlProcessingSource } = await import('src/enum.js');
-  const configWithCloudDescriptions = structuredClone(defaults);
+  const configWithCloudDescriptions = desktopDefaults();
   configWithCloudDescriptions.machineLearning.imageDescription.enabled = true;
   configWithCloudDescriptions.machineLearning.imageDescription.modelName = 'Qwen/Qwen2.5-VL-7B-Instruct';
   configWithCloudDescriptions.frameleafCloud.cloudMl.enabled = true;

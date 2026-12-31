@@ -138,7 +138,7 @@ it('reconstructs the actual policy and destination from storage and refuses thei
     await jobs.guardAssetSource(asset.id);
     await service.selectBackgroundPool(selection, {
       jobId: asset.id,
-      modelName: defaults.machineLearning.clip.modelName,
+      modelName: 'ViT-B-16-SigLIP-384__webli', // a search model the desktop catalogue has profiles for
       assertConfig: () => Promise.resolve(),
     });
     expect(factory.mock.calls[0][1].ownerId).toBe(user.id);

@@ -1901,7 +1901,7 @@ export const defaults = Object.freeze<SystemConfig>({
     },
     clip: {
       enabled: true,
-      modelName: 'ViT-B-16-SigLIP-384__webli',
+      modelName: 'ViT-B-16-SigLIP2__webli',
       zeroShotTagging: {
         enabled: true,
         minSimilarity: 0.25,

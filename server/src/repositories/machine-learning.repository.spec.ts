@@ -118,10 +118,13 @@ const selection = (
   record,
 });
 
-/** FL-2056: a vector from this server's own AI of the default (pinned) model, with its producer key. */
+/** Search settings with a model the release pins, so this server's own vectors carry a producer key. */
+const pinnedClip = { ...defaults.machineLearning.clip, modelName: 'ViT-B-16-SigLIP-384__webli' };
+
+/** FL-2056: a vector from this server's own AI of a pinned model, with its producer key. */
 const keyed = (embedding: string) => ({
   embedding,
-  modelKey: localPinnedProfile(MlWorkload.Clip, defaults.machineLearning.clip.modelName)!.modelKey,
+  modelKey: localPinnedProfile(MlWorkload.Clip, pinnedClip.modelName)!.modelKey,
 });
 
 describe('ML container resource limits', () => {
@@ -430,7 +433,7 @@ describe(MachineLearningRepository.name, () => {
       vi.stubGlobal('fetch', fetch);
 
       await expect(
-        sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), imagePath, { ...defaults.machineLearning.clip }),
+        sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), imagePath, { ...pinnedClip }),
       ).rejects.toThrow(/lan destination destination-lan failed with status 500/);
 
       // One call, to the LAN worker; the local URL is untouched.
@@ -447,7 +450,7 @@ describe(MachineLearningRepository.name, () => {
           selection(MlDestinationKind.Lan, lanUrl, () => {}, 'lan-token'),
           imagePath,
           {
-            ...defaults.machineLearning.clip,
+            ...pinnedClip,
           },
         ),
       ).rejects.toThrow(/lan destination destination-lan failed: fetch failed/);
@@ -468,7 +471,7 @@ describe(MachineLearningRepository.name, () => {
         record,
       };
 
-      await expect(sut.encodeImage(cloud, imagePath, { ...defaults.machineLearning.clip })).rejects.toBeInstanceOf(
+      await expect(sut.encodeImage(cloud, imagePath, { ...pinnedClip })).rejects.toBeInstanceOf(
         CloudJobsUnavailableError,
       );
       expect(fetch).not.toHaveBeenCalled();
@@ -491,7 +494,7 @@ describe(MachineLearningRepository.name, () => {
       const embeddings = await sut.encodeImages(
         selection(MlDestinationKind.Lan, lanUrl, record),
         [imagePath, imagePath, imagePath],
-        { ...defaults.machineLearning.clip },
+        { ...pinnedClip },
       );
 
       // FL-2056: under the key Frameleaf Cloud vectors of the same pinned model get
@@ -515,7 +518,7 @@ describe(MachineLearningRepository.name, () => {
         vi.stubGlobal('fetch', fetch);
 
         const first = await sut.encodeImages(selection(MlDestinationKind.Lan, lanUrl), [imagePath, imagePath], {
-          ...defaults.machineLearning.clip,
+          ...pinnedClip,
         });
         expect(first).toEqual([keyed('[0.9,0.8]'), keyed('[0.9,0.8]')]);
         expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
@@ -526,7 +529,7 @@ describe(MachineLearningRepository.name, () => {
 
         fetch.mockClear();
         const second = await sut.encodeImages(selection(MlDestinationKind.Lan, lanUrl), [imagePath, imagePath], {
-          ...defaults.machineLearning.clip,
+          ...pinnedClip,
         });
         expect(second).toEqual([keyed('[0.9,0.8]'), keyed('[0.9,0.8]')]);
         expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([`${lanUrl}/predict`, `${lanUrl}/predict`]);
@@ -536,7 +539,7 @@ describe(MachineLearningRepository.name, () => {
         const third = await sut.encodeImages(
           selection(MlDestinationKind.Lan, lanUrl),
           [imagePath, imagePath, imagePath],
-          { ...defaults.machineLearning.clip },
+          { ...pinnedClip },
           undefined,
           progress,
         );
@@ -558,7 +561,7 @@ describe(MachineLearningRepository.name, () => {
       };
 
       await expect(
-        sut.encodeText(cloud, 'a dog on a beach', { modelName: defaults.machineLearning.clip.modelName }),
+        sut.encodeText(cloud, 'a dog on a beach', { modelName: pinnedClip.modelName }),
       ).rejects.toBeInstanceOf(CloudJobsUnavailableError);
       expect(fetch).not.toHaveBeenCalled();
       expect(record).not.toHaveBeenCalled();
@@ -570,11 +573,11 @@ describe(MachineLearningRepository.name, () => {
         vi.fn(() => Promise.resolve(jsonResponse({ [ModelTask.SEARCH]: '[1,2,3]', imageHeight: 1, imageWidth: 1 }))),
       );
       await expect(
-        sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), imagePath, { ...defaults.machineLearning.clip }),
+        sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), imagePath, { ...pinnedClip }),
       ).resolves.toEqual(keyed('[1,2,3]'));
       await expect(
         sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), imagePath, {
-          ...defaults.machineLearning.clip,
+          ...pinnedClip,
           modelName: 'ViT-L-14__openai',
         }),
       ).resolves.toBe('[1,2,3]');
@@ -590,7 +593,7 @@ describe(MachineLearningRepository.name, () => {
         selection(MlDestinationKind.Lan, lanUrl, () => {}, 'lan-token'),
         imagePath,
         {
-          ...defaults.machineLearning.clip,
+          ...pinnedClip,
         },
       );
 
@@ -605,7 +608,7 @@ describe(MachineLearningRepository.name, () => {
         );
       vi.stubGlobal('fetch', fetch);
       const key = `hf_${'a'.repeat(34)}`;
-      const clip = { ...defaults.machineLearning.clip };
+      const clip = { ...pinnedClip };
 
       await sut.encodeImage(selection(MlDestinationKind.Local, localUrl), imagePath, clip);
       expect(new Headers(fetch.mock.calls[0][1].headers).get('x-frameleaf-model-download-key')).toBe('');
@@ -655,7 +658,7 @@ describe(MachineLearningRepository.name, () => {
       const record = vi.fn();
 
       await sut.encodeImage(selection(MlDestinationKind.Local, localUrl, record), imagePath, {
-        ...defaults.machineLearning.clip,
+        ...pinnedClip,
       });
 
       expect(record).toHaveBeenCalledTimes(1);
@@ -1891,7 +1894,7 @@ describe(MachineLearningRepository.name, () => {
       await Promise.all(extraImagePaths.map((path) => rm(path, { force: true })));
     });
 
-    const clipConfig = { ...defaults.machineLearning.clip };
+    const clipConfig = { ...pinnedClip };
     const faceConfig = { modelName: 'buffalo_l', minScore: 0.7 };
     const ocrConfig = {
       modelName: 'PP-OCRv5_mobile',

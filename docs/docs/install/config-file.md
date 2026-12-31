@@ -128,7 +128,7 @@ machineLearning:
   enabled: true
   urls: ['http://frameleaf-machine-learning:3003']
   availabilityChecks: { enabled: true, interval: 30000, timeout: 2000 }
-  clip: { enabled: true, modelName: 'ViT-B-16-SigLIP-384__webli' }
+  clip: { enabled: true, modelName: 'ViT-B-16-SigLIP2__webli' }
   duplicateDetection: { enabled: true, maxDistance: 0.01 }
   facialRecognition:
     enabled: true

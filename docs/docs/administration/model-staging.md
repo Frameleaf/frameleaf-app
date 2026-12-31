@@ -25,7 +25,7 @@ NSFW caches also use the full repository name, so two repositories with the same
 
 | Task                        | Types                      | Example model                              |
 | --------------------------- | -------------------------- | ------------------------------------------ |
-| `clip`                      | `visual`, `textual`        | `ViT-B-16-SigLIP-384__webli`               |
+| `clip`                      | `visual`, `textual`        | `ViT-B-16-SigLIP2__webli`                  |
 | `facial-recognition`        | `detection`, `recognition` | `buffalo_l`                                |
 | `ocr`                       | `detection`, `recognition` | `PP-OCRv6_small`                           |
 | `image-description-tagging` | `visual`                   | `microsoft/Florence-2-base-ft`             |
