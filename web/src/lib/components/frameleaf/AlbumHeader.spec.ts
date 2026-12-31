@@ -774,6 +774,25 @@ describe('AlbumHeader in Boards', () => {
     expect(menu.queryByRole('menuitem', { name: 'Slideshow' })).toBeNull();
   });
 
+  it('returns to Boards when deleting a Boards collection', async () => {
+    sdkMock.deleteAlbum.mockResolvedValue();
+    const album = albumAs(AlbumUserRole.Owner, { libraryScope: LibraryScope.Design, description: '' });
+    render(AlbumHeader, {
+      album,
+      uploadScope: LibraryScope.Design,
+      assetCount: 3,
+      onAlbumChange: vi.fn(),
+      onRefresh: vi.fn(),
+      onAddPhotos: vi.fn(),
+      onSlideshow: vi.fn(),
+    });
+    const menu = await openMore();
+    await fireEvent.click(menu.getByRole('menuitem', { name: 'Delete collection…' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Delete “Summer”?' }));
+    await fireEvent.click(dialog.getByRole('button', { name: 'Delete collection' }));
+    await waitFor(() => expect(goto).toHaveBeenCalledWith('/pro'));
+  });
+
   it('spells out what Delete does: items stay, albums inside move up, people lose access', async () => {
     const brand = albumFactory.build({ id: 'brand', albumName: 'Brand refresh' });
     const album = albumAs(AlbumUserRole.Owner, {

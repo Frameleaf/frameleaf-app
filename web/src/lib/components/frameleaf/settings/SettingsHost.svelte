@@ -1205,6 +1205,21 @@
   {/if}
 {/snippet}
 
+<svelte:window
+  onkeydown={(event) => {
+    if (
+      event.key === 'Escape' &&
+      !event.defaultPrevented &&
+      !place &&
+      !mediaQueryManager.isFullSidebar &&
+      sidebarStore.isOpen
+    ) {
+      event.preventDefault();
+      sidebarStore.isOpen = false;
+    }
+  }}
+/>
+
 <div
   class="command-center"
   class:cc-collapsed={narrow}

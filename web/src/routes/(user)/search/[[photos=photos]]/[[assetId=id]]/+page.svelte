@@ -255,9 +255,10 @@
 
   onMount(() => {
     if (
+      !look.isV2 &&
       !hasStructuredOrLegacyQuery &&
       !askFeatureAvailable &&
-      !assistantModeActive &&
+      !assistantAvailable &&
       parsedLocation.kind !== 'rejected'
     ) {
       void tick().then(triggerPalette);
