@@ -6,7 +6,7 @@ import type { PlaceNamesLocalized } from 'src/utils/place-names.js';
 import { LANDMARK_WIDE_RADIUS_M } from 'src/constants.js';
 import { AssetType, LibraryScope } from 'src/enum.js';
 import { escapeLike } from 'src/repositories/internal/person-helpers.js';
-import { bestLandmarkCover, mostSpecificLandmark } from 'src/repositories/internal/search-queries.js';
+import { mostSpecificLandmark } from 'src/repositories/internal/search-queries.js';
 import { validLandmarkMatch, withHiddenContentFilter } from 'src/utils/database.js';
 import { hasGoodDate } from 'src/utils/date-sanity.js';
 import { clipSpaceOf } from 'src/utils/desktop-model-equivalents.js';
@@ -363,7 +363,7 @@ export const getPlaceHighlights = async (
             group by 1, 2 order by count(*) desc, 1, 2 limit 1`
     }),
     usual as (
-      select (array_agg(id order by id))[1] as id from photo, origin
+      select min(id::text)::uuid as id from photo, origin
       where ${
         home
           ? sql`false`
@@ -440,7 +440,16 @@ export const getPlace = async (
       'asset_exif.country',
     ])
     .select(sql<boolean>`asset."dateAccuracy" is null and ${hasGoodDate('asset')}`.as('dated'));
-  const cover = sql`(array_agg(matched."assetId" order by ${bestLandmarkCover}))[1]`;
+  // O(1)-memory binary max-key matching `bestLandmarkCover` (scored first, landscape/square first, highest score, newest, id)
+  // so grouped subqueries never buffer or sort every matching asset ID into an array.
+  const coverKey = sql<Buffer>`(
+    (case when asset_best_photo_score.score is not null then E'\\x01'::bytea else E'\\x00'::bytea end)
+    || (case when coalesce(matched.width::float / nullif(matched.height, 0), 1.5) >= 0.9 then E'\\x01'::bytea else E'\\x00'::bytea end)
+    || int4send(greatest(0, least(1000000, round(coalesce(asset_best_photo_score.score, 0) * 1000000)::int)))
+    || set_byte(timestamptz_send(matched."localDateTime"), 0, get_byte(timestamptz_send(matched."localDateTime"), 0) # 128)
+    || uuid_send(matched."assetId")
+  )`;
+  const cover = sql`encode(substring(max(${coverKey}) from 15 for 16), 'hex')::uuid`;
   const scored = sql`matched left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"`;
   const none = sql`'[]'::json`;
   const list = (query: RawBuilder<unknown>) => sql`(select coalesce(json_agg(item), '[]') from (${query}) item)`;

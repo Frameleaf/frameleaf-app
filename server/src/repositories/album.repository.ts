@@ -425,7 +425,11 @@ export class AlbumRepository {
       .select((eb) => eb.fn.max('asset.updatedAt').as('lastModifiedAssetTimestamp'))
       .$if(Boolean(options.onlyHiddenContent), (qb) =>
         qb.select(
-          sql<string | null>`(array_agg("asset"."id" order by "asset"."fileCreatedAt" desc))[1]`.as('thumbnailAssetId'),
+          sql<
+            string | null
+          >`encode(substring(max(set_byte(timestamptz_send("asset"."fileCreatedAt"), 0, get_byte(timestamptz_send("asset"."fileCreatedAt"), 0) # 128) || uuid_send("asset"."id")) from 9 for 16), 'hex')::uuid`.as(
+            'thumbnailAssetId',
+          ),
         ),
       )
       .select((eb) => sql<number>`${eb.fn.count('asset.id')}::int`.as('assetCount'))

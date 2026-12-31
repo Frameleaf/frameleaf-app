@@ -38,6 +38,20 @@ const RATING_ORDER_INDEX: sql.IndexOptions = {
   expression: '(COALESCE(rating, 0)) DESC, "assetId"',
 };
 
+/** Partial B-tree index accelerating highest-altitude photo lookup in Places highlights. */
+const ALTITUDE_INDEX: sql.IndexOptions = {
+  name: 'asset_exif_altitude_idx',
+  expression: 'altitude DESC, "assetId"',
+  where: 'altitude IS NOT NULL',
+};
+
+/** Covering partial B-tree index for Places towns/cities grouping and loose index scans. */
+const CITY_STATE_COUNTRY_INDEX: sql.IndexOptions = {
+  name: 'asset_exif_city_state_country_idx',
+  columns: ['city', 'state', 'country', 'assetId'],
+  where: 'city IS NOT NULL',
+};
+
 const UPDATED_AT_IF_CHANGED_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
   name: 'asset_exif_updatedAt',
   scope: 'row',
@@ -90,6 +104,8 @@ const PHOTO_LOCATION_INVALIDATE_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timin
 @sql.Index(MEDIA_KINDS_GIN_INDEX)
 @sql.Index(DESCRIPTION_TRIGRAM_INDEX)
 @sql.Index(RATING_ORDER_INDEX)
+@sql.Index(ALTITUDE_INDEX)
+@sql.Index(CITY_STATE_COUNTRY_INDEX)
 @sql.BeforeUpdateTrigger(UPDATED_AT_IF_CHANGED_TRIGGER)
 @sql.BeforeUpdateTrigger(UPDATED_AT_TOUCH_TRIGGER)
 @sql.AfterInsertTrigger(LANDMARK_MATCH_INSERT_TRIGGER)

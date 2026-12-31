@@ -255,6 +255,7 @@ const privacyOf = (options: Partial<PersonSearchOptions> = {}): HiddenContentQue
 @Injectable()
 export class PersonRepository {
   private readonly summaryLock = new AsyncLock();
+  private readonly summaryInFlight = new Map<string, Promise<void>>();
 
   constructor(
     @InjectKysely()
@@ -570,8 +571,17 @@ export class PersonRepository {
       }
     }
 
+    // Coalesce concurrent rebuilds for the same viewer variant so parallel cold/stale requests
+    // share one full-table rebuild instead of queueing N rebuilds behind `summaryLock`.
+    const lockKey = `${userId}:${viewerKey}`;
+    const existing = this.summaryInFlight.get(lockKey);
+    if (existing) {
+      await existing;
+      return viewerKey;
+    }
+
     // a person removed during the count takes their rows away under it: a lost lock, or a row for nobody
-    await this.summaryLock.acquire(`${userId}:${viewerKey}`, () =>
+    const rebuild = this.summaryLock.acquire(lockKey, () =>
       retryLockContention(
         undefined,
         () => rebuildPersonSummaries(this.db, userId, viewerKey, options, startedAt),
@@ -579,6 +589,14 @@ export class PersonRepository {
         (error) => isLockContention(error) || isCountedPersonGone(error),
       ),
     );
+    this.summaryInFlight.set(lockKey, rebuild);
+    try {
+      await rebuild;
+    } finally {
+      if (this.summaryInFlight.get(lockKey) === rebuild) {
+        this.summaryInFlight.delete(lockKey);
+      }
+    }
     return viewerKey;
   }
 

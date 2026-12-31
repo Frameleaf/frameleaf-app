@@ -11,6 +11,7 @@ import {
   TimelineDatesToCheck,
   type AssetResponseDto,
   type TimeBucketsResponseDto,
+  type TimelineDatesToCheckResponseDto,
 } from '@frameleaf/sdk';
 import { clamp, debounce, isEqual, omit } from 'lodash-es';
 import { t } from 'svelte-i18n';

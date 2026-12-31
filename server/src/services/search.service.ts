@@ -411,12 +411,49 @@ export class SearchService extends BaseService {
     return result;
   }
 
+  private readonly statisticsReads = costReusedRead(
+    async (options: AssetSearchOptions) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      return { snapshot, result: await this.searchRepository.searchStatistics(options) };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
+  private readonly facetReads = costReusedRead(
+    async ({
+      legacy,
+      v3,
+      facetOptions,
+    }: {
+      legacy?: AssetSearchOptions;
+      v3?: {
+        options: Parameters<SearchRepository['searchFacetsV3']>[0];
+        scope: Parameters<SearchRepository['searchFacetsV3']>[1];
+      };
+      facetOptions: SearchFacetOptions;
+    }) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      const result = v3
+        ? await this.searchRepository.searchFacetsV3(v3.options, v3.scope, facetOptions)
+        : await this.searchRepository.searchFacets(legacy!, facetOptions);
+      return { snapshot, result };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
   async searchStatistics(auth: AuthDto, dto: StatisticsSearchDto): Promise<SearchStatisticsResponseDto> {
     if (isNewShapeRequest(dto)) {
       return this.searchStatisticsV3(auth, dto);
     }
     const legacyOpts = this.getLegacyStatisticsOptions(auth, dto);
-    return this.searchRepository.searchStatistics(legacyOpts);
+    const { result } = await this.statisticsReads(legacyOpts);
+    return result;
   }
 
   /**
@@ -452,13 +489,22 @@ export class SearchService extends BaseService {
     let result: SearchFacetResult;
     if (isNewShapeRequest(body)) {
       const { filter, scope } = await this.resolveSearchScopeV3(auth, body);
-      result = await this.searchRepository.searchFacetsV3(
-        { filter, ...getPrivacyQueryOptions(auth, body.suppressedOnly), imageEnrichment: body.imageEnrichment },
-        scope,
+      ({ result } = await this.facetReads({
+        v3: {
+          options: {
+            filter,
+            ...getPrivacyQueryOptions(auth, body.suppressedOnly),
+            imageEnrichment: body.imageEnrichment,
+          },
+          scope,
+        },
         facetOptions,
-      );
+      }));
     } else {
-      result = await this.searchRepository.searchFacets(this.getLegacyStatisticsOptions(auth, body), facetOptions);
+      ({ result } = await this.facetReads({
+        legacy: this.getLegacyStatisticsOptions(auth, body),
+        facetOptions,
+      }));
     }
     const { total, rows } = result;
 
@@ -1187,16 +1233,44 @@ export class SearchService extends BaseService {
     return pending > 0 ? SearchMatchStatus.Preparing : SearchMatchStatus.Ready;
   }
 
+  private readonly assetsByCityReads = costReusedRead(
+    async ({ userIds, options }: { userIds: string[]; options: ReturnType<typeof getHiddenContentQueryOptions> }) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      return { snapshot, rows: await this.searchRepository.getAssetsByCity(userIds, options) };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
+  private readonly cityAssetCountReads = costReusedRead(
+    async ({ userIds, options }: { userIds: string[]; options: ReturnType<typeof getHiddenContentQueryOptions> }) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      return { snapshot, rows: await this.searchRepository.getCityAssetCounts(userIds, options) };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
   async getAssetsByCity(auth: AuthDto): Promise<AssetResponseDto[]> {
     const scopedUserIds = this.getUserIdsToSearch(auth);
-    const grouped = await this.searchRepository.getAssetsByCity(scopedUserIds, getHiddenContentQueryOptions(auth));
+    const { rows: grouped } = await this.assetsByCityReads({
+      userIds: scopedUserIds,
+      options: getHiddenContentQueryOptions(auth),
+    });
     return this.mapItems(auth, grouped, {});
   }
 
   async getCityAssetCounts(auth: AuthDto): Promise<SearchCityCountResponseDto[]> {
     // same owners as getAssetsByCity: partners who hide their locations contribute nothing
     const userIds = this.getUserIdsToSearch(auth);
-    const rows = await this.searchRepository.getCityAssetCounts(userIds, getHiddenContentQueryOptions(auth));
+    const { rows } = await this.cityAssetCountReads({
+      userIds,
+      options: getHiddenContentQueryOptions(auth),
+    });
     return rows.map(({ city, count }) => ({ city, count: Number(count) }));
   }
 

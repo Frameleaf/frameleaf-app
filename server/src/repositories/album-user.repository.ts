@@ -637,7 +637,11 @@ export class AlbumUserRepository {
       .select('link.linkedAlbumId as albumId')
       .select(sql<number>`count(distinct asset.id)::int`.as('assetCount'))
       .select(
-        sql<string | null>`(array_agg("asset"."id" order by "asset"."fileCreatedAt" desc))[1]`.as('thumbnailAssetId'),
+        sql<
+          string | null
+        >`encode(substring(max(set_byte(timestamptz_send("asset"."fileCreatedAt"), 0, get_byte(timestamptz_send("asset"."fileCreatedAt"), 0) # 128) || uuid_send("asset"."id")) from 9 for 16), 'hex')::uuid`.as(
+          'thumbnailAssetId',
+        ),
       )
       .groupBy('link.linkedAlbumId')
       .execute();

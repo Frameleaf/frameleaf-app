@@ -127,6 +127,32 @@ export class MapService extends BaseService {
     return { attribution: OUTLINE_ATTRIBUTION, outlines: outlines.filter(({ areas }) => areas.length > 0) };
   }
 
+  private readonly attractionReads = costReusedRead(
+    async ({
+      ownerId,
+      options,
+      scope,
+      name,
+      take,
+    }: {
+      ownerId: string;
+      options: ReturnType<typeof getHiddenContentQueryOptions>;
+      scope: PlaceScope | undefined;
+      name: string | undefined;
+      take: number;
+    }) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      return {
+        snapshot,
+        rows: await this.mapRepository.getCloseByAttractions(ownerId, options, { scope, name, take }),
+      };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
   /** Attractions the viewer has no photos at: near their photos, near one place, or by name. */
   async getAttractions(
     auth: AuthDto,
@@ -136,7 +162,9 @@ export class MapService extends BaseService {
       return [];
     }
     const place = await this.resolvePlace(auth, choice);
-    const rows = await this.mapRepository.getCloseByAttractions(auth.user.id, getHiddenContentQueryOptions(auth), {
+    const { rows } = await this.attractionReads({
+      ownerId: auth.user.id,
+      options: getHiddenContentQueryOptions(auth),
       scope: place?.scope,
       name,
       take,
