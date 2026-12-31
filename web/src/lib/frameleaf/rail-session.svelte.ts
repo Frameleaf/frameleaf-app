@@ -168,7 +168,7 @@ class RailSession {
         this.refreshAlbums(scope).catch(() => {});
       }
     } else {
-      const inFlight = this.#newestRead.get(key);
+      const inFlight = refresh ? undefined : this.#newestRead.get(key);
       await (inFlight ?? this.refreshAlbums(scope));
       // A newer read (the rail's, after a change) replaced this one: its answer is the one kept.
       await this.#newestRead.get(key);
