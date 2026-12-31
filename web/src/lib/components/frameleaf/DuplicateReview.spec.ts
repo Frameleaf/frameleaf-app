@@ -361,8 +361,45 @@ describe('duplicate triage (FL-558)', () => {
   it('makes Stack the primary action of a burst and says why', () => {
     renderReview([{ ...group('forest', ['c', 'd']), kind: DuplicateGroupKind.Burst, suggestedKeepAssetIds: [] }]);
     expect(screen.getByText('Burst detected · Stack is recommended')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Stack burst/ })).toHaveClass('primary');
+    expect(screen.getByRole('button', { name: /^Stack\b/ })).toHaveClass('primary');
     expect(screen.getByRole('button', { name: /Choose photos to keep/ })).toBeDisabled();
+  });
+
+  it('trashes every copy in a group via Trash all', async () => {
+    const { submit } = renderReview([group('lake', ['a', 'b']), group('forest', ['c', 'd'])]);
+    await userEvent.click(screen.getByTestId('frameleaf-duplicate-trash-all'));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(
+        MediaOperationBulkAction.ResolveDuplicates,
+        [{ duplicateId: 'lake', decision: DuplicateDecisionKind.TrashAll, memberIds: ['a', 'b'], keepAssetIds: [] }],
+        expect.any(String),
+      ),
+    );
+    expect(screen.getByText('Moved all 2 photos to trash.')).toBeInTheDocument();
+  });
+
+  it('confirms permanent deletion before trashing all copies when trash is off', async () => {
+    const submit = vi.fn().mockResolvedValue({ id: 'job' });
+    render(DuplicateReview, {
+      groups: [group('bad', ['x', 'y'])],
+      history: { recent: [], active: [] },
+      gateway: { getPage: vi.fn(), getFigures: vi.fn(), getHistory: vi.fn(), submit, getOperation: vi.fn() },
+      trashEnabled: false,
+      onOpen: vi.fn(),
+      onOpenTrash: vi.fn(),
+    });
+    await userEvent.click(screen.getByTestId('frameleaf-duplicate-trash-all'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Delete all photos permanently?');
+    expect(submit).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(
+        MediaOperationBulkAction.ResolveDuplicates,
+        [{ duplicateId: 'bad', decision: DuplicateDecisionKind.TrashAll, memberIds: ['x', 'y'], keepAssetIds: [] }],
+        expect.any(String),
+      ),
+    );
   });
 
   it('ignores a second click on Keep while the next group arrives under the pointer', async () => {

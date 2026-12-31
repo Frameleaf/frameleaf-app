@@ -173,6 +173,12 @@ describe('duplicate review', () => {
       expect(buildDecisionGroups([g], 'keep-all')[0]).toEqual(
         expect.objectContaining({ decision: DuplicateDecisionKind.KeepAll, keepAssetIds: [] }),
       );
+      expect(buildDecisionGroups([g], 'trash-all')[0]).toEqual({
+        duplicateId: 'g',
+        decision: DuplicateDecisionKind.TrashAll,
+        memberIds: ['a', 'b', 'c'],
+        keepAssetIds: [],
+      });
     });
   });
 

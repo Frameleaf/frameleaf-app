@@ -542,6 +542,62 @@ describe(DuplicateDecisionService.name, () => {
   });
 
   describe('applyGroup', () => {
+    it('trashes every photo of a group for trash-all and supports undo back to the group', async () => {
+      grantAll();
+      repository.getGroupMembers
+        .mockResolvedValueOnce(groupMembers(members))
+        .mockResolvedValueOnce(groupMembers(members));
+      const trashedAt = new Date();
+      repository.getAssetStates.mockResolvedValue(
+        members.map((id) => ({
+          id,
+          ownerId,
+          duplicateId: null,
+          stackId: null,
+          status: AssetStatus.Trashed,
+          deletedAt: trashedAt,
+        })),
+      );
+      const trashGroup = group({ decision: DuplicateDecisionKind.TrashAll, keepAssetIds: [] });
+
+      const outcomes = await sut.applyGroup(owner, operationId, trashGroup);
+
+      expect(repository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ownerId,
+          duplicateId,
+          operationId,
+          decision: DuplicateDecisionKind.TrashAll,
+          memberIds: members,
+          keepAssetIds: [],
+          trashAssetIds: members,
+          state: { before: {} },
+        }),
+      );
+      expect(duplicates.resolve).toHaveBeenCalledWith(owner, {
+        groups: [{ duplicateId, keepAssetIds: [], trashAssetIds: members }],
+      });
+      expect(outcomes.every(({ status }) => status === MediaOperationItemStatus.Ok)).toBe(true);
+
+      const undoOp = newUuidV7();
+      const trashRecord = recorded({
+        decision: DuplicateDecisionKind.TrashAll,
+        keepAssetIds: [],
+        trashAssetIds: members,
+        appliedAt: new Date(),
+        state: { before: {}, after: {}, permanent: false },
+      });
+      repository.getById.mockResolvedValue(trashRecord);
+      repository.beginUndo.mockResolvedValue(true);
+
+      const undoOutcomes = await sut.undoGroup(owner, undoOp, { ...trashGroup, decisionId: trashRecord.id });
+
+      expect(trash.restoreAssets).toHaveBeenCalledWith(owner, { ids: members });
+      expect(repository.relink).toHaveBeenCalledWith(ownerId, members, duplicateId);
+      expect(repository.markUndone).toHaveBeenCalledWith(trashRecord.id);
+      expect(undoOutcomes.every(({ status }) => status === MediaOperationItemStatus.Ok)).toBe(true);
+    });
+
     it('records the keeper’s state before changing anything, then resolves and completes', async () => {
       grantAll();
       repository.getGroupMembers

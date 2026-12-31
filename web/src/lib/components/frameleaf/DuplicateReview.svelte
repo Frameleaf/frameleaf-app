@@ -84,6 +84,7 @@
     mdiImageMultipleOutline,
     mdiLayersTripleOutline,
     mdiLightningBolt,
+    mdiTrashCanOutline,
     mdiUndo,
   } from '@mdi/js';
   import { onDestroy, tick, untrack } from 'svelte';
@@ -448,6 +449,7 @@
   const removesCopies = (decision: ReviewDecision, targets: ReviewGroup[]) =>
     decision === 'suggested' ||
     decision === 'keeper' ||
+    decision === 'trash-all' ||
     (decision === 'keepers' && targets.some((group) => group.assets.length > keeperIds.length));
 
   /**
@@ -479,9 +481,13 @@
         ? $t('frameleaf_duplicates_notice_stacked', { values: { count: targets.length } })
         : decision === 'keep-all'
           ? $t('frameleaf_duplicates_notice_kept_all', { values: { count: targets.length } })
-          : trashEnabled
-            ? $t('frameleaf_duplicates_notice_kept', { values: { kept, removed: photos - kept } })
-            : $t('frameleaf_duplicates_notice_kept_deleted', { values: { kept, removed: photos - kept } });
+          : decision === 'trash-all'
+            ? trashEnabled
+              ? $t('frameleaf_duplicates_notice_trashed_all', { values: { count: photos } })
+              : $t('frameleaf_duplicates_notice_deleted_all', { values: { count: photos } })
+            : trashEnabled
+              ? $t('frameleaf_duplicates_notice_kept', { values: { kept, removed: photos - kept } })
+              : $t('frameleaf_duplicates_notice_kept_deleted', { values: { kept, removed: photos - kept } });
 
     const removes = decision !== 'stack' && decision !== 'keep-all';
     if (removes) {
@@ -652,6 +658,11 @@
       case 'stack': {
         event.preventDefault();
         decide('stack', [active]);
+        return;
+      }
+      case 'trash-all': {
+        event.preventDefault();
+        decide('trash-all', [active]);
         return;
       }
       case 'keepers': {
@@ -1046,7 +1057,7 @@
             onclick={dock(() => active && decide('stack', [active]))}
           >
             <Icon icon={mdiLayersTripleOutline} size="18" aria-hidden={true} />
-            <span>{burst ? $t('frameleaf_duplicates_dock_stack_burst') : $t('frameleaf_duplicates_stack')}</span>
+            <span>{$t('frameleaf_duplicates_stack')}</span>
             <kbd>S</kbd>
           </button>
           <button
@@ -1058,6 +1069,17 @@
             <Icon icon={mdiCheckAll} size="18" aria-hidden={true} />
             <span>{$t('frameleaf_duplicates_not_duplicates')}</span>
             <kbd>A</kbd>
+          </button>
+          <button
+            type="button"
+            class="fl-dr-act danger"
+            data-testid="frameleaf-duplicate-trash-all"
+            disabled={!actionable}
+            onclick={dock(() => active && decide('trash-all', [active]))}
+          >
+            <Icon icon={mdiTrashCanOutline} size="18" aria-hidden={true} />
+            <span>{$t(trashEnabled ? 'frameleaf_duplicates_trash_all' : 'frameleaf_duplicates_delete_all')}</span>
+            <kbd>T</kbd>
           </button>
           <button type="button" class="fl-dr-act quiet" disabled={groups.length < 2} onclick={dock(skip)}>
             <span>{$t('frameleaf_duplicates_skip')}</span>
@@ -1089,6 +1111,10 @@
           <span><kbd>K</kbd> {$t('frameleaf_duplicates_keep_suggested')}</span>
           <span><kbd>A</kbd> {$t('frameleaf_duplicates_not_duplicates')}</span>
           <span><kbd>S</kbd> {$t('frameleaf_duplicates_stack')}</span>
+          <span
+            ><kbd>T</kbd>
+            {$t(trashEnabled ? 'frameleaf_duplicates_trash_all' : 'frameleaf_duplicates_delete_all')}</span
+          >
           <span><kbd>← →</kbd> {$t('frameleaf_duplicates_shortcut_move')}</span>
           <span><kbd>⌘ / Ctrl Z</kbd> {$t('frameleaf_duplicates_undo')}</span>
         </div>
@@ -1129,10 +1155,20 @@
 
 <Dialog
   bind:open={confirmOpen}
-  title={$t('frameleaf_duplicates_confirm_delete_title')}
+  title={$t(
+    pendingIrreversible?.decision === 'trash-all'
+      ? 'frameleaf_duplicates_confirm_delete_all_title'
+      : 'frameleaf_duplicates_confirm_delete_title',
+  )}
   closeLabel={$t('frameleaf_duplicates_cancel')}
 >
-  <p class="fl-dr-confirm">{$t('frameleaf_duplicates_confirm_delete_body')}</p>
+  <p class="fl-dr-confirm">
+    {$t(
+      pendingIrreversible?.decision === 'trash-all'
+        ? 'frameleaf_duplicates_confirm_delete_all_body'
+        : 'frameleaf_duplicates_confirm_delete_body',
+    )}
+  </p>
   <div class="fl-dr-confirm-actions">
     <Button onclick={() => (confirmOpen = false)}>{$t('frameleaf_duplicates_cancel')}</Button>
     <!-- A bounded, irreversible action: a clear summary and a danger button, as in Trash (finding 74). -->
@@ -1447,7 +1483,7 @@
     bottom: 0;
     z-index: 2;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 760px);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 820px);
     align-items: center;
     gap: var(--fl-space-4);
     padding: var(--fl-space-3) 0;
@@ -1486,7 +1522,7 @@
   /* Each button is a fixed share of the bar: its place depends on the window, never on the group. */
   .fl-dr-dock-actions {
     display: grid;
-    grid-template-columns: 1.32fr 1fr 1fr 0.6fr;
+    grid-template-columns: 1.35fr 0.88fr 1fr 0.9fr 0.6fr;
     gap: var(--fl-space-2);
   }
   .fl-dr-act {
@@ -1508,6 +1544,14 @@
   .fl-dr-act span {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .fl-dr-act.danger {
+    color: var(--fl-danger);
+    border-color: color-mix(in srgb, var(--fl-danger), var(--fl-border) 60%);
+  }
+  .fl-dr-act.danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--fl-danger), transparent 88%);
+    border-color: var(--fl-danger);
   }
   .fl-dr-act.quiet {
     background: none;
@@ -1532,7 +1576,7 @@
     pointer-events: none;
   }
   /* A narrow column puts the status line above the buttons, so the two never overlap. */
-  @container (max-width: 980px) {
+  @container (max-width: 1120px) {
     .fl-dr-dock {
       grid-template-columns: minmax(0, 1fr);
       gap: var(--fl-space-2);

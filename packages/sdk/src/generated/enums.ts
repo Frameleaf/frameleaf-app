@@ -3495,6 +3495,7 @@ export enum DuplicateDecisionKind {
   Keepers = "keepers",
   KeepAll = "keep-all",
   Stack = "stack",
+  TrashAll = "trash-all",
 }
 
 /** Why a duplicate group cannot be decided from this session */

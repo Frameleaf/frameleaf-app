@@ -38,7 +38,7 @@ export const DUPLICATE_DECISION_MAX_ITEMS = 50_000;
 export const DUPLICATE_UNDO_LIMIT = 20;
 
 /** What the person chose. `suggested` and `keeper` are both a `keepers` decision on the server. */
-export type ReviewDecision = 'suggested' | 'keeper' | 'keepers' | 'keep-all' | 'stack';
+export type ReviewDecision = 'suggested' | 'keeper' | 'keepers' | 'keep-all' | 'stack' | 'trash-all';
 
 /** `open` is "Needs attention"; `all` also shows groups decided in this session and blocked ones. */
 export type ReviewFilter = 'open' | 'all';
@@ -263,6 +263,14 @@ export const buildDecisionGroups = (
           keepAssetIds: cover ? [cover] : [],
         };
       }
+      case 'trash-all': {
+        return {
+          duplicateId: group.duplicateId,
+          decision: DuplicateDecisionKind.TrashAll,
+          memberIds,
+          keepAssetIds: [],
+        };
+      }
     }
   });
 };
@@ -401,7 +409,7 @@ export const toggleKeepers = (
 
 /** The review's keyboard map, as the prototype's shortcut panel lists it. */
 export type ReviewShortcut =
-  | { id: 'undo' | 'help' | 'next' | 'previous' | 'suggested' | 'keep-all' | 'stack' | 'keepers' }
+  | { id: 'undo' | 'help' | 'next' | 'previous' | 'suggested' | 'keep-all' | 'stack' | 'keepers' | 'trash-all' }
   | { id: 'digit'; digit: number };
 
 type KeyLike = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'repeat'>;
@@ -432,6 +440,9 @@ export const matchReviewShortcut = (event: KeyLike): ReviewShortcut | null => {
     }
     case 's': {
       return { id: 'stack' };
+    }
+    case 't': {
+      return { id: 'trash-all' };
     }
     case 'e':
     case 'enter': {

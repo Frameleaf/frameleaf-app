@@ -66,8 +66,11 @@ export const parseDuplicateGroups = (value: unknown): DuplicateGroupDecision[] =
       })
     : [];
 
-/** The photos a decision moves to the trash: every member that is not kept, for `keepers` only. */
+/** The photos a decision moves to the trash: every member not kept for `keepers`, or every member for `trash-all`. */
 export const duplicateTrashIds = (group: Pick<DuplicateGroupDecision, 'decision' | 'memberIds' | 'keepAssetIds'>) => {
+  if (group.decision === DuplicateDecisionKind.TrashAll) {
+    return [...group.memberIds];
+  }
   if (group.decision !== DuplicateDecisionKind.Keepers) {
     return [];
   }
@@ -92,6 +95,9 @@ export const duplicateGroupProblem = (group: DuplicateGroupDecision): string | n
   }
   if (group.decision === DuplicateDecisionKind.Keepers && group.keepAssetIds.length === 0) {
     return 'Choose at least one photo to keep';
+  }
+  if (group.decision === DuplicateDecisionKind.TrashAll && group.keepAssetIds.length > 0) {
+    return 'Trash all cannot keep any photos';
   }
   return null;
 };

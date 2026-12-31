@@ -172,8 +172,13 @@ describe('duplicate review rules', () => {
   });
 
   describe('decisions', () => {
-    it('trashes every member that is not kept, for keepers only', () => {
+    it('trashes every member that is not kept for keepers, and every member for trash-all', () => {
       expect(duplicateTrashIds(group({ keepAssetIds: ['a', 'c'] }))).toEqual(['b']);
+      expect(duplicateTrashIds(group({ decision: DuplicateDecisionKind.TrashAll, keepAssetIds: [] }))).toEqual([
+        'a',
+        'b',
+        'c',
+      ]);
       expect(duplicateTrashIds(group({ decision: DuplicateDecisionKind.KeepAll }))).toEqual([]);
       expect(duplicateTrashIds(group({ decision: DuplicateDecisionKind.Stack }))).toEqual([]);
     });
@@ -188,13 +193,27 @@ describe('duplicate review rules', () => {
       expect(duplicateDecisionProblem(groups, ['a', 'b', 'c', 'd', 'e'], { undo: false })).toBeNull();
     });
 
-    it('refuses a keeper outside the group, a keepers decision with none, and a lone photo', () => {
+    it('refuses a keeper outside the group, a keepers decision with none, a trash-all with keepers, and a lone photo', () => {
       expect(duplicateDecisionProblem([group({ keepAssetIds: ['z'] })], ['a', 'b', 'c'], { undo: false })).toMatch(
         /same group/,
       );
       expect(duplicateDecisionProblem([group({ keepAssetIds: [] })], ['a', 'b', 'c'], { undo: false })).toMatch(
         /at least one/,
       );
+      expect(
+        duplicateDecisionProblem(
+          [group({ decision: DuplicateDecisionKind.TrashAll, keepAssetIds: ['a'] })],
+          ['a', 'b', 'c'],
+          { undo: false },
+        ),
+      ).toMatch(/cannot keep/);
+      expect(
+        duplicateDecisionProblem(
+          [group({ decision: DuplicateDecisionKind.TrashAll, keepAssetIds: [] })],
+          ['a', 'b', 'c'],
+          { undo: false },
+        ),
+      ).toBeNull();
       expect(duplicateDecisionProblem([group({ memberIds: ['a'] })], ['a'], { undo: false })).toMatch(/two photos/);
     });
 

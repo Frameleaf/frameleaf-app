@@ -116,19 +116,22 @@ export async function requireDuplicateUndoClaim(
     .where('id', '=', claim.decisionId)
     .forUpdate()
     .executeTakeFirst();
+  const isTrashDecision =
+    group?.decision === DuplicateDecisionKind.Keepers || group?.decision === DuplicateDecisionKind.TrashAll;
   if (
     claim.memberIds.length < 2 ||
     !group ||
-    group.decision !== DuplicateDecisionKind.Keepers ||
+    !isTrashDecision ||
     !sameSet(group.memberIds, claim.memberIds) ||
     claim.memberIds.some((id) => !snapshot.assetIds.includes(id)) ||
     !decision ||
     decision.ownerId !== ownerId ||
     decision.duplicateId !== claim.duplicateId ||
-    decision.decision !== DuplicateDecisionKind.Keepers ||
+    decision.decision !== group.decision ||
     !sameSet(decision.memberIds, claim.memberIds) ||
     !sameSet(decision.keepAssetIds, group.keepAssetIds) ||
-    decision.keepAssetIds.length === 0 ||
+    (decision.decision === DuplicateDecisionKind.Keepers && decision.keepAssetIds.length === 0) ||
+    (decision.decision === DuplicateDecisionKind.TrashAll && decision.keepAssetIds.length > 0) ||
     decision.trashAssetIds.length === 0 ||
     decision.keepAssetIds.some((id) => !claim.memberIds.includes(id)) ||
     !sameSet(
