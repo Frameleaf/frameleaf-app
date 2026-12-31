@@ -430,8 +430,8 @@ export class SearchService extends BaseService {
     }: {
       legacy?: AssetSearchOptions;
       v3?: {
-        options: Parameters<SearchRepository['searchFacetsV3']>[0];
-        scope: Parameters<SearchRepository['searchFacetsV3']>[1];
+        options: AssetSearchBuilderV3Options;
+        scope: AssetSearchScope;
       };
       facetOptions: SearchFacetOptions;
     }) => {
