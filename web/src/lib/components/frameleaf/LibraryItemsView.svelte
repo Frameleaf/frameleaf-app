@@ -829,7 +829,7 @@
     change: (keys: string[], owner: string, current: () => boolean) => Promise<void>,
     done?: (count: number) => void,
     keys = [...acting],
-    ofSelection = !target,
+    clearSelection = !target,
   ) => {
     const owner = authManager.user.id;
     const current = authManager.captureSession();
@@ -842,7 +842,7 @@
     try {
       await change(keys, owner, stillAllowed);
       if (stillAllowed()) {
-        if (ofSelection) {
+        if (clearSelection) {
           session.clearSelection();
         }
         done?.(keys.length);
@@ -936,16 +936,20 @@
               toastManager.primary(said);
             }
           }
-        : targets.length > 0 && !ofSelection
-          ? // From an item's own menu there is no selection to clear, so the page says it.
-            () => toastManager.primary($t('frameleaf_creators_added_to_collection'))
+        : targets.length > 0
+          ? () => toastManager.primary($t('frameleaf_creators_added_to_collection'))
           : undefined,
       keys,
-      ofSelection,
+      operation === 'remove' && ofSelection,
     );
   };
   const rate = (rating: number | null) =>
-    runSelection((keys, owner, current) => rateLibraryItems(results.items, keys, owner, rating, current));
+    runSelection(
+      (keys, owner, current) => rateLibraryItems(results.items, keys, owner, rating, current),
+      undefined,
+      [...acting],
+      false,
+    );
   const setScope = (scope: LibraryScope) =>
     runSelection((keys, owner, current) => setLibraryItemsScope(results.items, keys, owner, scope, current));
   const trash = () => {

@@ -114,7 +114,7 @@ describe('the bulk controller', () => {
     expect(toastManager.danger).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(reason));
   });
 
-  it('ends the selection of items added to an album, keeping any that failed selected (LIB-04)', async () => {
+  it('keeps the selection after adding items to an album, just like other non-removing actions', async () => {
     session = reduceLibrarySession(session, { type: 'selection', ids: ['a', 'b', 'c', 'other'] });
     api.addAssetsToAlbum = vi.fn().mockResolvedValue([
       { id: 'a', success: true },
@@ -122,11 +122,11 @@ describe('the bulk controller', () => {
       { id: 'c', success: false, error: 'no_permission' },
     ]);
     await controller.run('add-to-album', ['a', 'b', 'c'], { albumId: 'album-1' });
-    expect(session.selection).toEqual(['c', 'other']);
+    expect(session.selection).toEqual(['a', 'b', 'c', 'other']);
 
-    // A favorite keeps the selection, so the next action can use it.
-    await controller.run('favorite', ['c', 'other']);
-    expect(session.selection).toEqual(['c', 'other']);
+    // A favorite also keeps the selection, so the next action can use it.
+    await controller.run('favorite', ['a', 'b', 'c', 'other']);
+    expect(session.selection).toEqual(['a', 'b', 'c', 'other']);
   });
 
   it.each([
@@ -149,7 +149,7 @@ describe('the bulk controller', () => {
     expect(toastManager.danger).not.toHaveBeenCalled();
     expect(toastManager.primary).toHaveBeenCalledOnce();
     expect(translate).toHaveBeenCalledWith(key, { values });
-    expect(session.selection).toEqual([]);
+    expect(session.selection).toEqual(['a', 'b']);
   });
 
   // FL-2107: nothing can open Locked without a PIN, so nothing goes in before there is one

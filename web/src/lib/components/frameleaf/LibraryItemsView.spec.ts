@@ -311,13 +311,14 @@ it('rates and trashes a selected link from the Boards selection bar', async () =
   await waitFor(() =>
     expect(sdkMock.updateBookmark).toHaveBeenCalledWith({ id: 'book', bookmarkUpdateDto: { rating: -1 } }),
   );
-  await fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Packaging reference' }));
+  // Rating keeps the item selected, so the next action can run without re-selecting it.
   await fireEvent.click(
     within(await screen.findByRole('toolbar', { name: '1 item selected' })).getByRole('button', {
       name: 'Move to trash',
     }),
   );
   await waitFor(() => expect(sdkMock.trashBookmark).toHaveBeenCalledWith({ id: 'book' }));
+  await waitFor(() => expect(screen.queryByRole('toolbar', { name: '1 item selected' })).not.toBeInTheDocument());
   await undoFromToast();
 });
 
