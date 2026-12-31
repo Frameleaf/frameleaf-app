@@ -1676,8 +1676,8 @@ export class SearchService extends BaseService {
       if (!subtree || branch.albumIds !== undefined) {
         return branch;
       }
-      // Multi-root `all` requires matching at least one album per root; keep the closure predicate for that case.
-      if (subtree.all && subtree.all.length > 1) {
+      // Multi-root `all` or combined `any` + `all` require separate conjunctions; keep the closure predicate.
+      if ((subtree.all && subtree.all.length > 1) || (subtree.any && subtree.all)) {
         return branch;
       }
       const expandedAny = [

@@ -96,6 +96,7 @@ export class TagService extends BaseService {
       return { snapshot, records };
     },
     {
+      factor: 2,
       minCostMs: 100,
       current: async ({ snapshot }) =>
         !!snapshot && (await this.assetRepository.timelineUnchangedSince?.(snapshot)) !== undefined,

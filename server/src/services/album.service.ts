@@ -986,11 +986,16 @@ export class AlbumService extends BaseService {
     return origin ? { origin } : {};
   }
 
-  async get(auth: AuthDto, id: string, dto: GetAlbumInfoDto = {}): Promise<AlbumResponseDto> {
+  async get(
+    auth: AuthDto,
+    id: string,
+    dto: GetAlbumInfoDto = {},
+    { fresh = false }: { fresh?: boolean } = {},
+  ): Promise<AlbumResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AlbumRead, ids: [id] });
     const readOpts = this.nsfwOptions(auth, dto.suppressedOnly);
     const key = `${auth.user.id}:${auth.sharedLink?.id ?? ''}:${id}:${albumViewerKey(readOpts)}:${Boolean(dto.suppressedOnly)}:${Boolean(auth.oauthApp)}:${Boolean(auth.desktopOfflineGrant)}`;
-    const existing = this.getInFlight.get(key);
+    const existing = fresh ? undefined : this.getInFlight.get(key);
     if (existing) {
       return existing;
     }
@@ -1744,7 +1749,7 @@ export class AlbumService extends BaseService {
     if (album.parentId !== dto.collectionId) {
       await this.validateAndReparent(auth, album, dto.collectionId, dto.expectedParentId);
     }
-    return this.get(auth, id);
+    return this.get(auth, id, {}, { fresh: true });
   }
 
   /**

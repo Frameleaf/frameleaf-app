@@ -2128,5 +2128,25 @@ function suiteBlock_1() {
       expect(filter.albumSubtreeIds).toBeUndefined();
       expect(filter.albumIds).toEqual({ any: [rootId, childId] });
     });
+
+    it('preserves albumSubtreeIds when both any and all are set so the conjunction is kept', async () => {
+      const rootA = newUuid();
+      const rootB = newUuid();
+      const auth = AuthFactory.create();
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([rootA, rootB]));
+      mocks.album.getReadableSubtreeAlbumIds.mockResolvedValue(
+        new Map([
+          [rootA, [rootA]],
+          [rootB, [rootB]],
+        ]),
+      );
+
+      const { filter } = await sut.resolveSearchScopeV3(auth, {
+        filter: { albumSubtreeIds: { any: [rootA], all: [rootB] } },
+      });
+
+      expect(filter.albumSubtreeIds).toEqual({ any: [rootA], all: [rootB] });
+      expect(filter.albumIds).toBeUndefined();
+    });
   });
 }
