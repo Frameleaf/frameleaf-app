@@ -1942,3 +1942,209 @@ test("a withdrawal without a restore tag or reason is refused before any release
     );
   assert.deepEqual(calls, []);
 });
+
+test("channel version guardrails keep beta prereleases and stable production versions separated", () => {
+  const {
+    assertChannelVersion,
+    isPrereleaseVersion,
+    releaseChannel,
+  } = require("./frameleaf-release.cjs");
+  assert.equal(releaseChannel({}), "stable");
+  assert.equal(releaseChannel({ RELEASE_CHANNEL: "beta" }), "beta");
+  assert.throws(
+    () => releaseChannel({ RELEASE_CHANNEL: "canary" }),
+    /Unsupported release channel/,
+  );
+
+  assert.equal(isPrereleaseVersion("2.0.0-beta.1"), true);
+  assert.equal(isPrereleaseVersion("frameleaf-v2.0.0-rc.2"), true);
+  assert.equal(isPrereleaseVersion("2.0.0"), false);
+  assert.equal(isPrereleaseVersion("frameleaf-v3.2.0-1"), false);
+
+  assert.doesNotThrow(() => assertChannelVersion("2.0.0", "stable"));
+  assert.throws(
+    () => assertChannelVersion("2.0.0-beta.1", "stable"),
+    /use Deploy beta for prereleases/,
+  );
+  assert.doesNotThrow(() => assertChannelVersion("2.0.0-beta.1", "beta"));
+  assert.doesNotThrow(() => assertChannelVersion("2.0.0-rc.1", "beta"));
+  assert.throws(
+    () => assertChannelVersion("2.0.0", "beta"),
+    /Beta releases require a prerelease version/,
+  );
+});
+
+test("previousReleaseTag includes prior prereleases only when requested for beta notes", () => {
+  const releases = [
+    { tag_name: "frameleaf-v1.4.13", prerelease: false },
+    { tag_name: "frameleaf-v2.0.0-beta.1", prerelease: true },
+    { tag_name: "frameleaf-v2.0.0-beta.2", prerelease: true, draft: true },
+  ];
+  assert.equal(
+    previousReleaseTag("frameleaf-v2.0.0-beta.2", releases),
+    "frameleaf-v1.4.13",
+  );
+  assert.equal(
+    previousReleaseTag("frameleaf-v2.0.0-beta.2", releases, {
+      includePrerelease: true,
+    }),
+    "frameleaf-v2.0.0-beta.1",
+  );
+});
+
+test("beta releaseFlags refuses stable releases and beta withdraw restores only the beta tag", async (t) => {
+  const { REPOSITORY } = require("./frameleaf-release.cjs");
+  const tag = "frameleaf-v2.0.0-beta.2";
+  const restoreTag = "frameleaf-v2.0.0-beta.1";
+  const qualified = "a".repeat(40);
+  const entries = new Map();
+  const images = VARIANTS.map((spec, index) => {
+    const configDigest = `sha256:${String(index + 1).padStart(64, "a")}`;
+    const config = {
+      os: "linux",
+      architecture: "amd64",
+      config: {
+        Labels: {
+          "org.opencontainers.image.source": SOURCE,
+          "org.opencontainers.image.revision": qualified,
+          "org.frameleaf.build.variant": spec.device + spec.suffix,
+        },
+      },
+    };
+    const manifests = spec.platforms.map((platform, pIndex) => {
+      const arch = platform.split("/")[1];
+      const pConfigDigest = `sha256:${String(index * 10 + pIndex + 1).padStart(64, "c")}`;
+      const pConfig = {
+        ...config,
+        architecture: arch,
+      };
+      const pManifestDigest = `sha256:${String(index * 10 + pIndex + 1).padStart(64, "b")}`;
+      entries.set(pConfigDigest, {
+        digest: pConfigDigest,
+        size: 100,
+        json: pConfig,
+      });
+      entries.set(pManifestDigest, {
+        digest: pManifestDigest,
+        size: 200,
+        json: {
+          schemaVersion: 2,
+          mediaType: "application/vnd.oci.image.manifest.v1+json",
+          config: { digest: pConfigDigest, size: 100 },
+        },
+      });
+      return {
+        digest: pManifestDigest,
+        size: 200,
+        mediaType: "application/vnd.oci.image.manifest.v1+json",
+        platform: {
+          os: "linux",
+          architecture: arch,
+          ...(arch === "arm64" ? { variant: "v8" } : {}),
+        },
+      };
+    });
+    const indexDigest = `sha256:${String(index + 1).padStart(64, "d")}`;
+    entries.set(indexDigest, {
+      digest: indexDigest,
+      size: 300,
+      json: {
+        schemaVersion: 2,
+        mediaType: "application/vnd.oci.image.index.v1+json",
+        annotations: {
+          "org.opencontainers.image.source": SOURCE,
+          "org.opencontainers.image.revision": qualified,
+          "org.frameleaf.build.variant": spec.device + spec.suffix,
+        },
+        manifests,
+      },
+    });
+    return {
+      image: `ghcr.io/frameleaf/${spec.image}`,
+      suffix: spec.suffix,
+      digest: indexDigest,
+      platforms: spec.platforms,
+      sourceCommit: qualified,
+    };
+  });
+  const manifest = {
+    schemaVersion: 3,
+    repository: REPOSITORY,
+    tag: restoreTag,
+    sourceCommit: qualified,
+    buildRun: `${SOURCE}/actions/runs/777`,
+    images,
+  };
+
+  // Stable tag is refused on beta channel before any network call.
+  await assert.rejects(
+    releaseFlags(
+      {
+        GITHUB_REPOSITORY: REPOSITORY,
+        RELEASE_CHANNEL: "beta",
+        ACTION: "rollout",
+        RELEASE_TAG: "frameleaf-v1.4.13",
+        ROLLOUT_PERCENT: "50",
+        DRY_RUN: "true",
+      },
+      {},
+      () => assert.fail("must not run"),
+    ),
+    /Beta rollout\/withdraw requires a prerelease tag/,
+  );
+
+  // Dry-run beta withdraw allows restoring a prior prerelease without touching anything.
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (url, options = {}) => {
+    const endpoint = String(url).replace(
+      "https://api.github.com/repos/Frameleaf/frameleaf-app/",
+      "",
+    );
+    if ((options.method || "GET") !== "GET") writes.push(endpoint);
+    let value;
+    if (endpoint === `releases/tags/${encodeURIComponent(tag)}`)
+      value = { id: 20, draft: false, prerelease: true, body: "Beta notes" };
+    else if (endpoint === `releases/tags/${encodeURIComponent(restoreTag)}`)
+      value = {
+        id: 19,
+        draft: false,
+        prerelease: true,
+        tag_name: restoreTag,
+        target_commitish: qualified,
+        assets: [{ id: 100, name: "release-manifest.json" }],
+      };
+    else if (endpoint === "releases/assets/100") value = manifest;
+    else if (endpoint === "actions/runs/777")
+      value = {
+        head_sha: qualified,
+        head_branch: "main",
+        head_repository: { full_name: REPOSITORY },
+        event: "workflow_dispatch",
+        status: "completed",
+        conclusion: "success",
+        path: ".github/workflows/docker.yml",
+      };
+    else assert.fail(`Unexpected beta rollback endpoint: ${endpoint}`);
+    return new Response(JSON.stringify(value), { status: 200 });
+  });
+
+  await releaseFlags(
+    {
+      GITHUB_REPOSITORY: REPOSITORY,
+      RELEASE_CHANNEL: "beta",
+      ACTION: "withdraw",
+      RELEASE_TAG: tag,
+      RESTORE_TAG: restoreTag,
+      REASON: "Beta regression",
+      DRY_RUN: "true",
+    },
+    {
+      read: async (_image, reference) => {
+        assert.ok(entries.has(reference));
+        return entries.get(reference);
+      },
+    },
+    () => assert.fail("Dry run must not sign or tag"),
+  );
+  assert.deepEqual(writes, []);
+});

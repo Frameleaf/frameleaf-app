@@ -553,3 +553,70 @@ test("cosign key rotation accepts signatures and attestations from cosign-previo
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("beta release bundles set FRAMELEAF_VERSION=beta and reject latest", async () => {
+  const root = await fs.mkdtemp(
+    path.join(os.tmpdir(), "frameleaf-beta-bundle-"),
+  );
+  const tag = "frameleaf-v2.0.0-beta.1";
+  const sourceCommit = "a".repeat(40);
+  const pgDigest = `sha256:${"c".repeat(64)}`;
+  try {
+    await fs.mkdir(path.join(root, "docker"));
+    for (const name of INSTALL_FILES)
+      await fs.writeFile(
+        path.join(root, "docker", name),
+        name === "example.env"
+          ? "FRAMELEAF_VERSION=latest\n"
+          : name.startsWith("docker-compose")
+            ? [
+                "services:",
+                "  frameleaf-server:",
+                "    image: ghcr.io/frameleaf/frameleaf-server:${FRAMELEAF_VERSION:-latest}",
+                "  frameleaf-machine-learning:",
+                "    image: ghcr.io/frameleaf/frameleaf-machine-learning:${FRAMELEAF_VERSION:-latest}",
+                "  database:",
+                `    image: ghcr.io/frameleaf/frameleaf-postgres:19.0-pgvector0.8.7@${pgDigest}`,
+                "",
+              ].join("\n")
+            : "services: {}\n",
+      );
+    const manifest = {
+      schemaVersion: 3,
+      repository: REPOSITORY,
+      tag,
+      sourceCommit,
+      buildRun: "https://github.com/Frameleaf/frameleaf-app/actions/runs/456",
+      dependencies: [
+        {
+          reference: "ghcr.io/frameleaf/frameleaf-postgres:19.0-pgvector0.8.7",
+          digest: pgDigest,
+        },
+      ],
+      images: VARIANTS.map((spec) => ({
+        image: `ghcr.io/frameleaf/${spec.image}`,
+        suffix: spec.suffix,
+        platforms: spec.platforms,
+        digest: `sha256:${"b".repeat(64)}`,
+        sourceCommit,
+      })),
+    };
+    const bundle = path.join(root, "bundle");
+    await createBundle(bundle, root, tag, manifest, new Map(), {
+      channel: "beta",
+    });
+    const env = await fs.readFile(path.join(bundle, "example.env"), "utf8");
+    assert.equal(
+      env,
+      `# This release: FRAMELEAF_VERSION=${tag}\nFRAMELEAF_VERSION=beta\n`,
+    );
+    await verifyBundle(bundle, tag);
+    await verifyBundle(bundle, tag, { channel: "beta" });
+    await assert.rejects(
+      verifyBundle(bundle, tag, { channel: "stable" }),
+      /Environment version differs/,
+    );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
