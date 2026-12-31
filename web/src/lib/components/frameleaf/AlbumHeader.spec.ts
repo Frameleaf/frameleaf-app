@@ -774,6 +774,48 @@ describe('AlbumHeader in Boards', () => {
     expect(menu.queryByRole('menuitem', { name: 'Slideshow' })).toBeNull();
   });
 
+  it('returns to Boards when deleting a Boards collection', async () => {
+    sdkMock.deleteAlbum.mockResolvedValue(undefined as never);
+    const album = albumAs(AlbumUserRole.Owner, { libraryScope: LibraryScope.Design, description: '' });
+    render(AlbumHeader, {
+      album,
+      uploadScope: LibraryScope.Design,
+      assetCount: 3,
+      onAlbumChange: vi.fn(),
+      onRefresh: vi.fn(),
+      onAddPhotos: vi.fn(),
+      onSlideshow: vi.fn(),
+    });
+    const menu = await openMore();
+    await fireEvent.click(menu.getByRole('menuitem', { name: 'Delete collection…' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Delete “Summer”?' }));
+    await fireEvent.click(dialog.getByRole('button', { name: 'Delete collection' }));
+    await waitFor(() => expect(goto).toHaveBeenCalledWith('/pro'));
+  });
+
+  it('returns to shared spaces when deleting a design-scoped shared space', async () => {
+    sdkMock.deleteAlbum.mockResolvedValue(undefined as never);
+    const album = albumAs(AlbumUserRole.Owner, {
+      libraryScope: LibraryScope.Design,
+      kind: AlbumKind.Space,
+      description: '',
+    });
+    render(AlbumHeader, {
+      album,
+      uploadScope: LibraryScope.Design,
+      assetCount: 3,
+      onAlbumChange: vi.fn(),
+      onRefresh: vi.fn(),
+      onAddPhotos: vi.fn(),
+      onSlideshow: vi.fn(),
+    });
+    const menu = await openMore();
+    await fireEvent.click(menu.getByRole('menuitem', { name: 'Delete shared space' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Delete/i }));
+    await fireEvent.click(dialog.getByRole('button', { name: /Delete/i }));
+    await waitFor(() => expect(goto).toHaveBeenCalledWith('/sharing'));
+  });
+
   it('spells out what Delete does: items stay, albums inside move up, people lose access', async () => {
     const brand = albumFactory.build({ id: 'brand', albumName: 'Brand refresh' });
     const album = albumAs(AlbumUserRole.Owner, {

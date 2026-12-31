@@ -724,7 +724,7 @@
     }
     const deleted = await handleDeleteAlbum(album);
     if (deleted) {
-      await goto(Route.albums());
+      await goto(isSpace ? Route.sharing() : boards ? withBase('/pro') : Route.albums());
     }
   };
   let deleting = $state(false);

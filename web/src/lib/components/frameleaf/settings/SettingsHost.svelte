@@ -1205,6 +1205,29 @@
   {/if}
 {/snippet}
 
+<svelte:window
+  onkeydown={(event) => {
+    if (
+      event.key === 'Escape' &&
+      !event.defaultPrevented &&
+      !place &&
+      !mediaQueryManager.isFullSidebar &&
+      sidebarStore.isOpen
+    ) {
+      event.preventDefault();
+      const focusInsideDrawer =
+        document.activeElement instanceof Element && document.activeElement.closest('.cc-nav') !== null;
+      sidebarStore.isOpen = false;
+      if (focusInsideDrawer) {
+        const trigger = document.querySelector('#top-menu-button');
+        if (trigger instanceof HTMLElement) {
+          trigger.focus();
+        }
+      }
+    }
+  }}
+/>
+
 <div
   class="command-center"
   class:cc-collapsed={narrow}

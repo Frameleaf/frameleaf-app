@@ -599,4 +599,30 @@ describe('Settings in Frameleaf 2.0', () => {
     expect(document.querySelector('#settings-search')).toHaveFocus();
     expect(sidebarStore.isOpen).toBe(false);
   });
+
+  it('closes the phone navigation drawer on Escape unless already handled (FL-2499)', async () => {
+    vi.spyOn(mediaQueryManager, 'isFullSidebar', 'get').mockReturnValue(false);
+    await open('/user-settings');
+    const menuButton = document.createElement('button');
+    menuButton.id = 'top-menu-button';
+    document.body.append(menuButton);
+    try {
+      sidebarStore.isOpen = true;
+
+      const handled = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+      handled.preventDefault();
+      dispatchEvent(handled);
+      expect(sidebarStore.isOpen).toBe(true);
+
+      const drawerButton = document.querySelector<HTMLElement>('.cc-nav button, .cc-nav a');
+      drawerButton?.focus();
+      await userEvent.keyboard('{Escape}');
+      expect(sidebarStore.isOpen).toBe(false);
+      if (drawerButton) {
+        expect(menuButton).toHaveFocus();
+      }
+    } finally {
+      menuButton.remove();
+    }
+  });
 });
