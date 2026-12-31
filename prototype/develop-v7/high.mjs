@@ -50,7 +50,9 @@ const server = createServer(async (q, r) => { if (q.url === '/log') { let t = ''
   if (q.url === '/') { r.setHeader('content-type', 'text/html'); return r.end(`<canvas></canvas><script>const log = (body) => fetch('/log', { method: 'POST', body }); (${work})(${JSON.stringify({ w, h, gw, gh, rows, times: +times }).replace(/</g, '\\u003c')}).catch((e) => log('ERROR ' + e.message));</script>`); }
   if (q.url === '/grid') return r.end(grid); if (q.url.startsWith('/strip')) return r.end(await take(+q.url.split('?')[1] * w * 12));
   if (q.url === '/favicon.ico') { r.statusCode = 404; return r.end(); }
-  r.end(readFileSync(safePath(q.url.startsWith('/shaders') ? here : dir, q.url))); }).listen(0, '127.0.0.1');
+  let file;
+  try { file = safePath(q.url.startsWith('/shaders') ? here : dir, q.url); } catch { r.statusCode = 400; return r.end(); }
+  r.end(readFileSync(file)); }).listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 // Started directly: a browser driven through its debugging port copies every request, which took 28 s of a 30 s save.
 const profile = mkdtempSync(join(tmpdir(), 'high-')), browser = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',

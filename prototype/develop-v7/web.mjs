@@ -11,10 +11,18 @@ const safePath = (root, urlPath) => {
   return target;
 };
 const { chromium } = createRequire(process.env.PLAYWRIGHT ?? import.meta.url)('playwright-core');
-const server = createServer((q, r) => { if (q.method === 'POST') { const b = []; q.on('data', (d) => b.push(d)).on('end', () => { writeFileSync(safePath(dir, q.url.replace('.web.', `.${name}.`)), Buffer.concat(b)); r.end(); }); return; }
+const server = createServer((q, r) => {
+  if (q.method === 'POST') {
+    let file;
+    try { file = safePath(dir, q.url.replace('.web.', `.${name}.`)); } catch { r.statusCode = 400; return r.end(); }
+    const b = []; q.on('data', (d) => b.push(d)).on('end', () => { writeFileSync(file, Buffer.concat(b)); r.end(); }); return;
+  }
   if (q.url === '/') { r.setHeader('content-type', 'text/html'); return r.end('<canvas></canvas>'); }
   if (q.url === '/favicon.ico') { r.statusCode = 404; return r.end(); }
-  r.end(readFileSync(safePath(q.url.startsWith('/shaders') ? here : dir, q.url))); }).listen(0, '127.0.0.1');
+  let file;
+  try { file = safePath(q.url.startsWith('/shaders') ? here : dir, q.url); } catch { r.statusCode = 400; return r.end(); }
+  r.end(readFileSync(file));
+}).listen(0, '127.0.0.1');
 const browser = await chromium.launch({ channel: 'chrome', args: [`--use-angle=${angle}`, '--enable-gpu', '--enable-unsafe-swiftshader'] }), page = await browser.newPage();
 page.on('console', (m) => console.log(m.text())); page.on('pageerror', (e) => console.log('ERROR', e.message));
 await page.goto(`http://127.0.0.1:${server.address().port}/`);
