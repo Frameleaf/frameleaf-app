@@ -149,6 +149,7 @@
   // FL-34: views that reveal the owner's marks to an unlocked session read it from here
   $effect(() => {
     sessionAccess.isElevated = isElevated;
+    sessionAccess.isSessionLoading = isSessionLoading;
   });
 
   const unreadCount = $derived(notificationManager.notifications.length);
@@ -180,6 +181,7 @@
   onMount(() => {
     void refreshNotifications();
     sessionAccess.retryLock = requestSessionLock;
+    sessionAccess.toggleSession = toggleSession;
     if (sessionAccess.lockPending) {
       void lockSession();
     } else {
@@ -206,6 +208,9 @@
 
     return () => {
       stopEvents();
+      if (sessionAccess.toggleSession === toggleSession) {
+        sessionAccess.toggleSession = undefined;
+      }
       document.removeEventListener('visibilitychange', onVisibilityChange);
       removeEventListener('online', onVisibilityChange);
     };

@@ -28,7 +28,9 @@ export const sessionAccess = $state({
    */
   concealed: false,
   revision: 0,
+  isSessionLoading: false,
   retryLock: undefined as (() => Promise<void>) | undefined,
+  toggleSession: undefined as (() => void) | undefined,
 });
 
 /** Unlock requests are bounded so a stalled one cannot hold a pending lock forever. */

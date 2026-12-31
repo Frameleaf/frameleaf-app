@@ -100,6 +100,7 @@
   import { canEdit, isOwner } from '$lib/frameleaf/album-directory';
   import { endPhotoDrag, heldFiler, heldPhotos, holdsPhotos } from '$lib/frameleaf/photo-drag';
   import { look } from '$lib/frameleaf/look.svelte';
+  import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
   import { toastUndo } from '$lib/frameleaf/toast';
   import {
     AlbumKind,
@@ -137,6 +138,7 @@
     mdiInboxOutline,
     mdiLinkVariant,
     mdiLinkVariantPlus,
+    mdiLockOpenVariantOutline,
     mdiPaletteOutline,
     mdiPlus,
     mdiPuzzleOutline,
@@ -1486,30 +1488,56 @@
   {/if}
 {/snippet}
 
-{#snippet destinationLink(destination: RailDestination, extra?: Record<string, unknown>)}
-  {@const attrs = places
-    ? places.isPage(destination.id)
-      ? { ...places.pageAttrs(destination.id, iconOnly), title: $t(destination.labelKey) }
-      : destination.id === 'library' || destination.id === 'settings'
-        ? { 'data-fixed': destination.id }
-        : extra
-    : undefined}
-  {@render railLink(
-    $t(destination.labelKey),
-    destination.icon,
-    destination.href,
-    isDestinationCurrent(new URL(page.url.href), destination) &&
-      !(shell && savedSearchOpen && destination.id === 'library'),
-    false,
-    attrs,
-    '',
-    destination.id === 'feed'
-      ? feedUnseen.badge
-      : destination.id === 'settings' && careCount > 0
-        ? formatUnseenBadge(careCount)
-        : undefined,
-    destination.id === 'settings' ? $t('frameleaf_rail_care_attention', { values: { count: careCount } }) : undefined,
-  )}
+{#snippet destinationLink(destination: RailDestination, extra?: Record<string, unknown>, inFooter = false)}
+  {@const isLocked = destination.id === 'locked'}
+  {@const revealed = isLocked && sessionAccess.isElevated}
+  {@const icon = revealed ? mdiLockOpenVariantOutline : destination.icon}
+  {#if inFooter && places && isLocked}
+    {@const lockLabel = revealed ? $t('frameleaf_locked_hide_content') : $t('frameleaf_locked_unlock_content')}
+    <button
+      type="button"
+      class="fl-link"
+      class:fl-locked-revealed={revealed}
+      title={lockLabel}
+      aria-label={lockLabel}
+      aria-pressed={revealed}
+      disabled={sessionAccess.isSessionLoading}
+      {...places.isPage(destination.id) ? places.pageAttrs(destination.id, iconOnly) : {}}
+      onclick={() => {
+        sidebarStore.reset();
+        sessionAccess.toggleSession?.();
+      }}
+    >
+      <Icon {icon} size="1.25em" aria-hidden={true} class="fl-icon" />
+      {#if !iconOnly}
+        <span class="fl-label">{revealed ? $t('frameleaf_locked_revealed_short') : $t('frameleaf_locked')}</span>
+      {/if}
+    </button>
+  {:else}
+    {@const attrs = places
+      ? places.isPage(destination.id)
+        ? { ...places.pageAttrs(destination.id, iconOnly), title: $t(destination.labelKey) }
+        : destination.id === 'library' || destination.id === 'settings'
+          ? { 'data-fixed': destination.id }
+          : extra
+      : undefined}
+    {@render railLink(
+      $t(destination.labelKey),
+      icon,
+      destination.href,
+      isDestinationCurrent(new URL(page.url.href), destination) &&
+        !(shell && savedSearchOpen && destination.id === 'library'),
+      false,
+      revealed ? { ...attrs, 'data-locked-revealed': '' } : attrs,
+      '',
+      destination.id === 'feed'
+        ? feedUnseen.badge
+        : destination.id === 'settings' && careCount > 0
+          ? formatUnseenBadge(careCount)
+          : undefined,
+      destination.id === 'settings' ? $t('frameleaf_rail_care_attention', { values: { count: careCount } }) : undefined,
+    )}
+  {/if}
 {/snippet}
 
 {#snippet albumBranch(node: FrameleafAlbumNode, zone = '', attrs?: Record<string, unknown>, depth = 0)}
@@ -2068,7 +2096,7 @@
       </button>
     {/if}
     {#each footerDestinations as destination (destination.id)}
-      {@render destinationLink(destination)}
+      {@render destinationLink(destination, undefined, true)}
     {/each}
   </div>
 {/snippet}
