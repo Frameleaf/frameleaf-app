@@ -2994,30 +2994,30 @@ Sets or clears the fill, stroke, geometry and pen-path fields of a shape. Payloa
 
 Every `style` field is optional. A field left out is unchanged. `null` removes the field from the shape; a field marked _kept_ cannot be cleared. Numbers are finite and inside the range, both ends included. Colours are as in 14.3.4: `#rrggbb` or `#rrggbbaa`, stored as given. The range checks apply to the payload's fields only: the engine does not re-check the resulting shape, and a shape already in the graph with a value outside these ranges is drawn as `studio/spec/layers.md` says under "Ranges a client writes".
 
-| `style` field                            | Value                                    | Shapes                                     | Absent in the graph means             |
-| ---------------------------------------- | ---------------------------------------- | ------------------------------------------ | ------------------------------------- |
-| `fillColor`                              | colour; _kept_                           | all                                        | (always present)                      |
-| `fillEnabled`                            | boolean                                  | all                                        | `true`                                |
-| `fillType`                               | `solid` or `linear`                      | all                                        | `solid`                               |
-| `gradientStartColor`, `gradientEndColor` | colour                                   | all                                        | `fillColor` and `#8b5cf6`             |
-| `gradientAngle`                          | −180..180, degrees; 0 runs left to right | all                                        | 0                                     |
-| `strokeColor`                            | colour                                   | all                                        | no stroke                             |
-| `strokeWidth`                            | 0..50, in pixels                         | all                                        | 0                                     |
-| `strokeEnabled`                          | boolean                                  | all                                        | on when there is a width and a colour |
-| `strokeLineCap`                          | `butt`, `round` or `square`              | all                                        | `butt`                                |
-| `strokeLineJoin`                         | `miter`, `round` or `bevel`              | all                                        | `miter`                               |
-| `strokeMiterLimit`                       | 1..20                                    | all                                        | 4                                     |
-| `trimPathStart`, `trimPathEnd`           | 0..100, percent of the outline           | all                                        | 0 and 100                             |
-| `trimPathOffset`                         | −360..360, degrees                       | all                                        | 0                                     |
-| `taperStartWidth`, `taperEndWidth`       | 0..200, percent of the stroke width      | all                                        | 100                                   |
-| `taperStartLength`, `taperEndLength`     | 0..100, percent of the visible path      | all                                        | 0                                     |
-| `cornerRadius`                           | 0..100; rounds the outline itself        | `rectangle`, `triangle`, `star`, `polygon` | 0                                     |
-| `direction`                              | `up`, `down`, `left` or `right`          | `triangle`                                 | `up`                                  |
-| `points`                                 | integer 3..12                            | `star`, `polygon`                          | 5 for a star, 6 for a polygon         |
-| `innerRadius`                            | 0.1..0.9, a share of the outer radius    | `star`                                     | 0.5                                   |
-| `pathClosed`                             | boolean; _kept_                          | `path`                                     | (always present on a path)            |
-| `pathVertices`                           | 2 to 1000 vertices of 17.1; _kept_       | `path`                                     | (always present on a path)            |
-| `generator`                              | `bars-and-tone`, `gradient`, `countdown` or `slug` | `rectangle`                       | plain shape (not a generator)         |
+| `style` field                            | Value                                              | Shapes                                     | Absent in the graph means             |
+| ---------------------------------------- | -------------------------------------------------- | ------------------------------------------ | ------------------------------------- |
+| `fillColor`                              | colour; _kept_                                     | all                                        | (always present)                      |
+| `fillEnabled`                            | boolean                                            | all                                        | `true`                                |
+| `fillType`                               | `solid` or `linear`                                | all                                        | `solid`                               |
+| `gradientStartColor`, `gradientEndColor` | colour                                             | all                                        | `fillColor` and `#8b5cf6`             |
+| `gradientAngle`                          | −180..180, degrees; 0 runs left to right           | all                                        | 0                                     |
+| `strokeColor`                            | colour                                             | all                                        | no stroke                             |
+| `strokeWidth`                            | 0..50, in pixels                                   | all                                        | 0                                     |
+| `strokeEnabled`                          | boolean                                            | all                                        | on when there is a width and a colour |
+| `strokeLineCap`                          | `butt`, `round` or `square`                        | all                                        | `butt`                                |
+| `strokeLineJoin`                         | `miter`, `round` or `bevel`                        | all                                        | `miter`                               |
+| `strokeMiterLimit`                       | 1..20                                              | all                                        | 4                                     |
+| `trimPathStart`, `trimPathEnd`           | 0..100, percent of the outline                     | all                                        | 0 and 100                             |
+| `trimPathOffset`                         | −360..360, degrees                                 | all                                        | 0                                     |
+| `taperStartWidth`, `taperEndWidth`       | 0..200, percent of the stroke width                | all                                        | 100                                   |
+| `taperStartLength`, `taperEndLength`     | 0..100, percent of the visible path                | all                                        | 0                                     |
+| `cornerRadius`                           | 0..100; rounds the outline itself                  | `rectangle`, `triangle`, `star`, `polygon` | 0                                     |
+| `direction`                              | `up`, `down`, `left` or `right`                    | `triangle`                                 | `up`                                  |
+| `points`                                 | integer 3..12                                      | `star`, `polygon`                          | 5 for a star, 6 for a polygon         |
+| `innerRadius`                            | 0.1..0.9, a share of the outer radius              | `star`                                     | 0.5                                   |
+| `pathClosed`                             | boolean; _kept_                                    | `path`                                     | (always present on a path)            |
+| `pathVertices`                           | 2 to 1000 vertices of 17.1; _kept_                 | `path`                                     | (always present on a path)            |
+| `generator`                              | `bars-and-tone`, `gradient`, `countdown` or `slug` | `rectangle`                                | plain shape (not a generator)         |
 
 On a `path`, `fillEnabled`, `strokeEnabled`, `strokeLineCap`, `strokeLineJoin` and `strokeMiterLimit` are _kept_ too, because loading writes them when they are absent (2.6). The item's `cornerRadius` is not `transform.cornerRadius`, which clips the box of any clip. The mask fields are `clip.setMask`'s (17.1), and the box is `clip.setTransform`'s (12.6.3).
 
