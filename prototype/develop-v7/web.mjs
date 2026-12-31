@@ -2,15 +2,22 @@
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
 const [dir, angle = 'metal', name = 'web'] = process.argv.slice(2), here = new URL('.', import.meta.url).pathname;
+const safePath = (root, urlPath) => {
+  const base = resolve(root);
+  const target = resolve(base, decodeURIComponent(urlPath.split('?')[0]).replace(/^\/+/, ''));
+  if (target !== base && !target.startsWith(`${base}${sep}`)) throw new Error('Invalid path');
+  return target;
+};
 const { chromium } = createRequire(process.env.PLAYWRIGHT ?? import.meta.url)('playwright-core');
-const server = createServer((q, r) => { if (q.method === 'POST') { const b = []; q.on('data', (d) => b.push(d)).on('end', () => { writeFileSync(`${dir}${q.url}`.replace('.web.', `.${name}.`), Buffer.concat(b)); r.end(); }); return; }
+const server = createServer((q, r) => { if (q.method === 'POST') { const b = []; q.on('data', (d) => b.push(d)).on('end', () => { writeFileSync(safePath(dir, q.url.replace('.web.', `.${name}.`)), Buffer.concat(b)); r.end(); }); return; }
   if (q.url === '/') { r.setHeader('content-type', 'text/html'); return r.end('<canvas></canvas>'); }
   if (q.url === '/favicon.ico') { r.statusCode = 404; return r.end(); }
-  r.end(readFileSync(q.url.startsWith('/shaders') ? here + q.url : dir + q.url)); }).listen(0);
+  r.end(readFileSync(safePath(q.url.startsWith('/shaders') ? here : dir, q.url))); }).listen(0, '127.0.0.1');
 const browser = await chromium.launch({ channel: 'chrome', args: [`--use-angle=${angle}`, '--enable-gpu', '--enable-unsafe-swiftshader'] }), page = await browser.newPage();
 page.on('console', (m) => console.log(m.text())); page.on('pageerror', (e) => console.log('ERROR', e.message));
-await page.goto(`http://localhost:${server.address().port}/`);
+await page.goto(`http://127.0.0.1:${server.address().port}/`);
 await page.evaluate(async () => {
   const text = async (f) => (await fetch(f)).text(), f32 = async (f) => new Float32Array(await (await fetch(f)).arrayBuffer());
   const gl = document.querySelector('canvas').getContext('webgl2'); if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('no float targets');

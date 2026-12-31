@@ -219,7 +219,7 @@ const lockSpaceSync = async (trx: Transaction<DB>, spaceId: string, userId: stri
 };
 /** Serializes copies of the same content into the same library (the one-copy rule under concurrency). */
 const lockLibraryContent = async (trx: Transaction<DB>, ownerId: string, checksum: Buffer) => {
-  const key = createHash('sha1').update(ownerId).update(checksum).digest().readBigInt64BE(0);
+  const key = createHash('sha256').update(ownerId).update(checksum).digest().readBigInt64BE(0);
   await sql`SELECT pg_advisory_xact_lock(${key.toString()}::bigint)`.execute(trx);
 };
 export type AlbumForCopy = {
