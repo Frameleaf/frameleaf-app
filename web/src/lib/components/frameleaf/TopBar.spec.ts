@@ -420,4 +420,17 @@ describe('TopBar chrome (September 24)', () => {
     await waitFor(() => expect(sdkMock.getAuthStatus).toHaveBeenCalled());
     view.unmount();
   });
+
+  it('registers sessionAccess.toggleSession so the sidebar lock button opens the PIN modal in place', async () => {
+    sdkMock.getAuthStatus.mockResolvedValue(authStatus(false) as never);
+    const view = render(TopBarTestHarness);
+    await waitFor(() => expect(sessionAccess.isSessionLoading).toBe(false));
+    expect(typeof sessionAccess.toggleSession).toBe('function');
+
+    sessionAccess.toggleSession?.();
+    expect(await screen.findByRole('dialog', { name: en.frameleaf_locked_dialog_title })).toBeInTheDocument();
+
+    view.unmount();
+    expect(sessionAccess.toggleSession).toBeUndefined();
+  });
 });

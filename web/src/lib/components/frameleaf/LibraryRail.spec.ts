@@ -11,7 +11,13 @@ import {
   type UserPreferencesResponseDto,
 } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
-import { mdiAccountGroupOutline, mdiCameraBurst, mdiFolderOutline, mdiHeartOutline } from '@mdi/js';
+import {
+  mdiAccountGroupOutline,
+  mdiCameraBurst,
+  mdiFolderOutline,
+  mdiHeartOutline,
+  mdiLockOpenVariantOutline,
+} from '@mdi/js';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -27,6 +33,7 @@ import { RAIL_CLOSED_SECTIONS_KEY } from '$lib/frameleaf/navigation';
 import { providePhotoSelection, startPhotoDrag } from '$lib/frameleaf/photo-drag';
 import { recentAlbumIds } from '$lib/frameleaf/pinned-albums';
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
+import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { Route } from '$lib/route';
@@ -1793,5 +1800,39 @@ describe('the 2.0 sidebar (FL-2481)', () => {
     await fireEvent.drop(collection);
     expect(warning).toHaveBeenCalledWith('“Collection” holds albums, not photos. Drop them on an album inside it.');
     expect(sdkMock.addAssetsToAlbums).not.toHaveBeenCalled();
+  });
+
+  it('toggles Locked in place from the bottom-left icon and switches to the unlocked icon when elevated', async () => {
+    const toggle = vi.fn();
+    sessionAccess.isElevated = false;
+    sessionAccess.isSessionLoading = false;
+    sessionAccess.toggleSession = toggle;
+    try {
+      const { container } = render(LibraryRail);
+      const footer = container.querySelector<HTMLElement>('.fl-rail-footer')!;
+      const lockButton = within(footer).getByRole('button', { name: en.frameleaf_locked_unlock_content });
+      expect(lockButton).toHaveAttribute('data-feature', 'locked');
+      expect(lockButton).toHaveAttribute('aria-pressed', 'false');
+      expect(lockButton).not.toHaveClass('fl-locked-revealed');
+      expect(within(footer).queryByRole('link', { name: en.frameleaf_locked })).toBeNull();
+
+      await fireEvent.click(lockButton);
+      expect(toggle).toHaveBeenCalledTimes(1);
+
+      sessionAccess.isElevated = true;
+      await waitFor(() => {
+        expect(lockButton).toHaveAttribute('aria-label', en.frameleaf_locked_hide_content);
+        expect(lockButton).toHaveAttribute('aria-pressed', 'true');
+        expect(lockButton).toHaveClass('fl-locked-revealed');
+        expect(lockButton.querySelector('svg path')).toHaveAttribute('d', mdiLockOpenVariantOutline);
+      });
+
+      await fireEvent.click(lockButton);
+      expect(toggle).toHaveBeenCalledTimes(2);
+    } finally {
+      sessionAccess.isElevated = false;
+      sessionAccess.isSessionLoading = false;
+      sessionAccess.toggleSession = undefined;
+    }
   });
 });

@@ -438,6 +438,9 @@
     background: linear-gradient(transparent, var(--fl-rail-ground));
   }
 }
+:root[data-look='2'] .frameleaf:is(.fl-rail, .fl-rail-footer) .fl-link:is(.fl-locked-revealed, [data-locked-revealed]) {
+  color: var(--fl-accent);
+}
 /* Settings by name, then the pages the account put at the foot as icons beside it. */
 :root[data-look='2']:not([data-fl-boards-rail]) .frameleaf.fl-rail-footer:not(.fl-icon-only) {
   flex-flow: row wrap;
@@ -463,6 +466,10 @@
     width: 1px;
     height: 1px;
     clip-path: inset(50%);
+  }
+  > button.fl-link:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
   .fl-rail-more-wrap .fl-link {
     width: calc(100% - 24px);
