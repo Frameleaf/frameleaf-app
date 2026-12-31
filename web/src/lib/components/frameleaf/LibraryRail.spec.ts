@@ -1824,7 +1824,7 @@ describe('the 2.0 sidebar (FL-2481)', () => {
         expect(lockButton).toHaveAttribute('aria-label', en.frameleaf_locked_hide_content);
         expect(lockButton).toHaveAttribute('aria-pressed', 'true');
         expect(lockButton).toHaveClass('fl-locked-revealed');
-        expect(lockButton.querySelector('svg path')).toHaveAttribute('d', mdiLockOpenVariantOutline);
+        expect(lockButton.querySelector(':scope svg path')).toHaveAttribute('d', mdiLockOpenVariantOutline);
       });
 
       await fireEvent.click(lockButton);
