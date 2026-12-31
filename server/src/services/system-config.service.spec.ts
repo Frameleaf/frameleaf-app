@@ -186,6 +186,10 @@ const updatedConfig = Object.freeze<SystemConfig>({
         enabled: false,
         scope: 'all',
       },
+      multilingualText: {
+        enabled: false,
+        modelName: 'embeddinggemma-300m',
+      },
     },
     duplicateDetection: {
       enabled: true,

@@ -7,7 +7,7 @@ import { Kysely, sql } from 'kysely';
 export async function up(db: Kysely<any>): Promise<void> {
   await sql`
     CREATE TABLE public.asset_file_variant (
-      id uuid NOT NULL DEFAULT public.frameleaf_uuidv7(),
+      id uuid NOT NULL DEFAULT uuidv7(),
       "assetFileId" uuid NOT NULL,
       format text NOT NULL,
       path text NOT NULL,

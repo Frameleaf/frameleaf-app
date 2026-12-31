@@ -156,7 +156,7 @@ describe('JPEG XL preview negotiation and lifecycle (FL-1031)', () => {
     });
 
     it('deletes variants and queues file removal when jxlVariant settings are turned off', async () => {
-      mocks.systemMetadata.get.mockResolvedValue(undefined);
+      mocks.systemMetadata.get.mockResolvedValue(undefined as never);
       mocks.assetFile.deleteDisabledVariants.mockResolvedValueOnce([
         '/library/thumbs/a_preview.jpeg.jxl',
         '/library/thumbs/a_thumbnail.webp.jxl',
