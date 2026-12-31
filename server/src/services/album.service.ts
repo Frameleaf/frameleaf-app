@@ -1451,6 +1451,9 @@ export class AlbumService extends BaseService {
     if (dto.isLocked !== undefined && ownerUserId !== auth.user.id) {
       throw new ForbiddenException('Only the album owner can lock or unlock it');
     }
+    if (dto.isLocked === true && asAlbumKind(existing.kind) !== AlbumKind.Album) {
+      throw new BadRequestException('Only albums can be locked');
+    }
     if (dto.albumThumbnailAssetId && dto.coverFollowsNewest) {
       throw new BadRequestException('Pick a cover or follow the newest item, not both');
     }

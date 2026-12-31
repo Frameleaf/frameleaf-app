@@ -7,8 +7,16 @@ import {
   PostgresQueryCompiler,
 } from 'kysely';
 import postgres from 'postgres';
+import { AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
-import { boundPoolClose, getKyselyConfig, tokenizeForSearch, withTagId } from 'src/utils/database.js';
+import {
+  boundPoolClose,
+  getKyselyConfig,
+  searchAssetBuilder,
+  searchAssetBuilderLegacy,
+  tokenizeForSearch,
+  withTagId,
+} from 'src/utils/database.js';
 import { DATABASE_CLOSE_TIMEOUT_SECONDS, RESTART_BUDGET } from 'src/utils/shutdown.js';
 
 describe(withTagId.name, () => {
@@ -37,6 +45,42 @@ describe(withTagId.name, () => {
     expect(sql).toContain('"tag_asset"."assetId" = "asset"."id"');
     expect(sql).toContain('"tag_asset"."tagId" = $1');
     expect(parameters).toEqual([tagId]);
+  });
+});
+
+describe('search hidden visibility exclusion', () => {
+  const db = new Kysely<DB>({
+    dialect: {
+      createAdapter: () => new PostgresAdapter(),
+      createDriver: () => new DummyDriver(),
+      createIntrospector: (kysely) => new PostgresIntrospector(kysely),
+      createQueryCompiler: () => new PostgresQueryCompiler(),
+    },
+  });
+
+  it('excludes visibility = hidden by default in searchAssetBuilderLegacy and searchAssetBuilder', () => {
+    for (const query of [
+      searchAssetBuilderLegacy(db, {}).compile(),
+      searchAssetBuilderLegacy(db, { visibility: 'not-locked' }).compile(),
+      searchAssetBuilder(db, {}).compile(),
+      searchAssetBuilder(db, { filter: { visibility: { ne: AssetVisibility.Archive } } }).compile(),
+    ]) {
+      expect(query.sql).toContain('"asset"."visibility" != \'hidden\'');
+    }
+  });
+
+  it('allows visibility = hidden when explicitly requested', () => {
+    expect(searchAssetBuilderLegacy(db, { visibility: AssetVisibility.Hidden }).compile().sql).not.toContain(
+      '"asset"."visibility" != \'hidden\'',
+    );
+    expect(
+      searchAssetBuilder(db, { filter: { visibility: { eq: AssetVisibility.Hidden } } }).compile().sql,
+    ).not.toContain('"asset"."visibility" != \'hidden\'');
+    expect(
+      searchAssetBuilder(db, {
+        filter: { or: [{ visibility: { in: [AssetVisibility.Hidden] } }] },
+      }).compile().sql,
+    ).not.toContain('"asset"."visibility" != \'hidden\'');
   });
 });
 
