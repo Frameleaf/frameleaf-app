@@ -1269,7 +1269,12 @@
       "path": "patches/0274-time-interpolation.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "993b8352f98818eabaea04502ac6e4d5838fea8a6365ff15270d2d1295049ba6"
+    },
+    {
+      "path": "patches/0275-sound-effects-stack-and-sample-edits.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "ed46ee77d3c591c3c8e5349ecf94513c82a29a5f910b6e1f22a74d4f0e5b3352"
     }
   ],
-  "sourceSha256": "09fdc29e5abc32e124cf2c4fb2b2d6e3b4104e77f02f42cbd95c4d92e28a8679"
+  "sourceSha256": "90595868c2c990a0396b23b6ce03f51eba93f9956fc5a8c8f6fbc3b1679ee1f8"
 }

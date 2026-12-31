@@ -246,61 +246,14 @@
         },
         "effects": { "type": "array", "items": { "$ref": "#/$defs/itemEffect" } },
         "inputColorSpace": { "$ref": "#/$defs/inputColorSpace" },
+        "audioEffects": { "type": "array", "items": { "$ref": "#/$defs/clipAudioEffect" } },
+        "sourceStartSamples": { "type": "integer", "minimum": 0 },
+        "sourceEndSamples": { "type": "integer", "minimum": 0 },
+        "timelineOffsetSamples": { "type": "integer" },
+        "sampleRate": { "type": "integer", "minimum": 8000, "maximum": 384000 },
         "motionModifiers": { "type": "array", "items": { "$ref": "#/$defs/motionModifier" } },
         "motionLayers": { "type": "array" },
-        "inputColorSpace": {
-      "description": "FL-1618: per-clip input colour space and camera log decode applied before clip grading effects.",
-      "type": "object",
-      "required": ["transfer"],
-      "properties": {
-        "transfer": {
-          "enum": [
-            "auto",
-            "rec709",
-            "srgb",
-            "display-p3",
-            "rec2020-sdr",
-            "rec2020-pq",
-            "rec2020-hlg",
-            "apple-log",
-            "s-log3",
-            "v-log",
-            "canon-log",
-            "canon-log2",
-            "canon-log3",
-            "f-log",
-            "f-log2",
-            "n-log",
-            "d-log",
-            "arri-logc3",
-            "arri-logc4",
-            "red-log3g10",
-            "bmd-film-gen5",
-            "davinci-intermediate"
-          ]
-        },
-        "gamut": {
-          "enum": [
-            "rec709",
-            "display-p3",
-            "rec2020",
-            "s-gamut3",
-            "s-gamut3-cine",
-            "v-gamut",
-            "cinema-gamut",
-            "d-gamut",
-            "awg3",
-            "awg4",
-            "red-wide-gamut",
-            "bmd-wide-gamut",
-            "davinci-wide-gamut"
-          ]
-        },
-        "range": { "enum": ["tv", "pc"] }
-      },
-      "additionalProperties": false
-    },
-    "blendMode": { "$ref": "#/$defs/blendMode" },
+        "blendMode": { "$ref": "#/$defs/blendMode" },
         "text": { "type": "string" },
         "color": { "type": "string" },
         "textSpans": { "type": "array", "items": { "$ref": "#/$defs/textSpan" } },
@@ -611,6 +564,28 @@
           ]
         },
         "range": { "enum": ["tv", "pc"] }
+      },
+      "additionalProperties": false
+    },
+    "clipAudioEffect": {
+      "description": "FL-1628: one ordered audio effect in a clip's sound effects stack.",
+      "type": "object",
+      "required": ["id", "kind", "enabled", "params"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": {
+          "enum": [
+            "compressor",
+            "limiter",
+            "noise-gate",
+            "de-esser",
+            "reverb",
+            "noise-reduction",
+            "parametric-eq"
+          ]
+        },
+        "enabled": { "type": "boolean" },
+        "params": { "type": "object" }
       },
       "additionalProperties": false
     },

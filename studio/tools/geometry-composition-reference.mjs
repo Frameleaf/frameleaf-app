@@ -235,6 +235,19 @@ export function compositionSourcesFor(sourceSha256) {
       'src/features/export/utils/client-render-engine.ts':
         'de9573a68f6cb1f58394828e22dcbcb15dd1e922e10a39e0600028419db55d3c',
     }
+  // FL-1628: per-clip sound effects stack & sample-accurate sound edits (on top of FL-1648 + FL-1639); raster unchanged.
+  if (sourceSha256 === '90595868c2c990a0396b23b6ce03f51eba93f9956fc5a8c8f6fbc3b1679ee1f8')
+    return {
+      ...COMPOSITION_SOURCES,
+      'src/features/export/utils/canvas-item-renderer/gpu.ts':
+        'ee5ddd3057051e195eb471802168efc0da2cf8fa5d8a3a69695db1be9778c99f',
+      'src/features/export/utils/client-render-engine.ts':
+        'de9573a68f6cb1f58394828e22dcbcb15dd1e922e10a39e0600028419db55d3c',
+      'src/infrastructure/gpu-effects/effects-pipeline.ts':
+        '64631e42ca06a49eb70b481ce98651dce0ebc4fe16bb0941c760021bdc0d59a6',
+      'src/infrastructure/gpu-effects/effects/distort.ts':
+        '577b7c2639e76047f9bac088ff1c8795994e1be5873863f040cb0868145686ea',
+    }
   // FL-639 Cut out the subject: client-render-engine.ts refuses cut-outs on the linear HDR route; raster unchanged.
   if (
     sourceSha256 === 'fbcf007e30b50cb076f5be5ed4b159b4da91a5e8fbedd092f663fb33268f71c2' ||
