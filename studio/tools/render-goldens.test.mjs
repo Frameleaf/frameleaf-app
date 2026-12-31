@@ -27,7 +27,7 @@ const index = await readJson('spec/index.json');
 
 test('goldens cover every catalogue case with the documented inputs', () => {
   assert.equal(catalogue.effects.length, 60);
-  assert.equal(catalogue.transitions.length, 48);
+  assert.equal(catalogue.transitions.length, 49);
   const e = validateGoldens('effects', effects, catalogue);
   const t = validateGoldens('transitions', transitions, catalogue);
   assert(e.cases > 400 && t.cases > 300, 'golden case lists unexpectedly short');
@@ -141,7 +141,7 @@ test('spec pages contain no engine source text', async () => {
       pages++;
     }
   }
-  assert.equal(pages, 108);
+  assert.equal(pages, 109);
 });
 
 test('comparison rule: identity, NaN, wrong size and gross error fail; the golden passes', () => {

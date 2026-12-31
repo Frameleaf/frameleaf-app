@@ -10,7 +10,7 @@
   "regenerate": "GRAPH_PARAMETERS_WRITE=1 node studio/tools/adapter.mjs test",
   "counts": {
     "effects": 60,
-    "transitions": 48,
+    "transitions": 49,
     "blendModes": 25
   },
   "effects": [
@@ -4550,6 +4550,37 @@
         "max": 90
       },
       "parameters": []
+    },
+    {
+      "id": "gradientWipe",
+      "category": "wipe",
+      "timings": [
+        "linear",
+        "ease-in",
+        "ease-out",
+        "ease-in-out",
+        "cubic-bezier"
+      ],
+      "editorDuration": {
+        "default": 30,
+        "min": 10,
+        "max": 90
+      },
+      "parameters": [
+        {
+          "name": "softness",
+          "type": "number",
+          "default": 0.15,
+          "min": 0,
+          "max": 1,
+          "step": 0.05
+        },
+        {
+          "name": "mediaId",
+          "type": "image",
+          "default": null
+        }
+      ]
     }
   ],
   "transitionAliases": {
@@ -7002,5 +7033,5 @@
       "section": "13.8.5"
     }
   ],
-  "contentSha256": "41e0afb6b6dadefe074c75d315710f86b54351196b0324f188632f2427990962"
+  "contentSha256": "1f52489f644f1ab5434e50ed00b8b17ce1888a1bb60d49a18e8608d7954e0839"
 }

@@ -25,7 +25,7 @@ import { runLayerGoldens } from './layer-goldens.browser.mjs';
 import { runTextGoldens } from './text-goldens.browser.mjs';
 import {
   GOLDENS_FORMAT, GOLDENS_VERSION, EFFECT_SIZE, TRANSITION_SIZE, GPU_TRANSITIONS, PROGRESS_CURVE_CASES,
-  effectCases, transitionCases, buildIndex, renderIndexMarkdown, replaceIndexMarkdown, effectSdrInput, effectHdrInput, transitionInputs, transitionHdrInputs,
+  effectCases, transitionCases, buildIndex, renderIndexMarkdown, replaceIndexMarkdown, effectSdrInput, effectHdrInput, transitionInputs, transitionHdrInputs, gradientWipeInput,
   encodeBuffer, decodeBuffer, roundHalf, sha256, deriveTolerance, compareCase, validateGoldens,
 } from './render-goldens.mjs';
 import { runHdrGoldens } from './hdr-goldens.browser.mjs';
@@ -81,7 +81,7 @@ async function renderAll(args) {
     await page.route(`${origin}/render-goldens`, (route) => route.fulfill({ contentType: 'text/html', body: PAGE }));
     await page.goto(`${origin}/render-goldens`);
     await page.waitForFunction(() => window.__vite_plugin_react_preamble_installed__ === true);
-    return await page.evaluate(async ({ E, T, effects, atlasSpecs, transitions, sdrInput, hdrInput, tA, tB, hA, hB, curveCases, gpuIds, temporalIds }) => {
+    return await page.evaluate(async ({ E, T, effects, atlasSpecs, transitions, sdrInput, hdrInput, tA, tB, hA, hB, gMatte, curveCases, gpuIds, temporalIds }) => {
       const { EffectsPipeline, EFFECT_CLOCK_PARAM } = await import('/src/infrastructure/gpu-effects/index.ts');
       const { ascii } = await import('/src/infrastructure/gpu-effects/effects/stylize.ts');
       const { getGpuEffect } = await import('/src/infrastructure/gpu-effects/registry.ts');
@@ -192,6 +192,7 @@ async function renderAll(args) {
       };
       const leftCanvas = canvasOf(tA);
       const rightCanvas = canvasOf(tB);
+      const gradientMatteCanvas = canvasOf(gMatte);
       const paths = {};
       for (const id of new Set(transitions.map((c) => c.id))) {
         paths[id] = resolveTransitionRenderPath(id, { gpuAvailable: true, hasGpuTransition: (g) => transitionPipeline.has(g) });
@@ -214,7 +215,8 @@ async function renderAll(args) {
             try {
               accepted = c.route === 'gpu'
                 ? transitionPipeline.renderTexturesToTexture(gpuId, hdr ? hdrLeft : left, hdr ? hdrRight : right, output,
-                  c.progress, T.width, T.height, c.direction ?? undefined, c.properties ?? undefined, 'straight', 'straight')
+                  c.progress, T.width, T.height, c.direction ?? undefined, c.properties ?? undefined, 'straight', 'straight',
+                  c.gradientImage ? gradientMatteCanvas : null)
                 : transitionPipeline.renderCanvasMaskToTexture(renderer.renderCanvas.bind(renderer), hdrLeft, hdrRight, output,
                   c.progress, T.width, T.height, c.direction ?? undefined, c.properties ?? undefined, 'straight');
             } catch (error) {
@@ -248,7 +250,7 @@ async function renderAll(args) {
       effects: selected(effectCases(catalogue)), transitions: selected(transitionCases(catalogue)),
       atlasSpecs: selected(effectCases(catalogue)).map((c) => c.id === 'gpu-ascii' && c.domain === 'sdr' ? asciiAtlasSpec(c.params) : null),
       sdrInput: effectSdrInput(), hdrInput: effectHdrInput(),
-      tA: transitionInputs().a, tB: transitionInputs().b, hA: transitionHdrInputs().a, hB: transitionHdrInputs().b,
+      tA: transitionInputs().a, tB: transitionInputs().b, hA: transitionHdrInputs().a, hB: transitionHdrInputs().b, gMatte: gradientWipeInput(),
       curveCases: PROGRESS_CURVE_CASES, gpuIds: GPU_TRANSITIONS,
       temporalIds: catalogue.effects.filter((e) => e.temporal).map((e) => e.id),
     });

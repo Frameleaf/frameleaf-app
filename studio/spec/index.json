@@ -1872,6 +1872,23 @@
         "statistical": 0,
         "refused": 0
       }
+    },
+    {
+      "id": "gradientWipe",
+      "category": "wipe",
+      "directions": [],
+      "spec": "transitions/gradientWipe.md",
+      "route": "gpu",
+      "hdr": "linear-display-bt709-v1",
+      "status": "full",
+      "notSpecifiable": [],
+      "goldens": {
+        "cases": 16,
+        "pixel": 16,
+        "edge": 0,
+        "statistical": 0,
+        "refused": 0
+      }
     }
   ]
 }

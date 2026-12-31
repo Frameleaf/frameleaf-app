@@ -1299,7 +1299,12 @@
       "path": "patches/0280-studio-generators.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "37da75473d26d1ae1e4e9d7f1c780882974e8ee19fc40153ba026c2cb5b8cd0d"
+    },
+    {
+      "path": "patches/0281-studio-gradient-wipe.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "14a86afefb2f10f2194926c2dbb1c3bdbf00d9b410507f264a0b988188c17f8a"
     }
   ],
-  "sourceSha256": "8f424290d3b5229ccdf3158099acf66afc6db38dba1fa91002bf95a4133d5faa"
+  "sourceSha256": "59f909d0c0c1b49e3f6c58eaea088531f605b317949f441b93c19d0002cc1280"
 }

@@ -1,0 +1,933 @@
+--- a/headless/lib/workspace.mjs
++++ b/headless/lib/workspace.mjs
+@@ -106,6 +106,12 @@
+       if (sub.mediaId && MEDIA_ITEM_TYPES.has(sub.type)) ids.add(sub.mediaId)
+       if (sub.type === 'composition' && sub.compositionId) expandComp(sub.compositionId, visited)
+     }
++    for (const tr of comp?.transitions ?? []) {
++      const mid = tr?.properties?.mediaId
++      if (tr?.presentation === 'gradientWipe' && typeof mid === 'string' && mid.length > 0) {
++        ids.add(mid)
++      }
++    }
+   }
+ 
+   for (const item of timeline.items ?? []) {
+@@ -115,6 +121,12 @@
+       expandComp(item.compositionId, new Set())
+     }
+   }
++  for (const tr of timeline.transitions ?? []) {
++    const mid = tr?.properties?.mediaId
++    if (tr?.presentation === 'gradientWipe' && typeof mid === 'string' && mid.length > 0) {
++      ids.add(mid)
++    }
++  }
+   return [...ids]
+ }
+ 
+--- a/src/features/editor/components/properties-sidebar/transition-panel/index.tsx
++++ b/src/features/editor/components/properties-sidebar/transition-panel/index.tsx
+@@ -6,6 +6,7 @@
+ import { Music, Trash2, Zap, RotateCcw, ChevronDown } from 'lucide-react'
+ import { HexColorPicker } from 'react-colorful'
+ import { useTimelineStore } from '@/features/editor/deps/timeline-store'
++import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
+ import { useSelectionStore } from '@/shared/state/selection'
+ import { PropertySection, PropertyRow, SliderInput } from '../components'
+ import type { TimelineState, TimelineActions } from '@/features/editor/deps/timeline-store'
+@@ -112,6 +113,37 @@
+         </div>
+       )}
+     </div>
++  )
++}
++
++function TransitionImagePicker({
++  label,
++  value,
++  onChange,
++}: {
++  label: string
++  value: string | null
++  onChange: (mediaId: string | null) => void
++}) {
++  const mediaItems = useMediaLibraryStore((state) => state.mediaItems)
++  const imageMedia = useMemo(
++    () => mediaItems.filter((item) => item.mimeType.startsWith('image/')),
++    [mediaItems],
++  )
++  return (
++    <select
++      aria-label={label}
++      value={value ?? ''}
++      onChange={(event) => onChange(event.target.value || null)}
++      className="h-7 flex-1 min-w-0 rounded-md border border-border bg-secondary px-2 text-xs text-foreground"
++    >
++      <option value="">Default gradient</option>
++      {imageMedia.map((media) => (
++        <option key={media.id} value={media.id}>
++          {media.fileName}
++        </option>
++      ))}
++    </select>
+   )
+ }
+ 
+@@ -141,6 +173,17 @@
+   return rgbArrayToHex(properties?.[parameter.key] ?? parameter.defaultValue)
+ }
+ 
++function getImageParameterValue(
++  properties: Record<string, unknown> | undefined,
++  parameter: TransitionParameterDefinition,
++): string | null {
++  const value = properties?.[parameter.key]
++  if (typeof value === 'string' && value.length > 0) return value
++  return typeof parameter.defaultValue === 'string' && parameter.defaultValue.length > 0
++    ? parameter.defaultValue
++    : null
++}
++
+ function getParameterDefaultValue(parameter: TransitionParameterDefinition): unknown {
+   return Array.isArray(parameter.defaultValue)
+     ? [...parameter.defaultValue]
+@@ -154,6 +197,13 @@
+   if (parameter.type === 'number') {
+     return getNumberParameterValue(properties, parameter) === Number(parameter.defaultValue)
+   }
++  if (parameter.type === 'image') {
++    const defVal =
++      typeof parameter.defaultValue === 'string' && parameter.defaultValue.length > 0
++        ? parameter.defaultValue
++        : null
++    return getImageParameterValue(properties, parameter) === defVal
++  }
+ 
+   return getColorParameterValue(properties, parameter) === rgbArrayToHex(parameter.defaultValue)
+ }
+@@ -860,6 +910,12 @@
+                     formatValue={(value) => formatParameterValue(parameter, value)}
+                     className="flex-1 min-w-0"
+                   />
++                ) : parameter.type === 'image' ? (
++                  <TransitionImagePicker
++                    label={parameter.label}
++                    value={getImageParameterValue(selectedTransition.properties, parameter)}
++                    onChange={(mediaId) => handleParameterChange(parameter, mediaId)}
++                  />
+                 ) : (
+                   <TransitionColorPicker
+                     label={parameter.label}
+--- a/src/features/export/utils/canvas-item-renderer/transition.ts
++++ b/src/features/export/utils/canvas-item-renderer/transition.ts
+@@ -64,6 +64,21 @@
+   poolCanvases: OffscreenCanvas[]
+ }
+ 
++async function resolveTransitionGradientSource(
++  activeTransition: ActiveTransition,
++  rctx: ItemRenderContext,
++): Promise<CanvasImageSource | null> {
++  if (activeTransition.transition.presentation !== 'gradientWipe') return null
++  const mediaId = activeTransition.transition.properties?.mediaId
++  if (typeof mediaId !== 'string' || mediaId.length === 0) return null
++  let loaded = rctx.transitionGradientImages?.get(mediaId)
++  if (!loaded && rctx.ensureTransitionGradientImageReady) {
++    await rctx.ensureTransitionGradientImageReady(mediaId)
++    loaded = rctx.transitionGradientImages?.get(mediaId)
++  }
++  return loaded?.source ?? null
++}
++
+ /**
+  * Render a single active transition: renders both clips with effects, then
+  * composites them via the transition renderer.
+@@ -76,13 +91,10 @@
+   trackOrder: number,
+   trackMasks: EffectSourceMask[] = [],
+ ): Promise<void> {
+-  const participants = await renderTransitionParticipants(
+-    activeTransition,
+-    frame,
+-    rctx,
+-    trackOrder,
+-    trackMasks,
+-  )
++  const [participants, gradientSource] = await Promise.all([
++    renderTransitionParticipants(activeTransition, frame, rctx, trackOrder, trackMasks),
++    resolveTransitionGradientSource(activeTransition, rctx),
++  ])
+   try {
+     renderTransition(
+       ctx,
+@@ -91,6 +103,7 @@
+       participants.rightFinalCanvas,
+       rctx.canvasSettings,
+       rctx.gpuTransitionPipeline,
++      gradientSource,
+     )
+   } finally {
+     for (const canvas of participants.poolCanvases) rctx.canvasPool.release(canvas)
+@@ -540,6 +553,10 @@
+     }
+   }
+   if (!gpuTransitionId || !pipeline?.has(gpuTransitionId)) return false
++  const gradientSource = (await resolveTransitionGradientSource(
++    activeTransition,
++    rctx,
++  )) as GPUCopyExternalImageSource | null
+ 
+   if (gpuTexturePool) {
+     const textureParticipants = await renderTransitionTextureParticipants(
+@@ -564,6 +581,7 @@
+           activeTransition.transition.properties,
+           'straight',
+           'straight',
++          gradientSource,
+         )
+         if (rendered) return true
+       } finally {
+@@ -588,6 +606,7 @@
+       activeTransition.transition.direction as string | undefined,
+       activeTransition.transition.properties,
+       'straight',
++      gradientSource,
+     )
+   } finally {
+     for (const canvas of participants.poolCanvases) rctx.canvasPool.release(canvas)
+--- a/src/features/export/utils/canvas-item-renderer/types.ts
++++ b/src/features/export/utils/canvas-item-renderer/types.ts
+@@ -173,6 +173,9 @@
+ 
+   // Image / GIF state
+   imageElements: Map<string, WorkerLoadedImage>
++  /** Preloaded gradient matte images for gradientWipe transitions, keyed by mediaId (FL-1616). */
++  transitionGradientImages?: Map<string, WorkerLoadedImage>
++  ensureTransitionGradientImageReady?: (mediaId: string) => Promise<void>
+   hdrRaster?: {
+     has(mediaId: string | undefined): boolean
+     frameTexture(mediaId: string): { texture: GPUTexture; width: number; height: number }
+--- a/src/features/export/utils/canvas-transitions.ts
++++ b/src/features/export/utils/canvas-transitions.ts
+@@ -496,6 +496,7 @@
+   rightCanvas: OffscreenCanvas,
+   canvas: TransitionCanvasSettings,
+   gpuTransitionPipeline?: TransitionPipeline | null,
++  gradientSource?: CanvasImageSource | null,
+ ): void {
+   const { transition, progress } = activeTransition
+   const presentation = transition.presentation
+@@ -524,6 +525,7 @@
+       canvas.height,
+       direction as string,
+       transition.properties,
++      gradientSource as GPUCopyExternalImageSource | null | undefined,
+     )
+     if (result) {
+       ctx.drawImage(result, 0, 0)
+@@ -540,6 +542,7 @@
+       direction,
+       canvas,
+       transition.properties,
++      gradientSource,
+     )
+     return
+   }
+--- a/src/features/export/utils/client-render-engine.ts
++++ b/src/features/export/utils/client-render-engine.ts
+@@ -1097,6 +1097,8 @@
+   // Image elements and animated frames are loaded through per-item promises so
+   // comparison panels can warm only the exact target dependencies.
+   const imageElements = new Map<string, WorkerLoadedImage>()
++  const transitionGradientImages = new Map<string, WorkerLoadedImage>()
++  const transitionGradientLoadByMediaId = new Map<string, Promise<void>>()
+   const imageLoadPromises: Promise<void>[] = []
+   const imageLoadByKey = new Map<string, Promise<void>>()
+   const animatedImageLoadByKey = new Map<string, Promise<void>>()
+@@ -1292,6 +1294,94 @@
+       imageLoadByKey.set(key, loadPromise)
+     }
+     await Promise.all([loadPromise, ensureAnimatedImageReady(item, src, signal)])
++  }
++
++  const ensureTransitionGradientImageReady = async (mediaId: string, signal?: AbortSignal) => {
++    throwIfAborted(signal)
++    if (!mediaId || transitionGradientImages.has(mediaId)) return
++    let loadPromise = transitionGradientLoadByMediaId.get(mediaId)
++    if (!loadPromise) {
++      loadPromise = (async () => {
++        throwIfAborted(signal)
++        const scoped = await resolveScopedMedia(mediaId, false)
++        throwIfAborted(signal)
++        let src: string | null = null
++        if (scoped.handled) {
++          src = scoped.url ?? null
++        } else {
++          src = blobUrlManager.get(mediaId) ?? (await resolveMediaUrl(mediaId)) ?? null
++        }
++        throwIfAborted(signal)
++        if (!src) return
++        if (hasDom && typeof Image !== 'undefined') {
++          await new Promise<void>((resolve, reject) => {
++            const img = new Image()
++            img.crossOrigin = 'anonymous'
++            const cleanup = () => signal?.removeEventListener('abort', onAbort)
++            const onAbort = () => {
++              cleanup()
++              img.src = ''
++              reject(signal?.reason ?? new DOMException('Image load aborted', 'AbortError'))
++            }
++            img.onload = () => {
++              cleanup()
++              if (!isDisposed) {
++                transitionGradientImages.set(mediaId, {
++                  source: img,
++                  width: img.naturalWidth,
++                  height: img.naturalHeight,
++                })
++              }
++              resolve()
++            }
++            img.onerror = () => {
++              cleanup()
++              reject(new Error(`Failed to load gradient wipe image: ${src}`))
++            }
++            signal?.addEventListener('abort', onAbort, { once: true })
++            img.src = src
++          })
++        } else {
++          if (typeof createImageBitmap !== 'function') {
++            throw new Error('WORKER_REQUIRES_MAIN_THREAD:imagebitmap')
++          }
++          const response = await fetch(src, { signal })
++          if (!response.ok) throw new Error(`Failed to load gradient wipe image: ${src}`)
++          const bitmap = await createImageBitmap(await response.blob())
++          throwIfAborted(signal)
++          if (!isDisposed) {
++            transitionGradientImages.set(mediaId, {
++              source: bitmap,
++              width: bitmap.width,
++              height: bitmap.height,
++            })
++          } else {
++            bitmap.close()
++          }
++        }
++      })()
++        .catch((error) => {
++          if (!signal?.aborted) {
++            getLog().error('Failed to load gradient wipe image', { mediaId, error })
++          }
++          if (signal?.aborted) throw error
++        })
++        .finally(() => {
++          transitionGradientLoadByMediaId.delete(mediaId)
++        })
++      transitionGradientLoadByMediaId.set(mediaId, loadPromise)
++    }
++    await loadPromise
++  }
++
++  for (const window of renderPlan.transitionWindows) {
++    const tr = window.transition
++    const mid = tr.properties?.mediaId
++    if (tr.presentation === 'gradientWipe' && typeof mid === 'string' && mid.length > 0) {
++      if (!isComparisonMode) {
++        imageLoadPromises.push(ensureTransitionGradientImageReady(mid, options.signal))
++      }
++    }
+   }
+ 
+   const lottieOverridesAreStale = (): boolean =>
+@@ -1452,6 +1542,9 @@
+     },
+     reverseVideoFrameCache,
+     imageElements,
++    transitionGradientImages,
++    ensureTransitionGradientImageReady: (mediaId) =>
++      ensureTransitionGradientImageReady(mediaId, options.signal),
+     hdrRaster: {
+       has: (id) => hdrRasterSources.has(id),
+       frameTexture: (id) => hdrRasterSources.frameTexture(id, colorManagement.referenceWhiteNits),
+@@ -3179,6 +3272,13 @@
+         }
+       }
+       imageElements.clear()
++      for (const image of transitionGradientImages.values()) {
++        if ('close' in image.source && typeof image.source.close === 'function') {
++          image.source.close()
++        }
++      }
++      transitionGradientImages.clear()
++      transitionGradientLoadByMediaId.clear()
+       gifFramesMap.clear() // Clear GIF frame references (actual frames are managed by gifFrameCache)
+       lottieProvider.destroy() // Tear down dotlottie WASM instances
+       subCompRenderData.clear() // Release sub-composition render data references
+--- a/src/infrastructure/gpu-transitions/linear-additive.ts
++++ b/src/infrastructure/gpu-transitions/linear-additive.ts
+@@ -32,6 +32,8 @@
+   // FL-1556 second slice: FL-1564's zoom and cube only move, average and select pixels.
+   'crossZoom',
+   'cubeSpin',
++  // FL-1616: gradient wipe only mixes the two linear clips by a scalar matte weight in [0, 1].
++  'gradientWipe',
+ ])
+ 
+ /**
+--- a/src/infrastructure/gpu-transitions/linear-hdr.test.ts
++++ b/src/infrastructure/gpu-transitions/linear-hdr.test.ts
+@@ -39,6 +39,7 @@
+   'radialBlur',
+   'crossZoom',
+   'cubeSpin',
++  'gradientWipe',
+ ]
+ // These run their page on the extended sRGB encoding of linear light (T7).
+ const ENCODED_GPU_TRANSITIONS = [
+--- a/src/infrastructure/gpu-transitions/registry.ts
++++ b/src/infrastructure/gpu-transitions/registry.ts
+@@ -23,7 +23,13 @@
+ import { lensWarpZoom } from './transitions/lens-warp-zoom'
+ import { lightLeakBurn } from './transitions/light-leak-burn'
+ import { filmGateSlip } from './transitions/film-gate-slip'
+-import { crossZoom, cubeSpin, filmDissolve, pagePeel } from './transitions/editor-import'
++import {
++  crossZoom,
++  cubeSpin,
++  filmDissolve,
++  gradientWipe,
++  pagePeel,
++} from './transitions/editor-import'
+ 
+ export const GPU_TRANSITION_REGISTRY = new Map<string, GpuTransitionDefinition>()
+ 
+@@ -56,6 +62,7 @@
+ register(crossZoom)
+ register(cubeSpin)
+ register(pagePeel)
++register(gradientWipe)
+ 
+ export function getGpuTransition(id: string): GpuTransitionDefinition | undefined {
+   return GPU_TRANSITION_REGISTRY.get(id)
+--- a/src/infrastructure/gpu-transitions/transition-pipeline.ts
++++ b/src/infrastructure/gpu-transitions/transition-pipeline.ts
+@@ -55,6 +55,13 @@
+   private rightTexture: GPUTexture | null = null
+   private leftView: GPUTextureView | null = null
+   private rightView: GPUTextureView | null = null
++  // Third texture for image-driven transitions such as gradientWipe (FL-1616)
++  private fallbackGradientTexture: GPUTexture | null = null
++  private fallbackGradientView: GPUTextureView | null = null
++  private gradientTexture: GPUTexture | null = null
++  private gradientView: GPUTextureView | null = null
++  private gradientW = 0
++  private gradientH = 0
+ 
+   // Output canvas with WebGPU context
+   private outputCanvas: OffscreenCanvas | null = null
+@@ -156,6 +163,13 @@
+           buffer: { type: 'uniform' },
+         })
+       }
++      if (def.usesGradientTexture) {
++        entries.push({
++          binding: 4,
++          visibility: GPUShaderStage.FRAGMENT,
++          texture: {},
++        })
++      }
+ 
+       const bindGroupLayout = this.device.createBindGroupLayout({
+         label: `transition-${id}-layout`,
+@@ -296,8 +310,72 @@
+     })
+     this.uniformBuffers.set(id, buf)
+     return buf
++  }
++
++  private ensureFallbackGradientView(): GPUTextureView {
++    if (this.fallbackGradientView) return this.fallbackGradientView
++    this.fallbackGradientTexture = this.device.createTexture({
++      size: { width: 1, height: 1 },
++      format: 'rgba8unorm',
++      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
++    })
++    this.device.queue.writeTexture(
++      { texture: this.fallbackGradientTexture },
++      new Uint8Array([0, 0, 0, 255]),
++      { bytesPerRow: 4 },
++      { width: 1, height: 1 },
++    )
++    this.fallbackGradientView = this.fallbackGradientTexture.createView()
++    return this.fallbackGradientView
+   }
+ 
++  private resolveGradientView(
++    gradientSource?: GPUCopyExternalImageSource | GPUTexture | null,
++  ): { view: GPUTextureView; hasGradientTex: boolean } {
++    if (!gradientSource) {
++      return { view: this.ensureFallbackGradientView(), hasGradientTex: false }
++    }
++    if (typeof (gradientSource as GPUTexture).createView === 'function') {
++      return { view: (gradientSource as GPUTexture).createView(), hasGradientTex: true }
++    }
++    const external = gradientSource as GPUCopyExternalImageSource
++    const srcW =
++      'naturalWidth' in external && typeof external.naturalWidth === 'number' && external.naturalWidth > 0
++        ? external.naturalWidth
++        : 'width' in external && typeof external.width === 'number'
++          ? external.width
++          : 0
++    const srcH =
++      'naturalHeight' in external && typeof external.naturalHeight === 'number' && external.naturalHeight > 0
++        ? external.naturalHeight
++        : 'height' in external && typeof external.height === 'number'
++          ? external.height
++          : 0
++    if (srcW < 1 || srcH < 1) {
++      return { view: this.ensureFallbackGradientView(), hasGradientTex: false }
++    }
++    if (!this.gradientTexture || this.gradientW !== srcW || this.gradientH !== srcH) {
++      this.gradientTexture?.destroy()
++      this.gradientTexture = this.device.createTexture({
++        size: { width: srcW, height: srcH },
++        format: 'rgba8unorm',
++        usage:
++          GPUTextureUsage.TEXTURE_BINDING |
++          GPUTextureUsage.COPY_DST |
++          GPUTextureUsage.RENDER_ATTACHMENT,
++      })
++      this.gradientView = this.gradientTexture.createView()
++      this.gradientW = srcW
++      this.gradientH = srcH
++    }
++    this.device.queue.copyExternalImageToTexture(
++      { source: external, flipY: false },
++      { texture: this.gradientTexture, premultipliedAlpha: true },
++      { width: srcW, height: srcH },
++    )
++    return { view: this.gradientView!, hasGradientTex: true }
++  }
++
+   private writeUniforms(
+     transitionId: string,
+     def: GpuTransitionDefinition,
+@@ -306,6 +384,7 @@
+     height: number,
+     direction?: string,
+     properties?: Record<string, unknown>,
++    hasGradientTex = false,
+   ): GPUBuffer | null {
+     if (def.uniformSize <= 0) return null
+ 
+@@ -315,6 +394,7 @@
+       height,
+       directionToNumber(direction),
+       properties,
++      hasGradientTex,
+     )
+     // HDR: authored colours meet linear light only after the extended sRGB decode.
+     const uniformData =
+@@ -342,10 +422,21 @@
+     layout: GPUBindGroupLayout,
+     def: GpuTransitionDefinition,
+     uniformBuffer: GPUBuffer | null,
++    gradientView?: GPUTextureView,
+   ): GPUBindGroup | null {
+     if (def.uniformSize > 0 && !uniformBuffer) {
+       this.cachedBindGroups.delete(transitionId)
+       return null
++    }
++    if (def.usesGradientTexture) {
++      if (!this.leftView || !this.rightView) return null
++      return this.createBindGroup(
++        layout,
++        this.leftView,
++        this.rightView,
++        uniformBuffer,
++        gradientView ?? this.ensureFallbackGradientView(),
++      )
+     }
+     let bindGroup = this.cachedBindGroups.get(transitionId)
+     if (bindGroup) return bindGroup
+@@ -361,6 +452,7 @@
+     leftView: GPUTextureView,
+     rightView: GPUTextureView,
+     uniformBuffer: GPUBuffer | null,
++    gradientView?: GPUTextureView,
+   ): GPUBindGroup {
+     const entries: GPUBindGroupEntry[] = [
+       { binding: 0, resource: this.sampler },
+@@ -370,6 +462,9 @@
+     if (uniformBuffer) {
+       entries.push({ binding: 3, resource: { buffer: uniformBuffer } })
+     }
++    if (gradientView) {
++      entries.push({ binding: 4, resource: gradientView })
++    }
+ 
+     return this.device.createBindGroup({ layout, entries })
+   }
+@@ -406,11 +501,15 @@
+     properties?: Record<string, unknown>,
+     outputFormat: GPUTextureFormat = 'rgba8unorm',
+     outputAlpha: 'straight' | 'premultiplied' = 'premultiplied',
++    gradientSource?: GPUCopyExternalImageSource | GPUTexture | null,
+   ): boolean {
+     const record = this.pipelines.get(transitionId)
+     const def = getGpuTransition(transitionId)
+     if (!record || !def) return false
+ 
++    const resolvedGradient = def.usesGradientTexture
++      ? this.resolveGradientView(gradientSource)
++      : null
+     const uniformBuffer = this.writeUniforms(
+       transitionId,
+       def,
+@@ -419,12 +518,14 @@
+       height,
+       direction,
+       properties,
++      resolvedGradient?.hasGradientTex ?? false,
+     )
+     const bindGroup = this.getOrCreateBindGroup(
+       transitionId,
+       record.bindGroupLayout,
+       def,
+       uniformBuffer,
++      resolvedGradient?.view,
+     )
+     if (!bindGroup) return false
+ 
+@@ -469,6 +570,7 @@
+     height: number,
+     direction?: string,
+     properties?: Record<string, unknown>,
++    gradientSource?: GPUCopyExternalImageSource | GPUTexture | null,
+   ): OffscreenCanvas | null {
+     if (this.workingRange === 'hdr')
+       throw new HdrRenderUnavailableError(
+@@ -501,6 +603,9 @@
+       this.outputCtx.getCurrentTexture().createView(),
+       direction,
+       properties,
++      'rgba8unorm',
++      'premultiplied',
++      gradientSource,
+     )
+     if (!ok) return null
+ 
+@@ -526,6 +631,7 @@
+     direction?: string,
+     properties?: Record<string, unknown>,
+     outputAlpha: 'straight' | 'premultiplied' = 'premultiplied',
++    gradientSource?: GPUCopyExternalImageSource | GPUTexture | null,
+   ): boolean {
+     if (this.workingRange === 'hdr')
+       throw new HdrRenderUnavailableError(
+@@ -548,6 +654,7 @@
+       properties,
+       outputTexture.format,
+       outputAlpha,
++      gradientSource,
+     )
+   }
+ 
+@@ -574,6 +681,7 @@
+       ? 'straight'
+       : 'premultiplied',
+     outputAlpha: 'straight' | 'premultiplied' = 'premultiplied',
++    gradientSource?: GPUCopyExternalImageSource | GPUTexture | null,
+   ): boolean {
+     if (this.workingRange === 'hdr') {
+       if (!isHdrGpuTransition(transitionId))
+@@ -626,6 +734,9 @@
+         outputAlpha,
+       )
+ 
++    const resolvedGradient = def.usesGradientTexture
++      ? this.resolveGradientView(gradientSource)
++      : null
+     const uniformBuffer = this.writeUniforms(
+       transitionId,
+       def,
+@@ -634,6 +745,7 @@
+       height,
+       direction,
+       properties,
++      resolvedGradient?.hasGradientTex ?? false,
+     )
+     if (def.uniformSize > 0 && !uniformBuffer) return false
+ 
+@@ -653,6 +765,7 @@
+       inputs[0]!.createView(),
+       inputs[1]!.createView(),
+       uniformBuffer,
++      resolvedGradient?.view,
+     )
+ 
+     const pass = commandEncoder.beginRenderPass({
+@@ -888,10 +1001,18 @@
+     this.hdrInputPipelines.clear()
+     this.leftTexture?.destroy()
+     this.rightTexture?.destroy()
++    this.gradientTexture?.destroy()
++    this.fallbackGradientTexture?.destroy()
+     this.leftTexture = null
+     this.rightTexture = null
+     this.leftView = null
+     this.rightView = null
++    this.gradientTexture = null
++    this.gradientView = null
++    this.fallbackGradientTexture = null
++    this.fallbackGradientView = null
++    this.gradientW = 0
++    this.gradientH = 0
+     this.outputCanvas = null
+     this.outputCtx = null
+     for (const buf of this.uniformBuffers.values()) {
+--- a/src/infrastructure/gpu-transitions/transitions/editor-import.ts
++++ b/src/infrastructure/gpu-transitions/transitions/editor-import.ts
+@@ -227,3 +227,70 @@
+ }`,
+   packUniforms: (progress, width, height) => new Float32Array([progress, width, height, 0]),
+ }
++
++export const gradientWipe: GpuTransitionDefinition = {
++  id: 'gradientWipe',
++  name: 'Gradient Wipe',
++  category: 'wipe',
++  hasDirection: false,
++  usesGradientTexture: true,
++  entryPoint: 'gradientWipeFragment',
++  uniformSize: 32,
++  shader: /* wgsl */ `
++struct GradientWipeParams {
++  progress: f32,
++  width: f32,
++  height: f32,
++  softness: f32,
++  hasGradientTex: f32,
++  _pad0: f32,
++  _pad1: f32,
++  _pad2: f32,
++};
++${BINDINGS}
++@group(0) @binding(3) var<uniform> params: GradientWipeParams;
++@group(0) @binding(4) var gradientTex: texture_2d<f32>;
++
++@fragment
++fn gradientWipeFragment(input: VertexOutput) -> @location(0) vec4f {
++  let a = textureSampleLevel(leftTex, texSampler, input.uv, 0.0);
++  let b = textureSampleLevel(rightTex, texSampler, input.uv, 0.0);
++  let p = clamp(params.progress, 0.0, 1.0);
++  if (p <= 0.0) { return a; }
++  if (p >= 1.0) { return b; }
++  var luma: f32;
++  if (params.hasGradientTex >= 0.5) {
++    let g = textureSampleLevel(gradientTex, texSampler, input.uv, 0.0);
++    luma = clamp(dot(g.rgb, vec3f(0.299, 0.587, 0.114)), 0.0, 1.0);
++  } else {
++    luma = clamp(input.uv.x, 0.0, 1.0);
++  }
++  let s = clamp(params.softness, 0.0, 1.0);
++  var m: f32;
++  if (s <= 1e-5) {
++    m = select(0.0, 1.0, luma <= p);
++  } else {
++    let lo = p * (1.0 + s) - s;
++    let hi = p * (1.0 + s);
++    m = 1.0 - smoothstep(lo, hi, luma);
++  }
++  return mix(a, b, m);
++}`,
++  packUniforms: (progress, width, height, _direction, properties, hasGradientTex = false) => {
++    const rawSoftness = properties?.softness
++    const softness =
++      typeof rawSoftness === 'number' && Number.isFinite(rawSoftness)
++        ? Math.max(0, Math.min(1, rawSoftness))
++        : 0.15
++    return new Float32Array([
++      progress,
++      width,
++      height,
++      softness,
++      hasGradientTex ? 1 : 0,
++      0,
++      0,
++      0,
++    ])
++  },
++}
+--- a/src/infrastructure/gpu-transitions/types.ts
++++ b/src/infrastructure/gpu-transitions/types.ts
+@@ -10,6 +10,8 @@
+   uniformSize: number
+   hasDirection: boolean
+   directions?: string[]
++  /** Whether the shader binds a third texture at @binding(4) (gradient matte image, FL-1616) */
++  usesGradientTexture?: boolean
+   /** Pack progress + custom params into a Float32Array for the uniform buffer */
+   packUniforms: (
+     progress: number,
+@@ -17,5 +19,6 @@
+     height: number,
+     direction: number,
+     properties?: Record<string, unknown>,
++    hasGradientTex?: boolean,
+   ) => Float32Array
+ }
+--- a/src/shared/timeline/transitions/registry.ts
++++ b/src/shared/timeline/transitions/registry.ts
+@@ -42,6 +42,7 @@
+     direction?: WipeDirection | SlideDirection | FlipDirection,
+     canvas?: { width: number; height: number },
+     properties?: Record<string, unknown>,
++    gradientSource?: CanvasImageSource | null,
+   ): void
+ 
+   /** GPU transition ID for WebGPU-accelerated rendering via TransitionPipeline */
+--- a/src/shared/timeline/transitions/renderers/editor-import.ts
++++ b/src/shared/timeline/transitions/renderers/editor-import.ts
+@@ -158,9 +158,112 @@
+   maxDuration: 90,
+ }
+ 
++function smoothstep(edge0: number, edge1: number, x: number): number {
++  const t = clamp01((x - edge0) / (edge1 - edge0))
++  return t * t * (3 - 2 * t)
++}
++
++const gradientWipeRenderer: TransitionRenderer = {
++  gpuTransitionId: 'gradientWipe',
++  renderCanvas(ctx, leftCanvas, rightCanvas, progress, _direction, canvas, properties, gradientSource) {
++    const p = clamp01(progress)
++    const w = canvas?.width ?? leftCanvas.width
++    const h = canvas?.height ?? leftCanvas.height
++    if (p <= 0) {
++      ctx.drawImage(leftCanvas, 0, 0, w, h)
++      return
++    }
++    if (p >= 1) {
++      ctx.drawImage(rightCanvas, 0, 0, w, h)
++      return
++    }
++    const softness = clamp01(getNumericProperty(properties, 'softness', 0.15))
++    const leftCtx = leftCanvas.getContext('2d')
++    const rightCtx = rightCanvas.getContext('2d')
++    if (!leftCtx || !rightCtx || typeof OffscreenCanvas === 'undefined') {
++      ctx.drawImage(leftCanvas, 0, 0, w, h)
++      ctx.save()
++      ctx.globalAlpha = p
++      ctx.drawImage(rightCanvas, 0, 0, w, h)
++      ctx.restore()
++      return
++    }
++    const leftData = leftCtx.getImageData(0, 0, w, h).data
++    const rightData = rightCtx.getImageData(0, 0, w, h).data
++    let gradData: Uint8ClampedArray | null = null
++    if (gradientSource) {
++      const gradCanvas = new OffscreenCanvas(w, h)
++      const gradCtx = gradCanvas.getContext('2d')
++      if (gradCtx) {
++        gradCtx.drawImage(gradientSource, 0, 0, w, h)
++        gradData = gradCtx.getImageData(0, 0, w, h).data
++      }
++    }
++    const out = ctx.createImageData(w, h)
++    const dst = out.data
++    const lo = p * (1 + softness) - softness
++    const hi = p * (1 + softness)
++    for (let y = 0; y < h; y++) {
++      for (let x = 0; x < w; x++) {
++        const idx = (y * w + x) * 4
++        let luma: number
++        if (gradData) {
++          const ga = gradData[idx + 3]! / 255
++          const gr = (gradData[idx]! / 255) * ga
++          const gg = (gradData[idx + 1]! / 255) * ga
++          const gb = (gradData[idx + 2]! / 255) * ga
++          luma = clamp01(0.299 * gr + 0.587 * gg + 0.114 * gb)
++        } else {
++          luma = clamp01((x + 0.5) / w)
++        }
++        const m = softness <= 1e-5 ? (luma <= p ? 1 : 0) : 1 - smoothstep(lo, hi, luma)
++        const inv = 1 - m
++        dst[idx] = Math.round(leftData[idx]! * inv + rightData[idx]! * m)
++        dst[idx + 1] = Math.round(leftData[idx + 1]! * inv + rightData[idx + 1]! * m)
++        dst[idx + 2] = Math.round(leftData[idx + 2]! * inv + rightData[idx + 2]! * m)
++        dst[idx + 3] = Math.round(leftData[idx + 3]! * inv + rightData[idx + 3]! * m)
++      }
++    }
++    ctx.putImageData(out, 0, 0)
++  },
++}
++
++const gradientWipeDef: TransitionDefinition = {
++  id: 'gradientWipe',
++  label: 'Gradient Wipe',
++  description: "Reveals the incoming clip in the order of an image's brightness",
++  category: 'wipe',
++  icon: 'Layers',
++  hasDirection: false,
++  supportedTimings: [...ALL_TIMINGS],
++  defaultDuration: 30,
++  minDuration: 10,
++  maxDuration: 90,
++  parameters: [
++    {
++      key: 'softness',
++      label: 'Softness',
++      type: 'number',
++      defaultValue: 0.15,
++      min: 0,
++      max: 1,
++      step: 0.05,
++      description: 'Width of the soft blend band along the brightness threshold',
++    },
++    {
++      key: 'mediaId',
++      label: 'Gradient Image',
++      type: 'image',
++      defaultValue: null,
++      description: "Project or library image whose brightness drives the wipe",
++    },
++  ],
++}
++
+ export function registerEditorImportTransitions(registry: TransitionRegistry): void {
+   registry.register('filmDissolve', filmDissolveDef, filmDissolveRenderer)
+   registry.register('crossZoom', crossZoomDef, crossZoomRenderer)
+   registry.register('cubeSpin', cubeSpinDef, cubeSpinRenderer)
+   registry.register('pagePeel', pagePeelDef, pagePeelRenderer)
++  registry.register('gradientWipe', gradientWipeDef, gradientWipeRenderer)
+ }
+--- a/src/types/transition.ts
++++ b/src/types/transition.ts
+@@ -57,6 +57,7 @@
+   | 'crossZoom'
+   | 'cubeSpin'
+   | 'pagePeel'
++  | 'gradientWipe'
+   | 'arrowIris'
+   | 'crossIris'
+   | 'diamondIris'
+@@ -279,7 +280,7 @@
+   parameters?: TransitionParameterDefinition[]
+ }
+ 
+-export type TransitionParameterType = 'number' | 'color'
++export type TransitionParameterType = 'number' | 'color' | 'image'
+ 
+ export interface TransitionParameterDefinition {
+   /** Property key stored on Transition.properties */
+@@ -289,7 +290,7 @@
+   /** Control type */
+   type: TransitionParameterType
+   /** Default value written when the property is unset */
+-  defaultValue: number | [number, number, number]
++  defaultValue: number | [number, number, number] | string | null
+   /** Numeric slider bounds */
+   min?: number
+   max?: number
