@@ -202,11 +202,19 @@ const childOf = (context: Context, item: Item): Clip | Stack | null => {
     };
     return clip;
   }
+  const generatorKind =
+    item.type === 'shape' &&
+    typeof item.generator === 'string' &&
+    ['bars-and-tone', 'gradient', 'countdown', 'slug'].includes(item.generator)
+      ? (item.generator as 'bars-and-tone' | 'gradient' | 'countdown' | 'slug')
+      : item.type === 'shape'
+        ? 'solid'
+        : 'other';
   return {
     type: 'clip',
     name: label,
     sourceRange: { startTime: seconds(0, context.fps), duration },
-    mediaReference: { kind: 'generator', generator: item.type === 'shape' ? 'solid' : 'other', name: item.type },
+    mediaReference: { kind: 'generator', generator: generatorKind, name: label || item.type },
   };
 };
 

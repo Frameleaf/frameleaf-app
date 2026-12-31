@@ -416,10 +416,11 @@ describe('readEdl', () => {
       fonts,
     });
     expect(validate(schema, graph)).toEqual([]);
-    // EDL dissolves start at the cut; Studio centres them and says so.
-    expect(losses.map((loss) => loss.code)).toEqual(
-      expect.arrayContaining(['generator-dropped', 'transition-recentred']),
+    // EDL dissolves start at the cut; Studio centres them and says so. BL maps to a slug generator (FL-1621).
+    expect(graph.timeline.items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ type: 'shape', generator: 'slug' })]),
     );
+    expect(losses.map((loss) => loss.code)).toEqual(expect.arrayContaining(['transition-recentred']));
   });
 });
 

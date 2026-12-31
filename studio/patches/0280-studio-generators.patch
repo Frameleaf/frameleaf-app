@@ -1,0 +1,1294 @@
+diff --git a/src/features/editor/components/media-sidebar.tsx b/src/features/editor/components/media-sidebar.tsx
+index b9d0f1b..7ccec82 100644
+--- a/src/features/editor/components/media-sidebar.tsx
++++ b/src/features/editor/components/media-sidebar.tsx
+@@ -46,8 +46,11 @@ import { LottieBrowserPanel } from '@/features/editor/deps/lottie-browser'
+ import { CaptionsPanel } from './captions-panel'
+ import { TransitionsPanel } from './transitions-panel'
+ import {
++  createDefaultBarsAndToneItem,
++  createDefaultCountdownItem,
+   createDefaultGradientItem,
+   createDefaultShapeItem,
++  createDefaultSlugItem,
+   createDefaultSolidColorItem,
+   createOverlayLayerTrack,
+   createTextTemplateItem,
+@@ -681,7 +684,11 @@ export const MediaSidebar = memo(function MediaSidebar() {
+   )
+ 
+   // Add shape item on its own new layer at the playhead, matching the canvas drop.
+-  const handleAddShape = useCallback((shapeType: ShapeType, shapePreset?: 'solid' | 'gradient') => {
++  const handleAddShape = useCallback(
++    (
++      shapeType: ShapeType,
++      shapePreset?: 'solid' | 'gradient' | 'bars-and-tone' | 'countdown' | 'slug',
++    ) => {
+     // Read all needed state from stores directly to avoid subscriptions
+     const { tracks, fps, addItemOnNewTrack } = useTimelineStore.getState()
+     const { activeTrackId, selectItems, setActiveTrack } = useSelectionStore.getState()
+@@ -716,7 +723,13 @@ export const MediaSidebar = memo(function MediaSidebar() {
+         ? createDefaultSolidColorItem(placement)
+         : shapePreset === 'gradient'
+           ? createDefaultGradientItem(placement)
+-          : createDefaultShapeItem(placement)
++          : shapePreset === 'bars-and-tone'
++            ? createDefaultBarsAndToneItem(placement)
++            : shapePreset === 'countdown'
++              ? createDefaultCountdownItem(placement)
++              : shapePreset === 'slug'
++                ? createDefaultSlugItem(placement)
++                : createDefaultShapeItem(placement)
+ 
+     addItemOnNewTrack(shapeItem, newTrack.tracks)
+     setActiveTrack(newTrack.trackId)
+@@ -842,7 +855,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
+       label: string
+       textStylePresetId?: (typeof TEXT_STYLE_PRESETS)[number]['id']
+       shapeType?: ShapeType
+-      shapePreset?: 'solid' | 'gradient'
++      shapePreset?: 'solid' | 'gradient' | 'bars-and-tone' | 'countdown' | 'slug'
+       effects?: VisualEffect[]
+     }) =>
+       (event: React.DragEvent<HTMLButtonElement>) => {
+@@ -1164,6 +1177,77 @@ export const MediaSidebar = memo(function MediaSidebar() {
+                   </span>
+                 </button>
+ 
++                <button
++                  draggable={true}
++                  onDragStart={handleTemplateDragStart({
++                    itemType: 'shape',
++                    label: t('editor.shapeSection.barsAndTone'),
++                    shapeType: 'rectangle',
++                    shapePreset: 'bars-and-tone',
++                  })}
++                  onDragEnd={handleTemplateDragEnd}
++                  onClick={() => {
++                    if (shouldSuppressGeneratedItemClick()) return
++                    handleAddShape('rectangle', 'bars-and-tone')
++                  }}
++                  className="flex flex-col items-center justify-center gap-1 p-2 rounded-lg border border-border bg-secondary/30 hover:bg-secondary/50 hover:border-primary/50 transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group"
++                >
++                  <div
++                    className="w-7 h-7 rounded border border-border shadow-inner group-hover:border-primary/50 overflow-hidden"
++                    style={{
++                      background:
++                        'linear-gradient(90deg, #c0c0c0 0% 14.3%, #c0c000 14.3% 28.6%, #00c0c0 28.6% 42.9%, #00c000 42.9% 57.1%, #c000c0 57.1% 71.4%, #c00000 71.4% 85.7%, #0000c0 85.7% 100%)',
++                    }}
++                  />
++                  <span className="text-xs text-muted-foreground group-hover:text-foreground">
++                    {t('editor.shapeSection.barsAndTone')}
++                  </span>
++                </button>
++
++                <button
++                  draggable={true}
++                  onDragStart={handleTemplateDragStart({
++                    itemType: 'shape',
++                    label: t('editor.shapeSection.countdown'),
++                    shapeType: 'rectangle',
++                    shapePreset: 'countdown',
++                  })}
++                  onDragEnd={handleTemplateDragEnd}
++                  onClick={() => {
++                    if (shouldSuppressGeneratedItemClick()) return
++                    handleAddShape('rectangle', 'countdown')
++                  }}
++                  className="flex flex-col items-center justify-center gap-1 p-2 rounded-lg border border-border bg-secondary/30 hover:bg-secondary/50 hover:border-primary/50 transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group"
++                >
++                  <div className="w-7 h-7 rounded border border-border bg-[#333333] text-white text-[11px] font-bold flex items-center justify-center shadow-inner group-hover:border-primary/50">
++                    3
++                  </div>
++                  <span className="text-xs text-muted-foreground group-hover:text-foreground">
++                    {t('editor.shapeSection.countdown')}
++                  </span>
++                </button>
++
++                <button
++                  draggable={true}
++                  onDragStart={handleTemplateDragStart({
++                    itemType: 'shape',
++                    label: t('editor.shapeSection.slug'),
++                    shapeType: 'rectangle',
++                    shapePreset: 'slug',
++                  })}
++                  onDragEnd={handleTemplateDragEnd}
++                  onClick={() => {
++                    if (shouldSuppressGeneratedItemClick()) return
++                    handleAddShape('rectangle', 'slug')
++                  }}
++                  className="flex flex-col items-center justify-center gap-1 p-2 rounded-lg border border-border bg-secondary/30 hover:bg-secondary/50 hover:border-primary/50 transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group"
++                >
++                  <div className="w-7 h-7 rounded border border-border bg-black shadow-inner group-hover:border-primary/50" />
++                  <span className="text-xs text-muted-foreground group-hover:text-foreground">
++                    {t('editor.shapeSection.slug')}
++                  </span>
++                </button>
++
+                 <button
+                   draggable={true}
+                   onDragStart={handleTemplateDragStart({
+diff --git a/src/features/editor/deps/timeline-utils-contract.ts b/src/features/editor/deps/timeline-utils-contract.ts
+index 158a981..79bc972 100644
+--- a/src/features/editor/deps/timeline-utils-contract.ts
++++ b/src/features/editor/deps/timeline-utils-contract.ts
+@@ -6,8 +6,11 @@
+ export { createClassicTrack, getTrackKind } from '@/features/timeline/utils/classic-tracks'
+ export {
+   createDefaultAdjustmentItem,
++  createDefaultBarsAndToneItem,
++  createDefaultCountdownItem,
+   createDefaultGradientItem,
+   createDefaultShapeItem,
++  createDefaultSlugItem,
+   createDefaultSolidColorItem,
+   createTextTemplateItem,
+   getDefaultGeneratedLayerDurationInFrames,
+diff --git a/src/features/export/utils/canvas-audio.ts b/src/features/export/utils/canvas-audio.ts
+index d528e69..e3e0415 100644
+--- a/src/features/export/utils/canvas-audio.ts
++++ b/src/features/export/utils/canvas-audio.ts
+@@ -91,6 +91,13 @@ import {
+   getAudioPitchShiftSemitones,
+   isAudioPitchShiftActive,
+ } from '@/shared/utils/audio-pitch'
++import {
++  generatorAudioUri,
++  generatorHasAudio,
++  isGeneratorAudioUri,
++  parseGeneratorAudioUri,
++  synthesizeGeneratorPcm,
++} from '@/shared/graphics/generators'
+ 
+ const log = createLogger('CanvasAudio')
+ 
+@@ -1087,6 +1094,66 @@ export function extractAudioSegments(
+           sourceDuration: audioItem.sourceDuration,
+           itemFrom: item.from,
+         })
++      } else if (item.type === 'shape' && generatorHasAudio(item.generator)) {
++        const genKind = item.generator as 'bars-and-tone' | 'countdown'
++        const itemKeyframes = composition.keyframes?.find((k) => k.itemId === item.id)
++        const volumeKfs = getPropertyKeyframes(itemKeyframes, 'volume')
++        audioOnlySegments.push({
++          itemId: item.id,
++          trackId: track.id,
++          src: generatorAudioUri(genKind, item.durationInFrames, fps),
++          startFrame: item.from,
++          durationFrames: item.durationInFrames,
++          sourceStartFrame: 0,
++          sourceFps: fps,
++          volume: (item.volume ?? 0) + (track.volume ?? 0),
++          trackVolumeDb: track.volume ?? 0,
++          trackGainStages: [
++            {
++              trackId: track.id,
++              points: track.gainEnvelope ?? [],
++              gainDb: track.volume ?? 0,
++              muted: track.muted === true,
++              offset: 0,
++              scale: 1,
++            },
++          ],
++          panStages: getAudioPanStages(track.pan),
++          fadeInFrames: (item.audioFadeIn ?? 0) * fps,
++          fadeOutFrames: (item.audioFadeOut ?? 0) * fps,
++          fadeInCurve: item.audioFadeInCurve ?? 0,
++          fadeOutCurve: item.audioFadeOutCurve ?? 0,
++          fadeInCurveX: item.audioFadeInCurveX ?? 0.52,
++          fadeOutCurveX: item.audioFadeOutCurveX ?? 0.52,
++          pitchShiftSemitones: 0,
++          audioEqStages: appendResolvedAudioEqSources(
++            busAudioEqStages,
++            track.audioEq,
++            getAudioEqSettings(item),
++          ),
++          contentStartOffsetFrames: 0,
++          contentEndOffsetFrames: 0,
++          fadeInDelayFrames: 0,
++          fadeOutLeadFrames: 0,
++          clipFadeSpans: [
++            buildClipFadeSpan({
++              startFrame: 0,
++              durationInFrames: item.durationInFrames,
++              fadeInFrames: (item.audioFadeIn ?? 0) * fps,
++              fadeOutFrames: (item.audioFadeOut ?? 0) * fps,
++              fadeInCurve: item.audioFadeInCurve,
++              fadeOutCurve: item.audioFadeOutCurve,
++              fadeInCurveX: item.audioFadeInCurveX,
++              fadeOutCurveX: item.audioFadeOutCurveX,
++            }),
++          ],
++          speed: 1,
++          isReversed: false,
++          muted: (track.muted ?? false) || item.muted === true,
++          type: 'audio',
++          volumeKeyframes: volumeKfs.length > 0 ? volumeKfs : undefined,
++          itemFrom: item.from,
++        })
+       }
+     }
+   }
+@@ -1388,6 +1455,23 @@ async function decodeAudioFromSource(
+   ac3RetryAttempted: boolean = false,
+   allowWebAudioFallback: boolean = true,
+ ): Promise<DecodedAudio> {
++  // FL-1621: synthesize deterministic 1 kHz reference tone / countdown pips for generators.
++  const generatorSpec = parseGeneratorAudioUri(src)
++  if (generatorSpec) {
++    const pcm = synthesizeGeneratorPcm({
++      ...generatorSpec,
++      startTime,
++      endTime,
++    })
++    return {
++      itemId,
++      sampleRate: pcm.sampleRate,
++      channels: pcm.channels,
++      duration: pcm.duration,
++      samples: pcm.samples,
++    }
++  }
++
+   // Check cache first (only for full file decodes for backward compatibility)
+   if (startTime === undefined && endTime === undefined) {
+     const cached = getCachedAudioDecode(src, itemId)
+@@ -2198,6 +2282,7 @@ export function getAudioPacketPassthroughPlan(
+   if (segments.length !== 1) return null
+ 
+   const segment = segments[0]!
++  if (isGeneratorAudioUri(segment.src)) return null
+   const hasProcessing = [
+     hasPacketCopyTimingChanges(segment, durationInFrames),
+     hasPacketCopyGainChanges(segment),
+diff --git a/src/features/export/utils/canvas-item-renderer/gpu.ts b/src/features/export/utils/canvas-item-renderer/gpu.ts
+index c645ca5..279c216 100644
+--- a/src/features/export/utils/canvas-item-renderer/gpu.ts
++++ b/src/features/export/utils/canvas-item-renderer/gpu.ts
+@@ -1468,6 +1468,9 @@ export function getGpuShapeUnsupportedReason(
+ ): string | null {
+   if (!rctx.gpuShapePipeline) return 'shape-pipeline-unavailable'
+   if (shape.isMask) return 'shape-mask'
++  if (shape.generator === 'bars-and-tone' || shape.generator === 'countdown') {
++    return 'generator-canvas-required'
++  }
+   if (shape.shapeType === 'path' && !resolveGpuShapePathVertices(shape, transform)) {
+     return 'unsupported-path-complexity'
+   }
+diff --git a/src/features/export/utils/canvas-item-renderer/render-item.ts b/src/features/export/utils/canvas-item-renderer/render-item.ts
+index af7ded7..78ea41c 100644
+--- a/src/features/export/utils/canvas-item-renderer/render-item.ts
++++ b/src/features/export/utils/canvas-item-renderer/render-item.ts
+@@ -339,6 +339,11 @@ async function renderItemContent(
+           width: rctx.canvasSettings.width,
+           height: rctx.canvasSettings.height,
+         },
++        {
++          relativeFrame: frame - effectiveItem.from,
++          durationInFrames: effectiveItem.durationInFrames,
++          fps: rctx.canvasSettings.fps,
++        },
+       )
+       break
+     case 'composition':
+diff --git a/src/features/export/utils/canvas-shapes.ts b/src/features/export/utils/canvas-shapes.ts
+index 5396f3e..a598703 100644
+--- a/src/features/export/utils/canvas-shapes.ts
++++ b/src/features/export/utils/canvas-shapes.ts
+@@ -20,6 +20,10 @@ import {
+   buildTaperedOutline,
+   getTaperedOutlineFillPath,
+ } from '@/shared/graphics/shapes/taper-outline'
++import {
++  renderGeneratorToCanvas,
++  type GeneratorRenderTiming,
++} from '@/shared/graphics/generators'
+ 
+ const log = createLogger('CanvasShapes')
+ 
+@@ -290,6 +294,7 @@ export function renderShape(
+   shape: ShapeItem,
+   transform: ResolvedTransform,
+   canvas: ShapeCanvasSettings,
++  timing?: GeneratorRenderTiming,
+ ): void {
+   // Don't render masks as shapes - they're handled by the mask system
+   if (shape.isMask) return
+@@ -303,6 +308,39 @@ export function renderShape(
+     // Apply opacity
+     ctx.globalAlpha = transform.opacity
+ 
++    // FL-1621: generated clips (SMPTE bars and tone, countdown leader, slug).
++    // Gradient uses the regular linear-gradient fill path below.
++    if (
++      shape.generator === 'bars-and-tone' ||
++      shape.generator === 'countdown' ||
++      shape.generator === 'slug'
++    ) {
++      const centerX = canvas.width / 2 + transform.x
++      const centerY = canvas.height / 2 + transform.y
++      const left = centerX - transform.width / 2
++      const top = centerY - transform.height / 2
++      ctx.save()
++      ctx.clip(path)
++      if (transform.rotation !== 0) {
++        ctx.translate(centerX, centerY)
++        ctx.rotate((transform.rotation * Math.PI) / 180)
++        ctx.translate(-centerX, -centerY)
++      }
++      renderGeneratorToCanvas(
++        ctx,
++        shape.generator,
++        { x: left, y: top, width: transform.width, height: transform.height },
++        {
++          relativeFrame: timing?.relativeFrame ?? 0,
++          durationInFrames: timing?.durationInFrames ?? shape.durationInFrames,
++          fps: timing?.fps ?? 30,
++        },
++      )
++      ctx.restore()
++      renderShapeStroke(ctx, path, shape, transform, canvas)
++      return
++    }
++
+     // Fill the shape
+     const fillEnabled =
+       shape.shapeType === 'path' && shape.pathClosed === false ? false : (shape.fillEnabled ?? true)
+diff --git a/src/features/timeline/contracts/editor.ts b/src/features/timeline/contracts/editor.ts
+index f219a9a..2272e7b 100644
+--- a/src/features/timeline/contracts/editor.ts
++++ b/src/features/timeline/contracts/editor.ts
+@@ -34,8 +34,11 @@ export { getMaxTransitionDurationForHandles } from '../utils/transition-utils'
+ export { resolveTransitionTargetFromSelection } from '../utils/transition-targets'
+ export {
+   createDefaultAdjustmentItem,
++  createDefaultBarsAndToneItem,
++  createDefaultCountdownItem,
+   createDefaultGradientItem,
+   createDefaultShapeItem,
++  createDefaultSlugItem,
+   createDefaultSolidColorItem,
+   createTimelineTemplateItem,
+   createTextTemplateItem,
+diff --git a/src/features/timeline/utils/generated-layer-items.ts b/src/features/timeline/utils/generated-layer-items.ts
+index 403a1d1..3911713 100644
+--- a/src/features/timeline/utils/generated-layer-items.ts
++++ b/src/features/timeline/utils/generated-layer-items.ts
+@@ -20,7 +20,7 @@ export interface TimelineTemplateDragData {
+   label: string
+   textStylePresetId?: TextStylePresetId
+   shapeType?: ShapeType
+-  shapePreset?: 'solid' | 'gradient'
++  shapePreset?: 'solid' | 'gradient' | 'bars-and-tone' | 'countdown' | 'slug'
+   effects?: VisualEffect[]
+ }
+ 
+@@ -58,7 +58,10 @@ export function isTimelineTemplateDragData(value: unknown): value is TimelineTem
+   if (
+     candidate.shapePreset !== undefined &&
+     candidate.shapePreset !== 'solid' &&
+-    candidate.shapePreset !== 'gradient'
++    candidate.shapePreset !== 'gradient' &&
++    candidate.shapePreset !== 'bars-and-tone' &&
++    candidate.shapePreset !== 'countdown' &&
++    candidate.shapePreset !== 'slug'
+   ) {
+     return false
+   }
+@@ -214,6 +217,7 @@ export function createDefaultGradientItem(params: VisualLayerPlacement): ShapeIt
+   return {
+     ...item,
+     label: 'Gradient',
++    generator: 'gradient',
+     fillColor: '#3b82f6',
+     fillType: 'linear',
+     gradientStartColor: '#3b82f6',
+@@ -229,6 +233,60 @@ export function createDefaultGradientItem(params: VisualLayerPlacement): ShapeIt
+   }
+ }
+ 
++export function createDefaultBarsAndToneItem(params: VisualLayerPlacement): ShapeItem {
++  const item = createDefaultShapeItem({ ...params, shapeType: 'rectangle' })
++  return {
++    ...item,
++    label: 'Bars and Tone',
++    generator: 'bars-and-tone',
++    fillColor: '#000000',
++    fillType: 'solid',
++    strokeEnabled: false,
++    transform: {
++      ...item.transform,
++      width: params.canvasWidth,
++      height: params.canvasHeight,
++      aspectRatioLocked: true,
++    },
++  }
++}
++
++export function createDefaultCountdownItem(params: VisualLayerPlacement): ShapeItem {
++  const item = createDefaultShapeItem({ ...params, shapeType: 'rectangle' })
++  return {
++    ...item,
++    label: 'Countdown',
++    generator: 'countdown',
++    fillColor: '#333333',
++    fillType: 'solid',
++    strokeEnabled: false,
++    transform: {
++      ...item.transform,
++      width: params.canvasWidth,
++      height: params.canvasHeight,
++      aspectRatioLocked: true,
++    },
++  }
++}
++
++export function createDefaultSlugItem(params: VisualLayerPlacement): ShapeItem {
++  const item = createDefaultShapeItem({ ...params, shapeType: 'rectangle' })
++  return {
++    ...item,
++    label: 'Slug',
++    generator: 'slug',
++    fillColor: '#000000',
++    fillType: 'solid',
++    strokeEnabled: false,
++    transform: {
++      ...item.transform,
++      width: params.canvasWidth,
++      height: params.canvasHeight,
++      aspectRatioLocked: true,
++    },
++  }
++}
++
+ export function createDefaultAdjustmentItem(
+   params: LayerPlacement & {
+     effects?: VisualEffect[]
+@@ -303,6 +361,9 @@ export function createTimelineTemplateItem(params: {
+ 
+   if (template.shapePreset === 'solid') return createDefaultSolidColorItem(placement)
+   if (template.shapePreset === 'gradient') return createDefaultGradientItem(placement)
++  if (template.shapePreset === 'bars-and-tone') return createDefaultBarsAndToneItem(placement)
++  if (template.shapePreset === 'countdown') return createDefaultCountdownItem(placement)
++  if (template.shapePreset === 'slug') return createDefaultSlugItem(placement)
+ 
+   return createDefaultShapeItem({ ...placement, shapeType: template.shapeType ?? 'rectangle' })
+ }
+diff --git a/src/i18n/locales/partials/de/editor.json b/src/i18n/locales/partials/de/editor.json
+index a79539a..732e185 100644
+--- a/src/i18n/locales/partials/de/editor.json
++++ b/src/i18n/locales/partials/de/editor.json
+@@ -498,6 +498,9 @@
+       "typeHeart": "Herz",
+       "solidColor": "Volltonfarbe",
+       "gradient": "Verlauf",
++      "barsAndTone": "Farbbalken & Ton",
++      "countdown": "Countdown",
++      "slug": "Schwarzbild",
+       "path": "Pfad",
+       "editPath": "Pfad bearbeiten",
+       "editPathHint": "Ziehe Punkte und Griffe in der Vorschau.",
+diff --git a/src/i18n/locales/partials/en/editor.json b/src/i18n/locales/partials/en/editor.json
+index 00d0919..b1005e6 100644
+--- a/src/i18n/locales/partials/en/editor.json
++++ b/src/i18n/locales/partials/en/editor.json
+@@ -505,6 +505,9 @@
+       "typeHeart": "Heart",
+       "solidColor": "Solid Color",
+       "gradient": "Gradient",
++      "barsAndTone": "Bars and Tone",
++      "countdown": "Countdown",
++      "slug": "Slug",
+       "path": "Path",
+       "editPath": "Edit Path",
+       "editPathHint": "Drag points and handles in the preview.",
+diff --git a/src/i18n/locales/partials/es/editor.json b/src/i18n/locales/partials/es/editor.json
+index 535014b..d4c911a 100644
+--- a/src/i18n/locales/partials/es/editor.json
++++ b/src/i18n/locales/partials/es/editor.json
+@@ -498,6 +498,9 @@
+       "typeHeart": "Corazón",
+       "solidColor": "Color sólido",
+       "gradient": "Degradado",
++      "barsAndTone": "Barras y tono",
++      "countdown": "Cuenta regresiva",
++      "slug": "Negro silencioso",
+       "path": "Trazado",
+       "editPath": "Editar trazado",
+       "editPathHint": "Arrastra los puntos y los tiradores en la vista previa.",
+diff --git a/src/i18n/locales/partials/fr/editor.json b/src/i18n/locales/partials/fr/editor.json
+index c8203f1..3c948d2 100644
+--- a/src/i18n/locales/partials/fr/editor.json
++++ b/src/i18n/locales/partials/fr/editor.json
+@@ -498,6 +498,9 @@
+       "typeHeart": "Cœur",
+       "solidColor": "Couleur unie",
+       "gradient": "Dégradé",
++      "barsAndTone": "Mire et tonalité",
++      "countdown": "Compte à rebours",
++      "slug": "Amorce noire",
+       "path": "Tracé",
+       "editPath": "Modifier le tracé",
+       "editPathHint": "Faites glisser les points et les poignées dans l'aperçu.",
+diff --git a/src/i18n/locales/partials/ja/editor.json b/src/i18n/locales/partials/ja/editor.json
+index 850ad30..521657f 100644
+--- a/src/i18n/locales/partials/ja/editor.json
++++ b/src/i18n/locales/partials/ja/editor.json
+@@ -498,6 +498,9 @@
+       "typeHeart": "ハート",
+       "solidColor": "単色",
+       "gradient": "グラデーション",
++      "barsAndTone": "カラーバーとトーン",
++      "countdown": "カウントダウン",
++      "slug": "スラッグ（黒）",
+       "path": "パス",
+       "editPath": "パスを編集",
+       "editPathHint": "プレビューでポイントとハンドルをドラッグします。",
+diff --git a/src/i18n/locales/partials/ko/editor.json b/src/i18n/locales/partials/ko/editor.json
+index b93e37a..58b85ba 100644
+--- a/src/i18n/locales/partials/ko/editor.json
++++ b/src/i18n/locales/partials/ko/editor.json
+@@ -498,6 +498,9 @@
+       "typeHeart": "하트",
+       "solidColor": "단색",
+       "gradient": "그라디언트",
++      "barsAndTone": "컬러 바 및 톤",
++      "countdown": "카운트다운",
++      "slug": "슬러그(검정)",
+       "path": "패스",
+       "editPath": "패스 편집",
+       "editPathHint": "미리보기에서 점과 핸들을 드래그하세요.",
+diff --git a/src/i18n/locales/partials/pt-BR/editor.json b/src/i18n/locales/partials/pt-BR/editor.json
+index 5c3c902..de21f0e 100644
+--- a/src/i18n/locales/partials/pt-BR/editor.json
++++ b/src/i18n/locales/partials/pt-BR/editor.json
+@@ -498,6 +498,9 @@
+       "typeHeart": "Coração",
+       "solidColor": "Cor sólida",
+       "gradient": "Gradiente",
++      "barsAndTone": "Barras e tom",
++      "countdown": "Contagem regressiva",
++      "slug": "Tela preta",
+       "path": "Caminho",
+       "editPath": "Editar caminho",
+       "editPathHint": "Arraste os pontos e alças na pré-visualização.",
+diff --git a/src/i18n/locales/partials/tr/editor.json b/src/i18n/locales/partials/tr/editor.json
+index 956151d..beec174 100644
+--- a/src/i18n/locales/partials/tr/editor.json
++++ b/src/i18n/locales/partials/tr/editor.json
+@@ -498,6 +498,9 @@
+       "typeHeart": "Kalp",
+       "solidColor": "Düz Renk",
+       "gradient": "Degrade",
++      "barsAndTone": "Renk Çubukları ve Ton",
++      "countdown": "Geri Sayım",
++      "slug": "Siyah Boşluk",
+       "path": "Yol",
+       "editPath": "Yolu Düzenle",
+       "editPathHint": "Önizlemede noktaları ve tutamaçları sürükleyin.",
+diff --git a/src/i18n/locales/partials/zh/editor.json b/src/i18n/locales/partials/zh/editor.json
+index ab18318..6a2cabf 100644
+--- a/src/i18n/locales/partials/zh/editor.json
++++ b/src/i18n/locales/partials/zh/editor.json
+@@ -498,6 +498,9 @@
+       "typeHeart": "心形",
+       "solidColor": "纯色",
+       "gradient": "渐变",
++      "barsAndTone": "彩条与测试音",
++      "countdown": "倒计时",
++      "slug": "黑场静音",
+       "path": "路径",
+       "editPath": "编辑路径",
+       "editPathHint": "在预览中拖动点和手柄。",
+diff --git a/src/runtime/composition-runtime/components/shape-content.tsx b/src/runtime/composition-runtime/components/shape-content.tsx
+index 1ee4668..98f4640 100644
+--- a/src/runtime/composition-runtime/components/shape-content.tsx
++++ b/src/runtime/composition-runtime/components/shape-content.tsx
+@@ -28,6 +28,17 @@ import { useSequenceContext } from '@/runtime/composition-runtime/deps/player'
+ import { useItemKeyframesFromContext } from '../contexts/keyframes-context'
+ import { KeyframesContext } from '../contexts/keyframes-context-core'
+ import { resolveAnimatedShapeItem } from '@/runtime/composition-runtime/deps/keyframes'
++import { useVideoConfig } from '../hooks/use-player-compat'
++import {
++  COUNTDOWN_BG_COLOR,
++  COUNTDOWN_CROSSHAIR_COLOR,
++  COUNTDOWN_RING_COLOR,
++  COUNTDOWN_SWEEP_ARM_COLOR,
++  COUNTDOWN_SWEPT_COLOR,
++  COUNTDOWN_TEXT_COLOR,
++  computeCountdownState,
++  getSmpteBarsNormalizedRects,
++} from '@/shared/graphics/generators'
+ 
+ /**
+  * Shape content with live property preview support.
+@@ -38,6 +49,7 @@ export const ShapeContent: React.FC<{ item: ShapeItem & { _sequenceFrameOffset?:
+   item,
+ }) => {
+   const compositionSpace = useCompositionSpace()
++  const { fps } = useVideoConfig()
+   const renderScaleX = compositionSpace?.scaleX ?? 1
+   const renderScaleY = compositionSpace?.scaleY ?? 1
+   const renderScale = compositionSpace?.scale ?? 1
+@@ -208,6 +220,139 @@ export const ShapeContent: React.FC<{ item: ShapeItem & { _sequenceFrameOffset?:
+       }
+     : {}
+ 
++  // FL-1621: Timeline generators (SMPTE bars and tone, countdown leader, slug).
++  // Gradient uses the regular linear-gradient rectangle path below.
++  const generator = resolvedItem.generator
++  if (generator === 'bars-and-tone') {
++    const blocks = getSmpteBarsNormalizedRects()
++    return (
++      <div style={centerStyle}>
++        <svg
++          width={width}
++          height={height}
++          viewBox={`0 0 ${width} ${height}`}
++          style={{ display: 'block', overflow: 'hidden' }}
++        >
++          {blocks.map((block, index) => (
++            <rect
++              key={index}
++              x={block.x * width}
++              y={block.y * height}
++              width={block.width * width + 0.5}
++              height={block.height * height + 0.5}
++              fill={block.color}
++            />
++          ))}
++        </svg>
++      </div>
++    )
++  }
++
++  if (generator === 'countdown') {
++    const state = computeCountdownState(relativeFrame, item.durationInFrames, fps)
++    const cx = width / 2
++    const cy = height / 2
++    const minSide = Math.min(width, height)
++    const outerR = minSide * 0.42
++    const innerR = minSide * 0.34
++    const startAngle = -Math.PI / 2
++    const endAngle = startAngle + state.sweepProgress * Math.PI * 2
++    const diag = Math.hypot(width, height)
++    const wedgeLargeArc = state.sweepProgress > 0.5 ? 1 : 0
++    const wedgeX = cx + Math.cos(endAngle) * diag
++    const wedgeY = cy + Math.sin(endAngle) * diag
++    const armX = cx + Math.cos(endAngle) * outerR
++    const armY = cy + Math.sin(endAngle) * outerR
++    const fontSize = Math.max(12, Math.round(minSide * 0.42))
++    return (
++      <div style={centerStyle}>
++        <svg
++          width={width}
++          height={height}
++          viewBox={`0 0 ${width} ${height}`}
++          style={{ display: 'block', overflow: 'hidden' }}
++        >
++          <rect x={0} y={0} width={width} height={height} fill={COUNTDOWN_BG_COLOR} />
++          {state.sweepProgress > 0 && state.sweepProgress < 1 && (
++            <path
++              d={`M ${cx} ${cy} L ${cx} ${cy - diag} A ${diag} ${diag} 0 ${wedgeLargeArc} 1 ${wedgeX} ${wedgeY} Z`}
++              fill={COUNTDOWN_SWEPT_COLOR}
++            />
++          )}
++          {state.sweepProgress >= 1 && (
++            <rect x={0} y={0} width={width} height={height} fill={COUNTDOWN_SWEPT_COLOR} />
++          )}
++          <line
++            x1={0}
++            y1={cy}
++            x2={width}
++            y2={cy}
++            stroke={COUNTDOWN_CROSSHAIR_COLOR}
++            strokeWidth={Math.max(1, minSide * 0.004)}
++          />
++          <line
++            x1={cx}
++            y1={0}
++            x2={cx}
++            y2={height}
++            stroke={COUNTDOWN_CROSSHAIR_COLOR}
++            strokeWidth={Math.max(1, minSide * 0.004)}
++          />
++          <circle
++            cx={cx}
++            cy={cy}
++            r={outerR}
++            fill="none"
++            stroke={COUNTDOWN_RING_COLOR}
++            strokeWidth={Math.max(1, minSide * 0.006)}
++          />
++          <circle
++            cx={cx}
++            cy={cy}
++            r={innerR}
++            fill="none"
++            stroke={COUNTDOWN_RING_COLOR}
++            strokeWidth={Math.max(1, minSide * 0.006)}
++          />
++          <line
++            x1={cx}
++            y1={cy}
++            x2={armX}
++            y2={armY}
++            stroke={COUNTDOWN_SWEEP_ARM_COLOR}
++            strokeWidth={Math.max(1.5, minSide * 0.008)}
++          />
++          <text
++            x={cx}
++            y={cy}
++            fill={COUNTDOWN_TEXT_COLOR}
++            fontSize={fontSize}
++            fontWeight={700}
++            fontFamily="Inter, system-ui, sans-serif"
++            textAnchor="middle"
++            dominantBaseline="central"
++          >
++            {state.displayNumber}
++          </text>
++        </svg>
++      </div>
++    )
++  }
++
++  if (generator === 'slug') {
++    return (
++      <div style={centerStyle}>
++        <Rect
++          width={width}
++          height={height}
++          fill="#000000"
++          cornerRadius={cornerRadius}
++          {...strokeProps}
++        />
++      </div>
++    )
++  }
++
+   // Render appropriate shape based on shapeType
+   switch (shapeType) {
+     case 'rectangle':
+diff --git a/src/runtime/composition-runtime/compositions/main-composition.tsx b/src/runtime/composition-runtime/compositions/main-composition.tsx
+index e6d40b9..bf805cb 100644
+--- a/src/runtime/composition-runtime/compositions/main-composition.tsx
++++ b/src/runtime/composition-runtime/compositions/main-composition.tsx
+@@ -199,6 +199,29 @@ type MainCompositionProps = CompositionInputProps & {
+   liveItemTransformSource?: LiveItemTransformSource
+ }
+ 
++import { int16StereoToWavBlob } from '../utils/audio-buffer-wav'
++import {
++  generatorAudioUri,
++  generatorHasAudio,
++  synthesizeGeneratorInt16Stereo,
++} from '@/shared/graphics/generators'
++
++const generatorPreviewAudioUrlCache = new Map<string, string>()
++
++function getGeneratorPreviewAudioUrl(
++  kind: 'bars-and-tone' | 'countdown',
++  durationInFrames: number,
++  fps: number,
++): string {
++  const key = generatorAudioUri(kind, durationInFrames, fps)
++  const cached = generatorPreviewAudioUrlCache.get(key)
++  if (cached) return cached
++  const { left, right, sampleRate } = synthesizeGeneratorInt16Stereo(kind, durationInFrames, fps)
++  const url = URL.createObjectURL(int16StereoToWavBlob(left, right, sampleRate))
++  generatorPreviewAudioUrlCache.set(key, url)
++  return url
++}
++
+ export const MainComposition: React.FC<MainCompositionProps> = ({
+   tracks,
+   transitions = [],
+@@ -343,13 +366,50 @@ export const MainComposition: React.FC<MainCompositionProps> = ({
+       })),
+     [busAudioEq, transitionAudioSegments],
+   )
+-  const previewAudioSegments = useMemo(
++  const generatorAudioSegments = useMemo(
+     () =>
+-      audioSegments.map((segment) => ({
++      tracks.flatMap((track) => {
++        if (track.visible === false) return []
++        return track.items.flatMap((item) => {
++          if (item.type !== 'shape' || !generatorHasAudio(item.generator)) return []
++          const genKind = item.generator as 'bars-and-tone' | 'countdown'
++          return [
++            {
++              key: `generator-audio:${item.id}`,
++              itemId: item.id,
++              src: getGeneratorPreviewAudioUrl(genKind, item.durationInFrames, fps),
++              from: item.from,
++              durationInFrames: item.durationInFrames,
++              trimBefore: 0,
++              playbackRate: 1,
++              sourceFps: fps,
++              volumeDb: (item.volume ?? 0) + (track.volume ?? 0),
++              trackVolumeDb: track.volume ?? 0,
++              muted: (track.muted ?? false) || item.muted === true,
++              audioFadeIn: item.audioFadeIn ?? 0,
++              audioFadeOut: item.audioFadeOut ?? 0,
++              audioFadeInCurve: item.audioFadeInCurve ?? 0,
++              audioFadeOutCurve: item.audioFadeOutCurve ?? 0,
++              audioFadeInCurveX: item.audioFadeInCurveX ?? 0.52,
++              audioFadeOutCurveX: item.audioFadeOutCurveX ?? 0.52,
++              audioPitchSemitones: 0,
++              audioPitchCents: 0,
++              audioEqStages: prependResolvedAudioEqSources([], busAudioEq),
++            },
++          ]
++        })
++      }),
++    [busAudioEq, fps, tracks],
++  )
++  const previewAudioSegments = useMemo(
++    () => [
++      ...audioSegments.map((segment) => ({
+         ...segment,
+         audioEqStages: prependResolvedAudioEqSources(segment.audioEqStages, busAudioEq),
+       })),
+-    [audioSegments, busAudioEq],
++      ...generatorAudioSegments,
++    ],
++    [audioSegments, busAudioEq, generatorAudioSegments],
+   )
+ 
+   // Look up which video audio segments need custom decoding (AC-3/E-AC-3)
+diff --git a/src/shared/graphics/generators/index.ts b/src/shared/graphics/generators/index.ts
+new file mode 100644
+index 0000000..88f77f2
+--- /dev/null
++++ b/src/shared/graphics/generators/index.ts
+@@ -0,0 +1,392 @@
++/**
++ * FL-1621: Studio timeline generators (SMPTE bars with 1 kHz tone, colour gradient,
++ * countdown leader, and slug).
++ *
++ * Shared between preview (SVG/WAV), client export (Canvas2D/PCM), and the bundled worker.
++ */
++
++export const GENERATOR_KINDS = ['bars-and-tone', 'gradient', 'countdown', 'slug'] as const
++export type GeneratorKind = (typeof GENERATOR_KINDS)[number]
++
++export function isGeneratorKind(value: unknown): value is GeneratorKind {
++  return typeof value === 'string' && (GENERATOR_KINDS as readonly string[]).includes(value)
++}
++
++export function generatorHasAudio(kind: GeneratorKind | undefined): boolean {
++  return kind === 'bars-and-tone' || kind === 'countdown'
++}
++
++// =============================================================================
++// SMPTE RP 219 / NTSC 75% Colour Bars Geometry
++// =============================================================================
++
++export const SMPTE_TOP_FRACTION = 0.67
++export const SMPTE_CASTELLATION_FRACTION = 0.08
++export const SMPTE_BOTTOM_FRACTION = 0.25
++
++/** Top 67%: 7 equal-width 75% colour bars (Gray, Yellow, Cyan, Green, Magenta, Red, Blue). */
++export const SMPTE_TOP_BARS = [
++  '#c0c0c0',
++  '#c0c000',
++  '#00c0c0',
++  '#00c000',
++  '#c000c0',
++  '#c00000',
++  '#0000c0',
++] as const
++
++/** Middle 8%: 7 equal-width castellation bars (Blue, Black, Magenta, Black, Cyan, Black, Gray). */
++export const SMPTE_CASTELLATION_BARS = [
++  '#0000c0',
++  '#131313',
++  '#c000c0',
++  '#131313',
++  '#00c0c0',
++  '#131313',
++  '#c0c0c0',
++] as const
++
++/** Bottom 25% left 5/7: 4 equal blocks (-I, 100% White, +Q, 7.5% Black). */
++export const SMPTE_BOTTOM_LEFT_BARS = ['#00214c', '#ffffff', '#32006a', '#131313'] as const
++
++/** Bottom 25% PLUGE 1/7: 3 equal strips (-4% superblack, 0% black, +4% dark gray). */
++export const SMPTE_PLUGE_BARS = ['#090909', '#131313', '#1d1d1d'] as const
++
++/** Bottom 25% right 1/7: 7.5% Black. */
++export const SMPTE_BOTTOM_RIGHT_BAR = '#131313'
++
++export interface GeneratorRectBlock {
++  x: number
++  y: number
++  width: number
++  height: number
++  color: string
++}
++
++/** Compute exact normalized [0..1] rectangles for SMPTE colour bars. */
++export function getSmpteBarsNormalizedRects(): GeneratorRectBlock[] {
++  const rects: GeneratorRectBlock[] = []
++  const colW = 1 / 7
++
++  for (let i = 0; i < SMPTE_TOP_BARS.length; i++) {
++    rects.push({
++      x: i * colW,
++      y: 0,
++      width: colW,
++      height: SMPTE_TOP_FRACTION,
++      color: SMPTE_TOP_BARS[i]!,
++    })
++  }
++
++  for (let i = 0; i < SMPTE_CASTELLATION_BARS.length; i++) {
++    rects.push({
++      x: i * colW,
++      y: SMPTE_TOP_FRACTION,
++      width: colW,
++      height: SMPTE_CASTELLATION_FRACTION,
++      color: SMPTE_CASTELLATION_BARS[i]!,
++    })
++  }
++
++  const bottomY = SMPTE_TOP_FRACTION + SMPTE_CASTELLATION_FRACTION
++  const leftBlockW = 5 / 28
++  for (let i = 0; i < SMPTE_BOTTOM_LEFT_BARS.length; i++) {
++    rects.push({
++      x: i * leftBlockW,
++      y: bottomY,
++      width: leftBlockW,
++      height: SMPTE_BOTTOM_FRACTION,
++      color: SMPTE_BOTTOM_LEFT_BARS[i]!,
++    })
++  }
++
++  const plugeStart = 5 / 7
++  const plugeW = 1 / 21
++  for (let i = 0; i < SMPTE_PLUGE_BARS.length; i++) {
++    rects.push({
++      x: plugeStart + i * plugeW,
++      y: bottomY,
++      width: plugeW,
++      height: SMPTE_BOTTOM_FRACTION,
++      color: SMPTE_PLUGE_BARS[i]!,
++    })
++  }
++
++  rects.push({
++    x: 6 / 7,
++    y: bottomY,
++    width: 1 / 7,
++    height: SMPTE_BOTTOM_FRACTION,
++    color: SMPTE_BOTTOM_RIGHT_BAR,
++  })
++
++  return rects
++}
++
++// =============================================================================
++// Countdown Leader State & Geometry
++// =============================================================================
++
++export const COUNTDOWN_BG_COLOR = '#333333'
++export const COUNTDOWN_SWEPT_COLOR = '#1f1f1f'
++export const COUNTDOWN_RING_COLOR = '#d4d4d4'
++export const COUNTDOWN_CROSSHAIR_COLOR = '#808080'
++export const COUNTDOWN_SWEEP_ARM_COLOR = '#ffffff'
++export const COUNTDOWN_TEXT_COLOR = '#ffffff'
++
++export interface CountdownState {
++  displayNumber: number
++  sweepProgress: number
++  totalSeconds: number
++  elapsedSeconds: number
++}
++
++export function computeCountdownState(
++  relativeFrame: number,
++  durationInFrames: number,
++  fps: number,
++): CountdownState {
++  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 30
++  const safeDuration = Math.max(1, Number.isFinite(durationInFrames) ? durationInFrames : safeFps)
++  const clampedFrame = Math.max(0, Number.isFinite(relativeFrame) ? relativeFrame : 0)
++  const totalSeconds = Math.max(1, Math.ceil(safeDuration / safeFps))
++  const elapsedSeconds = Math.floor(clampedFrame / safeFps)
++  const displayNumber = Math.max(1, totalSeconds - elapsedSeconds)
++  const frameInSecond = clampedFrame - elapsedSeconds * safeFps
++  const sweepProgress = Math.max(0, Math.min(1, frameInSecond / safeFps))
++  return { displayNumber, sweepProgress, totalSeconds, elapsedSeconds }
++}
++
++// =============================================================================
++// Canvas2D Generator Renderer (Export & Bundled Worker)
++// =============================================================================
++
++export interface GeneratorRenderTiming {
++  relativeFrame?: number
++  durationInFrames?: number
++  fps?: number
++}
++
++export function renderGeneratorToCanvas(
++  ctx: OffscreenCanvasRenderingContext2D,
++  kind: GeneratorKind,
++  rect: { x: number; y: number; width: number; height: number },
++  timing?: GeneratorRenderTiming,
++): void {
++  const { x, y, width, height } = rect
++  if (width <= 0 || height <= 0) return
++
++  if (kind === 'slug') {
++    ctx.fillStyle = '#000000'
++    ctx.fillRect(x, y, width, height)
++    return
++  }
++
++  if (kind === 'bars-and-tone') {
++    const blocks = getSmpteBarsNormalizedRects()
++    for (const block of blocks) {
++      const bx = x + block.x * width
++      const by = y + block.y * height
++      const bw = Math.ceil(block.width * width + 0.5)
++      const bh = Math.ceil(block.height * height + 0.5)
++      ctx.fillStyle = block.color
++      ctx.fillRect(bx, by, bw, bh)
++    }
++    return
++  }
++
++  if (kind === 'countdown') {
++    const state = computeCountdownState(
++      timing?.relativeFrame ?? 0,
++      timing?.durationInFrames ?? 150,
++      timing?.fps ?? 30,
++    )
++    const cx = x + width / 2
++    const cy = y + height / 2
++    const minSide = Math.min(width, height)
++    const outerR = minSide * 0.42
++    const innerR = minSide * 0.34
++    const startAngle = -Math.PI / 2
++    const endAngle = startAngle + state.sweepProgress * Math.PI * 2
++
++    ctx.save()
++    ctx.beginPath()
++    ctx.rect(x, y, width, height)
++    ctx.clip()
++
++    // Base background
++    ctx.fillStyle = COUNTDOWN_BG_COLOR
++    ctx.fillRect(x, y, width, height)
++
++    // Swept clock wedge
++    if (state.sweepProgress > 0) {
++      const diag = Math.hypot(width, height)
++      ctx.fillStyle = COUNTDOWN_SWEPT_COLOR
++      ctx.beginPath()
++      ctx.moveTo(cx, cy)
++      ctx.arc(cx, cy, diag, startAngle, endAngle, false)
++      ctx.closePath()
++      ctx.fill()
++    }
++
++    // Crosshairs
++    ctx.strokeStyle = COUNTDOWN_CROSSHAIR_COLOR
++    ctx.lineWidth = Math.max(1, minSide * 0.004)
++    ctx.beginPath()
++    ctx.moveTo(x, cy)
++    ctx.lineTo(x + width, cy)
++    ctx.moveTo(cx, y)
++    ctx.lineTo(cx, y + height)
++    ctx.stroke()
++
++    // Concentric target rings
++    ctx.strokeStyle = COUNTDOWN_RING_COLOR
++    ctx.lineWidth = Math.max(1, minSide * 0.006)
++    ctx.beginPath()
++    ctx.arc(cx, cy, outerR, 0, Math.PI * 2)
++    ctx.stroke()
++    ctx.beginPath()
++    ctx.arc(cx, cy, innerR, 0, Math.PI * 2)
++    ctx.stroke()
++
++    // Sweep arm
++    ctx.strokeStyle = COUNTDOWN_SWEEP_ARM_COLOR
++    ctx.lineWidth = Math.max(1.5, minSide * 0.008)
++    ctx.beginPath()
++    ctx.moveTo(cx, cy)
++    ctx.lineTo(cx + Math.cos(endAngle) * outerR, cy + Math.sin(endAngle) * outerR)
++    ctx.stroke()
++
++    // Countdown numeral
++    const fontSize = Math.max(12, Math.round(minSide * 0.42))
++    ctx.fillStyle = COUNTDOWN_TEXT_COLOR
++    ctx.font = `700 ${fontSize}px Inter, system-ui, sans-serif`
++    ctx.textAlign = 'center'
++    ctx.textBaseline = 'middle'
++    ctx.fillText(String(state.displayNumber), cx, cy)
++
++    ctx.restore()
++  }
++}
++
++// =============================================================================
++// Deterministic Audio Synthesis (1 kHz Reference Tone at -20 dBFS)
++// =============================================================================
++
++export const GENERATOR_AUDIO_SCHEME = 'studio-generator://'
++export const GENERATOR_SAMPLE_RATE = 48_000
++export const GENERATOR_TONE_HZ = 1000
++/** -20 dBFS = 10^(-20 / 20) = 0.1, standard SMPTE RP 219 reference tone level. */
++export const GENERATOR_TONE_AMPLITUDE = 0.1
++
++export function generatorAudioUri(
++  kind: 'bars-and-tone' | 'countdown',
++  durationInFrames: number,
++  fps: number,
++): string {
++  const safeDuration = Math.max(1, Math.round(durationInFrames))
++  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 30
++  return `${GENERATOR_AUDIO_SCHEME}${kind}/${safeDuration}/${safeFps}`
++}
++
++export function isGeneratorAudioUri(uri: string | undefined): uri is string {
++  return typeof uri === 'string' && uri.startsWith(GENERATOR_AUDIO_SCHEME)
++}
++
++export function parseGeneratorAudioUri(
++  uri: string,
++): { kind: 'bars-and-tone' | 'countdown'; durationInFrames: number; fps: number } | null {
++  if (!isGeneratorAudioUri(uri)) return null
++  const body = uri.slice(GENERATOR_AUDIO_SCHEME.length)
++  const parts = body.split('/')
++  if (parts.length !== 3) return null
++  const [kind, durationRaw, fpsRaw] = parts
++  if (kind !== 'bars-and-tone' && kind !== 'countdown') return null
++  const durationInFrames = Number(durationRaw)
++  const fps = Number(fpsRaw)
++  if (!Number.isFinite(durationInFrames) || durationInFrames < 1) return null
++  if (!Number.isFinite(fps) || fps <= 0) return null
++  return { kind, durationInFrames, fps }
++}
++
++/**
++ * Evaluate one stereo sample at `sampleIndex` for a generator.
++ * - `bars-and-tone`: continuous 1 kHz sine wave at -20 dBFS (amplitude 0.1).
++ * - `countdown`: 1-frame 1 kHz sine pip at -20 dBFS on the first frame of each second.
++ */
++export function evaluateGeneratorAudioSample(
++  kind: 'bars-and-tone' | 'countdown',
++  sampleIndex: number,
++  fps: number,
++  sampleRate: number = GENERATOR_SAMPLE_RATE,
++): number {
++  const t = sampleIndex / sampleRate
++  if (kind === 'bars-and-tone') {
++    return GENERATOR_TONE_AMPLITUDE * Math.sin(2 * Math.PI * GENERATOR_TONE_HZ * t)
++  }
++  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 30
++  const frameAtSample = Math.floor(t * safeFps)
++  const framesPerSecond = Math.max(1, Math.round(safeFps))
++  if (frameAtSample % framesPerSecond === 0) {
++    return GENERATOR_TONE_AMPLITUDE * Math.sin(2 * Math.PI * GENERATOR_TONE_HZ * t)
++  }
++  return 0
++}
++
++export function synthesizeGeneratorPcm(params: {
++  kind: 'bars-and-tone' | 'countdown'
++  durationInFrames: number
++  fps: number
++  startTime?: number
++  endTime?: number
++  sampleRate?: number
++}): {
++  sampleRate: number
++  channels: number
++  duration: number
++  samples: Float32Array[]
++} {
++  const sampleRate = params.sampleRate ?? GENERATOR_SAMPLE_RATE
++  const totalDuration = params.durationInFrames / Math.max(1e-6, params.fps)
++  const start = Math.max(0, params.startTime ?? 0)
++  const end = Math.min(totalDuration, params.endTime ?? totalDuration)
++  const startSample = Math.floor(start * sampleRate)
++  const endSample = Math.max(startSample, Math.ceil(end * sampleRate))
++  const length = endSample - startSample
++  const left = new Float32Array(length)
++  const right = new Float32Array(length)
++
++  for (let i = 0; i < length; i++) {
++    const value = evaluateGeneratorAudioSample(params.kind, startSample + i, params.fps, sampleRate)
++    left[i] = value
++    right[i] = value
++  }
++
++  return {
++    sampleRate,
++    channels: 2,
++    duration: length / sampleRate,
++    samples: [left, right],
++  }
++}
++
++export function synthesizeGeneratorInt16Stereo(
++  kind: 'bars-and-tone' | 'countdown',
++  durationInFrames: number,
++  fps: number,
++  sampleRate: number = GENERATOR_SAMPLE_RATE,
++): { left: Int16Array; right: Int16Array; sampleRate: number } {
++  const totalDuration = durationInFrames / Math.max(1e-6, fps)
++  const length = Math.max(1, Math.ceil(totalDuration * sampleRate))
++  const left = new Int16Array(length)
++  const right = new Int16Array(length)
++
++  for (let i = 0; i < length; i++) {
++    const sample = evaluateGeneratorAudioSample(kind, i, fps, sampleRate)
++    const quantized = Math.round(Math.max(-1, Math.min(1, sample)) * 0x7fff)
++    left[i] = quantized
++    right[i] = quantized
++  }
++
++  return { left, right, sampleRate }
++}
+diff --git a/src/types/project.ts b/src/types/project.ts
+index 02d9e15..adec0d8 100644
+--- a/src/types/project.ts
++++ b/src/types/project.ts
+@@ -152,6 +152,7 @@ export interface ProjectTimeline {
+         | 'polygon'
+         | 'heart'
+         | 'path'
++      generator?: 'bars-and-tone' | 'gradient' | 'countdown' | 'slug'
+       direction?: 'up' | 'down' | 'left' | 'right'
+       points?: number
+       innerRadius?: number
+diff --git a/src/types/timeline.ts b/src/types/timeline.ts
+index d812d93..a5be349 100644
+--- a/src/types/timeline.ts
++++ b/src/types/timeline.ts
+@@ -10,6 +10,9 @@ import type { TextLayoutDrafts, TextSpan, TextStyleFields } from './text'
+ import type { CompositionControlOverrides } from './composition-controls'
+ import type { CaptionWord, WordCaptionLook } from './word-captions'
+ import type { ClipInputColorSpace } from '@/shared/graphics/color/input-color-space'
++import type { GeneratorKind } from '@/shared/graphics/generators'
++
++export type { GeneratorKind }
+ 
+ export interface TimelineItemCornerPin {
+   topLeft: [number, number]
+@@ -452,6 +455,8 @@ export type ShapeItem = BaseTimelineItem &
+   ShapeStyleFields & {
+     type: 'shape'
+     shapeType: ShapeType
++    /** FL-1621: timeline generator preset (SMPTE bars and tone, gradient, countdown leader, slug). */
++    generator?: GeneratorKind
+     // Shape-specific
+     /**
+      * Corner rounding baked into the shape's PATH geometry (Rect, Triangle,

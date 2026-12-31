@@ -383,6 +383,59 @@ describe('mapInterchangeTimeline', () => {
     expect((graph.timeline.transitions![1] as Record<string, unknown>).rightClipId).toBeUndefined();
   });
 
+  it('maps bars-and-tone, gradient, countdown and slug generators to Studio shape items (FL-1621)', async () => {
+    const { graph, losses } = mapInterchangeTimeline(
+      timeline([
+        {
+          kind: 'video',
+          name: 'V1',
+          children: [
+            {
+              type: 'clip',
+              name: 'SMPTE Bars',
+              sourceRange: { startTime: { value: 0, rate: 25 }, duration: { value: 50, rate: 25 } },
+              mediaReference: { kind: 'generator', generator: 'other', name: 'SMPTE Color Bars and Tone' },
+            },
+            {
+              type: 'clip',
+              name: 'Sky Gradient',
+              sourceRange: { startTime: { value: 0, rate: 25 }, duration: { value: 50, rate: 25 } },
+              mediaReference: { kind: 'generator', generator: 'other', name: 'Gradient' },
+            },
+            {
+              type: 'clip',
+              name: 'Leader',
+              sourceRange: { startTime: { value: 0, rate: 25 }, duration: { value: 50, rate: 25 } },
+              mediaReference: { kind: 'generator', generator: 'other', name: 'Countdown Leader' },
+            },
+            {
+              type: 'clip',
+              name: 'Slug',
+              sourceRange: { startTime: { value: 0, rate: 25 }, duration: { value: 50, rate: 25 } },
+              mediaReference: { kind: 'generator', generator: 'solid', name: 'Black' },
+            },
+            {
+              type: 'clip',
+              name: 'Custom Fx',
+              sourceRange: { startTime: { value: 0, rate: 25 }, duration: { value: 25, rate: 25 } },
+              mediaReference: { kind: 'generator', generator: 'other', name: 'ThirdPartyNoise' },
+            },
+          ],
+        },
+      ]),
+      options,
+    );
+    const { validate } = await loadProtocol();
+    expect(validate(schema, graph)).toEqual([]);
+    expect(graph.timeline.items.map((item) => (item as Record<string, unknown>).generator)).toEqual([
+      'bars-and-tone',
+      'gradient',
+      'countdown',
+      'slug',
+    ]);
+    expect(losses.map((loss) => loss.code)).toEqual(['generator-dropped']);
+  });
+
   it('gives the same graph for the same file', () => {
     expect(mapInterchangeTimeline(full(), options)).toEqual(mapInterchangeTimeline(full(), options));
   });

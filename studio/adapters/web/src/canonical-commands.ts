@@ -596,6 +596,7 @@ export const SHAPE_STYLE_RULES: Readonly<Record<string, StyleFieldRule>> = {
   },
   innerRadius: numberRule(0.1, 0.9, { shapes: ['star'] }),
   pathClosed: booleanRule({ shapes: ['path'], kept: true }),
+  generator: choiceRule(['bars-and-tone', 'gradient', 'countdown', 'slug'], { shapes: ['rectangle'] }),
 }
 
 /** Loading gives a path shape these fields when they are absent, so `null` cannot clear them there. */
