@@ -1,9 +1,9 @@
 import { Injectable, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { openAsBlob } from 'node:fs';
-import { open, readFile, rm, stat } from 'node:fs/promises';
+import { open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { isIPv4 } from 'node:net';
-import { basename, resolve } from 'node:path';
+import { basename, extname, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import sharp from 'sharp';
@@ -15,6 +15,7 @@ import type { DesktopModelProfile } from 'src/utils/desktop-model-catalogue.js';
 import type { CloudProbeFacts, FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
 import type { MlContainerReport } from 'src/utils/hardware-check.js';
 import { CUSTOM_CLIP_DIM_SIZE } from 'src/constants.js';
+import { AssetRestorationSourceType } from 'src/dtos/asset-restoration.dto.js';
 import { MachineLearningConfig } from 'src/dtos/config.dto.js';
 import {
   PHOTO_OPERATION_WORKLOADS,
@@ -81,12 +82,14 @@ import { parseBoundOcrResult } from 'src/utils/ocr-result.js';
 import { assertEndpointHostResolvesSafely, checkSafeEndpointUrl } from 'src/utils/public-fetch.js';
 import { recoveryMlRefusal } from 'src/utils/recovery-ml-authority.js';
 import {
+  DESKTOP_RESTORATION_VERSION,
   LOCAL_RIFE_CANDIDATE_ID,
   RestorationInference,
   RestorationInferenceInput,
   RestorationInferenceOptions,
   RestorationInferenceResult,
   RestorationSelection,
+  desktopRestorationModel,
   restorationAdmissionOf,
   workloadForMode,
 } from 'src/utils/restoration.js';
@@ -477,6 +480,15 @@ const desktopSoundSchema = z
     }
     return { base64, seconds: length };
   });
+
+const photoSizeSchema = z.object({ width: z.number().int().positive(), height: z.number().int().positive() });
+/** A desktop's restored photo: whole in the answer, or uploaded as a file, whose size is then in its `metadata`. */
+const desktopPhotoSchema = z.union([
+  photoSizeSchema.extend({ base64: z.string().min(1) }),
+  z
+    .object({ base64: z.string().min(1), metadata: photoSizeSchema })
+    .transform(({ base64, metadata }) => ({ base64, ...metadata })),
+]);
 
 const nsfwAnswerSchema = z.object({
   score: z.number().min(0).max(1),
@@ -4809,6 +4821,10 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       }),
     });
 
+    if (selection.desktopTask) {
+      return this.restoreOnDesktop(selection, selection.desktopTask, input, options, payload);
+    }
+
     const outputHandle = await open(outputPath, 'wx');
     const target = `${selection.kind} destination ${selection.destinationId}`;
     const serializedRequest = JSON.stringify(payload);
@@ -4923,6 +4939,53 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       if (!keepOutput) {
         await rm(outputPath, { force: true });
       }
+    }
+  }
+
+  private async restoreOnDesktop(
+    selection: RestorationSelection,
+    desktopTask: DesktopTaskRunner,
+    input: RestorationInferenceInput,
+    options: RestorationInferenceOptions,
+    { scale, maxWidth, maxHeight }: RestorationWorkerRequest,
+  ): Promise<RestorationInferenceResult> {
+    const sourceType = input.kind === 'image' ? AssetRestorationSourceType.Image : AssetRestorationSourceType.Video;
+    const model = desktopRestorationModel({ mode: options.mode, operation: options.operation, sourceType });
+    if (!model) {
+      throw new RestorationWorkerError('unreachable', null, 'Frameleaf Desktop cannot run this restoration');
+    }
+    const started = Date.now();
+    const { size: bytesSent } = await stat(input.path);
+    let bytesReceived = 0;
+    let outcome: MlUsage['outcome'] = 'failure';
+    try {
+      const answer = desktopPhotoSchema.parse(
+        await desktopTask({
+          workload: model.workloadKey,
+          modelName: model.modelName,
+          input: {
+            filePath: input.path,
+            mimeType: extname(input.path).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg',
+          },
+          config: { options: { scale, maxWidth, maxHeight } },
+          priority: 10,
+          timeoutMs: 600_000,
+        }),
+      );
+      const photo = Buffer.from(answer.base64, 'base64');
+      bytesReceived = photo.length;
+      options.signal.throwIfAborted();
+      await writeFile(options.outputPath, photo, { flag: 'wx' });
+      outcome = 'success';
+      return {
+        outputPath: options.outputPath,
+        width: answer.width,
+        height: answer.height,
+        modelName: model.modelName,
+        modelVersion: DESKTOP_RESTORATION_VERSION,
+      };
+    } finally {
+      selection.record({ bytesSent, bytesReceived, durationMs: Date.now() - started, outcome });
     }
   }
 

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import z from 'zod';
 import type { RestorationPhotoOperation } from 'src/dtos/restoration-inference.dto.js';
-import type { MlSelection } from 'src/repositories/machine-learning.repository.js';
+import type { MachineLearningRepository, MlSelection } from 'src/repositories/machine-learning.repository.js';
 import type { MlThroughputSample } from 'src/repositories/ml-destination.repository.js';
 import {
   AssetRestorationMode,
@@ -726,6 +726,80 @@ export const selectRestorationDestination = async (
   });
   admissions.set(selection, { cloudUploadConfirmed: request.acknowledgeCloudUpload });
   return selection as RestorationSelection;
+};
+
+/** The model version recorded for a result a Frameleaf Desktop made, so its full render goes to a Desktop again. */
+export const DESKTOP_RESTORATION_VERSION = 'desktop';
+
+export type DesktopRestorationWork = {
+  mode: AssetRestorationMode;
+  operation?: RestorationPhotoOperation | null;
+  sourceType: AssetRestorationSourceType;
+};
+
+/** What a Frameleaf Desktop runs of restoration with the pack every Desktop has: a photo made larger, or repaired. */
+export const desktopRestorationModel = ({ mode, operation, sourceType }: DesktopRestorationWork) => {
+  if (sourceType !== AssetRestorationSourceType.Image || mode !== AssetRestorationMode.Faithful) {
+    return null;
+  }
+  if (operation) {
+    return operation === 'repair' ? { workloadKey: 'photo-repair', modelName: 'frameleaf-photo-repair' } : null;
+  }
+  return { workloadKey: 'restoration-faithful', modelName: 'realesr-general-x4v3' };
+};
+
+/** Why this server cannot run a photo itself, when a Desktop may run it instead. */
+export const DESKTOP_MAY_RESTORE = new Set([
+  MlAdmissionRefusal.WorkloadNotAllowed,
+  MlAdmissionRefusal.DestinationUnhealthy,
+  MlAdmissionRefusal.WorkloadNotServed,
+]);
+
+/**
+ * A ready Frameleaf Desktop for one photo sent to this server, or null. The server's own restoration worker comes
+ * first: this is asked when that worker cannot take the photo, or when a Desktop made the preview.
+ */
+export const selectRestorationDesktop = async (
+  deps: MlSelectionDeps & { machineLearningRepository: Pick<MachineLearningRepository, 'selectV3DesktopPool'> },
+  destination: { id: string; kind: MlDestinationKind },
+  work: DesktopRestorationWork & { ownerId: string; assetId: string; jobId?: string | null; jobName?: string | null },
+): Promise<RestorationSelection | null> => {
+  const model = desktopRestorationModel(work);
+  if (!model || destination.kind !== MlDestinationKind.Local) {
+    return null;
+  }
+  const { mlDestinationRepository, machineLearningRepository } = deps;
+  let selection: MlSelection;
+  try {
+    selection = await selectMlDestination(
+      { mlDestinationRepository, machineLearningRepository },
+      {
+        workload: workloadForMode(work.mode),
+        destinationId: destination.id,
+        jobId: work.jobId ?? null,
+        jobName: work.jobName ?? null,
+        desktopPool: 'only',
+        ownerId: work.ownerId,
+      },
+    );
+  } catch (error) {
+    if (error instanceof MlDestinationRefusedError) {
+      return null;
+    }
+    throw error;
+  }
+  const pooled = await machineLearningRepository.selectV3DesktopPool(selection, {
+    ...model,
+    ownerId: work.ownerId,
+    sourceAssetId: work.assetId,
+    priority: 10,
+    requireReady: true,
+  });
+  if (!pooled?.desktopTask) {
+    return null;
+  }
+  admissions.set(pooled, { cloudUploadConfirmed: false });
+  return pooled as RestorationSelection;
 };
 
 /* ------------------------------------------------------------------ */

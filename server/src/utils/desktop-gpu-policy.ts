@@ -217,7 +217,6 @@ const WORKLOAD_TO_CATEGORY: Record<DesktopV3WorkloadKey, DesktopCategoryKey> = {
 
 export const PRO_GPU_WORKLOAD_KEYS = new Set<DesktopV3WorkloadKey>([
   'restoration-creative',
-  'photo-repair',
   'colourise',
   'interpolation',
   'generative-edit',

@@ -1541,6 +1541,36 @@ describe(MachineLearningRepository.name, () => {
       expect(recordAccounting).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success', bytesReceived: 20 }));
     });
 
+    it.each(['whole', 'uploaded'])('sends a photo to Frameleaf Desktop and writes its %s answer', async (kind) => {
+      const size = { width: 1280, height: 720 };
+      const base64 = restored.toString('base64');
+      const desktopTask = vi
+        .fn()
+        .mockResolvedValue(kind === 'whole' ? { base64, ...size } : { base64, metadata: size });
+      const fetch = vi.fn();
+      vi.stubGlobal('fetch', fetch);
+      const selection = Object.assign(await admit(), { desktopTask });
+      const photo: RestorationInferenceInput = { kind: 'image', path: sourcePath, width: 640, height: 360 };
+
+      await expect(sut.restore(selection, photo, options())).resolves.toEqual({
+        outputPath,
+        ...size,
+        modelName: 'realesr-general-x4v3',
+        modelVersion: 'desktop',
+      });
+      expect(await readFile(outputPath)).toEqual(restored);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(desktopTask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workload: 'restoration-faithful',
+          config: { options: { scale: 2, maxWidth: 1280, maxHeight: 720 } },
+        }),
+      );
+      // never over a file that is already there
+      await expect(sut.restore(selection, photo, options())).rejects.toThrow('EEXIST');
+      await expect(sut.restore(selection, input(), options())).rejects.toThrow('cannot run this restoration');
+    });
+
     it.each(['disable', 'quarantine', 'rebind'])(
       'refuses a delayed restoration body after %s and deletes its output',
       async () => {

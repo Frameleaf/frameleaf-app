@@ -53,6 +53,8 @@ import { chunkClipOutputOptions, previewClipOutputOptions, strippedStillFormat }
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { MlDestinationNotFoundError, MlDestinationRefusedError } from 'src/utils/ml-destination.js';
 import {
+  DESKTOP_MAY_RESTORE,
+  DESKTOP_RESTORATION_VERSION,
   LOCAL_RIFE_CANDIDATE_ID,
   RESTORATION_OPERATION_KINDS,
   RESTORATION_PREVIEW_EDGE,
@@ -60,6 +62,7 @@ import {
   RestorationErrorCode,
   RestorationInferenceResult,
   RestorationSelection,
+  RestorationSelectionRequest,
   RestorationSnapshot,
   RestorationStage,
   RifeFrameChunk,
@@ -79,6 +82,7 @@ import {
   restorationWorkDir,
   resultExpiryAfterAbandon,
   rifeChunkWindow,
+  selectRestorationDesktop,
   selectRestorationDestination,
   stageOfKind,
 } from 'src/utils/restoration.js';
@@ -522,20 +526,14 @@ export class RestorationWorkerService {
         // inferred, and the restoration panel says when it leaves the network), so that choice
         // is the per-request cloud confirmation FL-114's restore requires. Admission still needs
         // the administrator's recorded consent, budget, health and a qualified model.
-        selection = await selectRestorationDestination(
-          {
-            mlDestinationRepository: this.mlDestinationRepository,
-            machineLearningRepository: this.machineLearningRepository,
-          },
-          {
-            mode: snapshot.mode,
-            ...(snapshot.operation && { operation: snapshot.operation }),
-            destinationId: snapshot.destinationId,
-            acknowledgeCloudUpload: true,
-            jobId: operation.id,
-            jobName: operation.kind,
-          },
-        );
+        selection = await this.selectWorker(snapshot, {
+          mode: snapshot.mode,
+          ...(snapshot.operation && { operation: snapshot.operation }),
+          destinationId: snapshot.destinationId,
+          acknowledgeCloudUpload: true,
+          jobId: operation.id,
+          jobName: operation.kind,
+        });
       } catch (error) {
         if (error instanceof MlDestinationRefusedError || error instanceof MlDestinationNotFoundError) {
           throw new RestorationFailure(RestorationErrorCode.DestinationRefused, error.message);
@@ -598,6 +596,45 @@ export class RestorationWorkerService {
       if (this.activeController === controller) {
         this.activeController = undefined;
       }
+    }
+  }
+
+  /** This server's own worker, or a Desktop where that worker cannot take the photo. */
+  private async selectWorker(
+    snapshot: RestorationSnapshot,
+    request: RestorationSelectionRequest,
+  ): Promise<RestorationSelection> {
+    const deps = {
+      mlDestinationRepository: this.mlDestinationRepository,
+      machineLearningRepository: this.machineLearningRepository,
+    };
+    const desktop = async () => {
+      const destination = await this.mlDestinationRepository.getById(snapshot.destinationId);
+      return destination ? selectRestorationDesktop(deps, destination, { ...snapshot, ...request }) : null;
+    };
+    if (snapshot.model?.version === DESKTOP_RESTORATION_VERSION) {
+      // The approved preview came from a Desktop, and the full photo must match it.
+      const selection = await desktop();
+      if (selection) {
+        return selection;
+      }
+      throw new RestorationFailure(
+        RestorationErrorCode.DestinationRefused,
+        'The preview was made by Frameleaf Desktop, and no computer running it is ready',
+      );
+    }
+    try {
+      return await selectRestorationDestination(deps, request);
+    } catch (error) {
+      const selection =
+        // A model the person picked by name runs on the worker that offered it, or not at all.
+        !snapshot.modelId && error instanceof MlDestinationRefusedError && DESKTOP_MAY_RESTORE.has(error.refusal)
+          ? await desktop()
+          : null;
+      if (selection) {
+        return selection;
+      }
+      throw error;
     }
   }
 

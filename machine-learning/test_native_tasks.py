@@ -236,13 +236,14 @@ def test_upscaling_has_no_seams_and_keeps_the_size_asked_for(monkeypatch, tmp_pa
 
     monkeypatch.setattr(native_restoration, "_session", lambda _: Enlarge())
     packed = io.BytesIO()
-    Image.fromarray(pixels).save(packed, format="PNG")
+    Image.fromarray(pixels).save(packed, format="PNG", icc_profile=b"a wide colour space")
     faithful = spec("restoration-faithful", "restoration", "realesr-general-x4v3", "image")
     with desktop(monkeypatch, tmp_path, faithful, None) as (ask, _, _s):
         options = {"scale": 2, "maxWidth": 3840, "maxHeight": 377}
         answer = ask({"options": options}, image=packed.getvalue()).json()
         assert (answer["width"], answer["height"]) == (190, 377)
-        assert Image.open(io.BytesIO(b64decode(answer["base64"]))).size == (190, 377)
+        restored = Image.open(io.BytesIO(b64decode(answer["base64"])))
+        assert restored.size == (190, 377) and restored.info["icc_profile"] == b"a wide colour space"
         assert ask({"options": {**options, "scale": 3}}, image=packed.getvalue()).status_code == 400
         assert ask(image=packed.getvalue()).status_code == 422
         assert ask({"options": options}, image=b"not a photo").status_code == 400

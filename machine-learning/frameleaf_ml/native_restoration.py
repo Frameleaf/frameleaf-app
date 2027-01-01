@@ -74,7 +74,7 @@ def _face_finder(folder: Path) -> Any:
     return finder
 
 
-def read_photo(data: bytes) -> Pixels:
+def read_photo(data: bytes) -> tuple[Pixels, bytes | None]:
     try:
         opened = Image.open(io.BytesIO(data), formats=["PNG", "JPEG", "WEBP"])
     except OSError as error:
@@ -84,7 +84,9 @@ def read_photo(data: bytes) -> Pixels:
             raise ValueError("A single photo is required")
         if image.width * image.height > 200_000_000:
             raise ValueError("The photo is too large to restore on this computer")
-        return np.array(image.convert("RGB"))
+        # A profile for another kind of picture (grey, CMYK) would be wrong on the RGB result.
+        profile = image.info.get("icc_profile") if image.mode in ("RGB", "RGBA") else None
+        return np.array(image.convert("RGB")), profile
 
 
 def upscale(rgb: Pixels, session: Any) -> Pixels:
@@ -162,7 +164,7 @@ def repair(rgb: Pixels, folder: Path) -> tuple[Pixels, list[str]]:
 
 def restore_photo(entry: InferenceEntry, folder: Path, data: bytes, options: dict[str, Any]) -> dict[str, Any]:
     with _turn:
-        rgb = read_photo(data)
+        rgb, profile = read_photo(data)
         height, width = rgb.shape[:2]
         warnings: list[str] = []
         if entry["task"] == "photo-repair":
@@ -172,7 +174,7 @@ def restore_photo(entry: InferenceEntry, folder: Path, data: bytes, options: dic
             picture = Image.fromarray(upscale(rgb, _session(folder / "model.onnx")))
             rgb = np.asarray(picture if picture.size == size else picture.resize(size, Image.Resampling.LANCZOS))
         packed = io.BytesIO()
-        Image.fromarray(rgb).save(packed, format="PNG", compress_level=1)
+        Image.fromarray(rgb).save(packed, format="PNG", compress_level=1, icc_profile=profile)
         return media_result(
             packed.getvalue(), ".png", "image/png", width=rgb.shape[1], height=rgb.shape[0], warnings=warnings
         )

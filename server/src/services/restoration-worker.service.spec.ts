@@ -495,6 +495,81 @@ describe(RestorationWorkerService.name, () => {
       );
     });
 
+    describe('with Frameleaf Desktop', () => {
+      const desktop = { ...mlDestinationStub.local, desktopTask: vi.fn() };
+      const here = { destinationId: mlDestinationStub.local.id, destinationKind: MlDestinationKind.Local };
+
+      beforeEach(() => {
+        mocks.mlDestination.getById.mockResolvedValue(mlDestinationStub.local);
+        // this server answers, and has no restoration model
+        mocks.machineLearning.probe.mockResolvedValue({ ...mlProbeStub.healthy, workloads: [MlWorkload.Clip] });
+        mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({ ...desktop } as never);
+      });
+
+      it.each([
+        { work: {}, model: { workloadKey: 'restoration-faithful', modelName: 'realesr-general-x4v3' } },
+        {
+          work: { operation: 'repair' as const, upscale: 1 as const },
+          model: { workloadKey: 'photo-repair', modelName: 'frameleaf-photo-repair' },
+        },
+      ])('gives a photo this server cannot take to a ready computer ($model.workloadKey)', async ({ work, model }) => {
+        await sut.run(operation({ snapshot: snapshot({ ...here, ...work }) }), CLAIM);
+
+        expect(mocks.machineLearning.selectV3DesktopPool).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            ...model,
+            ownerId: asset.ownerId,
+            sourceAssetId: asset.id,
+            requireReady: true,
+          }),
+        );
+        expect(restore.mock.calls[0][0].desktopTask).toBe(desktop.desktopTask);
+      });
+
+      it.each([
+        { name: 'a creative restoration', work: { mode: AssetRestorationMode.Creative } },
+        { name: 'suggested colours', work: { operation: 'colourise' as const, upscale: 1 as const } },
+        { name: 'a model picked by name', work: { modelId: 'faithful-v1' } },
+      ])('never sends $name to a computer', async ({ work }) => {
+        await sut.run(operation({ snapshot: snapshot({ ...here, ...work }) }), CLAIM);
+
+        expect(mocks.machineLearning.selectV3DesktopPool).not.toHaveBeenCalled();
+        expect(restore).not.toHaveBeenCalled();
+      });
+
+      it('makes the full photo where its preview was made, or says no computer is ready', async () => {
+        const model = { name: 'realesr-general-x4v3', version: 'desktop' };
+        const full = operation({
+          kind: MediaOperationKind.Restoration,
+          snapshot: snapshot({ ...here, stage: 'full', model }),
+        });
+        // this server could take it now, with a model of the same name
+        mocks.machineLearning.probe.mockResolvedValue({
+          ...mlProbeStub.healthy,
+          workloads: [MlWorkload.RestorationFaithful],
+        });
+
+        restorations.get.mockResolvedValue(row({ status: AssetRestorationStatus.RestoreFailed }));
+
+        await sut.run(full, CLAIM);
+        expect(restore.mock.calls[0][0].desktopTask).toBe(desktop.desktopTask);
+
+        restore.mockClear();
+        mocks.machineLearning.selectV3DesktopPool.mockResolvedValue(mlDestinationStub.local as never);
+        await sut.run(full, CLAIM);
+        expect(restore).not.toHaveBeenCalled();
+        expect(operations.fail).toHaveBeenLastCalledWith(
+          OPERATION_ID,
+          CLAIM,
+          expect.objectContaining({
+            errorCode: RestorationErrorCode.DestinationRefused,
+            error: expect.stringContaining('Frameleaf Desktop'),
+          }),
+        );
+      });
+    });
+
     it('fails in place when the destination refuses, never moving the media elsewhere', async () => {
       mocks.mlDestination.getById.mockResolvedValue(mlDestinationStub.frameleafCloud);
 
