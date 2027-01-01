@@ -46,6 +46,7 @@
     desktopIsSleeping,
     desktopProPackStatus,
     desktopTelemetry,
+    householdComputers,
     notAnswering,
     whereOf,
     type Computer,
@@ -129,22 +130,7 @@
    * The Everyday cards. A Studio worker bundled with this server is part of it there, as the approved
    * design draws it (one "This server" card); Advanced still lists it on its own (FL-589).
    */
-  const bundled = (computer: Computer) => computer.place === 'home' && whereOf(computer) === 'server';
-  const cards = $derived(
-    computers
-      .filter((computer) => !bundled(computer))
-      .map((computer) =>
-        computer.place === 'server'
-          ? {
-              ...computer,
-              entries: [
-                ...computer.entries,
-                ...computers.filter((other) => bundled(other)).flatMap(({ entries }) => entries),
-              ],
-            }
-          : computer,
-      ),
-  );
+  const cards = $derived(householdComputers(computers));
   /** Computers, as a household counts them: this server and the ones at home. Frameleaf Cloud is a place, not a computer. */
   const atHome = $derived(cards.filter((computer) => computer.place !== 'cloud'));
   const hero = $derived(
