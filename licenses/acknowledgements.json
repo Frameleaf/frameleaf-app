@@ -283,7 +283,7 @@
     },
     {
       "status": "looked-up",
-      "notice": null,
+      "notice": "Also used for Smooth motion on Frameleaf Desktop (FL-2544), served unchanged by the Frameleaf organization on Hugging Face (frameleaf/rife-4.25-onnx).",
       "id": "rife",
       "group": "studio-models",
       "name": "RIFE frame interpolation (fp32, timestep)",
@@ -614,7 +614,7 @@
     },
     {
       "status": "looked-up",
-      "notice": "Clean Up Remove fills (owner decision 2026-10-08): the big-lama weights as the fp32 ONNX export lama_fp32.onnx by Carve (huggingface.co/Carve/LaMa-ONNX, revision c3c0c9e468934d62e79c329e35d82dd09ff8c444, SHA-256 1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6), served unchanged by the Frameleaf organisation on Hugging Face. Runs on the instance-local ML worker only.",
+      "notice": "Clean Up Remove fills (owner decision 2026-10-08): the big-lama weights as the fp32 ONNX export lama_fp32.onnx by Carve (huggingface.co/Carve/LaMa-ONNX, revision c3c0c9e468934d62e79c329e35d82dd09ff8c444, SHA-256 1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6), served unchanged by the Frameleaf organisation on Hugging Face. Also used for photo repair on Frameleaf Desktop (FL-2544, frameleaf/frameleaf-photo-repair).",
       "id": "lama-inpaint",
       "group": "library-models",
       "name": "LaMa big-lama inpainting (ONNX conversion)",
@@ -629,6 +629,38 @@
         "ml:inpaint:*"
       ],
       "source": "advimman/lama repository LICENSE (Apache-2.0); Hugging Face card Carve/LaMa-ONNX (license: apache-2.0); the model file is served from the Frameleaf organisation on Hugging Face (huggingface.co/frameleaf/frameleaf-inpaint)"
+    },
+    {
+      "status": "looked-up",
+      "notice": "Photo upscaling on Frameleaf Desktop (FL-2544): converted to ONNX by Frameleaf and served by the Frameleaf organization on Hugging Face (frameleaf/realesr-general-x4v3).",
+      "id": "real-esrgan",
+      "group": "library-models",
+      "name": "Real-ESRGAN realesr-general-x4v3 photo upscaling (ONNX conversion)",
+      "author": "Xintao Wang et al. (xinntao/Real-ESRGAN)",
+      "licence": "BSD-3-Clause",
+      "link": "https://github.com/xinntao/Real-ESRGAN",
+      "shipped": "downloaded",
+      "noticeFiles": [
+        "licenses/texts/real-esrgan-bsd.txt"
+      ],
+      "covers": [],
+      "source": "xinntao/Real-ESRGAN repository LICENSE (BSD-3-Clause)"
+    },
+    {
+      "status": "looked-up",
+      "notice": "Coloring black and white photos on Frameleaf Desktop (FL-2544). Changes: converted to ONNX with weights stored in half precision by Frameleaf, and served by the Frameleaf organization on Hugging Face (frameleaf/ddcolor-onnx).",
+      "id": "ddcolor",
+      "group": "library-models",
+      "name": "DDColor photo coloring (ONNX conversion)",
+      "author": "Xiaoyang Kang et al., Alibaba DAMO Academy (piddnad/DDColor)",
+      "licence": "Apache-2.0",
+      "link": "https://github.com/piddnad/DDColor",
+      "shipped": "downloaded",
+      "noticeFiles": [
+        "licenses/texts/apache-2.0.txt"
+      ],
+      "covers": [],
+      "source": "piddnad/DDColor repository LICENSE (Apache-2.0)"
     },
     {
       "status": "looked-up",

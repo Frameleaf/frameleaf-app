@@ -205,11 +205,6 @@
         values: { params: entry.item.params ?? '', price: formatUsd(entry.quote.usd), unit: unit(entry.quote.per) },
       });
     }
-    if (entry.needsProPack) {
-      return $t('frameleaf_model_label_needs_pro_pack', {
-        values: { name: entry.needsProPack.name },
-      });
-    }
     return $t('frameleaf_model_label_none');
   };
 
@@ -405,9 +400,6 @@
                 ? $t('frameleaf_model_pill_desktop_asleep', { values: { name: selected.desktop.computer.name } })
                 : $t('frameleaf_model_pill_desktop_gpu', { values: { name: selected.desktop.computer.name } })}
             </Pill>
-          {/if}
-          {#if selected.needsProPack}
-            <Pill tone="off">{$t('frameleaf_model_pill_needs_pro_pack')}</Pill>
           {/if}
         </span>
         <span class="ms-readout-line">{stopLabel(selected)}</span>

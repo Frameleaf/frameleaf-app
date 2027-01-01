@@ -30,7 +30,6 @@ import {
   modelLadders,
   modelLicenceNoteKey,
   modelNoteKey,
-  needsProGpuPack,
   pickDesktopForItem,
   positionById,
   positionState,
@@ -482,20 +481,23 @@ describe('gpu model catalogue (FL-159, CLD-201)', () => {
       expect(pickDesktopForItem(giant, [sleepingBig, awakeSmaller])?.id).toBe(awakeSmaller.id);
     });
 
-    it('flags eligible Pro GPU pack workloads when the Desktop GPU lacks the optional Pro GPU pack', () => {
-      const restore = positionById('seedvr2-3b@1')!;
-      expect(needsProGpuPack(restore)).toBe(true);
-      expect(desktopFitsItem(restore, rtx4070NoPro)).toBe(false);
-      expect(desktopFitsItem(restore, rtx4070NoPro, { ignoreProPack: true })).toBe(true);
-
-      const withoutPack = positionState(restore, { gpu: null, route: 'both', desktopFleet: [rtx4070NoPro] });
-      expect(withoutPack.band).toBe('cloud');
-      expect(withoutPack.needsProPack?.id).toBe(rtx4070NoPro.id);
-
-      const withPack = positionState(restore, { gpu: null, route: 'both', desktopFleet: [m4Max] });
-      expect(withPack.band).toBe('gpu');
-      expect(withPack.desktop?.computer.id).toBe(m4Max.id);
-      expect(withPack.needsProPack).toBeNull();
+    it('offers a Desktop only the restoration models it runs, with or without the Pro GPU pack', () => {
+      const upscaler = positionById('realesr-general-x4v3@1')!;
+      const smooth = positionById('rife-4.25@1')!;
+      for (const desktop of [m4Max, rtx4070NoPro]) {
+        expect(desktopFitsItem(upscaler, desktop)).toBe(true);
+        expect(desktopFitsItem(smooth, desktop)).toBe(true);
+        for (const id of ['seedvr2-3b@1', 'gfpgan-v1.4@1', 'hat-real-gan@1']) {
+          expect(desktopFitsItem(positionById(id)!, desktop)).toBe(false);
+        }
+      }
+      const creative = positionState(positionById('seedvr2-3b@1')!, {
+        gpu: null,
+        route: 'both',
+        desktopFleet: [m4Max],
+      });
+      expect(creative.band).toBe('cloud');
+      expect(creative.desktop).toBeNull();
     });
 
     it('preserves Frameleaf Cloud routing even when a capable Desktop GPU is connected', () => {

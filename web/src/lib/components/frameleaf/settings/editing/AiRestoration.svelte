@@ -18,7 +18,6 @@
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
-  import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Promises from '$lib/components/frameleaf/settings/kit/Promises.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
@@ -101,7 +100,6 @@
   const worker = $derived(workerFromHardware(hardware));
   const benchmark = $derived(benchmarkFor(hardware));
   const desktopFleet = $derived(desktopFleetFromHardware(hardware));
-  const missingProPackDesktop = $derived(desktopFleet.find((item) => !item.proPack) ?? null);
   const cloudSetUp = $derived(
     cloudStatus?.connection === CloudMlConnection.Ready && cloudStatus.enabled && !cloudConsentNeeded(cloudStatus),
   );
@@ -226,21 +224,6 @@
   </Section>
 
   <Section title={$t('frameleaf_editing_models')} description={$t('frameleaf_editing_models_help')}>
-    {#if missingProPackDesktop}
-      <Notice
-        tone="info"
-        title={$t('frameleaf_editing_pro_pack_title', { values: { name: missingProPackDesktop.name } })}
-      >
-        {$t('frameleaf_editing_pro_pack_body', {
-          values: { name: missingProPackDesktop.name, chip: missingProPackDesktop.chip },
-        })}
-        {#snippet action()}
-          <Button onclick={() => goto(commandCenterUrl('processing', 'computers'))}>
-            {$t('frameleaf_editing_pro_pack_open')}<Icon icon={mdiChevronRight} size="1em" aria-hidden />
-          </Button>
-        {/snippet}
-      </Notice>
-    {/if}
     <Row label={$t('frameleaf_editing_smooth_motion_toggle')} help={$t('frameleaf_editing_smooth_motion_toggle_help')}>
       <Switch
         label={$t('frameleaf_editing_smooth_motion_toggle')}

@@ -277,3 +277,13 @@ Epoch 20 appends 17 profiles for the desktop runtime source `35ba35dd` (`35ba35d
 How: `machine-learning/scripts/add_desktop_description_profiles.py`, run with the runtime source's own environment. The profile was staged as a desktop stages it, and `frameleaf_ml.native_qualification` reproduced its reference in two cold runs (`ready-cpu`, about 4 s each for the 4B and 8 s each for the 7B, macOS arm64). The 7B was added in a second run of the script, once the computer had its floor free.
 
 A desktop runs these profiles only once a factory-signed CPU runtime built from `35ba35dd` carries `llama-server`, and the mirror serves both models (frameleaf-cloud `infra/models/models.json`, audience `desktop`).
+
+## Epoch 48: every model Frameleaf Desktop can run (FL-2544, FD-129)
+
+Epoch 48 appends 295 profiles for the desktop runtime source `c14b772a3d` (`c14b772a3dadca377d84316f2154b0402f999603`, branch `aj/fl-2544-runtime-source`: `efe40ba972` plus the worker changes of FL-2544). Nothing before them changes. The source changes no file of the ONNX preprocessing identity, so the twins keep their originals' model keys. The description models' identity also covers the worker's own files, so they have new keys, as with every runtime source before this one.
+
+- **New:** `realesr-general-x4v3` (photo upscaling), `rife-4.25-onnx` (Smooth motion) and `frameleaf-photo-repair` on the processor and CoreML, and `ddcolor-onnx` (color) on the processor. They replace the `RealESRGAN_x4plus`, `rife-4.25`, `lama-photo-repair` and `ddcolor` entries. Smooth motion needs the FFmpeg that the processor and CoreML runtimes carry.
+- **Left out:** models that are not published, so no desktop could ever download them: `GFPGANv1.4`, `HAT_SRx4`, `RealBasicVSR_x4`, both `SeedVR2` models, and for descriptions `Qwen2.5-VL-3B-Instruct`, `Qwen2.5-VL-32B-Instruct`, `Qwen3.5-9B`, `Qwen3.5-27B`, `Qwen3.5-35B-A3B`, `gemma-4-E4B` and `gemma-4-12B`.
+- **Corrected:** the mask and cut-out model lists all of its files. On a Mac, `qwen-image-2.1` (Generate) needs 40,000 MiB of graphics memory, because PyTorch's Apple backend cannot use the 8-bit format that fits it on smaller cards, and `objectclear` (Remove with shadows) needs 15,000 MiB.
+
+How: `machine-learning/scripts/twin_desktop_catalogue.py`, which compares every file with Hugging Face before it adds a profile. The new models' memory floors are the measured peak plus 25% on an M2 Max. Run there with the real models through the real worker: the four new models, Whisper Small, Parakeet, M2M100, DeepFilterNet3, MusicGen Small, D-FINE, DINOv2, masks, cut-outs and Remove with shadows. Not run: Generate on a Mac, and anything in this epoch on NVIDIA, Intel, AMD, Windows or Linux.
