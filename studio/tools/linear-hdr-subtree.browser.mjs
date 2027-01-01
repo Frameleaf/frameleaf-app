@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { LINEAR_HDR_EFFECTS, ENCODED_HDR_EFFECTS } from './render-goldens.mjs';
 import { testedSource } from './lib/working-domain-report.mjs';
 import { chromeLaunchArgs } from '../engine/headless/lib/cli.mjs';
 const { chromium } = createRequire(new URL('../engine/package.json', import.meta.url))('playwright');
@@ -59,7 +60,7 @@ import R from '/@react-refresh'; R.injectIntoGlobalHook(window); window.$Refresh
 </script>` }));
   await page.goto(origin + '/linear-hdr');
   await page.waitForFunction(() => window.__vite_plugin_react_preamble_installed__);
-  const report = await page.evaluate(async () => {
+  const report = await page.evaluate(async (admittedHdrEffects) => {
     const { GpuPipelineManager } = await import('/src/features/export/utils/gpu-pipeline-manager.ts');
     const { ColorOutputPipeline } = await import('/src/infrastructure/gpu-color/color-output-pipeline.ts');
     const { HdrRasterSources } = await import('/src/features/export/utils/hdr-raster-sources.ts');
@@ -466,18 +467,18 @@ import R from '/@react-refresh'; R.injectIntoGlobalHook(window); window.$Refresh
       maskUploadPreview.after=poolUsage();
     }finally{renderer.dispose();CanvasPool.prototype.acquire=acquireCanvas;GpuTexturePool.prototype.acquire=acquireTexture;}
     const refusals=[];
-    const fx=[{id:'fx',enabled:true,effect:{type:'gpu-effect',gpuEffectType:'gpu-levels',params:{inputBlack:0,inputWhite:1,gamma:1,outputBlack:0,outputWhite:1}}}];
+    const fx=[{id:'fx',enabled:true,effect:{type:'gpu-effect',gpuEffectType:'gpu-luma-key',params:{}}}];
     CanvasPool.prototype.acquire=function(...args){pools.canvas.add(this);return acquireCanvas.apply(this,args);};
     GpuTexturePool.prototype.acquire=function(...args){pools.texture.add(this);return acquireTexture.apply(this,args);};
     const gatedCompositions=[
-      ['mixed contrast and levels',comp([track(shape('mixed-contrast','#ffffff',1,{effects:[...grade(1.5),...fx]}),0)])],
-      ['mixed brightness and levels',comp([track(shape('mixed','#ffffff',1,{effects:[...lift(.125),...fx]}),0)])],
-      ['mixed saturation and levels',comp([track(shape('mixed-saturation','#ffffff',1,{effects:[...saturate(1.5),...fx]}),0)])],
-      ['mixed exposure and levels',comp([track(shape('mixed-exposure','#ffffff',1,{effects:[...expose(1,.125,2),...fx]}),0)])],
+      ['mixed contrast and luma key',comp([track(shape('mixed-contrast','#ffffff',1,{effects:[...grade(1.5),...fx]}),0)])],
+      ['mixed brightness and luma key',comp([track(shape('mixed','#ffffff',1,{effects:[...lift(.125),...fx]}),0)])],
+      ['mixed saturation and luma key',comp([track(shape('mixed-saturation','#ffffff',1,{effects:[...saturate(1.5),...fx]}),0)])],
+      ['mixed exposure and luma key',comp([track(shape('mixed-exposure','#ffffff',1,{effects:[...expose(1,.125,2),...fx]}),0)])],
       ['effect',comp([track(shape('effect','#ffffff',1,{effects:fx}),0)])],
       ['blend',comp([track(shape('blend','#ffffff',.5,{blendMode:'screen'}),0)])],
       // FL-1556: every transition renders in HDR, so a transition frame refuses through an
-      // unmigrated operator of its outgoing clip (levels), released like any other refusal.
+      // unmigrated operator of its outgoing clip (luma key), released like any other refusal.
       ['transition',{...comp([track(image('pq',1),0)]),tracks:[{...track(image('pq',1),0),items:[{...image('pq',1),durationInFrames:30,effects:fx},{...image('hlg',1),from:30,trackId:'pq'}]}],transitions:[{id:'cut',type:'crossfade',presentation:'glitch',timing:'linear',trackId:'pq',leftClipId:'pq',rightClipId:'hlg',durationInFrames:20,alignment:.5}]}],
     ];
     const refuseComposition=async(name,composition,frame)=>{
@@ -496,7 +497,7 @@ import R from '/@react-refresh'; R.injectIntoGlobalHook(window); window.$Refresh
         // A refused operator inside a nested composition refuses the whole instance.
         await refuseComposition(`nested ${name}`,comp([track(instance,0)]),0);
         if(name==='transition') {
-          // The same instance with an additive transition still refuses through its levels clip.
+          // The same instance with an additive transition still refuses through its luma key clip.
           useCompositionsStore.getState().setCompositions([{...nested,transitions:nested.transitions.map(t=>({...t,presentation:'additiveDissolve'}))}]);
           await refuseComposition('nested additive transition',comp([track(instance,0)]),0);
         }
@@ -533,7 +534,7 @@ import R from '/@react-refresh'; R.injectIntoGlobalHook(window); window.$Refresh
       const temperatureEffects=[{id:'temperature',type:'gpu-temperature',name:'temperature',enabled:true,params:{temperature:1,tint:-1}}];
       refuse('HDR legacy canvas temperature',()=>gpu.effects.applyEffectsToCanvas(canvas,temperatureEffects));
       refuse('HDR legacy video temperature',()=>gpu.effects.applyEffectsToVideoTexture(legacyVideo,temperatureEffects,{x:0,y:0,width:2,height:2},2,2,gateOutput));
-      refuse('HDR temperature plus unmigrated levels',()=>gpu.effects.applyTextureEffectsToTexture(gateInput,[...temperatureEffects,{...temperatureEffects[0],type:'gpu-levels',params:{}}],gateOutput,2,2));
+      refuse('HDR temperature plus unmigrated luma key',()=>gpu.effects.applyTextureEffectsToTexture(gateInput,[...temperatureEffects,{...temperatureEffects[0],type:'gpu-luma-key',params:{}}],gateOutput,2,2));
       refuse('HDR legacy canvas saturation',()=>gpu.effects.applyEffectsToCanvas(canvas,saturationEffects));
       refuse('HDR legacy video saturation',()=>gpu.effects.applyEffectsToVideoTexture(legacyVideo,saturationEffects,{x:0,y:0,width:2,height:2},2,2,gateOutput));
       refuse('HDR legacy canvas exposure',()=>gpu.effects.applyEffectsToCanvas(canvas,exposureEffects));
@@ -552,7 +553,7 @@ import R from '/@react-refresh'; R.injectIntoGlobalHook(window); window.$Refresh
       }
       finally { encodedOutput.destroy(); }
       refuse('HDR brightness plus unknown effect',()=>gpu.effects.applyTextureEffectsToTexture(gateInput,[...brightness,{...brightness[0],type:'gpu-not-an-effect'}],gateOutput,2,2));
-      for(const id of [...GPU_EFFECT_REGISTRY.keys()].filter(id=>!['gpu-brightness','gpu-contrast','gpu-exposure','gpu-saturation','gpu-temperature','gpu-vibrance','gpu-grayscale','gpu-sepia','gpu-invert','gpu-box-blur','gpu-gaussian-blur','gpu-motion-blur','gpu-pixelate','gpu-twirl','gpu-wave','gpu-bulge','gpu-curves','gpu-lut','gpu-color-wheels','gpu-chroma-key','gpu-sharpen','gpu-cdl','gpu-lift-gamma-gain','gpu-hue-curves','gpu-file-lut-v1','gpu-file-lut-1d-v1'].includes(id)))refuse(`effect ${id}`,()=>gpu.effects.applyTextureEffectsToTexture(gateInput,[{id,type:id,name:id,enabled:true,params:getGpuEffectDefaultParams(id)}],gateOutput));
+      for(const id of [...GPU_EFFECT_REGISTRY.keys()].filter(id=>!admittedHdrEffects.includes(id)))refuse(`effect ${id}`,()=>gpu.effects.applyTextureEffectsToTexture(gateInput,[{id,type:id,name:id,enabled:true,params:getGpuEffectDefaultParams(id)}],gateOutput));
       // Additive has dedicated linear light semantics; every other registry entry
       // must retain its typed refusal. The oracle is independent of production WGSL.
       device.pushErrorScope('validation');
@@ -593,7 +594,7 @@ import R from '/@react-refresh'; R.injectIntoGlobalHook(window); window.$Refresh
       additive.pipelineRetained=transition.has('additiveDissolve');
     }
     output.destroy();gpu.dispose();return {rows,refusals,linear,maskUploadPreview,additive};
-  });
+  }, [...LINEAR_HDR_EFFECTS, ...ENCODED_HDR_EFFECTS]);
   assert.deepEqual(await testedSource(new URL(import.meta.url)),source,'tested inputs changed during measurement');
   report.source=source;
   if(process.env.LINEAR_HDR_REPORT)await writeFile(process.env.LINEAR_HDR_REPORT,JSON.stringify(report));

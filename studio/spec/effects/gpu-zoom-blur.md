@@ -5,7 +5,7 @@
 | Category | blur |
 | Temporal | no |
 | Pass | 1 fragment pass |
-| HDR | refused (engine throws HdrRenderUnavailableError for the whole chain; a native client must refuse) [C4] |
+| HDR | linear-display-bt709-v1 |
 
 ## What it does
 Averages N taps along the ray from a centre point through the pixel, stepping outward beyond the pixel, giving a zoom/explosion streak. All taps weigh equally.
@@ -46,7 +46,7 @@ Outer taps can leave [0,1]²; they read the nearest edge texel (clamp-to-edge [C
 Straight RGBA is averaged component-wise with equal weights; output alpha is the mean alpha; transparent RGB is included in the colour mean.
 
 ## SDR and HDR
-SDR only: sRGB-encoded straight values, hardware bilinear taps, no clamp. HDR: refused.
+SDR: sRGB-encoded straight values, hardware bilinear taps, no clamp. HDR: the same taps on linear light [C4]: each S(p) becomes PB(p) and the output is HDR-OUT of the mean.
 
 ## Notes
 - Distances are in uv units (not aspect-corrected): taps follow the straight line in uv space, which is also a straight line on screen, so geometry is consistent; only "length" comparisons are anisotropic.

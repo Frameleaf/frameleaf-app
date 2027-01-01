@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | no |
 | Pass | single full-frame fragment pass, output size = input size (W × H) |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Re-draws the frame as a printed halftone screen: a grid of dots (square or hexagonal/staggered lattice) whose size follows the darkness of the image under each dot. Four dot styles (classic circles, merging "gooey" blobs, inverted "holes", soft blurred balls). Dots are drawn in a single front colour over a back ("paper") colour, or in the image's own colours. Optional procedural grain erodes dot edges ("grain mixer") and overlays black/white speckle ("grain overlay").
@@ -104,7 +104,7 @@ Dot sample positions are clamped half a texel inside the frame, then sampled bil
 - `col` in step 8 is formed like a premultiplied value but is output as straight RGB. With an opaque back colour (default), op ends at 1 and this is exact compositing; with colorBack alpha < 1 or colorFront alpha < 1 the RGB is darkened by the coverage — implementation-defined, reproduce as written.
 
 ## SDR and HDR
-SDR: all arithmetic on sRGB-encoded values, output clamped to [0, 1] [C3]. HDR: refused [C4].
+SDR: all arithmetic on sRGB-encoded values, output clamped to [0, 1] [C3]. HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - **GPU-precision dependent.** Grain uses NOISE/HASH ([C6]) at domain coordinates up to several thousand; binary32 sin at those arguments differs between GPUs, so grain speckle (steps 4.3 grain, 7, 9) is not bit-reproducible. Default grainMixer = grainOverlay = 0.2, so default output contains such grain. With both 0 the result depends only on exp/pow/smoothstep and is reproducible to rounding.

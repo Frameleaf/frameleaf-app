@@ -4759,6 +4759,7 @@
       "textStyleScale",
       "fontSize",
       "lineHeight",
+      "letterSpacing",
       "textPadding",
       "backgroundRadius",
       "textShadowOffsetX",
@@ -5021,6 +5022,8 @@
         "fields": {
           "fontFamily": "Inter Tight",
           "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#ffffff",
@@ -5049,6 +5052,8 @@
         "fields": {
           "fontFamily": "Anton",
           "fontWeight": "normal",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#fef3c7",
@@ -5081,6 +5086,8 @@
         "fields": {
           "fontFamily": "Inter",
           "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#e2e8f0",
@@ -5114,6 +5121,8 @@
         "fields": {
           "fontFamily": "Inter",
           "fontWeight": "semibold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#f9fafb",
@@ -5143,6 +5152,8 @@
         "fields": {
           "fontFamily": "Inter Tight",
           "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#f8fafc",
@@ -5172,6 +5183,8 @@
         "fields": {
           "fontFamily": "Bebas Neue",
           "fontWeight": "normal",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#f8e6b8",
@@ -5204,6 +5217,8 @@
         "fields": {
           "fontFamily": "Playfair Display",
           "fontWeight": "semibold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "italic",
           "underline": false,
           "color": "#f8fafc",
@@ -5233,6 +5248,8 @@
         "fields": {
           "fontFamily": "Orbitron",
           "fontWeight": "semibold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#67e8f9",
@@ -5266,6 +5283,8 @@
         "fields": {
           "fontFamily": "Inter Tight",
           "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#f8fafc",
@@ -5294,6 +5313,8 @@
         "fields": {
           "fontFamily": "Inter Tight",
           "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#f8fafc",
@@ -5323,6 +5344,8 @@
         "fields": {
           "fontFamily": "Inter Tight",
           "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#f8fafc",
@@ -5352,6 +5375,8 @@
         "fields": {
           "fontFamily": "Space Grotesk",
           "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#f8fafc",
@@ -5385,6 +5410,8 @@
         "fields": {
           "fontFamily": "Inter",
           "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#f8fafc",
@@ -5418,6 +5445,8 @@
         "fields": {
           "fontFamily": "Inter",
           "fontWeight": "medium",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#ffffff",
@@ -5441,6 +5470,8 @@
         "fields": {
           "fontFamily": "Inter Tight",
           "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#ffffff",
@@ -5469,6 +5500,8 @@
         "fields": {
           "fontFamily": "Inter",
           "fontWeight": "normal",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#ffffff",
@@ -5497,6 +5530,8 @@
         "fields": {
           "fontFamily": "Inter",
           "fontWeight": "semibold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#ffffff",
@@ -5525,6 +5560,8 @@
         "fields": {
           "fontFamily": "Inter",
           "fontWeight": "semibold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#ffffff",
@@ -5553,6 +5590,8 @@
         "fields": {
           "fontFamily": "Inter Tight",
           "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "none",
           "fontStyle": "normal",
           "underline": false,
           "color": "#ffffff",
@@ -5564,6 +5603,474 @@
           "letterSpacing": -1,
           "textPadding": 28,
           "textStylePresetId": "chapter-card",
+          "textStyleScale": 1
+        }
+      },
+      {
+        "id": "editorial-serif",
+        "fontSize": {
+          "size": "title",
+          "multiplier": 0.92
+        },
+        "fields": {
+          "fontFamily": "Playfair Display",
+          "fontWeight": "semibold",
+          "strikethrough": false,
+          "textCase": "none",
+          "fontStyle": "italic",
+          "underline": false,
+          "color": "#fafaf9",
+          "backgroundRadius": 0,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 1.08,
+          "letterSpacing": 0,
+          "textPadding": 20,
+          "textShadow": {
+            "offsetX": 0,
+            "offsetY": 6,
+            "blur": 18,
+            "color": "#0c0a09"
+          },
+          "textStylePresetId": "editorial-serif",
+          "textStyleScale": 1
+        }
+      },
+      {
+        "id": "documentary-lower-third",
+        "fontSize": {
+          "size": "title",
+          "multiplier": 0.56
+        },
+        "fields": {
+          "fontFamily": "Inter Tight",
+          "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "upper",
+          "fontStyle": "normal",
+          "underline": false,
+          "color": "#f8fafc",
+          "backgroundColor": "#0f172ad9",
+          "backgroundRadius": 18,
+          "textAlign": "left",
+          "verticalAlign": "middle",
+          "lineHeight": 1.08,
+          "letterSpacing": 1,
+          "textPadding": 24,
+          "textShadow": {
+            "offsetX": 0,
+            "offsetY": 4,
+            "blur": 14,
+            "color": "#020617"
+          },
+          "textStylePresetId": "documentary-lower-third",
+          "textStyleScale": 1
+        }
+      },
+      {
+        "id": "broadcast-ticker",
+        "fontSize": {
+          "size": "badge",
+          "multiplier": 0.901
+        },
+        "fields": {
+          "fontFamily": "Inter",
+          "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "upper",
+          "fontStyle": "normal",
+          "underline": false,
+          "color": "#f8fafc",
+          "backgroundColor": "#991b1b",
+          "backgroundRadius": 0,
+          "textAlign": "left",
+          "verticalAlign": "middle",
+          "lineHeight": 1.05,
+          "letterSpacing": 2,
+          "textPadding": 18,
+          "textStylePresetId": "broadcast-ticker",
+          "textStyleScale": 1
+        }
+      },
+      {
+        "id": "end-credits",
+        "fontSize": {
+          "size": "title",
+          "multiplier": 0.52
+        },
+        "fields": {
+          "fontFamily": "Inter Tight",
+          "fontWeight": "medium",
+          "strikethrough": false,
+          "textCase": "smallCaps",
+          "fontStyle": "normal",
+          "underline": false,
+          "color": "#e2e8f0",
+          "backgroundRadius": 0,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 1.25,
+          "letterSpacing": 4,
+          "textPadding": 20,
+          "textShadow": {
+            "offsetX": 0,
+            "offsetY": 4,
+            "blur": 14,
+            "color": "#020617"
+          },
+          "textStylePresetId": "end-credits",
+          "textStyleScale": 1
+        }
+      },
+      {
+        "id": "gradient-hero",
+        "fontSize": {
+          "size": "display",
+          "multiplier": 0.94
+        },
+        "fields": {
+          "fontFamily": "Inter Tight",
+          "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "upper",
+          "fillType": "linear",
+          "gradientStartColor": "#34d399",
+          "gradientEndColor": "#38bdf8",
+          "gradientAngle": 35,
+          "fontStyle": "normal",
+          "underline": false,
+          "color": "#10b981",
+          "backgroundRadius": 0,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 0.94,
+          "letterSpacing": -1,
+          "textPadding": 16,
+          "textShadow": {
+            "offsetX": 0,
+            "offsetY": 8,
+            "blur": 24,
+            "color": "#020617"
+          },
+          "textStylePresetId": "gradient-hero",
+          "textStyleScale": 1
+        }
+      },
+      {
+        "id": "retro-arcade",
+        "fontSize": {
+          "size": "display",
+          "multiplier": 0.86
+        },
+        "fields": {
+          "fontFamily": "Orbitron",
+          "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "upper",
+          "fillType": "linear",
+          "gradientStartColor": "#fef08a",
+          "gradientEndColor": "#f97316",
+          "gradientAngle": 90,
+          "moreStrokes": [
+            {
+              "width": 2,
+              "color": "#f43f5e"
+            }
+          ],
+          "moreShadows": [
+            {
+              "offsetX": 6,
+              "offsetY": 6,
+              "blur": 0,
+              "color": "#312e81"
+            }
+          ],
+          "fontStyle": "normal",
+          "underline": false,
+          "color": "#fde047",
+          "backgroundRadius": 0,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 0.96,
+          "letterSpacing": 1,
+          "textPadding": 16,
+          "textShadow": {
+            "offsetX": 0,
+            "offsetY": 4,
+            "blur": 14,
+            "color": "#7c2d12"
+          },
+          "stroke": {
+            "width": 5,
+            "color": "#1e1b4b"
+          },
+          "textStylePresetId": "retro-arcade",
+          "textStyleScale": 1
+        }
+      },
+      {
+        "id": "comic-pop",
+        "fontSize": {
+          "size": "display",
+          "multiplier": 1.02
+        },
+        "fields": {
+          "fontFamily": "Anton",
+          "fontWeight": "normal",
+          "strikethrough": false,
+          "textCase": "upper",
+          "moreStrokes": [
+            {
+              "width": 2,
+              "color": "#ffffff"
+            }
+          ],
+          "moreShadows": [
+            {
+              "offsetX": 8,
+              "offsetY": 8,
+              "blur": 0,
+              "color": "#dc2626"
+            }
+          ],
+          "fontStyle": "normal",
+          "underline": false,
+          "color": "#facc15",
+          "backgroundRadius": 0,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 0.9,
+          "letterSpacing": 0,
+          "textPadding": 16,
+          "textShadow": {
+            "offsetX": 0,
+            "offsetY": 4,
+            "blur": 14,
+            "color": "#09090b"
+          },
+          "stroke": {
+            "width": 6,
+            "color": "#09090b"
+          },
+          "textStylePresetId": "comic-pop",
+          "textStyleScale": 1
+        }
+      },
+      {
+        "id": "neon-glow",
+        "fontSize": {
+          "size": "display",
+          "multiplier": 0.88
+        },
+        "fields": {
+          "fontFamily": "Space Grotesk",
+          "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "upper",
+          "moreShadows": [
+            {
+              "offsetX": 0,
+              "offsetY": 0,
+              "blur": 28,
+              "color": "#a855f7"
+            }
+          ],
+          "fontStyle": "normal",
+          "underline": false,
+          "color": "#e0f2fe",
+          "backgroundRadius": 0,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 0.95,
+          "letterSpacing": 4,
+          "textPadding": 16,
+          "textShadow": {
+            "offsetX": 0,
+            "offsetY": 0,
+            "blur": 22,
+            "color": "#38bdf8"
+          },
+          "stroke": {
+            "width": 1.5,
+            "color": "#7dd3fc"
+          },
+          "textStylePresetId": "neon-glow",
+          "textStyleScale": 1
+        }
+      },
+      {
+        "id": "arched-headline",
+        "fontSize": {
+          "size": "display",
+          "multiplier": 0.92
+        },
+        "fields": {
+          "fontFamily": "Bebas Neue",
+          "fontWeight": "normal",
+          "strikethrough": false,
+          "textCase": "upper",
+          "textPath": {
+            "type": "arc",
+            "bend": 45
+          },
+          "fontStyle": "normal",
+          "underline": false,
+          "color": "#fef3c7",
+          "backgroundRadius": 0,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 0.95,
+          "letterSpacing": 1,
+          "textPadding": 20,
+          "textShadow": {
+            "offsetX": 0,
+            "offsetY": 8,
+            "blur": 24,
+            "color": "#0f172a"
+          },
+          "stroke": {
+            "width": 2,
+            "color": "#0f172a"
+          },
+          "textStylePresetId": "arched-headline",
+          "textStyleScale": 1
+        }
+      },
+      {
+        "id": "badge-stamp",
+        "fontSize": {
+          "size": "badge",
+          "multiplier": 0.92
+        },
+        "fields": {
+          "fontFamily": "Space Grotesk",
+          "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "upper",
+          "textPath": {
+            "type": "circle",
+            "radius": 160,
+            "offset": 0
+          },
+          "fontStyle": "normal",
+          "underline": false,
+          "color": "#f8fafc",
+          "backgroundRadius": 0,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 1,
+          "letterSpacing": 2,
+          "textPadding": 20,
+          "textShadow": {
+            "offsetX": 0,
+            "offsetY": 4,
+            "blur": 14,
+            "color": "#020617"
+          },
+          "textStylePresetId": "badge-stamp",
+          "textStyleScale": 1
+        }
+      },
+      {
+        "id": "wave-caption",
+        "fontSize": {
+          "size": "title",
+          "multiplier": 0.88
+        },
+        "fields": {
+          "fontFamily": "Inter Tight",
+          "fontWeight": "bold",
+          "strikethrough": false,
+          "textCase": "upper",
+          "fillType": "linear",
+          "gradientStartColor": "#f472b6",
+          "gradientEndColor": "#fbbf24",
+          "gradientAngle": 0,
+          "textPath": {
+            "type": "wave",
+            "bend": 35,
+            "radius": 260,
+            "offset": 0
+          },
+          "fontStyle": "normal",
+          "underline": false,
+          "color": "#ffffff",
+          "backgroundRadius": 0,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 1,
+          "letterSpacing": 0,
+          "textPadding": 20,
+          "textShadow": {
+            "offsetX": 0,
+            "offsetY": 6,
+            "blur": 18,
+            "color": "#0f172a"
+          },
+          "textStylePresetId": "wave-caption",
+          "textStyleScale": 1
+        }
+      },
+      {
+        "id": "vertical-rail",
+        "fontSize": {
+          "size": "title",
+          "multiplier": 0.62
+        },
+        "fields": {
+          "fontFamily": "Space Grotesk",
+          "fontWeight": "semibold",
+          "strikethrough": false,
+          "textCase": "upper",
+          "textDirection": "vertical",
+          "fontStyle": "normal",
+          "underline": false,
+          "color": "#f8fafc",
+          "backgroundColor": "#0f172ab3",
+          "backgroundRadius": 18,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 1.2,
+          "letterSpacing": 1,
+          "textPadding": 20,
+          "textShadow": {
+            "offsetX": 0,
+            "offsetY": 4,
+            "blur": 14,
+            "color": "#020617"
+          },
+          "textStylePresetId": "vertical-rail",
+          "textStyleScale": 1
+        }
+      },
+      {
+        "id": "strike-promo",
+        "fontSize": {
+          "size": "display",
+          "multiplier": 0.85
+        },
+        "fields": {
+          "fontFamily": "Anton",
+          "fontWeight": "normal",
+          "strikethrough": true,
+          "textCase": "upper",
+          "fontStyle": "normal",
+          "underline": false,
+          "color": "#fda4af",
+          "backgroundColor": "#18181b",
+          "backgroundRadius": 20,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 0.96,
+          "letterSpacing": 0,
+          "textPadding": 24,
+          "textShadow": {
+            "offsetX": 0,
+            "offsetY": 6,
+            "blur": 18,
+            "color": "#09090b"
+          },
+          "textStylePresetId": "strike-promo",
           "textStyleScale": 1
         }
       }
@@ -7033,5 +7540,5 @@
       "section": "13.8.5"
     }
   ],
-  "contentSha256": "1f52489f644f1ab5434e50ed00b8b17ce1888a1bb60d49a18e8608d7954e0839"
+  "contentSha256": "deee32f56ef052f1531165fb33707609cea543adc580b5f3c92119bd190cbcf2"
 }

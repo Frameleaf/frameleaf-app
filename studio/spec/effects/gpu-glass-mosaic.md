@@ -5,7 +5,7 @@
 | Category | distort |
 | Temporal | no |
 | Pass | one full-frame pass, one input; 1 bilinear sample per pixel, 4 when `aberration` > 0 |
-| HDR | refused ([C4]) |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 
@@ -71,7 +71,7 @@ Output alpha = the alpha sampled at sp. RGB is computed normally where alpha = 0
 
 ## SDR and HDR
 
-SDR: RGB clamped to [0,1]; alpha passes through. HDR projects: refused ([C4]).
+SDR: RGB clamped to [0,1]; alpha passes through. HDR: ENCODED [C4]. Where this page clamps the picture's RGB to [0, 1], HDR limits it to ±65504 instead; every other clamp stays.
 
 ## Notes
 

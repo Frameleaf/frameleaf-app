@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { asciiAtlasSpec } from './ascii-reference.mjs';
 
 export const GOLDENS_FORMAT = 'frameleaf-studio-render-goldens';
 export const GOLDENS_VERSION = 1;
@@ -13,14 +14,29 @@ export const TRANSITION_SIZE = { width: 48, height: 27 };
 export const TRANSITION_PROGRESS = [0.25, 0.5, 0.75];
 export const TRANSITION_ENDPOINTS = [0, 1];
 export const EFFECT_CLOCKS = [0.75, 2.5];
-// The 24 effects that render in linear HDR (effect-hdr-semantics.json); every other effect is refused.
+// The effects that run their page on linear light in HDR (effect-hdr-semantics.json, README C4).
 export const LINEAR_HDR_EFFECTS = [
   'gpu-brightness', 'gpu-contrast', 'gpu-exposure', 'gpu-saturation', 'gpu-temperature', 'gpu-vibrance',
   'gpu-grayscale', 'gpu-sepia', 'gpu-invert', 'gpu-box-blur', 'gpu-gaussian-blur', 'gpu-motion-blur',
   'gpu-pixelate', 'gpu-twirl', 'gpu-wave', 'gpu-bulge',
   'gpu-curves', 'gpu-lut', 'gpu-color-wheels', 'gpu-chroma-key', 'gpu-sharpen',
   'gpu-cdl', 'gpu-lift-gamma-gain', 'gpu-hue-curves',
+  // FL-1648: the remaining linear blurs and coordinate remaps.
+  'gpu-radial-blur', 'gpu-zoom-blur', 'gpu-kaleidoscope', 'gpu-mirror', 'gpu-droste',
 ];
+// FL-1648: the effects that run their page on the extended sRGB encoding of linear light (README C4, ENCODED).
+export const ENCODED_HDR_EFFECTS = [
+  'gpu-hue-shift', 'gpu-levels', 'gpu-secondary-qualifier', 'gpu-power-window', 'gpu-gradient-map', 'gpu-rgb-split',
+  'gpu-trigger-wave', 'gpu-fluted-glass', 'gpu-ripple-glass', 'gpu-glass-mosaic', 'gpu-blocks', 'gpu-vignette',
+  'gpu-grain', 'gpu-posterize', 'gpu-glow', 'gpu-edge-detect', 'gpu-scanlines', 'gpu-color-glitch',
+  'gpu-block-glitch', 'gpu-crt', 'gpu-halftone', 'gpu-dither', 'gpu-ascii', 'gpu-threshold', 'gpu-vhs', 'gpu-ink',
+  'gpu-pixel-sort', 'gpu-pixel-sort-hq',
+];
+/** The HDR domain of an effect id, as effect-hdr-semantics.json names it; an effect with no HDR route is refused. */
+export function effectHdrDomain(id) {
+  if (LINEAR_HDR_EFFECTS.includes(id)) return 'linear-display-bt709-v1';
+  return ENCODED_HDR_EFFECTS.includes(id) ? 'encoded-srgb-on-linear-bt709-v1' : 'refused';
+}
 // Every transition renders in HDR (transition-semantics.json). These 15 GPU transitions run their
 // page on linear light (README T5).
 export const LINEAR_HDR_TRANSITIONS = [
@@ -251,7 +267,7 @@ export function effectCases(catalogue) {
   const cases = [];
   for (const effect of catalogue.effects) {
     const defaults = Object.fromEntries(effect.parameters.map((p) => [p.name, p.default]));
-    const hdr = LINEAR_HDR_EFFECTS.includes(effect.id);
+    const hdr = effectHdrDomain(effect.id) !== 'refused';
     const list = [{ name: 'default', params: {} }];
     for (const p of effect.parameters) {
       if (p.type === 'number') {
@@ -275,7 +291,8 @@ export function effectCases(catalogue) {
       for (const clock of clocks) {
         const suffix = effect.temporal && entry.name === 'default' ? `@t=${clock}` : '';
         cases.push({ name: `${effect.id}/sdr/${entry.name}${suffix}`, id: effect.id, domain: 'sdr', params, clock });
-        if (hdr) cases.push({ name: `${effect.id}/hdr/${entry.name}${suffix}`, id: effect.id, domain: 'hdr', params, clock });
+        // ponytail: an ASCII case drawn from the platform's glyph atlas has no HDR golden; its oracle is SDR only.
+        if (hdr && !(effect.id === 'gpu-ascii' && asciiAtlasSpec(params))) cases.push({ name: `${effect.id}/hdr/${entry.name}${suffix}`, id: effect.id, domain: 'hdr', params, clock });
       }
     }
     if (!hdr) cases.push({ name: `${effect.id}/hdr/refused`, id: effect.id, domain: 'hdr', params: defaults, clock: EFFECT_CLOCKS[0], refused: true });
@@ -571,7 +588,7 @@ export function buildIndex(catalogue, effectGoldens, transitionGoldens, previous
       const old = keep('effects', e.id);
       return {
         id: e.id, category: e.category, temporal: Boolean(e.temporal), spec: `effects/${e.id}.md`,
-        hdr: LINEAR_HDR_EFFECTS.includes(e.id) ? 'linear-display-bt709-v1' : 'refused',
+        hdr: effectHdrDomain(e.id),
         status: old.status ?? 'full', notSpecifiable: old.notSpecifiable ?? [],
         goldens: counts(effectGoldens.cases.filter((c) => c.id === e.id)),
       };
@@ -602,7 +619,7 @@ export function renderIndexMarkdown(index, progressValues) {
     '',
     '| Effect | Category | HDR | Status | Goldens (pixel / edge / statistical) |',
     '| --- | --- | --- | --- | --- |',
-    ...E.map((x) => `| [\`${x.id}\`](${x.spec}) | ${x.category}${x.temporal ? ', temporal' : ''} | ${x.hdr === 'refused' ? 'refused' : 'linear'} | ${x.status} | ${counts(x)} |`),
+    ...E.map((x) => `| [\`${x.id}\`](${x.spec}) | ${x.category}${x.temporal ? ', temporal' : ''} | ${x.hdr === 'refused' ? 'refused' : x.hdr.startsWith('encoded') ? 'encoded' : 'linear'} | ${x.status} | ${counts(x)} |`),
     '',
     '| Transition | Category | Route | HDR | Status | Goldens (pixel / edge / statistical) |',
     '| --- | --- | --- | --- | --- | --- |',

@@ -564,14 +564,16 @@ describe('canonical commands on the Freecut engine (FL-92)', () => {
     const covered = new Set(Object.values(ENGINE_COMMANDS).flat())
     expect(publicRows.length).toBe(19)
     expect(publicRows.filter((row) => !covered.has(row))).toEqual([])
-    // Every engine command changes the graph. Source admission cannot undo its external bytes.
+    // Every engine command changes the graph. Source admission cannot undo its external bytes, and
+    // choosing the open sequence is navigation rather than an edit (FL-1622).
+    const notUndoable = new Set(['media.relink', 'sequence.setActive'])
     const rows = new Map(
       (
         catalogue as { commands: Array<{ id: string; mutatesGraph: boolean; undoable: boolean }> }
       ).commands.map((row) => [row.id, row]),
     )
     for (const id of Object.keys(ENGINE_COMMANDS)) {
-      expect(rows.get(id)).toMatchObject({ mutatesGraph: true, undoable: id !== 'media.relink' })
+      expect(rows.get(id)).toMatchObject({ mutatesGraph: true, undoable: !notUndoable.has(id) })
     }
     // The host routes exactly these commands to the engine.
     expect([...studioEngineCommandIds].sort()).toEqual(Object.keys(ENGINE_COMMANDS).sort())
@@ -1242,6 +1244,40 @@ it('FL103 track curve admission, clearing, atomic refusal and rational empty-tra
  const retimed=await applied(first.project,[envelope('sequence.setSettings',{sequenceId:'main',fps:{num:24,den:1},timing:'keep-time'})]);expect((retimed.project.timeline!.tracks[1] as never as {gainEnvelope:{frame:number}[]}).gainEnvelope.map(p=>p.frame)).toEqual([0,24])
  const kept=await applied(first.project,[envelope('sequence.setSettings',{sequenceId:'main',fps:{num:24,den:1},timing:'keep-frames'})]);expect((kept.project.timeline!.tracks[1] as never as {gainEnvelope:unknown}).gainEnvelope).toEqual(track().gainEnvelope)
  expect(await applyCanonicalCommands(first.project,[envelope('sequence.setSettings',{sequenceId:'main',fps:{num:24,den:1}})],media)).toMatchObject({status:'rejected'})
+})
+
+describe('sequence caption fields (FL-1622)', () => {
+  type Captions = { name?: string; captionLanguage?: string; captionsBurnIn?: boolean }
+  const captions = { captionLanguage: 'fr', captionsBurnIn: true }
+
+  it('keeps them on a secondary sequence, through a reload, a copy and a promotion to main', async () => {
+    const added = await applied(project(), [envelope('sequence.add', { name: 'Teaser' })])
+    const id = added.project.timeline!.topLevelSequenceIds![0]!
+    const set = await applied(added.project, [envelope('sequence.setFields', { sequenceId: id, ...captions })])
+    // Applying nothing loads the stored graph and writes it again.
+    const reloaded = await applied(set.project, [])
+    expect(reloaded.digest).toBe(set.digest)
+    expect(reloaded.project.timeline!.compositions![0]).toMatchObject(captions)
+
+    const copied = await applied(reloaded.project, [envelope('sequence.duplicate', { sequenceId: id })])
+    expect(copied.project.timeline!.compositions![1]).toMatchObject({ name: 'Teaser copy', ...captions })
+
+    const promoted = await applied(copied.project, [envelope('sequence.remove', { sequenceId: 'main' })])
+    expect(promoted.project.timeline).toMatchObject({ mainSequenceName: 'Teaser', ...captions })
+  })
+
+  it('copies them from main, and a promoted sequence does not inherit them', async () => {
+    const main = await applied(project(), [
+      envelope('sequence.setFields', { sequenceId: 'main', ...captions }),
+      envelope('sequence.add', { name: 'Plain' }),
+      envelope('sequence.duplicate', { sequenceId: 'main' }),
+    ])
+    expect(main.project.timeline!.compositions![1]).toMatchObject(captions)
+    const promoted = await applied(main.project, [envelope('sequence.remove', { sequenceId: 'main' })])
+    const timeline = promoted.project.timeline as Captions
+    expect(timeline.captionLanguage).toBeUndefined()
+    expect(timeline.captionsBurnIn).toBeUndefined()
+  })
 })
 
 describe('durable media relink', () => {

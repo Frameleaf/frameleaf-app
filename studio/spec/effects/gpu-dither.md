@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | no |
 | Pass | single full-frame fragment pass, output size = input size (W × H); exact texel fetches only |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Reduces the frame to a 2- or 4-colour retro palette on a grid of square cells. Each cell gets one brightness (averaged from four points inside it), optionally blended with a linear or radial gradient, then either ordered-dithered against a threshold pattern ("threshold" style) or turned into a dot whose size follows darkness ("scaled" style). The cell is drawn as a circle, square or diamond of the chosen palette colour on the palette's lightest colour.
@@ -100,7 +100,7 @@ Cell sample points beyond the frame (partial cells at the right/bottom) are clam
 Pixels with alpha ≤ 0.0001 become (0, 0, 0, 0). Otherwise alpha passes through and RGB is a palette colour (straight). Cell brightness is alpha-weighted (transparent sample points do not contribute; a fully transparent cell has b = 0).
 
 ## SDR and HDR
-SDR: luma of sRGB-encoded values; outputs are palette constants [C3]. HDR: refused [C4].
+SDR: luma of sRGB-encoded values; outputs are palette constants [C3]. HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - Fully specifiable; the only transcendental use is cos/sin in linear mode (constant per frame) and sqrt — reproducible to rounding.

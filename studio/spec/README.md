@@ -76,11 +76,12 @@ Pages cite these by tag.
 
 **[C3] SDR domain.** In an SDR project, colour values are sRGB-encoded (non-linear) BT.709 R′G′B′ with straight (non-premultiplied) alpha, nominally 0 … 1. Production renders effects into binary16 RGBA textures (each pass rounds its output to binary16); a legacy route uses 8-bit textures. The effects of a stack run in array order, each reading the previous output; a disabled entry is skipped. Unless a page says otherwise, an effect's SDR result is stored as computed, and any clamping is the page's own.
 
-**[C4] HDR domain.** In an HDR project, values are **linear** display-referred BT.709, straight alpha, 1.0 = 203 cd/m², signed, limited to ±65504 (the binary16 range). Only 24 effects render: brightness, contrast, exposure, saturation, temperature, vibrance, grayscale, sepia, invert, box blur, gaussian blur, motion blur, pixelate, twirl, wave, bulge, curves, LUT, colour wheels, chroma key, sharpen, ASC CDL, lift gamma gain and hue curves (and the LUT files kept with a project, `effects/gpu-lut.md`). If a stack holds any other enabled effect, the engine refuses to render the frame (`HdrRenderUnavailableError`), and a native client must refuse too and not substitute an SDR render. Pages give the exact HDR behaviour. Three helpers recur:
+**[C4] HDR domain.** In an HDR project, values are **linear** display-referred BT.709, straight alpha, 1.0 = 203 cd/m², signed, limited to ±65504 (the binary16 range). The index below names each effect's HDR route. 29 effects are *linear*: brightness, contrast, exposure, saturation, temperature, vibrance, grayscale, sepia, invert, box blur, gaussian blur, motion blur, radial blur, zoom blur, pixelate, twirl, wave, bulge, kaleidoscope, mirror, droste, curves, LUT, colour wheels, chroma key, sharpen, ASC CDL, lift gamma gain and hue curves (and the LUT files kept with a project, `effects/gpu-lut.md`). 28 are *encoded* (FL-1648): they run by the ENCODED rule below. Noise reduction, drop shadow and luma key have no HDR route: if a stack holds one of them, enabled, the engine refuses to render the frame (`HdrRenderUnavailableError`), and a native client must refuse too and not substitute an SDR render. Pages give the exact HDR behaviour. Four helpers recur:
 
 - **PB(q)**, the premultiplied bilinear tap at uv q: x = q.u·W − 0.5, y = q.v·H − 0.5; x0 = floor(x), y0 = floor(y), fx = x − x0, fy = y − y0. For dx, dy ∈ {0, 1}, take texel T = F(clamp(x0 + dx, 0, W−1), clamp(y0 + dy, 0, H−1)) with weight ω = (dx ? fx : 1 − fx)·(dy ? fy : 1 − fy). PB(q) = Σ ω·(T.r·T.a, T.g·T.a, T.b·T.a, T.a), in full float precision.
 - **HDR-OUT(r, g, b, a)** for an accumulated premultiplied colour: α = clamp(a, 0, 1); κ = α rounded to the nearest binary16 value, ties to even, keeping binary16 subnormals (multiples of 2⁻²⁴; anything at or below 2⁻²⁵ becomes 0). If κ ≤ 0 the output is (0, 0, 0, 0); otherwise (clamp(r/a), clamp(g/a), clamp(b/a), κ) with clamp to ±65504, dividing by the unrounded a.
 - **GRADE**, the rule of the grades whose parameters are authored on display-encoded values (curves, LUT, colour wheels, chroma key, ASC CDL, lift gamma gain and hue curves; FL-1556): each linear channel v is encoded, E = SRGB(v) of `hdr.md` H5 (the extended sRGB curve, odd, so defined for every real), the page's SDR arithmetic runs on E with the changes its HDR section names, and each output channel is SRGB⁻¹ of the result, limited to ±65504. SRGB⁻¹ is the curve every SDR source is decoded with on ingest (H11), so an SDR source in an HDR project is graded as in an SDR project, up to binary32 rounding and the texture unit's weight steps [C2], and then stays in linear light; encoded 1.0 is reference white, and light above it reaches encoded values above 1 (about 5.3 at the PQ peak, working value 49.26). Sharpen is not a GRADE: it filters linear light like the blurs.
+- **ENCODED**, the rule of the effects authored against display-encoded values (FL-1648). Before the effect, each texel is encoded: with A = clamp(a, 0, 1), A ≤ 0 gives (0, 0, 0, 0), otherwise (SRGB(r), SRGB(g), SRGB(b), A), straight alpha, stored as binary16. The page's SDR definition then runs on that picture, sampling included, with the changes its HDR section names, and its result is stored as binary16. After it, κ is the result's alpha clamped to [0, 1] and rounded to binary16 as in HDR-OUT; κ ≤ 0 gives (0, 0, 0, 0), otherwise each channel is SRGB⁻¹ of the result, limited to ±65504, with alpha κ. Each effect of a stack is encoded and decoded on its own. So an SDR source in an HDR project draws as its SDR render, decoded, up to binary16 rounding, except that hidden RGB under zero alpha is cleared first and light a page does not clamp stays above reference white.
 
 **[C5] Alpha.** Inputs are straight alpha. Each page states how alpha is produced and what RGB is written where alpha is 0. The final output of an effect stack is composited with premultiplied alpha, so RGB under alpha 0 is never visible, although it can bleed into later spatial effects of the same stack.
 
@@ -194,7 +195,7 @@ Other canvas backends may anti-alias clip edges; where the two measured backends
 `index.json` is the machine-readable index. Coverage at this revision:
 
 <!-- index:start (generated by render-goldens.browser.mjs --write) -->
-- **Effects:** 60 specified, 58 fully and 2 partly (`gpu-fluted-glass`, `gpu-ascii`). Goldens: 623 cases, of which 502 are pixel, 10 edge and 75 statistical, plus 36 HDR refusals.
+- **Effects:** 60 specified, 58 fully and 2 partly (`gpu-fluted-glass`, `gpu-ascii`). Goldens: 856 cases, of which 636 are pixel, 58 edge and 159 statistical, plus 3 HDR refusals.
 - **Transitions:** 49 specified, 44 fully and 5 partly (`radialWipe`, `eyeIris`, `ovalIris`, `heartShape`, `lensWarpZoom`); 26 on the GPU route and 23 on Canvas 2D; all 49 render in HDR (16 on linear light, 10 on their sRGB encoding, 23 by the mask route). Goldens: 746 cases, of which 476 are pixel, 99 edge and 171 statistical, plus 0 HDR refusals and 112 progress-curve values.
 
 | Effect | Category | HDR | Status | Goldens (pixel / edge / statistical) |
@@ -202,57 +203,57 @@ Other canvas backends may anti-alias clip edges; where the two measured backends
 | [`gpu-brightness`](effects/gpu-brightness.md) | color | linear | full | 4 / 0 / 0 |
 | [`gpu-contrast`](effects/gpu-contrast.md) | color | linear | full | 4 / 0 / 0 |
 | [`gpu-exposure`](effects/gpu-exposure.md) | color | linear | full | 8 / 0 / 0 |
-| [`gpu-hue-shift`](effects/gpu-hue-shift.md) | color, temporal | refused | full | 4 / 1 / 0 |
+| [`gpu-hue-shift`](effects/gpu-hue-shift.md) | color, temporal | encoded | full | 8 / 2 / 0 |
 | [`gpu-invert`](effects/gpu-invert.md) | color | linear | full | 2 / 0 / 0 |
-| [`gpu-levels`](effects/gpu-levels.md) | color | refused | full | 6 / 0 / 0 |
+| [`gpu-levels`](effects/gpu-levels.md) | color | encoded | full | 9 / 1 / 2 |
 | [`gpu-saturation`](effects/gpu-saturation.md) | color | linear | full | 4 / 0 / 0 |
 | [`gpu-temperature`](effects/gpu-temperature.md) | color | linear | full | 8 / 0 / 0 |
 | [`gpu-grayscale`](effects/gpu-grayscale.md) | color | linear | full | 4 / 0 / 0 |
 | [`gpu-sepia`](effects/gpu-sepia.md) | color | linear | full | 4 / 0 / 0 |
 | [`gpu-curves`](effects/gpu-curves.md) | color | linear | full | 46 / 0 / 0 |
 | [`gpu-color-wheels`](effects/gpu-color-wheels.md) | color | linear | full | 54 / 0 / 0 |
-| [`gpu-secondary-qualifier`](effects/gpu-secondary-qualifier.md) | color | refused | full | 14 / 3 / 0 |
-| [`gpu-power-window`](effects/gpu-power-window.md) | color | refused | full | 15 / 0 / 0 |
+| [`gpu-secondary-qualifier`](effects/gpu-secondary-qualifier.md) | color | encoded | full | 30 / 4 / 0 |
+| [`gpu-power-window`](effects/gpu-power-window.md) | color | encoded | full | 20 / 10 / 0 |
 | [`gpu-vibrance`](effects/gpu-vibrance.md) | color | linear | full | 4 / 0 / 0 |
-| [`gpu-gradient-map`](effects/gpu-gradient-map.md) | color | refused | full | 12 / 0 / 0 |
+| [`gpu-gradient-map`](effects/gpu-gradient-map.md) | color | encoded | full | 24 / 0 / 0 |
 | [`gpu-lut`](effects/gpu-lut.md) | color | linear | full | 8 / 0 / 0 |
 | [`gpu-gaussian-blur`](effects/gpu-gaussian-blur.md) | blur | linear | full | 6 / 0 / 0 |
 | [`gpu-box-blur`](effects/gpu-box-blur.md) | blur | linear | full | 4 / 0 / 0 |
 | [`gpu-motion-blur`](effects/gpu-motion-blur.md) | blur | linear | full | 18 / 0 / 0 |
-| [`gpu-radial-blur`](effects/gpu-radial-blur.md) | blur | refused | full | 5 / 0 / 0 |
-| [`gpu-zoom-blur`](effects/gpu-zoom-blur.md) | blur | refused | full | 5 / 0 / 0 |
+| [`gpu-radial-blur`](effects/gpu-radial-blur.md) | blur | linear | full | 10 / 0 / 0 |
+| [`gpu-zoom-blur`](effects/gpu-zoom-blur.md) | blur | linear | full | 10 / 0 / 0 |
 | [`gpu-denoise`](effects/gpu-denoise.md) | blur | refused | full | 4 / 0 / 0 |
 | [`gpu-pixelate`](effects/gpu-pixelate.md) | distort | linear | full | 4 / 0 / 0 |
-| [`gpu-rgb-split`](effects/gpu-rgb-split.md) | distort | refused | full | 3 / 0 / 0 |
+| [`gpu-rgb-split`](effects/gpu-rgb-split.md) | distort | encoded | full | 5 / 1 / 0 |
 | [`gpu-twirl`](effects/gpu-twirl.md) | distort | linear | full | 10 / 0 / 0 |
 | [`gpu-wave`](effects/gpu-wave.md) | distort | linear | full | 10 / 0 / 0 |
-| [`gpu-trigger-wave`](effects/gpu-trigger-wave.md) | distort, temporal | refused | full | 13 / 0 / 0 |
+| [`gpu-trigger-wave`](effects/gpu-trigger-wave.md) | distort, temporal | encoded | full | 15 / 11 / 0 |
 | [`gpu-bulge`](effects/gpu-bulge.md) | distort | linear | full | 10 / 0 / 0 |
-| [`gpu-kaleidoscope`](effects/gpu-kaleidoscope.md) | distort | refused | full | 3 / 0 / 0 |
-| [`gpu-mirror`](effects/gpu-mirror.md) | distort | refused | full | 3 / 0 / 0 |
-| [`gpu-fluted-glass`](effects/gpu-fluted-glass.md) | distort | refused | partial | 0 / 0 / 28 |
-| [`gpu-ripple-glass`](effects/gpu-ripple-glass.md) | distort | refused | full | 12 / 0 / 0 |
-| [`gpu-glass-mosaic`](effects/gpu-glass-mosaic.md) | distort | refused | full | 0 / 4 / 4 |
-| [`gpu-blocks`](effects/gpu-blocks.md) | distort | refused | full | 5 / 0 / 0 |
-| [`gpu-droste`](effects/gpu-droste.md) | distort | refused | full | 6 / 0 / 0 |
-| [`gpu-vignette`](effects/gpu-vignette.md) | stylize | refused | full | 5 / 0 / 0 |
-| [`gpu-grain`](effects/gpu-grain.md) | stylize, temporal | refused | full | 0 / 0 / 5 |
+| [`gpu-kaleidoscope`](effects/gpu-kaleidoscope.md) | distort | linear | full | 6 / 0 / 0 |
+| [`gpu-mirror`](effects/gpu-mirror.md) | distort | linear | full | 6 / 0 / 0 |
+| [`gpu-fluted-glass`](effects/gpu-fluted-glass.md) | distort | encoded | partial | 0 / 0 / 56 |
+| [`gpu-ripple-glass`](effects/gpu-ripple-glass.md) | distort | encoded | full | 12 / 12 / 0 |
+| [`gpu-glass-mosaic`](effects/gpu-glass-mosaic.md) | distort | encoded | full | 0 / 4 / 12 |
+| [`gpu-blocks`](effects/gpu-blocks.md) | distort | encoded | full | 10 / 0 / 0 |
+| [`gpu-droste`](effects/gpu-droste.md) | distort | linear | full | 11 / 1 / 0 |
+| [`gpu-vignette`](effects/gpu-vignette.md) | stylize | encoded | full | 10 / 0 / 0 |
+| [`gpu-grain`](effects/gpu-grain.md) | stylize, temporal | encoded | full | 0 / 0 / 10 |
 | [`gpu-sharpen`](effects/gpu-sharpen.md) | stylize | linear | full | 6 / 0 / 0 |
-| [`gpu-posterize`](effects/gpu-posterize.md) | stylize | refused | full | 0 / 2 / 0 |
-| [`gpu-glow`](effects/gpu-glow.md) | stylize | refused | full | 7 / 0 / 0 |
-| [`gpu-edge-detect`](effects/gpu-edge-detect.md) | stylize | refused | full | 3 / 0 / 0 |
-| [`gpu-scanlines`](effects/gpu-scanlines.md) | stylize, temporal | refused | full | 5 / 0 / 0 |
-| [`gpu-color-glitch`](effects/gpu-color-glitch.md) | stylize, temporal | refused | full | 0 / 0 / 4 |
-| [`gpu-block-glitch`](effects/gpu-block-glitch.md) | stylize, temporal | refused | full | 0 / 0 / 12 |
-| [`gpu-crt`](effects/gpu-crt.md) | stylize | refused | full | 5 / 0 / 0 |
-| [`gpu-halftone`](effects/gpu-halftone.md) | stylize | refused | full | 0 / 0 / 15 |
-| [`gpu-dither`](effects/gpu-dither.md) | stylize | refused | full | 22 / 0 / 0 |
-| [`gpu-ascii`](effects/gpu-ascii.md) | stylize | refused | partial | 28 / 0 / 0 |
-| [`gpu-threshold`](effects/gpu-threshold.md) | stylize | refused | full | 2 / 0 / 0 |
-| [`gpu-vhs`](effects/gpu-vhs.md) | stylize, temporal | refused | full | 0 / 0 / 7 |
-| [`gpu-ink`](effects/gpu-ink.md) | stylize | refused | full | 8 / 0 / 0 |
-| [`gpu-pixel-sort`](effects/gpu-pixel-sort.md) | stylize | refused | full | 8 / 0 / 0 |
-| [`gpu-pixel-sort-hq`](effects/gpu-pixel-sort-hq.md) | stylize | refused | full | 5 / 0 / 0 |
+| [`gpu-posterize`](effects/gpu-posterize.md) | stylize | encoded | full | 0 / 2 / 2 |
+| [`gpu-glow`](effects/gpu-glow.md) | stylize | encoded | full | 7 / 6 / 1 |
+| [`gpu-edge-detect`](effects/gpu-edge-detect.md) | stylize | encoded | full | 6 / 0 / 0 |
+| [`gpu-scanlines`](effects/gpu-scanlines.md) | stylize, temporal | encoded | full | 9 / 1 / 0 |
+| [`gpu-color-glitch`](effects/gpu-color-glitch.md) | stylize, temporal | encoded | full | 0 / 0 / 8 |
+| [`gpu-block-glitch`](effects/gpu-block-glitch.md) | stylize, temporal | encoded | full | 0 / 0 / 24 |
+| [`gpu-crt`](effects/gpu-crt.md) | stylize | encoded | full | 7 / 3 / 0 |
+| [`gpu-halftone`](effects/gpu-halftone.md) | stylize | encoded | full | 0 / 0 / 30 |
+| [`gpu-dither`](effects/gpu-dither.md) | stylize | encoded | full | 44 / 0 / 0 |
+| [`gpu-ascii`](effects/gpu-ascii.md) | stylize | encoded | partial | 33 / 0 / 0 |
+| [`gpu-threshold`](effects/gpu-threshold.md) | stylize | encoded | full | 4 / 0 / 0 |
+| [`gpu-vhs`](effects/gpu-vhs.md) | stylize, temporal | encoded | full | 0 / 0 / 14 |
+| [`gpu-ink`](effects/gpu-ink.md) | stylize | encoded | full | 16 / 0 / 0 |
+| [`gpu-pixel-sort`](effects/gpu-pixel-sort.md) | stylize | encoded | full | 16 / 0 / 0 |
+| [`gpu-pixel-sort-hq`](effects/gpu-pixel-sort-hq.md) | stylize | encoded | full | 10 / 0 / 0 |
 | [`gpu-drop-shadow`](effects/gpu-drop-shadow.md) | stylize | refused | full | 6 / 0 / 0 |
 | [`gpu-chroma-key`](effects/gpu-chroma-key.md) | keying | linear | full | 18 / 0 / 0 |
 | [`gpu-luma-key`](effects/gpu-luma-key.md) | keying | refused | full | 4 / 0 / 0 |

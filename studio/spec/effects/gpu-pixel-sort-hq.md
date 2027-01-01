@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | no |
 | Pass | single compute pass (scatter), output size = input size (W × H); exact texel fetches F only |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 "Pixel Sort": a true per-run sort. Along every row (horizontal) or column (vertical), each maximal contiguous run of pixels whose luma lies in the threshold band is reordered by luma; pixels outside the band stay exactly where they are. Whole pixels (RGBA) move; no colours are created or changed.
@@ -39,7 +39,7 @@ Runs end at the frame edge. No sampling outside the frame occurs.
 Alpha moves with its pixel. The key ignores alpha (straight RGB luma), so transparent pixels are sorted like any other according to their hidden RGB. Values are copied bit-exactly.
 
 ## SDR and HDR
-SDR: luma of sRGB-encoded binary16 values [C3]; outputs are a permutation of inputs. HDR: refused [C4].
+SDR: luma of sRGB-encoded binary16 values [C3]; outputs are a permutation of inputs. HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - Fully specifiable. The only implementation-defined aspect is binary32 rounding of LUMA709 (fused multiply-add or not), which can change (a) whether a pixel exactly at low/high is in band and (b) the relative order of two pixels whose lumas differ by about one ulp or are exactly equal. A reimplementation must compute the key with one fixed formula for every pixel so ranks form a permutation.

@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | no |
 | Pass | single full-frame fragment pass, output size = input size (W × H) |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Pen-and-ink / cross-hatch drawing. The frame is redrawn in two colours (ink on paper): four layers of parallel hatch lines fade in as the image gets darker, and a Sobel edge pass adds contour outlines.
@@ -49,7 +49,7 @@ Sobel neighbours outside the frame read the edge texel (clamp-to-edge), so borde
 Alpha passes through (src.a). RGB is always written (paper/ink mixture) including where alpha = 0. Luma and edges use straight RGB without alpha weighting, so hidden RGB under transparent pixels can produce edges and hatching (invisible unless alpha is later changed).
 
 ## SDR and HDR
-SDR: luma of sRGB-encoded values; output is a mix of two constant colours [C3]. HDR: refused [C4].
+SDR: luma of sRGB-encoded values; output is a mix of two constant colours [C3]. HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - The angles are the binary32 constants 0.7854, −0.7854, 0.0, 1.5708 (not exact π/4, π/2). cos(1.5708) ≈ −3.67·10⁻⁶, so the "horizontal" lines drift by ≈ 0.015 px across 4000 px — negligible but part of the definition.

@@ -845,20 +845,19 @@ describe('FL-2521: CPU HDR export speed (single renderer + bounded parallel slic
     assert.ok(uhd8g.estimatedMemoryBytes <= 8 * GIB);
   });
 
-  it('reuses one signal renderer per browser and produces identical frames faster in parallel', async () => {
+  it('reuses one signal renderer per browser and renders identical frames in parallel', async () => {
     const seqEngine = await sessionFakeEngine({ delayMs: 25 });
     const seqRenderer = await createEngineRenderer({ engineDir: seqEngine.dir, signalConcurrency: 1 });
-    const seqStart = Date.now();
     const seqFrames = await drain(
       seqRenderer.renderSignalFrames({ project, files: new Map(), bounds: { inPoint: 0, outPoint: 12 }, target: 'pq' }),
     );
-    const seqMs = Date.now() - seqStart;
     const seqStats = await seqEngine.readStats();
     assert.equal(seqStats.launches, 1);
     assert.equal(seqStats.closes, 1);
     assert.equal(seqStats.opens, 1, 'single worker opens one renderer for all 12 frames');
     assert.equal(seqStats.disposes, 1);
     assert.equal(seqStats.frames, 12);
+    assert.equal(seqStats.peakActive, 1, 'single worker renders one frame at a time');
 
     const parEngine = await sessionFakeEngine({ delayMs: 25 });
     const parRenderer = await createEngineRenderer({
@@ -866,19 +865,17 @@ describe('FL-2521: CPU HDR export speed (single renderer + bounded parallel slic
       memoryBytes: 8n * BigInt(GIB),
       signalConcurrency: 3,
     });
-    const parStart = Date.now();
     const parFrames = await drain(
       parRenderer.renderSignalFrames({ project, files: new Map(), bounds: { inPoint: 0, outPoint: 12 }, target: 'pq' }),
     );
-    const parMs = Date.now() - parStart;
     const parStats = await parEngine.readStats();
     assert.equal(parStats.launches, 3);
     assert.equal(parStats.closes, 3);
     assert.equal(parStats.opens, 3, 'each parallel browser opens one renderer for all its chunks');
     assert.equal(parStats.disposes, 3);
     assert.equal(parStats.frames, 12);
+    // Overlap is the speed-up. Wall-clock times of 25 ms frames only measure how busy the runner is.
     assert.ok(parStats.peakActive >= 2, `expected parallel frame rendering, saw peakActive=${parStats.peakActive}`);
-    assert.ok(parMs < seqMs, `expected parallel (${parMs}ms) to be faster than sequential (${seqMs}ms)`);
 
     assert.equal(parFrames.length, seqFrames.length);
     for (let i = 0; i < seqFrames.length; i++) {

@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | no |
 | Pass | single full-frame pass, output size = input size |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Converts each pixel to pure black or pure white according to whether its BT.709 luma is above a level.
@@ -30,7 +30,7 @@ Only the pixel's own texel is read.
 Alpha passes through. RGB at alpha = 0 is computed from the stored straight RGB (hidden colour), so a transparent pixel may carry white RGB.
 
 ## SDR and HDR
-SDR: luma is computed on sRGB-encoded values [C3]; output is exactly 0 or 1. HDR: refused [C4].
+SDR: luma is computed on sRGB-encoded values [C3]; output is exactly 0 or 1. HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - level = 0: every pixel with any positive luma becomes white; pure black stays black.

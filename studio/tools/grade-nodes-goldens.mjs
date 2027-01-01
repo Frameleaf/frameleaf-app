@@ -5,7 +5,7 @@
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compareCase, decodeBuffer, encodeBuffer, LINEAR_HDR_EFFECTS } from './render-goldens.mjs';
+import { compareCase, decodeBuffer, encodeBuffer, effectHdrDomain } from './render-goldens.mjs';
 import { srgbDecode, srgbEncode } from './grade-reference.mjs';
 
 export const BUFFER_ENCODING = 'f16le-deflate-base64';
@@ -82,7 +82,7 @@ export function gradeNodesHdrInput() {
 function evalLeafEffect(input, effectEntry, hdr) {
   if (!effectEntry.enabled || effectEntry.effect.type !== 'gpu-effect') return new Float32Array(input);
   const { gpuEffectType: id, params } = effectEntry.effect;
-  if (hdr && !LINEAR_HDR_EFFECTS.includes(id)) {
+  if (hdr && effectHdrDomain(id) === 'refused') {
     const err = new Error(`HDR refused for ${id}`);
     err.name = 'HdrRenderUnavailableError';
     throw err;
@@ -411,7 +411,7 @@ export function gradeNodeCases() {
       nodes: [{
         id: 'p1', kind: 'parallel', enabled: true,
         branches: [
-          { id: 'b1', enabled: true, nodes: [serial('n1', [fx('grain', 'gpu-grain', { amount: 0.3 })])] },
+          { id: 'b1', enabled: true, nodes: [serial('n1', [fx('key', 'gpu-luma-key', {})])] },
         ],
       }],
     },

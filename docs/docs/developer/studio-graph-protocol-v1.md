@@ -2688,7 +2688,7 @@ Adds a new empty top-level sequence to the project (FL-1622). Payload: `name`, o
 
 **Refusals:** empty `name`, invalid project frame rate `fps`, or out-of-range `width` (320..7680) / `height` (240..4320): `invalid`.
 
-**Effect.** Draws three ids (sequence, default `V1` video track, default `A1` audio track), appends the `editorKind: "sequence"` composition to `timeline.compositions`, and appends its id to `timeline.topLevelSequenceIds`.
+**Effect.** Draws three ids (sequence, default `V1` video track, default `A1` audio track), appends the `editorKind: "sequence"` composition to `timeline.compositions`, and appends its id to `timeline.topLevelSequenceIds`. Both tracks have `height: 100`, the only height a loaded graph holds.
 
 #### 14.6.4 `sequence.duplicate`
 
@@ -2704,7 +2704,7 @@ Removes a top-level sequence while keeping at least one sequence in the project 
 
 **Refusals:** removing `main` when `topLevelSequenceIds` is empty, or an unknown `sequenceId`: `invalid`.
 
-**Effect.** Removing a secondary sequence removes it from `topLevelSequenceIds` (and from `compositions` if no clip nests it) and resets `activeSequenceId` to `main` if it was active. Removing `main` promotes the first entry of `topLevelSequenceIds` to become the main timeline.
+**Effect.** Removing a secondary sequence removes it from `topLevelSequenceIds` (and from `compositions` if no clip nests it) and resets `activeSequenceId` to `main` if it was active. Removing `main` promotes the first entry of `topLevelSequenceIds` to become the main timeline; `timeline.mainSequenceName`, `timeline.captionLanguage` and `timeline.captionsBurnIn` take its `name`, `captionLanguage` and `captionsBurnIn`, and a caption field it does not have is removed.
 
 #### 14.6.6 `sequence.setActive`
 
@@ -3100,7 +3100,7 @@ This protocol says which effects and transitions a graph may name, and with whic
 **Native rules.**
 
 - A native client renders an effect or transition so that it passes every `pixel` and `edge` golden case of its id under the comparison rule of the render spec, and every `statistical` case by its mean bound.
-- An HDR project renders only the 24 effects the render spec lists for linear HDR (README C4), and every transition by the route its page names (README T5, T7 and T8); a transition inside a nested composition draws as a cut, as in an SDR project. When a frame needs anything else, a native client refuses to render that frame, as the engine does, and does not substitute an SDR render.
+- An HDR project renders every effect by the route its page names (README C4), except noise reduction, drop shadow and luma key, which it refuses, and every transition by the route its page names (README T5, T7 and T8); a transition inside a nested composition draws as a cut, as in an SDR project. When a frame needs anything else, a native client refuses to render that frame, as the engine does, and does not substitute an SDR render.
 - Where a page marks behaviour as not specifiable (platform font rasterisation of ASCII glyphs, for one), a native client draws its closest equivalent and must still pass the goldens that page names as binding.
 
 **Drift.** `studio/tools/render-goldens.browser.mjs` renders every golden case through the prepared engine and fails when one leaves its tolerance; `--write` regenerates the goldens. Font-atlas ASCII cases check the actual platform atlas against an independent rasterization and compare the complete frame to a prose-derived CPU reference within the same tolerance; stored Mac outputs remain platform snapshots. `studio/tools/render-goldens.test.mjs` checks coverage, the inputs, the progress curve and the clean-room rule without the engine. When an effect or transition changes, change its page and regenerate the goldens in the same change.

@@ -11071,6 +11071,8 @@
               "fontSize": 50,
               "fontFamily": "Inter",
               "fontWeight": "bold",
+              "strikethrough": false,
+              "textCase": "none",
               "fontStyle": "normal",
               "underline": false,
               "backgroundColor": "#0f172a",
@@ -11170,7 +11172,7 @@
           ]
         }
       },
-      "digest": "3285e64f735e369b7eda79bb4ac18c1ce5c2632f8406563a37d3022919068584"
+      "digest": "6706f222b3741274f1e5e0aa8ada62d431a8b99d4a840b5cf60b1d55fc9e37ca"
     }
   },
   "vectors": {
@@ -46035,8 +46037,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "52c13590d21c9714493d701a926cd50ecacc4a0c37033b9762e8e314114f526c",
-        "envelopeDigest": "1f01d5712874125c6989ccb71a0521f373aa71f466f6d011d2d366d487338832",
+        "digest": "c9562d060a7cd9717170a8e534fc4d3ef0355767b17db3ba158f402a84dd19c9",
+        "envelopeDigest": "24dd0187783d7fedfad021c6cae6404dbfa7687b210d4e1eb17c3d3d9a2a2041",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -46117,6 +46119,8 @@
                 "fontSize": 54,
                 "fontFamily": "Inter",
                 "fontWeight": "semibold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#111827",
@@ -128100,8 +128104,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "2231050229440ff6ce3366c86ec2078d0eb2f095c959e2e28bca944b3035432d",
-        "envelopeDigest": "31f171136f6530d600240f97a3c63d61099cc4939ca730adfdce65daa6f3b022",
+        "digest": "65363d607b0a3b1b27d6122a1993268bc348aee009f722cb1a2bde04d5f53269",
+        "envelopeDigest": "27fdfa9df06fbbd978d57800fa145bab49b71a7399de2025687402599f89267a",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -128176,6 +128180,8 @@
                 "fontSize": 76,
                 "fontFamily": "Playfair Display",
                 "fontWeight": "semibold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "italic",
                 "underline": false,
                 "backgroundColor": "#1f2937",
@@ -128230,8 +128236,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "328568298cff430a0c5f5d33bebadd3e51d1cbae7c802ff2fc96a7299569fc24",
-        "envelopeDigest": "62135e705513684d041238bb5ea7d12568d61040c383ea7dd37208484bc2c5f3",
+        "digest": "73e704e1963c46eb3dcb13d2ce24ba22ea258cabc02d69eaa38bc4becf9f82f3",
+        "envelopeDigest": "0ccf01b58019c2e967aa65a92c8ef71dcf617cb6bb5f915c13d192ca716d62af",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -128306,6 +128312,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -128364,8 +128372,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "5b292b57706184b0edf7370d29eada7bbdd775a181fef01f239b02ae051140cc",
-        "envelopeDigest": "e4f2e8dffc790ee156e627f6718cebd1d6fca6e5cb9a2453bd72bad98bc7d906",
+        "digest": "326b666c3ea67164ceeab9ae85167449df372923da22de3d3cf19e270d97423d",
+        "envelopeDigest": "0f932cd07d63765a582770b8746c4818b7724ebaa06304e6481f585740688d50",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -128440,6 +128448,8 @@
                 "fontSize": 54,
                 "fontFamily": "Inter",
                 "fontWeight": "semibold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#111827",
@@ -128494,8 +128504,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "6c00bf00248e941029327a8fb682fa0b08604925018cf8778b0ab3ce5d9b5e5b",
-        "envelopeDigest": "a442704f01282b68e582ce888cf6c55233fe493fcedab105031e06b8aeed948d",
+        "digest": "2f001723b09fd4917ce6cd48b9e2bc2317da3b16a2c81ee26673b977c8b30f8f",
+        "envelopeDigest": "bb31b03f02f9fde2c786af13c2278f2ff2ab9ca6ee3621f5f4465590ab5d4e29",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -128570,6 +128580,8 @@
                 "fontSize": 52,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#111827",
@@ -128628,8 +128640,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "98ed5d63238c62c727bf5a5b3668e1e4896f6bbb73dcc2d84b2317bfee97810d",
-        "envelopeDigest": "4f7200f13a18a76c1feb85207097364c3e587c21b56cdbbc528b7dfeda4a25db",
+        "digest": "14b94b996ddde4b1d94c5744d84efe7a2543cf26197bdef5fadb28a0fe51487e",
+        "envelopeDigest": "ef65e146143263ec02c50a2ddb4c449ae0f5f32b9a988b9107b594c75d84635a",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -128704,6 +128716,8 @@
                 "fontSize": 92,
                 "fontFamily": "Inter Tight",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundRadius": 0,
@@ -128757,8 +128771,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "d4326efcfed858d6529fb3c7bad27492d37915c1f21b8480c25904c1ae43cab5",
-        "envelopeDigest": "a13552ebdde415f7493b97e0385c23e5193fcdc527a2e389e62f2348ffb6960a",
+        "digest": "15432c39fe3f636a597708d2c0aec1b567648b4494259096b68df8c02bce7c9e",
+        "envelopeDigest": "da2b5aa05ad74fe9ebd572d6a5c7ad998fd00f30fbb719597ec3306f460a36c8",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -128833,6 +128847,8 @@
                 "fontSize": 117,
                 "fontFamily": "Anton",
                 "fontWeight": "normal",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundRadius": 0,
@@ -128890,8 +128906,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "0057eee24a5f494b109698cd2bc7b4153a04f8df01387f6c013218f607a9a1ba",
-        "envelopeDigest": "c5d7d2fe1f339aaa4988878cecf9a6edc628026e4d2077670a2e5c81f22668e7",
+        "digest": "11c4d5afba02fa4501b901400371842c18b20b5622a49fd42741fecf4a51c5bb",
+        "envelopeDigest": "98ff9eeeb44462b1c921cc6e3780ff28db31392a10f6fcee397c8a9f21a196a4",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -128966,6 +128982,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -129024,8 +129042,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "6fae03aa377f5b9334ad961b1fad1cbe5ce8356fc4e8c8232c10d1d47223ab9e",
-        "envelopeDigest": "a94e74297726273bf8467c290edfbb9cf8b0b3cf8d1d9294c8cc05f83a7e2f0d",
+        "digest": "87712176e2ef780e5aa6d8d019b3f8f418a8b58b358dc280df1911874d6aea03",
+        "envelopeDigest": "65143da479116205c4a29c4ef1b5b2e7ace2ee1c7d8b75adc667d0c6a85bd2db",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -129100,6 +129118,8 @@
                 "fontSize": 54,
                 "fontFamily": "Inter",
                 "fontWeight": "semibold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#111827",
@@ -129154,8 +129174,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "cd5b0ee104726ce9df9893a7d9b6ea30972849282e1444c8cd7625c2960ef698",
-        "envelopeDigest": "3b6645874cc210b7d671d3c32391264ba7b49835775f8cba1e30d4f9135f9f15",
+        "digest": "87085f6cf77cf1b3cd3658333ca659a432b109627f938cd7ece1d8353c69a7b9",
+        "envelopeDigest": "3867e17f9533be53e5e3c712c66a226830f489245f59d4cf6ef3d0a1a767166b",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -129230,6 +129250,8 @@
                 "fontSize": 56,
                 "fontFamily": "Inter Tight",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#1e293b",
@@ -129284,8 +129306,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "4b3ea58b7c4315d138f10c845013d71631e5a6030e95e5b45fd411ba2e663b85",
-        "envelopeDigest": "c93ab84b25c348f2eaf9b8d6d2365a8eec898fd0e9d1b4578020f032cd30c6b9",
+        "digest": "a010d15008626bf1a499d47384da8ad31b842fcde3a90d84064cddad26b3ce29",
+        "envelopeDigest": "ec27aecd71bfc0159ede680bbe7bca59e2365840503e77f476e163437cd36edf",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -129360,6 +129382,8 @@
                 "fontSize": 119,
                 "fontFamily": "Bebas Neue",
                 "fontWeight": "normal",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundRadius": 0,
@@ -129417,8 +129441,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "fec0bc8f7242b6981740d1712967dc5c056fad818d529d7f8c85f856eaa792c9",
-        "envelopeDigest": "19d3b60870cfa056c971185f79ce0ee05472fd2e94349b370dbd31c227ee7227",
+        "digest": "1cde9f411545c1701a13029cffb90981482587e6b6ed49365f29d783da5b1761",
+        "envelopeDigest": "face79b94f8c599f0c35b5eaaf2cd4580930feeaa19a4fb8f3015f325d1587b9",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -129493,6 +129517,8 @@
                 "fontSize": 76,
                 "fontFamily": "Playfair Display",
                 "fontWeight": "semibold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "italic",
                 "underline": false,
                 "backgroundColor": "#1f2937",
@@ -129547,8 +129573,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "ccdc68303018aaf260d7bb20a322c1d1d315026a2f16b2a7e5f6aeec43fee462",
-        "envelopeDigest": "ac00acd3919058dac76b0863e8abafc42a1f2bb50d2c06cd81266c4ae640fd96",
+        "digest": "9e123d14167e4ded756f1db6c4afb77ba3ddbae392bb4d5d956e4e5d7f336ce1",
+        "envelopeDigest": "69d6dd783eb4f02b764acf0bbc9037eb38208ec81776025d293568678d95907d",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -129623,6 +129649,8 @@
                 "fontSize": 86,
                 "fontFamily": "Orbitron",
                 "fontWeight": "semibold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#082f49",
@@ -129681,8 +129709,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "2cb69352e9b924ce929fcb20af7a96365d4e7e49ef5701572265d4aa1f8647de",
-        "envelopeDigest": "09cd9c645a3ba349e2b9505ae84aae645ab9d66c77c56c9e64721e024af6689a",
+        "digest": "c0bd0f4fd352c93e424bb5feacf5e63a7f6f4064e7230152a0f44c2c05616e9c",
+        "envelopeDigest": "53fcfc38491f29ac2eebdf78d36b862e4788841a7fd1feef9fbc9272f60e83dc",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -129757,6 +129785,8 @@
                 "fontSize": 84,
                 "fontFamily": "Inter Tight",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundRadius": 0,
@@ -129810,8 +129840,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "14d1e74448e18d9533bc38158a2cb8a06603ee8bd35e08df243353c09ca57fe1",
-        "envelopeDigest": "42fed3e761e8b2d2eba412fe65a85d8247682ebaca4b4ab333b78262c2f8d495",
+        "digest": "f649cae71b0e18a2c2551ca38081602f134cf4fae610fb824e124aa2b6cbbb78",
+        "envelopeDigest": "5ca755484b0cd1b42a41f4c28cc22984c0e04f453024aed0bafaf5975a3588e2",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -129886,6 +129916,8 @@
                 "fontSize": 85,
                 "fontFamily": "Inter Tight",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#111827",
@@ -129940,8 +129972,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "c2bdbff74da7d232d3649f349827e65948a370d17202f46cfb3504ac935647e4",
-        "envelopeDigest": "8c1369d60752986bbeb8d08b0f8689c06d34d685d510dd434144cc7caac11b97",
+        "digest": "24e4a92533713bb38b4a959d9772da2d71e659a27596a8e518e414bd68bfbceb",
+        "envelopeDigest": "9773b4341a4cde0dcd96c3c50c24c43cc75296daab4a769862b977c6e08c029b",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -130016,6 +130048,8 @@
                 "fontSize": 78,
                 "fontFamily": "Inter Tight",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -130070,8 +130104,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "68912125fda07ac3f766f9fe8f973ff08bf36e687e0684b97ea78d37f7324035",
-        "envelopeDigest": "fa090231ba02e1cdfc76230740d6fa9a4574e118d11e9a7b620c258957125f4a",
+        "digest": "785538005feca14aff75faa9455210ce278346d9cc39a4b22d2ce448440d4d9c",
+        "envelopeDigest": "4e12aad0aa4266f57118082fc62031f3ec3d3d74d98b6f54dd89206335d2f09e",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -130146,6 +130180,8 @@
                 "fontSize": 81,
                 "fontFamily": "Space Grotesk",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -130204,8 +130240,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "b704dd5f27c4269a04103d11fbfd43b2f779a006651c4a7eb8db71b636547c34",
-        "envelopeDigest": "49c9fcdf93417c6fe38b74a10701453dd251885b87e70f2ba8d274b97ff9180a",
+        "digest": "b2e54d96cc997b2bcda375b51dd3db3b03613fca3a522f930859d9f5134195f6",
+        "envelopeDigest": "4fd2071f6ec1b6dadb39d133faa5817682cd7f45a1a7c92e8754c78c179828ce",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -130280,6 +130316,8 @@
                 "fontSize": 52,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#111827",
@@ -130338,8 +130376,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "fdd60191c9f44011693aab9b348e586cb3abc8d6b68b1d92838d5dae31f12c87",
-        "envelopeDigest": "02c1a6be8e8e9f4302c2aa956fb65e8ad959d457ca4a96fa61395532e1bb946c",
+        "digest": "fd4a20b6ec55e9cd3050b1f27554a14b2eaf999cb6008e55e356cc4b45737dd7",
+        "envelopeDigest": "e694506b6f6adad235aad0a81cfe26df1cdd24b9f8b518ce7b4a05faa5cafb6f",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -130414,6 +130452,8 @@
                 "fontSize": 41,
                 "fontFamily": "Inter",
                 "fontWeight": "medium",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0000008c",
@@ -130462,8 +130502,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "b222828966fbf09123d61a6745c9b4e1f900a359b93985b52da32a3fcd599f26",
-        "envelopeDigest": "aafed126c86897417accf7e25a6bbbf1f8afdde680e01fb68ad9aea7207c0e5d",
+        "digest": "178f7f90ed219a0f28c93f09e8db362c370829f79f696c7de0912d1545d462da",
+        "envelopeDigest": "4acd0c63a36fb6d3f2bb94d814c212fee2f0c42e2fa3d94d7d553a513b49ff82",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -130538,6 +130578,8 @@
                 "fontSize": 119,
                 "fontFamily": "Inter Tight",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundRadius": 0,
@@ -130591,8 +130633,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "35ffb938ba318e33b3f874587cd925be58eb9c43e02332c90181b0f567140832",
-        "envelopeDigest": "5fab05434ee4c5d69b94a43b6411babdc30d8243d4a9a0fb812c3948fa4af85e",
+        "digest": "b6e0b523da270c72ae1cbd2fd977313c7a4ffeb66dac28e63722206cf885ba4c",
+        "envelopeDigest": "c3b966fb8bf7ddbe1b5ccb13d1c20950b5da1a54179cd7003a0a75150ecb2b16",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -130667,6 +130709,8 @@
                 "fontSize": 46,
                 "fontFamily": "Inter",
                 "fontWeight": "normal",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundRadius": 0,
@@ -130720,8 +130764,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "3d2e74481c3c68202f48031e7e6c15650841f2c7c716bad0658b7acb45fa4595",
-        "envelopeDigest": "e5c566b01a88bab669cfc368019e8ac456fb60a0a0128433a2f570b309b4696c",
+        "digest": "e49ffc042f8a6c01e132a67c68cc366904c1e2ac3e8416df790e51b2750c884d",
+        "envelopeDigest": "7555c63d2e506dedd78c5e94ff70342c88e2e2e63eeae179be697ad777924191",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -130796,6 +130840,8 @@
                 "fontSize": 55,
                 "fontFamily": "Inter",
                 "fontWeight": "semibold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundRadius": 0,
@@ -130849,8 +130895,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "48785529754de14a3c75190a7abb3ae1ba3a08a2ab733f703e8d3302b6a3ce7e",
-        "envelopeDigest": "21489e2c64f381dbf1e691da1a7c5bf5beafea2ed7a982859d29d8c4bdd0d63c",
+        "digest": "31314320b6431a10159ddd59b742d94621a468ae0253f4d7c665f1a1fc644dc4",
+        "envelopeDigest": "97b01a1ea94a14c68d629d219d11c0ad8ed3d97897118cf28190a605a712555d",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -130925,6 +130971,8 @@
                 "fontSize": 55,
                 "fontFamily": "Inter",
                 "fontWeight": "semibold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundRadius": 0,
@@ -130978,8 +131026,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "d6deafe2742a354cc8169488398976c0da9dd50d54653a2c0cab3297a84b4b78",
-        "envelopeDigest": "64af4ba2b55a4d7543c5c9b69214cf1bbb5d28d8cfad170fd79975556d70ae53",
+        "digest": "f235e43aa591b27cfd5bf5e83a2e2049efde0c5e72705b9a13f509b9da4192b9",
+        "envelopeDigest": "202ad5d81dde2887e21ac5047d5ce992a0002acf3f24bcf074d719a0f43e073d",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -131054,6 +131102,8 @@
                 "fontSize": 64,
                 "fontFamily": "Inter Tight",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#4f3f75",
@@ -131687,8 +131737,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "f3bdbe590fdd5f2c6a6e9643712b2c9b3a7a063a228bcf7b4d71608817d3b5ed",
-        "envelopeDigest": "29af48447ed313d8e948f761908d7302e0ec6e3cb061e8cf21ea040569d8efde",
+        "digest": "08846796167129d8f1621e301f215af43edc0d1385cb2584fd62c3669c417b29",
+        "envelopeDigest": "3732dce7eb25b4101a438455e0d7a56b85a04b5a4eff71b1afc8408194e1efa1",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -131763,6 +131813,8 @@
                 "fontSize": 54,
                 "fontFamily": "Inter",
                 "fontWeight": "semibold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#111827",
@@ -132460,8 +132512,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "b90a59b471c4dbbecf29993d65decdb077b6ea8479887264316493ce63833a85",
-        "envelopeDigest": "5e19d158afaeaa9899c49385b9e5b3a5308d7e5edf22097d0311d8ae7de6146c",
+        "digest": "3d90076b40223974e7638a15452d3b1169a1fa86f36eaa4e6840e9ed24d9720f",
+        "envelopeDigest": "edbd126bacd0bbe15a7a1d8800bbee9f129c975abcfa2ee04e0e91bf461eec8f",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -132536,6 +132588,8 @@
                 "fontSize": 76,
                 "fontFamily": "Playfair Display",
                 "fontWeight": "semibold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "italic",
                 "underline": false,
                 "backgroundColor": "#1f2937",
@@ -132671,8 +132725,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "7aebafc3d9e6e1759bc0c712afa3d0c5f1e945778aaec9b2d3b492079a1cdb45",
-        "envelopeDigest": "82556f42f8c5909f5dc27586ea07365295cdd9498f43b41630f7b1d6f38cb78c",
+        "digest": "4867b9226af72cd2a05a93947349cc758d539894ee1fa52e65bd727ffe4b8ffe",
+        "envelopeDigest": "2e5cf6f4269cf75293abf452c950b4373a285603fcdf6ad71d4b46e366e5039e",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -132768,6 +132822,8 @@
                 "fontSize": 110,
                 "fontFamily": "Playfair Display",
                 "fontWeight": "semibold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "italic",
                 "underline": false,
                 "backgroundColor": "#1f2937",
@@ -132798,6 +132854,8 @@
                 "fontSize": 46,
                 "fontFamily": "Playfair Display",
                 "fontWeight": "semibold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "italic",
                 "underline": false,
                 "backgroundColor": "#1f2937",
@@ -132828,6 +132886,8 @@
                 "fontSize": 65,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -133417,8 +133477,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "e03f2a927a1d1b9530990010cd5dfb5adb44972be67a4445d6ae07bd97718522",
-        "envelopeDigest": "1f9c1eac7a62326bd3098a3676dd5c687dea575227c27251a4141d94f5102c09",
+        "digest": "a7fb676661702333cf41e88226096c3dd359d851ab918535c34cdfadbab631cd",
+        "envelopeDigest": "f69c467ebc305e00c41e904813c0eabe71f236b66402e4aca95731ab70d4c548",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -133494,6 +133554,8 @@
                 "fontSize": 92,
                 "fontFamily": "Inter Tight",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundRadius": 0,
@@ -133560,8 +133622,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "57ed3e8aa770904e851e6863cfe254ce63560fd9a48555a700f667293969ad55",
-        "envelopeDigest": "bca1752b5e9dcbe096da3e56a323bb33a88960c27785f0dea2e77687d1fe8185",
+        "digest": "bf6f32b775d34b00eaa33960daee36dc069a97adbe458376e7c7670fae81cf2b",
+        "envelopeDigest": "cf80261cc6a13ea86a87fbec6bd6f698118eb6a48cff5940a2f45ed719142f8d",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -133637,6 +133699,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -161033,8 +161097,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "87db49198ef6b4c9aacca4d6f99f5796cd68dddf4fe3dd97cc101ab19cfd3b7c",
-        "envelopeDigest": "a75e7a7541afe94b51c438ed9caefd5644bc2b6a40016475eb625489461d9b41",
+        "digest": "334209fa8ad9af5db955ba205f9952d8ce1916709ff69cfe31327457a26a8e50",
+        "envelopeDigest": "fbf6453b5018906f1a8f72c8e2066752711dca8ccbdbabc792232d67c975a9f6",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -161379,6 +161443,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -161529,8 +161595,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "494fd4cc00c8f400d2ff24cefe61aa8e7f771c34903c27bf428bfe976663e73e",
-        "envelopeDigest": "663593757c73511da558bd862dec7964c3b52c775443de2a4baeb48107e7b86f",
+        "digest": "186b5d32e9dc3b7c2e458ecabeb8ae235d981b2941cb3891af65632bd8503ae1",
+        "envelopeDigest": "b33b89335a5fdc54fadafb29c43cca8024ced933bae8165de55f994e7ea8f64b",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -161875,6 +161941,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -162024,8 +162092,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "ed3ba7bdea892303d165f5850c66970fed89db5f7ef48c446f2cf17757a65634",
-        "envelopeDigest": "74ef74a2fc4bedcbc976e2386d8290a51141490300827cc5be2454433dea9272",
+        "digest": "fbbddbe0d28d71339180296b7734f5d3a984671a632408bf7e6d6ea95b724000",
+        "envelopeDigest": "334409f88f680e4c3d7e376b7979657a39735781d168c1b480c38fc1444e23a3",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -162370,6 +162438,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -162520,8 +162590,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "54e2c0a6c6fb768f40e4a1d38f6448ab4c37292c5fa7aaa01cffddcaa5e502fb",
-        "envelopeDigest": "2bc70fc27b5dafef4255abe8119d96c621d20629b14590e45c1b91294e2e2d12",
+        "digest": "cf93be33cee0638881d2d9b5b99f3ae8731444d0b0319d2a80addc8fcafefe57",
+        "envelopeDigest": "9344e9bbe16ea776cad3504be300ee7ca0838426b4e69bd77e59f750cee3a0d8",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -162866,6 +162936,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -163015,8 +163087,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "3085223fbd4a5a5e279117e365c4fc381bfaf4b2fbac0d5a0d3d8814a4abc296",
-        "envelopeDigest": "3684b7697dedb7670984a27c9bd748eb26e2a3a50c34d15bc52cea450d6a5d5d",
+        "digest": "e49fa54efc92a557bbd0a895cbe9abced42fc71d78e08ee0b48f132689901e22",
+        "envelopeDigest": "82431ffaed911ac9ae7a1f435f64511ea6524ab5765e5a4fa919dee79a341b8e",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -163361,6 +163433,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -163512,8 +163586,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "9647c809b19ae5c3158c6f72e445ef2ed2a22bc4839a7fc20524adfc04fad5a0",
-        "envelopeDigest": "cea67c3ff76ca155ea9356b49ecf89b6905a54e6bcc741f61256e8df2d687dcc",
+        "digest": "7f20f2a64fb7c4fe1c66a47e71a789770c4ea162daa741c46403ba012b616990",
+        "envelopeDigest": "b375b8eacde3da4fda7c31db1ba6e9590fc2adbe295ef71dc6e2d3b4ccca3def",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -163858,6 +163932,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -164008,8 +164084,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "17b57c451f8bf1a2d265d774c5edbe6f542839dfeff02616003f67572a7d870d",
-        "envelopeDigest": "e3b9b1476b722126f4b57b08934b170ea5dbed9f856dc429f4d9e5502f3b77a2",
+        "digest": "bbb3aa2fbf56470ed04392a8d4ea5f8227d580d9ef8c47edcf1644287131535e",
+        "envelopeDigest": "814ead18a5978c3362fc74f5bcbbb61173bc6710eed861baa6be7e58b9249220",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -164354,6 +164430,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -164507,8 +164585,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "d61dc136685f070f430652447662479f712e2ea93656ff360d6ef080ce0ef7c8",
-        "envelopeDigest": "e457d617a3bd04a84609ac3608bd419ef3915d6ee6eb7aad0101510ee97d90fc",
+        "digest": "bd042b22981c7fc7e268ede84154509140936c439015d585f970b771b504c2c6",
+        "envelopeDigest": "3641767e7492b02f3f4c867a7778eb5213fb32cbfca685368930343b69edd744",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -164853,6 +164931,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -165283,8 +165363,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "46bc248af6bb2eaf79559e77b44aa1889b884b73a07f8771501bad53a1f913b4",
-        "envelopeDigest": "768fc4ecbec9a6d6d3e6d74eafda0f217eed46c9bad5ba6b23fbf603358fa6ad",
+        "digest": "4517a155a1f56102428c117550f712b21df41842b81633d9dfa3be540b2b875e",
+        "envelopeDigest": "08dee9570ac30297e8eafd91d1c28e6854de6d0c9a8375a0a7e378779fda588a",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -165607,6 +165687,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -165762,8 +165844,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "12d50b97869afd84f3f34a1c36ca9bcd6d31a4a65b5f11116125d580385c3cb2",
-        "envelopeDigest": "499737d6a41d8550f359970c5f95c630f07429b9a964990243078e35010c1026",
+        "digest": "bf67d542c1be97edf30b7caa3eae245c3fbb266303f7eaeac8abc228463382b7",
+        "envelopeDigest": "e956f060216dd29f8a32d88135e357ce81bb91bd88293876b79db161d012f3ac",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -166086,6 +166168,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -166268,8 +166352,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "2c724008be8a25007c30db2184ed3c2dc6a459c70fbb6b6c6e896718b01c4f0a",
-        "envelopeDigest": "140d91d0b40ae50dbdc0c90a61ce9e553039f127a6a9992f7ef8a616a1ad85f8",
+        "digest": "d6104dadd3ae5efa7c16a828549c4a58cd34412a6e1fe1a699ef8bfd78cfeaac",
+        "envelopeDigest": "34f3e25765e5e38718500bcb1b49c90d6efec614d22ac57cde0b59e63c991b31",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -166614,6 +166698,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -166783,8 +166869,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "9cfd87d36c4e01397092ad76a9beb44d90ca5c803fee4ed967d415d4101e5238",
-        "envelopeDigest": "c21776a2eca541a8daea27c2dd32ba336633999a964771c04a72a0b9390e9c76",
+        "digest": "8dab8bfb32723c81fbaab47ddb1fe2befa9a64860372331938f0e8fc29815170",
+        "envelopeDigest": "5bd00ac6f46d87717ab6307d2407dd6670a1642a02f6974be4e5e189ac9113ba",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -167129,6 +167215,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -167284,8 +167372,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "d956ba1878410e761d9a05c892d56f8253747cb75800dcee82150852dd65b2a4",
-        "envelopeDigest": "3f34875c78bd4fba4edf01c007689b34125dd21269b8e14e2bd001060c94b9c8",
+        "digest": "4e9f057b05d11a318a151b6ac51ac7225b9aa015c60ed910572c6bec91f8f5b4",
+        "envelopeDigest": "d3b356329de0f793829ee9c7665ecc46f84e1c53dc0ae68a882191a72df40571",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -167630,6 +167718,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -167784,8 +167874,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "c895663aa99eb40cc193c7811c74e56e6be061cb5fe737f59c31be2a7152a9ed",
-        "envelopeDigest": "5f281edbf891fc8f6687f656780d5c1e926f560c9564535f5ebfd41c45e98032",
+        "digest": "1ec7db7d23b2a05a9a7de0cab8b07bac4101dce100575ed07ef8d90755262c07",
+        "envelopeDigest": "a84a63548c428bd2078764176b00ba8816cd2eaedacd38f55231e2c554755126",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -168130,6 +168220,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -168282,8 +168374,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "08cef910ccf77dae6019b7cd0a450ea8f4fbe2ad6beff23e14c129116c8f49e0",
-        "envelopeDigest": "6728f83a5a7005d3451f9c2b3ebcade5b70b93a65f6f0d707cfab3d201dc071e",
+        "digest": "9487681f3f11c63f5a1163f3a965f541bd458b2b08bde309eae2f9291fcc5593",
+        "envelopeDigest": "a5119a5f0af34c18e1cd24fc4f8982a83b7662871e634f84f5b511771938c049",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -168628,6 +168720,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -168836,8 +168930,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "597e1596e398728135700b31a999b306711df2eac02725bd6e949cba1851d248",
-        "envelopeDigest": "47d782d6b66c89f7fcbd07c160b261843cde51fb9c94b16b0af60ce5c3a67223",
+        "digest": "f750defae041a34c87ccfb23d1f45e4494b91853769465ae48ae5e3c6b12d3d8",
+        "envelopeDigest": "6a1a80f159a05376b4d96c4db3e5fc0efd7b19f3f3f03c51be36063d249a66ba",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -169182,6 +169276,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -169420,8 +169516,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "e39b6b3fdd3e750e6ac61d7352dd047f5474ab5246eb583bac492cec76b929b0",
-        "envelopeDigest": "e90c9b7937e56182696cccc67b5f1aaf4c6dbc8ccb358013a49a42206fabae4b",
+        "digest": "80aa87c9aebc9708a0da2ecd49dae288793ff5576e60cd417f6d72c3284d8d2d",
+        "envelopeDigest": "0a9bac9f246ba75bd018f44b234761cdd81bad94ca0918d3383e0c4b8ecef237",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -169766,6 +169862,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -170004,8 +170102,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "192d3f746eae995d5be26c03384cdaac28dc6ea282dd52eb1bbb36fed65f3e73",
-        "envelopeDigest": "dd6452233466418955c8deedead377f5c695b33bdec0a0625fe121c7293e685f",
+        "digest": "cf7cdd3105c0e0937d32d70a6d99d31f97328abad93fd1da185b80b81b72796d",
+        "envelopeDigest": "1e7f118f04ad1efdf3560810cf0f84b2b4496db46271c6645c0bbe45de89d01d",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -170350,6 +170448,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -170554,8 +170654,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "c788a35f870161811c66cbdd7b7f2262507a508d02b78b73575bda5c1b555baf",
-        "envelopeDigest": "4a0548759ab4b72f537dfb3df8d0488167e17c3fd2920e658d12df2b08f568e8",
+        "digest": "8e5387894eb4bd57e4e145a3e785c1695de2885c10884f0b4ebd194fa0831615",
+        "envelopeDigest": "05786f7faf6acbf513d37e3a4836b6dd905aca8d675a27304e6d1de092bc1318",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -170900,6 +171000,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -171059,8 +171161,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "6254d8c366abd2199644d1b142657d54681415024c1fb746a96aa71b022c4153",
-        "envelopeDigest": "e994a7caef3caa02af5047a77e8ed80a1a39a3911b2f7a039855f4e649c21c0b",
+        "digest": "7e73bf96b700b3a44847f7d6e38e4f643922d5a6c29abbc17840c58091b723a7",
+        "envelopeDigest": "3d51954e3922d8f73bc261ba48160963a136445329d6ae6c719291515e0ecb70",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -171405,6 +171507,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -171573,8 +171677,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "245ce39262311833ae355161eafb31c8382b0a9854b6d31ab515a7e547d43a28",
-        "envelopeDigest": "1c43cf4920addc4f26618ed736f450832c8237aaba701c10d347227df1f63347",
+        "digest": "40da7a2f8124d6df353a13beba4214ea5c662364d0737586c2eb332c3d73d8c1",
+        "envelopeDigest": "c13a08e87956ca4fa3ca259ac7fed7e022969fc99c23d3f2a5241239fce44aef",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -171897,6 +172001,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -172108,8 +172214,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "28bb5c26a2973bd014ec5af956804197b3fb396f0e3b962aad3a562746e78fa3",
-        "envelopeDigest": "ba6c44ac9426d205154c1faf3d00b19a83fa7a36ff8b949f2d746f084ff37c05",
+        "digest": "8464478bd12ac63a5d8ac8c961955c8e1c9cda85af377ee26e937f04668a426d",
+        "envelopeDigest": "94ec32aa857ff1267ed6162384f8ffb2444f1686ec18c8d39136f0bcd762d5b1",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -172454,6 +172560,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -172676,8 +172784,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "c11a06b40d577ce68bc6d6089fbf75eaee6c4eea01e9bb6ce1d1b91a1b5b5aba",
-        "envelopeDigest": "7ee32738a78e640c13492d24c287fe90b448cd29c1e11e1cfe3811d40f398eab",
+        "digest": "6234c7df400703bd4eab869608a996f507a7dc8ab2dec17d1902457b1f8d8c3b",
+        "envelopeDigest": "b507c2e20db1880dd63fbb2715d35ad47987214cb04fa5f779b066c88d8d27c6",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -173053,6 +173161,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -174424,8 +174534,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "0868892176c7b575798dbdacba66876595f918f1db0e22cd3e6ab73c052c934d",
-        "envelopeDigest": "9f16e17d81eeaa9a265d37aadf24a3da07be134fce872e0e084a7f8b501518ae",
+        "digest": "589dd0ffb7e58eab275ecb9ec7acbeac1371a20a7885a2d6db0b5ff7e200c354",
+        "envelopeDigest": "f65368b2ebf0b22448f1deaa7465a1204d92a7b0adb257d97446d82b850d63b6",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -174743,6 +174853,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -174874,8 +174986,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "4d16af97afb02543539d9889d987bd5c39d4ee09657b546d9862dac0fd44468b",
-        "envelopeDigest": "95a8c66dcd9a587a5ce892b9b6836b0bc3b7c132dd3a5e7978be67e8464e1d76",
+        "digest": "1a7117cc8062f8304330253257b2f291ffe3d5897cc48fab3068bdb1892a8047",
+        "envelopeDigest": "a0ac4867e1354c99036e49a6da147d4bfa9397f2544f69e459a1556bb8f13e67",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -175194,6 +175306,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -175324,8 +175438,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "9731b79e99cf70159b6ecfb332cd639d67094b4abdb38bc1d884bffc3ef703be",
-        "envelopeDigest": "d1e74b6211336908042d6b659e0d0fe2a8ba41f777a26905d50f3075baba29b2",
+        "digest": "70143fc0b8ab38fa4002e9ca344809ba74f74f65cff444bcd02a2f652fa183d5",
+        "envelopeDigest": "35c7b948676bd5e8640f91040fc633ab81ad0a8e3ebc6c46ae0b8bc498ee7274",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -175640,6 +175754,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -175770,8 +175886,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "bfc8280154bde2767d10e52c5ea532adb9ffb2155676f56ad89f406500c43609",
-        "envelopeDigest": "4827bb3452acf8dae39ebba871e9d9d96a00fbe3e09601d938f6fd1d81de7e73",
+        "digest": "c7ad0cca4e609937a1aaeabcc4b503b506f8b51cb24dd06f1be7c621f4ac9d8d",
+        "envelopeDigest": "b8358514fa2473578b7bdd08d53a0a0d1debfa5d72dcb02cfec3972fcefd38ad",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -176083,6 +176199,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -176227,8 +176345,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "3285e64f735e369b7eda79bb4ac18c1ce5c2632f8406563a37d3022919068584",
-        "envelopeDigest": "6eab589c00486cd96b957a2987c2914000bd13f0c8e0c31bd16356c32eaad41c",
+        "digest": "6706f222b3741274f1e5e0aa8ada62d431a8b99d4a840b5cf60b1d55fc9e37ca",
+        "envelopeDigest": "41704fb7a6b3d82e52452d4b240be5d3bd2ed3b2a7f25e6c1482a45efe8e1aac",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -176544,6 +176662,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -176672,8 +176792,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "d912965111fc7bbcc810ab35ef1c33100c13330f314cc0725029a9570adcb8b0",
-        "envelopeDigest": "be3111ddb77c42dabafbc70be7effafc44b8758e54d8d3b75a61684dff59d7d0",
+        "digest": "a9d9eef83a816b41d388e367eaa4c82e3026cba5a784b709ab589f006dbac407",
+        "envelopeDigest": "22b88dbb49b4ba3bfdc97424a7efde22cfda16fc015954bb3eaa54c3b7d4302a",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -176990,6 +177110,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -177116,8 +177238,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "3285e64f735e369b7eda79bb4ac18c1ce5c2632f8406563a37d3022919068584",
-        "envelopeDigest": "6eab589c00486cd96b957a2987c2914000bd13f0c8e0c31bd16356c32eaad41c",
+        "digest": "6706f222b3741274f1e5e0aa8ada62d431a8b99d4a840b5cf60b1d55fc9e37ca",
+        "envelopeDigest": "41704fb7a6b3d82e52452d4b240be5d3bd2ed3b2a7f25e6c1482a45efe8e1aac",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -177432,6 +177554,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -177617,8 +177741,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "c01598d5e1dbe5dc07a419d1b049c87af789032d40b409114df39ceb8a987776",
-        "envelopeDigest": "03003998aa61ff020cfb79fcfb776eab50c766cd8d9cd35e3112976ec6c99134",
+        "digest": "b341049e7b2bc46d09837a9947a45c44e1abe375d5134e60fa59a48097994c14",
+        "envelopeDigest": "9ca18dd3d0c8c262651cf76770c91e44616b0791c9fc224f425fc8f3e3880bae",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -177948,6 +178072,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -178076,8 +178202,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "19d1a1f329be1851a0885946be60c58b4b19fcca92bad8b3dcb34497faa760de",
-        "envelopeDigest": "dc863f34108e2ad6505bba86144665d2ee6f3e678c3ae0b46e1a5bb64e09b9ae",
+        "digest": "21fa2b476ffee3f4f15a5dae6014372e858c3f303c56726ad10e99a1d9308ebc",
+        "envelopeDigest": "c432f037634c3b9512d649c1490a458c0d497a459f961796808a299b2aa825d3",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -178392,6 +178518,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -178550,8 +178678,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "245b8e8a8a2bb3f476731af19d0e47b3289648e7043e0f03d2fb4d35de963f78",
-        "envelopeDigest": "2000a47d3802342a37fa265fc9e0a1ca0f31a1e610e3fcf36cddd044cc299c54",
+        "digest": "9907358c0b04e375b40076c5ecb9feaf4ee88d9acdd92bbe2cf8e3cba8e62b03",
+        "envelopeDigest": "37669400ebd36816f42146a5a4d2b49d8ffaafeae5283641f46a49cd878ff95b",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -178851,6 +178979,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -179024,8 +179154,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "0ead1adc48552fec03e0f959c3f58594aef62980532c243c28b659fa4c8dbeaf",
-        "envelopeDigest": "c94848d82109749f921678dce1ac13cff56c877b65f907c85cc6d77541ffcdf9",
+        "digest": "202b1d7309cfe37475b983e55c3a9c7d242a01199898ba7d7db9eba0d196000e",
+        "envelopeDigest": "6c4817092c97686803240e55eb5a3271555b8d6e0fae4a28b0df677e0ed03eb6",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -179340,6 +179470,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -180027,8 +180159,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "2e72944b2523d1396e6314d53c13dcff88b0691c5d14f114e59df6aa4ae9aae0",
-        "envelopeDigest": "7f18e1152354f06332d773f5ab6e11843aa9e29dd45d2b76e1e2f90c468519f8",
+        "digest": "e9c9dd7d20f44ac4e4e1515aea9c6ed312aca4df1acc17e448c41a034d5faa0a",
+        "envelopeDigest": "9b945ac745b52c17acc1a875d1a05a8b959e4dfee16185f6f84526c150f7c418",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -180343,6 +180475,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -180491,8 +180625,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "cb133e0bff3f76171ef19b95daa5e729672067a37ff853afa7756639843c34ec",
-        "envelopeDigest": "057909ae2043ef0b1aac00920c2c5f74db7c7752d8b40566727b120dd5d0bffd",
+        "digest": "8ec14e3898a8e490fef4f8db87ae369b6dfd87cdbd7d988e73c8c4d3926b03c9",
+        "envelopeDigest": "aaf16a3d5665f1d21916328ba08223e81e89b3da9a3d7e9305ea80ce5c70dfb5",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -180826,6 +180960,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -180958,8 +181094,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "b5c4a9681217d9dcb02006f65298d9f2fb1788153b8e594c6db9db57a5214f5b",
-        "envelopeDigest": "34b132a320cbbc87ab49628fd7192d2520335a6a569d092295f732506a5c2b09",
+        "digest": "786713cedbd95c4c9dbc6fd7b45f1a2366ac61d7ba42d51f9def1c9e5b064bb2",
+        "envelopeDigest": "1553c5977f5e52bf9a228b5149460c7115bfae72cd712368295e8813825e4682",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -181273,6 +181409,8 @@
                 "color": "#e2e8f0",
                 "fontSize": 50,
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundRadius": 999,
@@ -181404,8 +181542,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "a409107893a8c30a2d2b6985308d11e128c5534a0bcc88639db54e56c06fbce8",
-        "envelopeDigest": "355fc8f66b32e97490eda7a6c2b0bfc17893bc7fa8c74d34cb20d4b57055d335",
+        "digest": "8de1b0592306bd70545031b05466bb2b6909a14018e5c7fc2f34b9d7a7c65549",
+        "envelopeDigest": "24eebc89b81b89c432916d53eba20e045c1931bdaf3e9af6026d9ca48942d05a",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -181720,6 +181858,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -181920,8 +182060,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "32c4aff99e895e2f4d0cfc16a78d5ab270779373a73256ff974d4266a10238eb",
-        "envelopeDigest": "c8f8f3feb30cbe4a9886eb17ad1124909c10857feca4d09cbb951c4b2032b142",
+        "digest": "dfc2dd16e72cdaddff0bb19a52b70545fec4a18942612935a9480519bc2826e4",
+        "envelopeDigest": "d1148333a1ffb5c0136eeb52aab4ac2e25cac77ef6be6fec7cf6d60325548047",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -182243,6 +182383,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -182371,8 +182513,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "c2e68b893d7d966ee48099aca7806efb160204aa262a5a82d7687023ce345738",
-        "envelopeDigest": "fbd7bc09a68e32fe80d2e1467b86909a5d3e53eb03fb57a4e87349032941596b",
+        "digest": "4d32965c368520efa07175e676e3c2ba43f98ac0e0a2adc0ca6c25f2f22b03bf",
+        "envelopeDigest": "66ebc85cc45f8b8fa83fd39ff0049639673c64ba26c2523910543a1b502b5e0b",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -182687,6 +182829,8 @@
                 "fontSize": 75,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -182817,8 +182961,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "71c72bb136aa64994e6c9795033a73a4ceb3910f498841ffa4cd10bc8b36f917",
-        "envelopeDigest": "f61c0a9217e79e396736a30198f0fe8a981f87b0da68933d471cb9103338ae53",
+        "digest": "397140266b88469458ab40bf984f0eb2734f0850a382497e4e4e5bfd20b303b9",
+        "envelopeDigest": "349f7a8055c8e3b3de87892861d12d6f01eff0348f103b5c2102264ce4b83e70",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -183133,6 +183277,8 @@
                 "fontSize": 200,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -183274,8 +183420,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "ca0922de623d5b1419473248bd8c6f8da7f34ee7f52962a36d81baf3e4832aa4",
-        "envelopeDigest": "6ce0f79bf7f6c76cde376a06cd517d1c5a795e2d9e877f806a5eda728e6e3cf4",
+        "digest": "ff2fee48072223de1d63c3756c156942c4ea7dd7ae38a164af84c50ad318aa13",
+        "envelopeDigest": "ebafdabb1a97b623f7e8ec79e05dd3c65030ae0c261903d5f07d3224107e2aa4",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -183605,6 +183751,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -183738,8 +183886,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "cf0c91dedba698b4e49186f054ab2ae8b6284c5a2f040cbc1f9f67a2346752cf",
-        "envelopeDigest": "4a2821c740a4917288190fbdf07e4033440b03fe9ec8076245c5a1e847b7c5e7",
+        "digest": "0ed03600061934884eaf274d2c8b3af415d9eec931bbc28a4e0b6914b917214f",
+        "envelopeDigest": "13a7614f1955e3c8b17e1925f2332efeab99c1eb8cedccd4c66c30a04e43f7a0",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -184054,6 +184202,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -184175,8 +184325,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "195d7b32ecbf732ce851fbc0485cf1793fec8084c51f2931fc28e97086ba0467",
-        "envelopeDigest": "6e45ea64adc72e1eeeb44984ac3423fdb17be500bba2f41f01d0d4d516b37c8e",
+        "digest": "88bf30fec867d7d9b118f55df13f4a7852319175c929d98d298c70a8cf3188a7",
+        "envelopeDigest": "f43e1f98ea3823f78e3bcea421d77d8dbe9c88367dd13c3d7af11c805a549a57",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -184491,6 +184641,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -184618,8 +184770,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "3285e64f735e369b7eda79bb4ac18c1ce5c2632f8406563a37d3022919068584",
-        "envelopeDigest": "6eab589c00486cd96b957a2987c2914000bd13f0c8e0c31bd16356c32eaad41c",
+        "digest": "6706f222b3741274f1e5e0aa8ada62d431a8b99d4a840b5cf60b1d55fc9e37ca",
+        "envelopeDigest": "41704fb7a6b3d82e52452d4b240be5d3bd2ed3b2a7f25e6c1482a45efe8e1aac",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -184935,6 +185087,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -185062,8 +185216,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "8cd0ca9b873452c491fffbfdf86bf52a7cd9623170aaaa40e1342b3f2a41c0db",
-        "envelopeDigest": "adf612c3401d5568062c2fb46bf71bfd0212c435a594687c00a73b8623a77d1d",
+        "digest": "3533cd384a90830d26b712b68f07f80a210679a1b4e161a13146c2c91a0db64e",
+        "envelopeDigest": "a9385a0efb74fc23b662b72750cd7f0a184c175a8d35b0d4730803b94ea9b416",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -185378,6 +185532,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -185507,8 +185663,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "6f6dd0b9341c33a8d34363343339f8bd12a7b4fd71296bbf3d97e8cf5665b557",
-        "envelopeDigest": "8665ef34dd8868cf256b1ac84d718a47090d3969d5bef491398d231de7759153",
+        "digest": "735daaa2c9f8c1dfaa13e8d7caf0d568e8bdfcd15a3a801a6841babbac6aa8a8",
+        "envelopeDigest": "b793a81db7e57cc10bc0fa63c8c8d320ad9235ca7aaafb103223b0420d9c8925",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -185823,6 +185979,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -186143,8 +186301,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "3285e64f735e369b7eda79bb4ac18c1ce5c2632f8406563a37d3022919068584",
-        "envelopeDigest": "6eab589c00486cd96b957a2987c2914000bd13f0c8e0c31bd16356c32eaad41c",
+        "digest": "6706f222b3741274f1e5e0aa8ada62d431a8b99d4a840b5cf60b1d55fc9e37ca",
+        "envelopeDigest": "41704fb7a6b3d82e52452d4b240be5d3bd2ed3b2a7f25e6c1482a45efe8e1aac",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -186459,6 +186617,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -187368,8 +187528,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "404dc65bb03a712e19d06936c40c1a46d6ea0d2d480de15cf67613cd72aec6e3",
-        "envelopeDigest": "a449898c70dc576a53d505b973f1dd478a8b6c575285903d3aae80d15e741cd9",
+        "digest": "cb4a88f6fa2f152912b3929d8f6a02772b7973d8f02ead56fc883338aa552b29",
+        "envelopeDigest": "8e8a05ffa080001d7823c45e4c232a1ae773c29e61a273be54bd96b89307ec65",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -187714,6 +187874,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -187981,8 +188143,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "bbb96a60fec655b38bff3af2b8764bf05ff91a8cac1598b9179c07fa70b9e874",
-        "envelopeDigest": "02d5024d1ce4bb53100ef44f5a4d11e4a1b118f0631f277dfe27680ba2c73796",
+        "digest": "8cce98e4c92bdca54f2e967632e8ba62940155b4f42233fcc24595adc15c425f",
+        "envelopeDigest": "10c7e8e2ea03446cb8f92a30de704ee9234915bc3ec3bc7a12445e83cf38d373",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -188299,6 +188461,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -188477,8 +188641,8 @@
       },
       "expect": {
         "status": "applied",
-        "digest": "1ec2e1c84510c8db4e5bf814f4504e7eb121eb3c618444675a0e2d5a42988753",
-        "envelopeDigest": "699eb15929cda26e6948d1519d893216038a638e44e97fed3352939e4b12587e",
+        "digest": "5f3323bf4fb86658e352c019f2c2f78c1a8996f234ae47cf67dca6f2a76fb599",
+        "envelopeDigest": "23adc0d821eefc5fbb5f486dd29d99b98932bb1ee69ba4d0ad56c49f62275e81",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
@@ -188810,6 +188974,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -192202,8 +192368,8 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "a8cddd753be8aee5f0d0024dc78eb7e343f2bb978e14b4c638b01e3ad9939866",
-        "envelopeDigest": "4cf90722699bd2323ef031bf61b44e7d8afca6167876cc8ec6060807fe9cd833",
+        "digest": "c1f4027735692392ef50f3fa6ec69192a0ecf948338b336c9449e123ce27026b",
+        "envelopeDigest": "733dce978abe1dd41905d217975560dede8b19cb1ba4584b0eecb95293da8ca7",
         "fixedPoint": false,
         "clockIndependent": true,
         "draws": [
@@ -192500,6 +192666,8 @@
                 "fontSize": 50,
                 "fontFamily": "Inter",
                 "fontWeight": "bold",
+                "strikethrough": false,
+                "textCase": "none",
                 "fontStyle": "normal",
                 "underline": false,
                 "backgroundColor": "#0f172a",
@@ -192860,8 +193028,8 @@
           }
         },
         "settled": {
-          "digest": "c5ce641bd203e7aa53d5632225a87315b8a3ef7e1e20292208e91cd8d5989251",
-          "envelopeDigest": "1a695e3640ef0128a9ce7db04f4d73da9a398790527ba240ce593dff0961e356",
+          "digest": "860b906297668ade672ab5d487c83a0acb81e820d0d6ec67b6a01d447ca388c1",
+          "envelopeDigest": "eaa6799e32dcee612e6dfe6b1379908a4d60e9199ea82ae202781d7bbafa514b",
           "fixedPoint": true
         }
       }
@@ -192887,23 +193055,33 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "3bb3f2b07e3f66ca2a2da7da3fb329a68d08cc018cdf96302252b3a24aefd5c8",
-        "envelopeDigest": "599bd7a9ef863447ca4162ba205e13921ae9f52b3874be5298ea38ef5ddb2089",
+        "digest": "c352b3aba24abca26d890607fba5a6078fd46e39e9b0a10056f10d68f79b7899",
+        "envelopeDigest": "2ca32ab2590b2436cfd6f6e671b1cbbce6a830a0d2743ba8232ebe06e1a0e856",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
           [
             {
               "draw": 0,
-              "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f"
+              "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f",
+              "at": [
+                "timeline.compositions[0].id",
+                "timeline.topLevelSequenceIds[0]"
+              ]
             },
             {
               "draw": 1,
-              "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a"
+              "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a",
+              "at": [
+                "timeline.compositions[0].tracks[0].id"
+              ]
             },
             {
               "draw": 2,
-              "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef"
+              "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef",
+              "at": [
+                "timeline.compositions[0].tracks[1].id"
+              ]
             }
           ]
         ],
@@ -192966,16 +193144,13 @@
                 "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f",
                 "name": "Teaser",
                 "editorKind": "sequence",
-                "fps": 30,
-                "width": 1920,
-                "height": 1080,
-                "durationInFrames": 0,
+                "items": [],
                 "tracks": [
                   {
                     "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a",
                     "name": "V1",
                     "kind": "video",
-                    "height": 80,
+                    "height": 100,
                     "locked": false,
                     "syncLock": true,
                     "visible": true,
@@ -192989,7 +193164,7 @@
                     "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef",
                     "name": "A1",
                     "kind": "audio",
-                    "height": 64,
+                    "height": 100,
                     "locked": false,
                     "syncLock": true,
                     "visible": true,
@@ -193000,7 +193175,10 @@
                     "items": []
                   }
                 ],
-                "items": []
+                "fps": 30,
+                "width": 1920,
+                "height": 1080,
+                "durationInFrames": 0
               }
             ],
             "topLevelSequenceIds": [
@@ -193066,15 +193244,25 @@
           [
             {
               "draw": 0,
-              "id": "a46ea748-9033-4460-bcbe-a29d9752414a"
+              "id": "a46ea748-9033-4460-bcbe-a29d9752414a",
+              "at": [
+                "timeline.compositions[0].id",
+                "timeline.topLevelSequenceIds[0]"
+              ]
             },
             {
               "draw": 1,
-              "id": "e0b8028a-4b47-4fd9-9317-cb5ba600e930"
+              "id": "e0b8028a-4b47-4fd9-9317-cb5ba600e930",
+              "at": [
+                "timeline.compositions[0].tracks[0].id"
+              ]
             },
             {
               "draw": 2,
-              "id": "d10e5d41-09ae-4b07-a2d5-1040121cc817"
+              "id": "d10e5d41-09ae-4b07-a2d5-1040121cc817",
+              "at": [
+                "timeline.compositions[0].tracks[1].id"
+              ]
             }
           ]
         ],
@@ -193137,10 +193325,7 @@
                 "id": "a46ea748-9033-4460-bcbe-a29d9752414a",
                 "name": "Director cut",
                 "editorKind": "sequence",
-                "fps": 30,
-                "width": 1920,
-                "height": 1080,
-                "durationInFrames": 0,
+                "items": [],
                 "tracks": [
                   {
                     "id": "e0b8028a-4b47-4fd9-9317-cb5ba600e930",
@@ -193171,7 +193356,10 @@
                     "items": []
                   }
                 ],
-                "items": []
+                "fps": 30,
+                "width": 1920,
+                "height": 1080,
+                "durationInFrames": 0
               }
             ],
             "topLevelSequenceIds": [
@@ -193359,23 +193547,34 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "60a976190540066f0cadba7671d7b903b69fcb7d1cbf1cdbb05e7e50db795f4b",
-        "envelopeDigest": "1e5adf5433906bcb2926ef8d4c684086de691d8e091c9e29522bdd4e2165f1fc",
+        "digest": "fa1f73c905f5ad99677f77efbf4e7bc56acda13b1992430e0800e981cd38c23a",
+        "envelopeDigest": "11e84edc2d03ccb6132c35581001c071b8b31ef15b8b7f76fceb968f6a73d486",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
           [
             {
               "draw": 0,
-              "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f"
+              "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f",
+              "at": [
+                "timeline.activeSequenceId",
+                "timeline.compositions[0].id",
+                "timeline.topLevelSequenceIds[0]"
+              ]
             },
             {
               "draw": 1,
-              "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a"
+              "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a",
+              "at": [
+                "timeline.compositions[0].tracks[0].id"
+              ]
             },
             {
               "draw": 2,
-              "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef"
+              "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef",
+              "at": [
+                "timeline.compositions[0].tracks[1].id"
+              ]
             }
           ],
           []
@@ -193439,16 +193638,13 @@
                 "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f",
                 "name": "Teaser",
                 "editorKind": "sequence",
-                "fps": 30,
-                "width": 1920,
-                "height": 1080,
-                "durationInFrames": 0,
+                "items": [],
                 "tracks": [
                   {
                     "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a",
                     "name": "V1",
                     "kind": "video",
-                    "height": 80,
+                    "height": 100,
                     "locked": false,
                     "syncLock": true,
                     "visible": true,
@@ -193462,7 +193658,7 @@
                     "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef",
                     "name": "A1",
                     "kind": "audio",
-                    "height": 64,
+                    "height": 100,
                     "locked": false,
                     "syncLock": true,
                     "visible": true,
@@ -193473,7 +193669,10 @@
                     "items": []
                   }
                 ],
-                "items": []
+                "fps": 30,
+                "width": 1920,
+                "height": 1080,
+                "durationInFrames": 0
               }
             ],
             "topLevelSequenceIds": [
@@ -193543,23 +193742,33 @@
       ],
       "expect": {
         "status": "applied",
-        "digest": "ea228c61653b13d2aad69eda8340f99b39c97eec507c8e0202aae6130079b5cc",
-        "envelopeDigest": "216ed5d8a4d884d8c11f01577b362d3f9fefdb9e74fdbbb5827047510e3851ce",
+        "digest": "75a8f520989dae7d91d0112fcc45656bf2e85020ca5fc7cbb18ec835782b9856",
+        "envelopeDigest": "d6e7a39c28fa421784aef907c9ce0b9f2eddec83f4267efbdc60cb1205504b4c",
         "fixedPoint": true,
         "clockIndependent": true,
         "draws": [
           [
             {
               "draw": 0,
-              "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f"
+              "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f",
+              "at": [
+                "timeline.compositions[0].id",
+                "timeline.topLevelSequenceIds[0]"
+              ]
             },
             {
               "draw": 1,
-              "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a"
+              "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a",
+              "at": [
+                "timeline.compositions[0].tracks[0].id"
+              ]
             },
             {
               "draw": 2,
-              "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef"
+              "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef",
+              "at": [
+                "timeline.compositions[0].tracks[1].id"
+              ]
             }
           ],
           []
@@ -193623,16 +193832,13 @@
                 "id": "bd7067bb-bf16-4e77-a943-8568c792cd1f",
                 "name": "Social cut",
                 "editorKind": "sequence",
-                "fps": 30,
-                "width": 1920,
-                "height": 1080,
-                "durationInFrames": 0,
+                "items": [],
                 "tracks": [
                   {
                     "id": "6e5dd88a-b0c9-428a-bc9d-c70f89d74b6a",
                     "name": "V1",
                     "kind": "video",
-                    "height": 80,
+                    "height": 100,
                     "locked": false,
                     "syncLock": true,
                     "visible": true,
@@ -193646,7 +193852,7 @@
                     "id": "294eb704-b75a-46f7-8cb0-bdad6fab57ef",
                     "name": "A1",
                     "kind": "audio",
-                    "height": 64,
+                    "height": 100,
                     "locked": false,
                     "syncLock": true,
                     "visible": true,
@@ -193657,7 +193863,10 @@
                     "items": []
                   }
                 ],
-                "items": [],
+                "fps": 30,
+                "width": 1920,
+                "height": 1080,
+                "durationInFrames": 0,
                 "captionLanguage": "en",
                 "captionsBurnIn": true
               }

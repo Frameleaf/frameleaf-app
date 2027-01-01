@@ -194,7 +194,7 @@ try {
         [0.25, 0.75, 0.333251953125, 0.5, 0.75, 0.9, 0.125, 1, ...pixels.slice(8, 12), 0.875, 0.25, 0.0009765625, 0]);
       const floatOutput = effectTexture('rgba16float');
       const sdrOutput = effectTexture('rgba8unorm');
-      const hdrEffectRefusal = refusal(() => runEffects('historicalHdrIdentity', effectInput, identityEffects, floatOutput));
+      const hdrEffectRefusal = refusal(() => runEffects('historicalHdrIdentity', effectInput, [...identityEffects, effect('gpu-luma-key', {})], floatOutput));
       effectsPipeline.setWorkingRange('sdr');
       runEffects('identity', effectInput, identityEffects, floatOutput);
       // A visible fragment operation followed by compute scatter proves neither pass was skipped.

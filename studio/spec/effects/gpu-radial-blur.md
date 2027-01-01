@@ -5,7 +5,7 @@
 | Category | blur |
 | Temporal | no |
 | Pass | 1 fragment pass |
-| HDR | refused (engine throws HdrRenderUnavailableError for the whole chain; a native client must refuse) [C4] |
+| HDR | linear-display-bt709-v1 |
 
 ## What it does
 Streaks each pixel toward a centre point: taps are taken along the line from the pixel to the centre, with the streak length growing with the pixel's distance from the centre. Nearer taps weigh more.
@@ -46,7 +46,7 @@ Taps lie between the pixel and the centre, which is inside [0,1]², so they neve
 Straight RGBA is averaged component-wise with the weights (transparent RGB is included). Output alpha is the weighted mean alpha.
 
 ## SDR and HDR
-SDR only: sRGB-encoded straight values, hardware bilinear taps, no clamp. HDR: refused.
+SDR: sRGB-encoded straight values, hardware bilinear taps, no clamp. HDR: the same taps and weights on linear light [C4]: each S(p) becomes PB(p) and the output is HDR-OUT of the result. The amount < 0.01 path outputs HDR-OUT(PB(uv)).
 
 ## Notes
 - Distances are in uv units, so on a non-square frame the streak length is anisotropic (pinned).

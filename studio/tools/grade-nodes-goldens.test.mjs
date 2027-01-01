@@ -22,8 +22,13 @@ const goldens = JSON.parse(await readFile(path.join(studio, 'spec/goldens/grade-
 const spec = await readFile(path.join(studio, 'spec/grade-nodes.md'), 'utf8');
 
 test('grade-nodes goldens are current, deterministic and match the prose reference', () => {
-  const rebuilt = buildGradeNodesGoldens();
-  assert.deepEqual(goldens, rebuilt);
+  // Compare the exact values, not their compressed text: deflate output differs between Node builds.
+  const decoded = ({ inputs, cases, ...rest }) => ({
+    ...rest,
+    inputs: Object.fromEntries(Object.entries(inputs).map(([name, data]) => [name, decodeBuffer(data, rest.encoding)])),
+    cases: cases.map((c) => (c.output === undefined ? c : { ...c, output: decodeBuffer(c.output, rest.encoding) })),
+  });
+  assert.deepEqual(decoded(goldens), decoded(buildGradeNodesGoldens()));
   assert.deepEqual(goldens.size, GRADE_NODE_SIZE);
   checkGradeNodesGoldens(goldens);
 });

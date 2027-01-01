@@ -504,7 +504,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             '4712e6406d7d5d872eb035480b2b642b296e376c5435c0746a3e04f3e1960ed5' ||
           // FL-1621/FL-1616/FL-1620: timeline generators, gradient wipe transition, and grade nodes; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            'b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5')),
+            'b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5' ||
+          // FL-1622: a second sequence keeps its caption settings; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '5f42610e9dad25c3155a2abf3fa82e801e494b6069c1ba8731ba195a2f9cc2d6')),
     'SOURCE_BROWSER',
   )
   check(

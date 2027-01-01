@@ -49,6 +49,7 @@ import {
   buildTimelineFromStores,
   hydrateTimelineStoresFromProject,
 } from '@/features/timeline/stores/timeline-persistence'
+import { DEFAULT_TRACK_HEIGHT } from '@/shared/timeline/defaults'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
@@ -3474,8 +3475,8 @@ const handlers: Record<string, Handler> = {
       height,
       durationInFrames: 0,
       tracks: [
-        { id: v1Id, name: 'V1', kind: 'video' as const, height: 80, locked: false, syncLock: true, visible: true, muted: false, solo: false, volume: 0, order: 0, items: [] },
-        { id: a1Id, name: 'A1', kind: 'audio' as const, height: 64, locked: false, syncLock: true, visible: true, muted: false, solo: false, volume: 0, order: 1, items: [] },
+        { id: v1Id, name: 'V1', kind: 'video' as const, height: DEFAULT_TRACK_HEIGHT, locked: false, syncLock: true, visible: true, muted: false, solo: false, volume: 0, order: 0, items: [] },
+        { id: a1Id, name: 'A1', kind: 'audio' as const, height: DEFAULT_TRACK_HEIGHT, locked: false, syncLock: true, visible: true, muted: false, solo: false, volume: 0, order: 1, items: [] },
       ],
       items: [],
     }
@@ -3492,7 +3493,8 @@ const handlers: Record<string, Handler> = {
     const tl = buildTimelineFromStores() as Record<string, unknown>
     let source: Record<string, unknown>
     if (sequenceId === MAIN_SEQUENCE_ID) {
-      const mainName = (context.project.timeline as Record<string, unknown> | undefined)?.mainSequenceName
+      const main = (context.project.timeline ?? {}) as Record<string, unknown>
+      const mainName = main.mainSequenceName
       source = {
         name: typeof mainName === 'string' && mainName.trim() ? mainName : 'Main',
         fps: context.fps,
@@ -3505,6 +3507,8 @@ const handlers: Record<string, Handler> = {
         markers: tl.markers ?? [],
         inPoint: tl.inPoint,
         outPoint: tl.outPoint,
+        captionLanguage: main.captionLanguage,
+        captionsBurnIn: main.captionsBurnIn,
       }
     } else {
       const comp = compStore.getComposition(sequenceId)
@@ -3567,6 +3571,8 @@ const handlers: Record<string, Handler> = {
       ...(markers.length > 0 ? { markers } : {}),
       ...(source.inPoint !== undefined ? { inPoint: source.inPoint } : {}),
       ...(source.outPoint !== undefined ? { outPoint: source.outPoint } : {}),
+      ...(source.captionLanguage !== undefined ? { captionLanguage: source.captionLanguage } : {}),
+      ...(source.captionsBurnIn !== undefined ? { captionsBurnIn: source.captionsBurnIn } : {}),
     }
     compStore.setCompositions([...compStore.compositions, composition as never])
     seqStore.setTopLevelSequenceIds([...seqStore.topLevelSequenceIds, id])
@@ -3597,7 +3603,12 @@ const handlers: Record<string, Handler> = {
           inPoint: promoted!.inPoint,
           outPoint: promoted!.outPoint,
           topLevelSequenceIds: restTabs,
-          ...( { mainSequenceName: promoted!.name } as Record<string, unknown> ),
+          // Undefined clears what the removed main sequence had.
+          ...({
+            mainSequenceName: promoted!.name,
+            captionLanguage: promoted!.captionLanguage,
+            captionsBurnIn: promoted!.captionsBurnIn,
+          } as Record<string, unknown>),
         } as Project['timeline'],
       }
       context.fps = promoted!.fps
@@ -3684,7 +3695,7 @@ const handlers: Record<string, Handler> = {
       ...(name !== undefined ? { name } : {}),
       ...(captionLanguage !== undefined ? { captionLanguage } : {}),
       ...(hasBurn ? { captionsBurnIn: payload.captionsBurnIn as boolean } : {}),
-    } as never)
+    })
   },
 
   async 'project.applyTemplate'(payload, context) {

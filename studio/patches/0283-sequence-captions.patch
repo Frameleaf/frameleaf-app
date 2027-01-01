@@ -1,0 +1,253 @@
+diff --git a/src/features/editor/components/media-sidebar.test.tsx b/src/features/editor/components/media-sidebar.test.tsx
+index 860eb43ec3b5425b2ec677dbdc68f9573fe6c41e..88ad12789411204fb66425776665648aec8227ff 100644
+--- a/src/features/editor/components/media-sidebar.test.tsx
++++ b/src/features/editor/components/media-sidebar.test.tsx
+@@ -84,7 +84,7 @@ describe('Add panel (FL-1822)', () => {
+     expect(more).toContain('Neon')
+     expect(more).not.toContain('Lower Third')
+     expect(more).not.toContain('Quote')
+-    expect(more).toHaveLength(12)
++    expect(more).toHaveLength(25)
+   })
+   it('names a clip added from a featured tile as the tile reads', () => {
+     useEditorStore.setState({ activeTab: 'text' })
+diff --git a/src/features/export/utils/canvas-item-renderer.composition-masks.test.ts b/src/features/export/utils/canvas-item-renderer.composition-masks.test.ts
+index 75ec7e36f04dad25b578db2d89e3d49d7e0a724d..60dc322cf8d0014ed0fa8903c444c8880441c294 100644
+--- a/src/features/export/utils/canvas-item-renderer.composition-masks.test.ts
++++ b/src/features/export/utils/canvas-item-renderer.composition-masks.test.ts
+@@ -222,6 +222,7 @@ describe('canvas-item-renderer composition masks', () => {
+       expect.objectContaining({ trimPathOffset: 90 }),
+       expect.anything(),
+       expect.anything(),
++      { relativeFrame: 15, fps: 30, durationInFrames: 60 },
+     )
+   })
+ 
+diff --git a/src/features/export/utils/canvas-item-renderer.transition-state.test.ts b/src/features/export/utils/canvas-item-renderer.transition-state.test.ts
+index bad6a66fb3894c32de4d3d6bad3b1f6f89692d5d..df500d9997eb2f63d692e2c020c3daf9bec3aec1 100644
+--- a/src/features/export/utils/canvas-item-renderer.transition-state.test.ts
++++ b/src/features/export/utils/canvas-item-renderer.transition-state.test.ts
+@@ -905,6 +905,7 @@ describe('renderTransitionToGpuTexture', () => {
+       undefined,
+       'straight',
+       'straight',
++      null,
+     )
+     expect(gpuTexturePool.release).toHaveBeenCalledWith(leftTexture)
+     expect(gpuTexturePool.release).toHaveBeenCalledWith(rightTexture)
+@@ -1205,6 +1206,7 @@ describe('renderTransitionToGpuTexture', () => {
+       undefined,
+       'straight',
+       'straight',
++      null,
+     )
+   })
+ 
+@@ -1274,6 +1276,7 @@ describe('renderTransitionToGpuTexture', () => {
+       undefined,
+       'straight',
+       'straight',
++      null,
+     )
+   })
+ 
+@@ -1660,6 +1663,7 @@ describe('renderTransitionToGpuTexture', () => {
+       undefined,
+       'straight',
+       'straight',
++      null,
+     )
+   })
+ 
+@@ -2695,6 +2699,7 @@ describe('renderTransitionToGpuTexture', () => {
+       undefined,
+       'straight',
+       'straight',
++      null,
+     )
+     expect(testSpies.loggerDebugSpy).toHaveBeenCalledWith(
+       'GPU transition participant path',
+@@ -2986,6 +2991,7 @@ describe('renderTransitionToGpuTexture', () => {
+       undefined,
+       'straight',
+       'straight',
++      null,
+     )
+     expect(gpuTexturePool.release).toHaveBeenCalledWith(leftShapeTexture)
+     expect(gpuTexturePool.release).toHaveBeenCalledWith(rightShapeTexture)
+diff --git a/src/features/keyframes/utils/animatable-properties.test.ts b/src/features/keyframes/utils/animatable-properties.test.ts
+index aa61fea8fb6adfa8ea6f7c0ae35d4af0e37c2fa6..56eb5bed2df140f8ff7009803e6072c786d96554 100644
+--- a/src/features/keyframes/utils/animatable-properties.test.ts
++++ b/src/features/keyframes/utils/animatable-properties.test.ts
+@@ -111,6 +111,7 @@ describe('getAnimatablePropertiesForItem', () => {
+       'textStyleScale',
+       'fontSize',
+       'lineHeight',
++      'letterSpacing',
+       'textPadding',
+       'backgroundRadius',
+       'textShadowOffsetX',
+diff --git a/src/features/timeline/stores/compositions-store.ts b/src/features/timeline/stores/compositions-store.ts
+index b0da24bc011ee58c6b2354c4dab210c9b589a736..ed1cecbdfb60f0bf04102ae4c0349f95f6b4c050 100644
+--- a/src/features/timeline/stores/compositions-store.ts
++++ b/src/features/timeline/stores/compositions-store.ts
+@@ -34,6 +34,9 @@ export interface SubComposition {
+   /** Per-sequence in/out playback range. */
+   inPoint?: number | null
+   outPoint?: number | null
++  /** Frameleaf (FL-1622): this sequence's caption language and burn-in choice. */
++  captionLanguage?: string
++  captionsBurnIn?: boolean
+ }
+ 
+ function buildCompositionsMediaDependencyIds(compositions: SubComposition[]): string[] {
+diff --git a/src/features/timeline/stores/timeline-persistence.ts b/src/features/timeline/stores/timeline-persistence.ts
+index 83455ce58cc7ff0e41189479cdbc2dfafd0b428d..1915d523bddeb6497a4570ed9eb1ab26589539b7 100644
+--- a/src/features/timeline/stores/timeline-persistence.ts
++++ b/src/features/timeline/stores/timeline-persistence.ts
+@@ -920,6 +920,8 @@ function buildTimelineFromPersistenceSnapshot(
+           ...(c.markers?.length && { markers: c.markers as ProjectTimeline['markers'] }),
+           ...(c.inPoint != null && { inPoint: c.inPoint }),
+           ...(c.outPoint != null && { outPoint: c.outPoint }),
++          ...(c.captionLanguage !== undefined && { captionLanguage: c.captionLanguage }),
++          ...(c.captionsBurnIn !== undefined && { captionsBurnIn: c.captionsBurnIn }),
+         })),
+       }
+     })(),
+@@ -1217,6 +1219,8 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
+           markers: c.markers ?? [],
+           inPoint: c.inPoint ?? null,
+           outPoint: c.outPoint ?? null,
++          ...(c.captionLanguage !== undefined && { captionLanguage: c.captionLanguage }),
++          ...(c.captionsBurnIn !== undefined && { captionsBurnIn: c.captionsBurnIn }),
+         })),
+       )
+       useCompositionsStore.getState().setCompositions(hydratedCompositions)
+diff --git a/src/infrastructure/gpu-effects/effects-pipeline.ts b/src/infrastructure/gpu-effects/effects-pipeline.ts
+index b4ac391f1f086f49135bfb113a3ef00e433e5446..5ba70bb5f22553b967428dad9b3ce462c478b79b 100644
+--- a/src/infrastructure/gpu-effects/effects-pipeline.ts
++++ b/src/infrastructure/gpu-effects/effects-pipeline.ts
+@@ -1222,7 +1222,7 @@ export class EffectsPipeline {
+     outputTexture: GPUTexture,
+   ): boolean {
+     const enabled = effects.filter((e) => e.enabled)
+-    if (this.workingRange === 'hdr' && enabled.some((e) => !isLinearHdrEffectType(e.type)))
++    if (this.workingRange === 'hdr' && !areGpuEffectsLinearHdrSupported(enabled))
+       throw new HdrRenderUnavailableError('Effects are not migrated to linear HDR working colour')
+ 
+     const { width: w, height: h } = getExternalImageSourceDimensions(source)
+@@ -1394,7 +1394,7 @@ export class EffectsPipeline {
+     height: number,
+   ): boolean {
+     const enabled = effects.filter((e) => e.enabled)
+-    if (this.workingRange === 'hdr' && enabled.some((e) => !isLinearHdrEffectType(e.type)))
++    if (this.workingRange === 'hdr' && !areGpuEffectsLinearHdrSupported(enabled))
+       throw new HdrRenderUnavailableError('Effects are not migrated to linear HDR working colour')
+     if (this.workingRange === 'hdr' && outputTexture.format !== 'rgba16float')
+       throw new HdrRenderUnavailableError('Linear HDR requires a float texture output')
+diff --git a/src/infrastructure/gpu-effects/grade-nodes.test.ts b/src/infrastructure/gpu-effects/grade-nodes.test.ts
+index 3d16daf1e1d723c49a4e4396f6de139c186fad2c..48779043a2dc69f925186cd2194250961d79656b 100644
+--- a/src/infrastructure/gpu-effects/grade-nodes.test.ts
++++ b/src/infrastructure/gpu-effects/grade-nodes.test.ts
+@@ -102,7 +102,7 @@ describe('FL-1620 grade nodes', () => {
+             id: 'b1',
+             enabled: true,
+             blendMode: 'multiply',
+-            nodes: [{ id: 'n1', kind: 'serial', enabled: true, effects: [fx('e1', 'gpu-grain', { amount: 0.2 })] }],
++            nodes: [{ id: 'n1', kind: 'serial', enabled: true, effects: [fx('e1', 'gpu-denoise', { strength: 0.5 })] }],
+           },
+         ],
+       },
+diff --git a/src/infrastructure/gpu-transitions/linear-hdr.test.ts b/src/infrastructure/gpu-transitions/linear-hdr.test.ts
+index c7c944685625cdee1e714e0fe3806bccdf9edeae..3545d8b1f6c6ed0831ffced9ed45292ea5903334 100644
+--- a/src/infrastructure/gpu-transitions/linear-hdr.test.ts
++++ b/src/infrastructure/gpu-transitions/linear-hdr.test.ts
+@@ -141,8 +141,15 @@ describe('linear HDR operators', () => {
+     expect(packLinearHdrUniforms('dissolve', dissolve)).toBe(dissolve)
+   })
+ 
+-  it('admits every registered effect and both file LUTs in HDR with exactly one route (FL-1648)', () => {
+-    for (const id of [...GPU_EFFECT_REGISTRY.keys(), 'gpu-file-lut-v1', 'gpu-file-lut-1d-v1']) {
++  it('admits every registered effect but the refused ones, and both file LUTs, in HDR with exactly one route (FL-1648)', () => {
++    // FL-1619: refused in HDR until migrated (studio/effect-hdr-semantics.json, spec C4).
++    const refused = ['gpu-denoise', 'gpu-drop-shadow', 'gpu-luma-key']
++    for (const id of refused) {
++      expect(GPU_EFFECT_REGISTRY.has(id), id).toBe(true)
++      expect(isLinearHdrEffectType(id), id).toBe(false)
++    }
++    const admitted = [...GPU_EFFECT_REGISTRY.keys()].filter((id) => !refused.includes(id))
++    for (const id of [...admitted, 'gpu-file-lut-v1', 'gpu-file-lut-1d-v1']) {
+       expect(isLinearHdrEffectType(id), id).toBe(true)
+       expect(isDirectLinearHdrEffectType(id) !== isEncodedHdrEffectType(id), id).toBe(true)
+     }
+diff --git a/src/runtime/composition-runtime/components/pitch-corrected-audio.test.tsx b/src/runtime/composition-runtime/components/pitch-corrected-audio.test.tsx
+index 4a134c5c70a1b2d934f469fd2d32b8e2174f9bfd..e3e15674ae0d5a4f675c336b3250d7abbf7b15fc 100644
+--- a/src/runtime/composition-runtime/components/pitch-corrected-audio.test.tsx
++++ b/src/runtime/composition-runtime/components/pitch-corrected-audio.test.tsx
+@@ -133,7 +133,10 @@ vi.mock('./hooks/use-audio-playback-state', () => ({
+   useItemAudioChannelMap: vi.fn(() => channelMapMocks.current),
+ }))
+ vi.mock('../utils/preview-audio-element-pool', () => previewAudioMocks)
+-vi.mock('../utils/preview-audio-graph', () => previewGraphMocks)
++vi.mock('../utils/preview-audio-graph', () => ({
++  ...previewGraphMocks,
++  setPreviewClipEffects: vi.fn(() => Promise.resolve(true)),
++}))
+ vi.mock('@/runtime/composition-runtime/deps/stores', () => storeMocks)
+ vi.mock('./soundtouch-worklet-audio', () => ({
+   SoundTouchWorkletAudio: ({
+diff --git a/src/runtime/composition-runtime/components/shape-content.test.tsx b/src/runtime/composition-runtime/components/shape-content.test.tsx
+index ae69633bd7588c576271ce880b739ceebd1abca0..6ea725bbc429c750c105b532c3c6230f79a0cd8e 100644
+--- a/src/runtime/composition-runtime/components/shape-content.test.tsx
++++ b/src/runtime/composition-runtime/components/shape-content.test.tsx
+@@ -1,4 +1,5 @@
+-import { act, cleanup, render } from '@testing-library/react'
++import { act, cleanup, render as renderBare } from '@testing-library/react'
++import type { ReactElement } from 'react'
+ import { afterEach, describe, expect, it } from 'vite-plus/test'
+ import type { ShapeItem } from '@/types/timeline'
+ import { ItemVisualTransformProvider } from '../contexts/item-visual-transform-context'
+@@ -6,6 +7,17 @@ import { KeyframesProvider } from '../contexts/keyframes-context'
+ import { SequenceContext } from '@/runtime/composition-runtime/deps/player'
+ import { ShapeContent } from './shape-content'
+ import { useGizmoStore } from '@/runtime/composition-runtime/deps/stores'
++import { VideoConfigProvider } from '@/runtime/player/VideoConfigProvider'
++
++// ShapeContent reads the frame rate from the Player it is always drawn in.
++const render = (ui: ReactElement) =>
++  renderBare(ui, {
++    wrapper: ({ children }) => (
++      <VideoConfigProvider fps={30} width={1920} height={1080} durationInFrames={120}>
++        {children}
++      </VideoConfigProvider>
++    ),
++  })
+ 
+ const shape: ShapeItem = {
+   id: 'shape-1',
+diff --git a/src/runtime/composition-runtime/components/soundtouch-worklet-audio.test.tsx b/src/runtime/composition-runtime/components/soundtouch-worklet-audio.test.tsx
+index 2e34b96055903dd0dfab38cdf534d85957218198..62d652aded9e6e31e6b77889f22e479acd3c6956 100644
+--- a/src/runtime/composition-runtime/components/soundtouch-worklet-audio.test.tsx
++++ b/src/runtime/composition-runtime/components/soundtouch-worklet-audio.test.tsx
+@@ -64,6 +64,7 @@ vi.mock('../utils/preview-audio-graph', () => ({
+   rampPreviewClipEq: previewGraphMocks.rampPreviewClipEq,
+   rampPreviewClipGain: previewGraphMocks.rampPreviewClipGain,
+   rampPreviewClipPan: previewGraphMocks.rampPreviewClipPan,
++  setPreviewClipEffects: vi.fn(() => Promise.resolve(true)),
+ }))
+ vi.mock('../utils/soundtouch-preview-worklet', () => ({
+   ensureSoundTouchPreviewWorkletLoaded: soundTouchWorkletMocks.ensureSoundTouchPreviewWorkletLoaded,
+diff --git a/src/types/project.ts b/src/types/project.ts
+index adec0d823482f3be282a8ffde06367395d28158c..d9cf178892329ae4187d30422675cd76228501a0 100644
+--- a/src/types/project.ts
++++ b/src/types/project.ts
+@@ -326,6 +326,9 @@ export interface ProjectTimeline {
+     markers?: ProjectTimeline['markers']
+     inPoint?: number
+     outPoint?: number
++    /** Frameleaf (FL-1622): this sequence's caption language and burn-in choice. */
++    captionLanguage?: string
++    captionsBurnIn?: boolean
+   }>
+   // Keyframe animations
+   keyframes?: ItemKeyframes[]

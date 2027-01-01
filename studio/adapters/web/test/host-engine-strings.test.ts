@@ -127,9 +127,9 @@ describe('FL-450 host-translated engine messages', () => {
     await changeAppLanguage('en')
     for (const entry of Object.values(ENGINE_CONTROLS_STRINGS)) {
       expect(i18n.t(entry.engine), entry.engine).not.toBe(entry.engine)
-      const markers = [...(i18n.getResource('en', 'translation', entry.engine) as string).matchAll(/\{\{(\w+)\}\}/g)]
-        .map((match) => match[1])
-        .toSorted()
+      // A string may use one value twice ("{{size}}×{{size}}").
+      const text = i18n.getResource('en', 'translation', entry.engine) as string
+      const markers = [...new Set([...text.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1]))].toSorted()
       expect(markers, entry.engine).toEqual([...('values' in entry ? entry.values : [])].toSorted())
     }
   })

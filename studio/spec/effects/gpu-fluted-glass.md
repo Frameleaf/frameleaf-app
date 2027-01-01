@@ -5,7 +5,7 @@
 | Category | distort |
 | Temporal | no |
 | Pass | one full-frame pass, one input; 1 bilinear sample per pixel, or up to 101 bilinear samples when `blur` gives sigma > 0.5 (vertical Gaussian) |
-| HDR | refused ([C4]) |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 
@@ -220,7 +220,7 @@ Output alpha is the composited opacity op (highlight, shadow, image coverage x f
 
 ## SDR and HDR
 
-SDR: the only RGB clamp is Step 11.6; the final RGB is not clamped and can exceed 1 when the shadow colour is not black (the sqrt term adds colour faster than opacity), and those values survive in the binary16 pass storage ([C3]). HDR projects: refused ([C4]).
+SDR: the only RGB clamp is Step 11.6; the final RGB is not clamped and can exceed 1 when the shadow colour is not black (the sqrt term adds colour faster than opacity), and those values survive in the binary16 pass storage ([C3]). HDR: ENCODED [C4]. Where this page clamps the picture's RGB to [0, 1], HDR limits it to ±65504 instead; every other clamp stays.
 
 ## Notes
 
