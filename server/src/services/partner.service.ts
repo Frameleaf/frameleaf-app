@@ -54,10 +54,8 @@ export class PartnerService extends BaseService {
   private lockedEncryption!: LockedEncryptionService;
 
   private readonly sharedCountReads = costReusedRead(
-    (key: string) => {
-      const [sharedById, sharedWithId] = key.split(':');
-      return this.partnerOriginRepository.countSharedItems(sharedById, sharedWithId);
-    },
+    ({ sharedById, sharedWithId }: { sharedById: string; sharedWithId: string }) =>
+      this.partnerOriginRepository.countSharedItems(sharedById, sharedWithId),
     {
       factor: 20,
       minCostMs: 50,
@@ -342,7 +340,7 @@ export class PartnerService extends BaseService {
     if (direction !== PartnerDirection.SharedBy || record.state !== PartnerBackfillState.Done) {
       return { state: record.state, total: record.total, done: record.done };
     }
-    const copied = await this.sharedCountReads(`${entry.sharedById}:${entry.sharedWithId}`);
+    const copied = await this.sharedCountReads({ sharedById: entry.sharedById, sharedWithId: entry.sharedWithId });
     return { state: record.state, total: copied, done: copied };
   }
 
