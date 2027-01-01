@@ -1,4 +1,4 @@
-import { AlbumUserRole } from '@frameleaf/sdk';
+import { AlbumKind, AlbumUserRole } from '@frameleaf/sdk';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { ensureLockedPin } from '$lib/frameleaf/locked-access';
@@ -15,7 +15,13 @@ vi.mock('$lib/frameleaf/locked-access', () => ({
 
 describe('AlbumOptionsDialog lock switch', () => {
   const me = userAdminFactory.build();
-  const albumWith = (role: AlbumUserRole) => albumFactory.build({ isLocked: false, albumUsers: [{ user: me, role }] });
+  const albumWith = (role: AlbumUserRole, overrides: { kind?: AlbumKind; isLocked?: boolean } = {}) =>
+    albumFactory.build({
+      kind: AlbumKind.Album,
+      isLocked: false,
+      albumUsers: [{ user: me, role }],
+      ...overrides,
+    });
 
   beforeEach(() => authManager.setUser(me));
   afterEach(() => {
@@ -63,5 +69,30 @@ describe('AlbumOptionsDialog lock switch', () => {
 
     await waitFor(() => expect(sdkMock.updateAlbumInfo).toHaveBeenCalled());
     expect(sdkMock.updateAlbumInfo.mock.calls[0][0].updateAlbumDto).not.toHaveProperty('isLocked');
+  });
+
+  it('hides the lock switch on shared spaces and collections unless already locked', () => {
+    render(AlbumOptionsDialog, {
+      album: albumWith(AlbumUserRole.Owner, { kind: AlbumKind.Space }),
+      open: true,
+      onUpdated: vi.fn(),
+    });
+    expect(screen.queryByRole('switch', { name: /frameleaf_album_options_locked/ })).toBeNull();
+    cleanup();
+
+    render(AlbumOptionsDialog, {
+      album: albumWith(AlbumUserRole.Owner, { kind: AlbumKind.Collection }),
+      open: true,
+      onUpdated: vi.fn(),
+    });
+    expect(screen.queryByRole('switch', { name: /frameleaf_album_options_locked/ })).toBeNull();
+    cleanup();
+
+    render(AlbumOptionsDialog, {
+      album: albumWith(AlbumUserRole.Owner, { kind: AlbumKind.Space, isLocked: true }),
+      open: true,
+      onUpdated: vi.fn(),
+    });
+    expect(screen.getByRole('switch', { name: /frameleaf_album_options_locked/ })).toBeChecked();
   });
 });

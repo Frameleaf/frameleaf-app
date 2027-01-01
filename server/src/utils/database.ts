@@ -699,7 +699,7 @@ const excludeOthersTrash = (eb: ExpressionBuilder<DB, 'asset'>, viewerId: string
   eb.or([eb('asset.ownerId', '=', asUuid(viewerId)), eb('asset.deletedAt', 'is', null)]);
 
 const allowsHiddenRows = (visibility?: AssetVisibility | 'not-locked'): boolean =>
-  [undefined, 'not-locked', AssetVisibility.Hidden].includes(visibility);
+  visibility === AssetVisibility.Hidden;
 
 const addLegacyExifEquality = <O, K extends 'city' | 'state' | 'country' | 'make' | 'model' | 'lensModel' | 'rating'>(
   qb: SelectQueryBuilder<DB, 'asset', O>,
@@ -723,9 +723,10 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
     )
     .$if(Boolean(options.visibility), (q) =>
       options.visibility === 'not-locked'
-        ? q.where(isNotLocked('asset'))
+        ? q.where(isNotLocked('asset')).where('asset.visibility', '!=', sql.lit(AssetVisibility.Hidden))
         : q.where(visibilityIs(options.visibility!, 'asset', options.revealLockedOwnerId)),
     )
+    .$if(options.visibility === undefined, (q) => q.where('asset.visibility', '!=', sql.lit(AssetVisibility.Hidden)))
     .$if(options.visibility === undefined || options.visibility === AssetVisibility.Locked, (q) =>
       withLockedOwnerScope(q, options.lockedOwnerId, options.sharedSpaceLockedAlbumIds),
     )
@@ -1503,6 +1504,12 @@ export function searchFilterPredicate(
   return topPredicates.length > 0 ? eb.and(topPredicates) : eb.lit(true);
 }
 
+const branchRequestsHidden = (branch: { visibility?: ComparisonFilter<AssetVisibility> }): boolean =>
+  branch.visibility?.eq === AssetVisibility.Hidden || branch.visibility?.in?.includes(AssetVisibility.Hidden) === true;
+
+const filterRequestsHidden = (filter: SearchFilter): boolean =>
+  branchRequestsHidden(filter) || (filter.or?.some(branchRequestsHidden) ?? false);
+
 export function searchAssetBuilder(kysely: Kysely<DB>, options: AssetSearchBuilderV3Options, scope?: AssetSearchScope) {
   const effectiveScope: AssetSearchScope = scope ?? {
     userIds: options.userIds ?? [],
@@ -1537,6 +1544,7 @@ export function searchAssetBuilder(kysely: Kysely<DB>, options: AssetSearchBuild
     .$if(Boolean(effectiveScope.ownerOnly), (q) => q.where('asset.ownerId', '=', anyUuid(effectiveScope.userIds)))
     .$if(applyGlobalScope && !effectiveScope.ownerOnly, (q) => q.where(ownershipClause))
     .where(notLockedOrOwnedBy(effectiveScope.lockedOwnerId || undefined, 'asset'))
+    .$if(!filterRequestsHidden(filter), (q) => q.where('asset.visibility', '!=', sql.lit(AssetVisibility.Hidden)))
     .$if(Boolean(effectiveScope.sharedLink), (q) => q.where('asset.deletedAt', 'is', null))
     .$if(!effectiveScope.sharedLink && Boolean(viewerId), (q) => q.where((eb) => excludeOthersTrash(eb, viewerId!)))
     .$if(!applyGlobalScope, (q) =>

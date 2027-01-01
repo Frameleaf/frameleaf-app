@@ -33,6 +33,7 @@
   let locked = $state(album.isLocked ?? false);
   let holdsScans = $state(album.holdsScans ?? false);
   const owner = $derived(isOwner(album, authManager.user.id));
+  const canLock = $derived(owner && (album.kind === AlbumKind.Album || Boolean(album.isLocked)));
   let saving = $state(false);
 
   $effect(() => {
@@ -132,7 +133,7 @@
       </label>
     {/if}
 
-    {#if owner}
+    {#if canLock}
       <label class="switch">
         <input type="checkbox" role="switch" bind:checked={locked} />
         <span class="switch-text">

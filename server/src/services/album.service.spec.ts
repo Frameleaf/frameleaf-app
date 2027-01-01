@@ -419,6 +419,31 @@ function runOuterServiceSuite() {
     it('refuses an editor locking the album', runCase_1);
 
     it("locks the owner's items when the album is locked", runCase_2);
+    it('refuses locking a shared space or collection while still allowing unlocking one', async () => {
+      const deps = mocks;
+      for (const kind of [AlbumKind.Space, AlbumKind.Collection]) {
+        const nonAlbum = AlbumFactory.from({ kind, isLocked: false }).build();
+        const owner = ownerOf(nonAlbum);
+        deps.access.album.checkOwnerAccess.mockResolvedValue(new Set([nonAlbum.id]));
+        deps.album.getById.mockResolvedValue(getForAlbum(nonAlbum));
+        await expect(sut.update(AuthFactory.create(owner), nonAlbum.id, { isLocked: true })).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+        expect(deps.album.update).not.toHaveBeenCalled();
+      }
+
+      const lockedSpace = AlbumFactory.from({ kind: AlbumKind.Space, isLocked: true }).build();
+      const owner = ownerOf(lockedSpace);
+      deps.access.album.checkOwnerAccess.mockResolvedValue(new Set([lockedSpace.id]));
+      deps.album.getById.mockResolvedValue(getForAlbum(lockedSpace));
+      deps.album.update.mockResolvedValue(getForAlbum({ ...lockedSpace, isLocked: false }));
+      await sut.update(AuthFactory.create(owner), lockedSpace.id, { isLocked: false });
+      expect(deps.album.update).toHaveBeenCalledWith(
+        lockedSpace.id,
+        expect.objectContaining({ isLocked: false }),
+        owner.id,
+      );
+    });
     it('leaves items locked when the album is unlocked', runCase_3);
     async function runCase_3() {
       const deps = mocks;

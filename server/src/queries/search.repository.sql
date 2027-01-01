@@ -46,6 +46,7 @@ from
   inner join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
 where
   "asset"."libraryScope" in ($1, $2)
+  and "asset"."visibility" != 'hidden'
   and not exists (
     select
       1
@@ -53,17 +54,6 @@ where
       asset_lock
     where
       asset_lock."assetId" = "asset"."id"
-  )
-  and not (
-    "asset"."visibility" = 'hidden'
-    and exists (
-      select
-        1
-      from
-        asset_print_back
-      where
-        asset_print_back."backAssetId" = "asset"."id"
-    )
   )
   and (
     "asset"."fileCreatedAt" >= $3
@@ -96,6 +86,7 @@ from
   inner join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
 where
   "asset"."libraryScope" in ($1, $2)
+  and "asset"."visibility" != 'hidden'
   and not exists (
     select
       1
@@ -103,17 +94,6 @@ where
       asset_lock
     where
       asset_lock."assetId" = "asset"."id"
-  )
-  and not (
-    "asset"."visibility" = 'hidden'
-    and exists (
-      select
-        1
-      from
-        asset_print_back
-      where
-        asset_print_back."backAssetId" = "asset"."id"
-    )
   )
   and (
     "asset"."fileCreatedAt" >= $3
@@ -177,6 +157,7 @@ from
   inner join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
 where
   "asset"."libraryScope" in ($1, $2)
+  and "asset"."visibility" != 'hidden'
   and not exists (
     select
       1
@@ -184,17 +165,6 @@ where
       asset_lock
     where
       asset_lock."assetId" = "asset"."id"
-  )
-  and not (
-    "asset"."visibility" = 'hidden'
-    and exists (
-      select
-        1
-      from
-        asset_print_back
-      where
-        asset_print_back."backAssetId" = "asset"."id"
-    )
   )
   and (
     "asset"."fileCreatedAt" >= $3
@@ -263,6 +233,7 @@ from
   inner join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
 where
   "asset"."libraryScope" in ($1, $2)
+  and "asset"."visibility" != 'hidden'
   and not exists (
     select
       1
@@ -270,17 +241,6 @@ where
       asset_lock
     where
       asset_lock."assetId" = "asset"."id"
-  )
-  and not (
-    "asset"."visibility" = 'hidden'
-    and exists (
-      select
-        1
-      from
-        asset_print_back
-      where
-        asset_print_back."backAssetId" = "asset"."id"
-    )
   )
   and (
     "asset"."fileCreatedAt" >= $3
@@ -328,6 +288,7 @@ with
       inner join "smart_search" on "asset"."id" = "smart_search"."assetId"
     where
       "asset"."libraryScope" in ($2, $3)
+      and "asset"."visibility" != 'hidden'
       and not exists (
         select
           1
@@ -335,17 +296,6 @@ with
           asset_lock
         where
           asset_lock."assetId" = "asset"."id"
-      )
-      and not (
-        "asset"."visibility" = 'hidden'
-        and exists (
-          select
-            1
-          from
-            asset_print_back
-          where
-            asset_print_back."backAssetId" = "asset"."id"
-        )
       )
       and (
         "asset"."fileCreatedAt" >= $4
@@ -419,6 +369,7 @@ with
       inner join "smart_search" on "asset"."id" = "smart_search"."assetId"
     where
       "asset"."libraryScope" in ($2, $3)
+      and "asset"."visibility" != 'hidden'
       and not exists (
         select
           1
@@ -426,17 +377,6 @@ with
           asset_lock
         where
           asset_lock."assetId" = "asset"."id"
-      )
-      and not (
-        "asset"."visibility" = 'hidden'
-        and exists (
-          select
-            1
-          from
-            asset_print_back
-          where
-            asset_print_back."backAssetId" = "asset"."id"
-        )
       )
       and (
         "asset"."fileCreatedAt" >= $4
@@ -2731,6 +2671,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -2811,6 +2752,7 @@ where
     )
     or "asset"."ownerId" = $1::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $2::uuid
     or "asset"."deletedAt" is null
@@ -3130,6 +3072,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -3221,6 +3164,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -3312,6 +3256,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -3405,6 +3350,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -3501,6 +3447,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -3594,6 +3541,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -3687,6 +3635,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -3784,6 +3733,7 @@ where
     )
     or "asset"."ownerId" = $1::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $2::uuid
     or "asset"."deletedAt" is null
@@ -4087,6 +4037,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -4181,6 +4132,7 @@ where
     )
     or "asset"."ownerId" = $1::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $2::uuid
     or "asset"."deletedAt" is null
@@ -4484,6 +4436,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -4583,6 +4536,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -4687,6 +4641,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -4788,6 +4743,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -4894,6 +4850,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -4991,6 +4948,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -5089,6 +5047,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -5183,6 +5142,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -5274,6 +5234,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -5378,6 +5339,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -5482,6 +5444,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -5574,6 +5537,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -5665,6 +5629,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -5773,6 +5738,7 @@ where
     )
     or "asset"."ownerId" = $1::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $2::uuid
     or "asset"."deletedAt" is null
@@ -6122,6 +6088,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -6229,6 +6196,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -6317,6 +6285,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -6430,6 +6399,7 @@ with
         )
         or "asset"."ownerId" = $6::uuid
       )
+      and "asset"."visibility" != 'hidden'
       and (
         "asset"."ownerId" = $7::uuid
         or "asset"."deletedAt" is null
@@ -6554,6 +6524,7 @@ with
         )
         or "asset"."ownerId" = $6::uuid
       )
+      and "asset"."visibility" != 'hidden'
       and (
         "asset"."ownerId" = $7::uuid
         or "asset"."deletedAt" is null
@@ -6686,6 +6657,7 @@ with
         )
         or "asset"."ownerId" = $6::uuid
       )
+      and "asset"."visibility" != 'hidden'
       and (
         "asset"."ownerId" = $7::uuid
         or "asset"."deletedAt" is null
@@ -6823,6 +6795,7 @@ with
         )
         or "asset"."ownerId" = $6::uuid
       )
+      and "asset"."visibility" != 'hidden'
       and (
         "asset"."ownerId" = $7::uuid
         or "asset"."deletedAt" is null
@@ -6968,6 +6941,7 @@ with
         )
         or "asset"."ownerId" = $6::uuid
       )
+      and "asset"."visibility" != 'hidden'
       and (
         "asset"."ownerId" = $7::uuid
         or "asset"."deletedAt" is null
@@ -7092,6 +7066,7 @@ with
         )
         or "asset"."ownerId" = $6::uuid
       )
+      and "asset"."visibility" != 'hidden'
       and (
         "asset"."ownerId" = $7::uuid
         or "asset"."deletedAt" is null
@@ -7177,6 +7152,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -7223,6 +7199,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -7283,6 +7260,7 @@ where
     )
     or "asset"."ownerId" = $5::uuid
   )
+  and "asset"."visibility" != 'hidden'
   and (
     "asset"."ownerId" = $6::uuid
     or "asset"."deletedAt" is null
@@ -7348,6 +7326,7 @@ with
         "asset"
       where
         "asset"."libraryScope" in ($1, $2)
+        and "asset"."visibility" != 'hidden'
         and (
           not exists (
             select
@@ -7358,17 +7337,6 @@ with
               asset_lock."assetId" = "asset"."id"
           )
           or "asset"."ownerId" = $3::uuid
-        )
-        and not (
-          "asset"."visibility" = 'hidden'
-          and exists (
-            select
-              1
-            from
-              asset_print_back
-            where
-              asset_print_back."backAssetId" = "asset"."id"
-          )
         )
         and (
           "asset"."fileCreatedAt" >= $4
@@ -8748,6 +8716,7 @@ with
           )
           or "asset"."ownerId" = $5::uuid
         )
+        and "asset"."visibility" != 'hidden'
         and (
           "asset"."ownerId" = $6::uuid
           or "asset"."deletedAt" is null
@@ -10113,6 +10082,7 @@ with
         "asset"
       where
         "asset"."libraryScope" in ($1, $2)
+        and "asset"."visibility" != 'hidden'
         and (
           not exists (
             select
@@ -10123,17 +10093,6 @@ with
               asset_lock."assetId" = "asset"."id"
           )
           or "asset"."ownerId" = $3::uuid
-        )
-        and not (
-          "asset"."visibility" = 'hidden'
-          and exists (
-            select
-              1
-            from
-              asset_print_back
-            where
-              asset_print_back."backAssetId" = "asset"."id"
-          )
         )
         and (
           "asset"."fileCreatedAt" >= $4
@@ -10202,6 +10161,7 @@ with
           )
           or "asset"."ownerId" = $5::uuid
         )
+        and "asset"."visibility" != 'hidden'
         and (
           "asset"."ownerId" = $6::uuid
           or "asset"."deletedAt" is null
@@ -10250,6 +10210,7 @@ with
       inner join "smart_search" on "asset"."id" = "smart_search"."assetId"
     where
       "asset"."libraryScope" in ($2, $3)
+      and "asset"."visibility" != 'hidden'
       and (
         not exists (
           select
@@ -10260,17 +10221,6 @@ with
             asset_lock."assetId" = "asset"."id"
         )
         or "asset"."ownerId" = $4::uuid
-      )
-      and not (
-        "asset"."visibility" = 'hidden'
-        and exists (
-          select
-            1
-          from
-            asset_print_back
-          where
-            asset_print_back."backAssetId" = "asset"."id"
-        )
       )
       and (
         "asset"."fileCreatedAt" >= $5
@@ -10448,6 +10398,7 @@ with
         )
         or "asset"."ownerId" = $6::uuid
       )
+      and "asset"."visibility" != 'hidden'
       and (
         "asset"."ownerId" = $7::uuid
         or "asset"."deletedAt" is null
@@ -10627,6 +10578,7 @@ with
         )
         or "asset"."ownerId" = $6::uuid
       )
+      and "asset"."visibility" != 'hidden'
       and (
         "asset"."ownerId" = $7::uuid
         or "asset"."deletedAt" is null
@@ -11960,6 +11912,7 @@ with
           )
           or "asset"."ownerId" = $70::uuid
         )
+        and "asset"."visibility" != 'hidden'
         and (
           "asset"."ownerId" = $71::uuid
           or "asset"."deletedAt" is null
