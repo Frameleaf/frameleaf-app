@@ -451,6 +451,13 @@ export class AlbumUserRepository {
   }
 
   async getLinkedAlbums(spaceId: string, forSync = false): Promise<SharedSpaceAlbumLink[]> {
+    return this.getLinkedAlbumsForSpaces([spaceId], forSync);
+  }
+
+  async getLinkedAlbumsForSpaces(spaceIds: string[], forSync = false): Promise<SharedSpaceAlbumLink[]> {
+    if (spaceIds.length === 0) {
+      return [];
+    }
     return this.db
       .selectFrom('shared_space_album as link')
       .innerJoin('album', 'album.id', 'link.linkedAlbumId')
@@ -461,7 +468,7 @@ export class AlbumUserRepository {
           .where('targetOwner.role', '=', AlbumUserRole.Owner)
           .where('targetUser.deletedAt', 'is', null),
       )
-      .where('link.albumId', '=', spaceId)
+      .where('link.albumId', 'in', spaceIds)
       .where('album.deletedAt', 'is', null)
       .where('album.isLocked', '=', false)
       .where((eb) =>
@@ -583,6 +590,68 @@ export class AlbumUserRepository {
         .execute();
       return reconcileSubAlbumAccess(tx, linkedAlbumId);
     });
+  }
+
+  async getLinkedAlbumCountsForSpaces(
+    spaceIds: string[],
+    linkedAlbumIds: string[],
+    options: HiddenContentQueryOptions = {},
+  ): Promise<Array<SharedSpaceLinkedAlbumCount & { spaceId: string }>> {
+    if (spaceIds.length === 0 || linkedAlbumIds.length === 0) {
+      return [];
+    }
+
+    return this.db
+      .selectFrom('asset')
+      .$call(withDefaultVisibility)
+      .$call((qb) => withHiddenContentFilter(qb, options))
+      .innerJoin('album_asset as linked_asset', 'linked_asset.assetId', 'asset.id')
+      .innerJoin('shared_space_album as link', (join) =>
+        join.on(
+          sql<boolean>`linked_asset."albumId" in ${sharedAlbumIds(
+            sql.ref('link.linkedAlbumId'),
+            sql.ref('link.linkedById'),
+            sql<boolean>`coalesce(link."includeSubAlbums", false)`,
+          )}`,
+        ),
+      )
+      .where('link.albumId', 'in', spaceIds)
+      .where('link.linkedAlbumId', 'in', linkedAlbumIds)
+      .where((eb) =>
+        eb.or([
+          eb.and([
+            eb('link.includeSubAlbums', 'is not', null),
+            eb.exists(
+              eb
+                .selectFrom('album as root')
+                .innerJoin('album_user as root_owner', 'root_owner.albumId', 'root.id')
+                .whereRef('root.id', '=', 'link.linkedAlbumId')
+                .whereRef('root_owner.userId', '=', 'link.linkedById')
+                .where('root_owner.role', '=', AlbumUserRole.Owner)
+                .where('root.deletedAt', 'is', null)
+                .where('root.isLocked', '=', false),
+            ),
+          ]),
+          eb.exists(
+            eb
+              .selectFrom('album_asset as space_asset')
+              .whereRef('space_asset.assetId', '=', 'asset.id')
+              .whereRef('space_asset.albumId', '=', 'link.albumId'),
+          ),
+        ]),
+      )
+      .where('asset.deletedAt', 'is', null)
+      .select(['link.albumId as spaceId', 'link.linkedAlbumId as albumId'])
+      .select(sql<number>`count(distinct asset.id)::int`.as('assetCount'))
+      .select(
+        sql<
+          string | null
+        >`encode(substring(max(set_byte(timestamptz_send("asset"."fileCreatedAt"), 0, get_byte(timestamptz_send("asset"."fileCreatedAt"), 0) # 128) || uuid_send("asset"."id")) from 9 for 16), 'hex')::uuid`.as(
+          'thumbnailAssetId',
+        ),
+      )
+      .groupBy(['link.albumId', 'link.linkedAlbumId'])
+      .execute();
   }
 
   async getLinkedAlbumCounts(

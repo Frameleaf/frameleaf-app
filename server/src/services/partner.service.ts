@@ -15,6 +15,7 @@ import {
 } from 'src/dtos/partner.dto.js';
 import { mapUser } from 'src/dtos/user.dto.js';
 import { AccountEventAction, AssetVisibility, JobName, Permission, PushEventType } from 'src/enum.js';
+import { costReusedRead } from 'src/queue/coalesced-task.js';
 import {
   CopyCleanupState,
   PartnerBackfillState,
@@ -51,6 +52,15 @@ const formatLockedCountField = (auth: AuthDto, locked: number): { lockedCount?: 
 export class PartnerService extends BaseService {
   @Inject(LockedEncryptionService)
   private lockedEncryption!: LockedEncryptionService;
+
+  private readonly sharedCountReads = costReusedRead(
+    ({ sharedById, sharedWithId }: { sharedById: string; sharedWithId: string }) =>
+      this.partnerOriginRepository.countSharedItems(sharedById, sharedWithId),
+    {
+      factor: 20,
+      minCostMs: 50,
+    },
+  );
 
   async create(auth: AuthDto, { sharedWithId, scope: scopeDto }: PartnerCreateDto): Promise<PartnerResponseDto> {
     if (sharedWithId.toLowerCase() === auth.user.id.toLowerCase()) {
@@ -124,6 +134,7 @@ export class PartnerService extends BaseService {
     const priorScope = (await this.partnerRepository.getScope(partnership)) ?? null;
     const nextScope = await this.validateScopeInput(auth.user.id, dto, priorScope);
     await this.partnerRepository.setScope(partnership, nextScope);
+    this.sharedCountReads.clear();
 
     await startPartnerBackfill(
       { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
@@ -152,6 +163,7 @@ export class PartnerService extends BaseService {
     await this.lockedEncryption.removePartnership(auth.user.id, sharedWithId, () =>
       stopPartnerSharing({ partnerOrigin: this.partnerOriginRepository }, auth.user.id, sharedWithId),
     );
+    this.sharedCountReads.clear();
 
     await this.recordAccountEvent({
       userId: auth.user.id,
@@ -328,7 +340,7 @@ export class PartnerService extends BaseService {
     if (direction !== PartnerDirection.SharedBy || record.state !== PartnerBackfillState.Done) {
       return { state: record.state, total: record.total, done: record.done };
     }
-    const copied = await this.partnerOriginRepository.countSharedItems(entry.sharedById, entry.sharedWithId);
+    const copied = await this.sharedCountReads({ sharedById: entry.sharedById, sharedWithId: entry.sharedWithId });
     return { state: record.state, total: copied, done: copied };
   }
 

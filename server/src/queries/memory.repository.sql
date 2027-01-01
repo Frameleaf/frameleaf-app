@@ -282,7 +282,9 @@ where
               "asset_face"."assetId" = "asset"."id"
               and "asset_face"."deletedAt" is null
               and "asset_face"."isVisible" = true
-              and "asset_face"."personGroupId"::text = "memory"."data" ->> 'subjectId'
+              and "asset_face"."personGroupId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
           )
         )
         or (
@@ -294,7 +296,9 @@ where
             where
               "pet_observation"."assetId" = "asset"."id"
               and "pet_observation"."state" = 'confirmed'
-              and "pet_observation"."petId"::text = "memory"."data" ->> 'subjectId'
+              and "pet_observation"."petId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
           )
         )
       )
@@ -668,7 +672,9 @@ where
               "asset_face"."assetId" = "asset"."id"
               and "asset_face"."deletedAt" is null
               and "asset_face"."isVisible" = true
-              and "asset_face"."personGroupId"::text = "memory"."data" ->> 'subjectId'
+              and "asset_face"."personGroupId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
           )
         )
         or (
@@ -680,7 +686,9 @@ where
             where
               "pet_observation"."assetId" = "asset"."id"
               and "pet_observation"."state" = 'confirmed'
-              and "pet_observation"."petId"::text = "memory"."data" ->> 'subjectId'
+              and "pet_observation"."petId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
           )
         )
       )
@@ -763,6 +771,391 @@ where
         and space_album."deletedAt" is null
     )
   )
+
+-- MemoryRepository.getSubjectMemories
+select
+  "memory"."id",
+  "memory"."type",
+  "memory"."data"
+from
+  "memory"
+where
+  "deletedAt" is null
+  and "memory"."sourceSpaceId" is null
+  and "ownerId" = $1
+  and exists (
+    select
+      "memory_asset"."memoriesId"
+    from
+      "memory_asset"
+      inner join "asset" on "asset"."id" = "memory_asset"."assetId"
+    where
+      "memory_asset"."memoriesId" = "memory"."id"
+      and (
+        "asset"."visibility" = 'timeline'
+        and not exists (
+          select
+            1
+          from
+            asset_lock
+          where
+            asset_lock."assetId" = "asset"."id"
+        )
+      )
+      and "asset"."deletedAt" is null
+      and not ("asset"."is_nsfw" is true)
+      and "asset"."libraryScope" in ($2, $3)
+      and (
+        "memory"."sourceSpaceId" is null
+        or (
+          exists (
+            select
+            from
+              album_asset as space_item
+            where
+              space_item."albumId" = "memory"."sourceSpaceId"
+              and space_item."assetId" = "asset"."id"
+          )
+          and not "asset"."is_nsfw" is true
+          and not (
+            exists (
+              select
+                1
+              from
+                user_metadata as owner_rules
+              where
+                owner_rules."userId" = "asset"."ownerId"
+                and owner_rules.key = 'preferences'
+                and (
+                  exists (
+                    select
+                      1
+                    from
+                      tag_asset
+                      inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                    where
+                      tag_asset."assetId" = "asset"."id"
+                      and tag_closure.id_ancestor in (
+                        select
+                          (
+                            jsonb_path_query(
+                              owner_rules.value,
+                              '$.privacy.suppression.tagIds[*]'
+                            ) #>> '{}'
+                          )::uuid
+                      )
+                  )
+                  or exists (
+                    select
+                      1
+                    from
+                      asset_face
+                    where
+                      asset_face."assetId" = "asset"."id"
+                      and asset_face."personGroupId" in (
+                        select
+                          (
+                            jsonb_path_query(
+                              owner_rules.value,
+                              '$.privacy.suppression.personIds[*]'
+                            ) #>> '{}'
+                          )::uuid
+                      )
+                      and asset_face."deletedAt" is null
+                      and asset_face."isVisible" is true
+                  )
+                  or exists (
+                    select
+                      1
+                    from
+                      video_face
+                    where
+                      video_face."personGroupId" in (
+                        select
+                          (
+                            jsonb_path_query(
+                              owner_rules.value,
+                              '$.privacy.suppression.personIds[*]'
+                            ) #>> '{}'
+                          )::uuid
+                      )
+                      and video_face."assetId" = "asset"."id"
+                  )
+                  or exists (
+                    select
+                      1
+                    from
+                      pet_observation
+                      inner join pet on pet.id = pet_observation."petId"
+                    where
+                      pet_observation."assetId" = "asset"."id"
+                      and pet_observation."petId" in (
+                        select
+                          (
+                            jsonb_path_query(
+                              owner_rules.value,
+                              '$.privacy.suppression.petIds[*]'
+                            ) #>> '{}'
+                          )::uuid
+                      )
+                      and pet_observation.state = 'confirmed'
+                      and pet."ownerId" = "asset"."ownerId"
+                  )
+                )
+            )
+            or exists (
+              with recursive
+                owner_rules_lineage ("assetId") as (
+                  select
+                    owner_rules_source."assetId"
+                  from
+                    studio_export_version as owner_rules_export
+                    inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                  where
+                    owner_rules_export."resultAssetId" = "asset"."id"
+                    and owner_rules_export.state = 'published'
+                    and owner_rules_source."assetId" is not null
+                  union
+                  select
+                    owner_rules_source."assetId"
+                  from
+                    owner_rules_lineage
+                    inner join studio_export_version as owner_rules_export on owner_rules_export."resultAssetId" = owner_rules_lineage."assetId"
+                    inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                  where
+                    owner_rules_export.state = 'published'
+                    and owner_rules_source."assetId" is not null
+                )
+              select
+                1
+              from
+                owner_rules_lineage
+                inner join asset as owner_rules_lineage_asset on owner_rules_lineage_asset.id = owner_rules_lineage."assetId"
+              where
+                exists (
+                  select
+                    1
+                  from
+                    user_metadata as owner_rules
+                  where
+                    owner_rules."userId" = "owner_rules_lineage_asset"."ownerId"
+                    and owner_rules.key = 'preferences'
+                    and (
+                      exists (
+                        select
+                          1
+                        from
+                          tag_asset
+                          inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                        where
+                          tag_asset."assetId" = "owner_rules_lineage_asset"."id"
+                          and tag_closure.id_ancestor in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.tagIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                      )
+                      or exists (
+                        select
+                          1
+                        from
+                          asset_face
+                        where
+                          asset_face."assetId" = "owner_rules_lineage_asset"."id"
+                          and asset_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and asset_face."deletedAt" is null
+                          and asset_face."isVisible" is true
+                      )
+                      or exists (
+                        select
+                          1
+                        from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "owner_rules_lineage_asset"."id"
+                      )
+                      or exists (
+                        select
+                          1
+                        from
+                          pet_observation
+                          inner join pet on pet.id = pet_observation."petId"
+                        where
+                          pet_observation."assetId" = "owner_rules_lineage_asset"."id"
+                          and pet_observation."petId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.petIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and pet_observation.state = 'confirmed'
+                          and pet."ownerId" = "owner_rules_lineage_asset"."ownerId"
+                      )
+                    )
+                )
+            )
+          )
+        )
+      )
+      and not exists (
+        select
+          $4 as "one"
+        from
+          "asset_face"
+          inner join "person" on "person"."personGroupId" = "asset_face"."personGroupId"
+          and "person"."ownerId" = "asset"."ownerId"
+        where
+          "asset_face"."assetId" = "asset"."id"
+          and "person"."isHidden" = $5
+      )
+      and not exists (
+        select
+          "pet_observation"."assetId"
+        from
+          "pet_observation"
+          inner join "pet" on "pet"."id" = "pet_observation"."petId"
+          and "pet"."ownerId" = "asset"."ownerId"
+        where
+          "pet_observation"."assetId" = "asset"."id"
+          and "pet_observation"."state" = 'confirmed'
+          and "pet"."isHidden" is true
+      )
+      and (
+        "memory"."type" not in ('birthday', 'person_recap')
+        or (
+          "memory"."data" ->> 'subject' = 'person'
+          and exists (
+            select
+            from
+              "asset_face"
+            where
+              "asset_face"."assetId" = "asset"."id"
+              and "asset_face"."deletedAt" is null
+              and "asset_face"."isVisible" = true
+              and "asset_face"."personGroupId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
+          )
+        )
+        or (
+          "memory"."data" ->> 'subject' = 'pet'
+          and exists (
+            select
+            from
+              "pet_observation"
+            where
+              "pet_observation"."assetId" = "asset"."id"
+              and "pet_observation"."state" = 'confirmed'
+              and "pet_observation"."petId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
+          )
+        )
+      )
+  )
+  and (
+    not exists (
+      select
+        "memory_asset"."memoriesId"
+      from
+        "memory_asset"
+      where
+        "memory_asset"."memoriesId" = "memory"."id"
+    )
+    or exists (
+      select
+        "memory_asset"."memoriesId"
+      from
+        "memory_asset"
+        inner join "asset" on "asset"."id" = "memory_asset"."assetId"
+      where
+        "memory_asset"."memoriesId" = "memory"."id"
+        and not exists (
+          select
+            1
+          from
+            asset_lock
+          where
+            asset_lock."assetId" = "asset"."id"
+        )
+        and "asset"."libraryScope" in ($6, $7)
+        and (
+          "asset"."visibility" = 'timeline'
+          and not exists (
+            select
+              1
+            from
+              asset_lock
+            where
+              asset_lock."assetId" = "asset"."id"
+          )
+        )
+        and "asset"."deletedAt" is null
+        and not ("asset"."is_nsfw" is true)
+      offset
+        $8
+    )
+  )
+  and not exists (
+    select
+      1
+    from
+      memory_asset as hidden_memory_asset
+      inner join asset as hidden_memory_item on hidden_memory_item.id = hidden_memory_asset."assetId"
+    where
+      hidden_memory_asset."memoriesId" = "memory"."id"
+      and "memory"."sourceSpaceId" is null
+      and (
+        not not exists (
+          select
+            1
+          from
+            asset_lock
+          where
+            asset_lock."assetId" = "hidden_memory_item"."id"
+        )
+        or ("hidden_memory_item"."is_nsfw" is true)
+      )
+  )
+  and (
+    "memory"."sourceSpaceId" is null
+    or exists (
+      select
+      from
+        album_user as space_member
+        inner join album as space_album on space_album.id = space_member."albumId"
+      where
+        space_member."albumId" = "memory"."sourceSpaceId"
+        and space_member."userId" = "memory"."ownerId"
+        and space_member."includeInMemories"
+        and space_album."deletedAt" is null
+    )
+  )
+  and "memory"."type" in ($9, $10, $11)
 
 -- MemoryRepository.search
 select
@@ -1051,7 +1444,9 @@ select
                   "asset_face"."assetId" = "asset"."id"
                   and "asset_face"."deletedAt" is null
                   and "asset_face"."isVisible" = true
-                  and "asset_face"."personGroupId"::text = "memory"."data" ->> 'subjectId'
+                  and "asset_face"."personGroupId" = case
+                    when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+                  end
               )
             )
             or (
@@ -1063,7 +1458,9 @@ select
                 where
                   "pet_observation"."assetId" = "asset"."id"
                   and "pet_observation"."state" = 'confirmed'
-                  and "pet_observation"."petId"::text = "memory"."data" ->> 'subjectId'
+                  and "pet_observation"."petId" = case
+                    when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+                  end
               )
             )
           )
@@ -1364,7 +1761,9 @@ where
               "asset_face"."assetId" = "asset"."id"
               and "asset_face"."deletedAt" is null
               and "asset_face"."isVisible" = true
-              and "asset_face"."personGroupId"::text = "memory"."data" ->> 'subjectId'
+              and "asset_face"."personGroupId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
           )
         )
         or (
@@ -1376,7 +1775,9 @@ where
             where
               "pet_observation"."assetId" = "asset"."id"
               and "pet_observation"."state" = 'confirmed'
-              and "pet_observation"."petId"::text = "memory"."data" ->> 'subjectId'
+              and "pet_observation"."petId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
           )
         )
       )
@@ -1750,7 +2151,9 @@ select
                   "asset_face"."assetId" = "asset"."id"
                   and "asset_face"."deletedAt" is null
                   and "asset_face"."isVisible" = true
-                  and "asset_face"."personGroupId"::text = "memory"."data" ->> 'subjectId'
+                  and "asset_face"."personGroupId" = case
+                    when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+                  end
               )
             )
             or (
@@ -1762,7 +2165,9 @@ select
                 where
                   "pet_observation"."assetId" = "asset"."id"
                   and "pet_observation"."state" = 'confirmed'
-                  and "pet_observation"."petId"::text = "memory"."data" ->> 'subjectId'
+                  and "pet_observation"."petId" = case
+                    when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+                  end
               )
             )
           )
@@ -2071,7 +2476,9 @@ where
               "asset_face"."assetId" = "asset"."id"
               and "asset_face"."deletedAt" is null
               and "asset_face"."isVisible" = true
-              and "asset_face"."personGroupId"::text = "memory"."data" ->> 'subjectId'
+              and "asset_face"."personGroupId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
           )
         )
         or (
@@ -2083,7 +2490,9 @@ where
             where
               "pet_observation"."assetId" = "asset"."id"
               and "pet_observation"."state" = 'confirmed'
-              and "pet_observation"."petId"::text = "memory"."data" ->> 'subjectId'
+              and "pet_observation"."petId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
           )
         )
       )
@@ -2457,7 +2866,9 @@ select
                   "asset_face"."assetId" = "asset"."id"
                   and "asset_face"."deletedAt" is null
                   and "asset_face"."isVisible" = true
-                  and "asset_face"."personGroupId"::text = "memory"."data" ->> 'subjectId'
+                  and "asset_face"."personGroupId" = case
+                    when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+                  end
               )
             )
             or (
@@ -2469,7 +2880,9 @@ select
                 where
                   "pet_observation"."assetId" = "asset"."id"
                   and "pet_observation"."state" = 'confirmed'
-                  and "pet_observation"."petId"::text = "memory"."data" ->> 'subjectId'
+                  and "pet_observation"."petId" = case
+                    when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+                  end
               )
             )
           )
@@ -2771,7 +3184,9 @@ where
               "asset_face"."assetId" = "asset"."id"
               and "asset_face"."deletedAt" is null
               and "asset_face"."isVisible" = true
-              and "asset_face"."personGroupId"::text = "memory"."data" ->> 'subjectId'
+              and "asset_face"."personGroupId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
           )
         )
         or (
@@ -2783,7 +3198,9 @@ where
             where
               "pet_observation"."assetId" = "asset"."id"
               and "pet_observation"."state" = 'confirmed'
-              and "pet_observation"."petId"::text = "memory"."data" ->> 'subjectId'
+              and "pet_observation"."petId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
           )
         )
       )
@@ -3157,7 +3574,9 @@ select
                   "asset_face"."assetId" = "asset"."id"
                   and "asset_face"."deletedAt" is null
                   and "asset_face"."isVisible" = true
-                  and "asset_face"."personGroupId"::text = "memory"."data" ->> 'subjectId'
+                  and "asset_face"."personGroupId" = case
+                    when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+                  end
               )
             )
             or (
@@ -3169,7 +3588,9 @@ select
                 where
                   "pet_observation"."assetId" = "asset"."id"
                   and "pet_observation"."state" = 'confirmed'
-                  and "pet_observation"."petId"::text = "memory"."data" ->> 'subjectId'
+                  and "pet_observation"."petId" = case
+                    when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+                  end
               )
             )
           )
@@ -3474,7 +3895,9 @@ where
               "asset_face"."assetId" = "asset"."id"
               and "asset_face"."deletedAt" is null
               and "asset_face"."isVisible" = true
-              and "asset_face"."personGroupId"::text = "memory"."data" ->> 'subjectId'
+              and "asset_face"."personGroupId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
           )
         )
         or (
@@ -3486,7 +3909,9 @@ where
             where
               "pet_observation"."assetId" = "asset"."id"
               and "pet_observation"."state" = 'confirmed'
-              and "pet_observation"."petId"::text = "memory"."data" ->> 'subjectId'
+              and "pet_observation"."petId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
           )
         )
       )
@@ -3869,7 +4294,9 @@ select
                   "asset_face"."assetId" = "asset"."id"
                   and "asset_face"."deletedAt" is null
                   and "asset_face"."isVisible" = true
-                  and "asset_face"."personGroupId"::text = "memory"."data" ->> 'subjectId'
+                  and "asset_face"."personGroupId" = case
+                    when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+                  end
               )
             )
             or (
@@ -3881,7 +4308,9 @@ select
                 where
                   "pet_observation"."assetId" = "asset"."id"
                   and "pet_observation"."state" = 'confirmed'
-                  and "pet_observation"."petId"::text = "memory"."data" ->> 'subjectId'
+                  and "pet_observation"."petId" = case
+                    when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+                  end
               )
             )
           )
@@ -4182,7 +4611,9 @@ where
               "asset_face"."assetId" = "asset"."id"
               and "asset_face"."deletedAt" is null
               and "asset_face"."isVisible" = true
-              and "asset_face"."personGroupId"::text = "memory"."data" ->> 'subjectId'
+              and "asset_face"."personGroupId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
           )
         )
         or (
@@ -4194,7 +4625,9 @@ where
             where
               "pet_observation"."assetId" = "asset"."id"
               and "pet_observation"."state" = 'confirmed'
-              and "pet_observation"."petId"::text = "memory"."data" ->> 'subjectId'
+              and "pet_observation"."petId" = case
+                when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+              end
           )
         )
       )
@@ -4582,7 +5015,9 @@ select
                   "asset_face"."assetId" = "asset"."id"
                   and "asset_face"."deletedAt" is null
                   and "asset_face"."isVisible" = true
-                  and "asset_face"."personGroupId"::text = "memory"."data" ->> 'subjectId'
+                  and "asset_face"."personGroupId" = case
+                    when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+                  end
               )
             )
             or (
@@ -4594,7 +5029,9 @@ select
                 where
                   "pet_observation"."assetId" = "asset"."id"
                   and "pet_observation"."state" = 'confirmed'
-                  and "pet_observation"."petId"::text = "memory"."data" ->> 'subjectId'
+                  and "pet_observation"."petId" = case
+                    when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+                  end
               )
             )
           )
@@ -5015,7 +5452,9 @@ select
                   "asset_face"."assetId" = "asset"."id"
                   and "asset_face"."deletedAt" is null
                   and "asset_face"."isVisible" = true
-                  and "asset_face"."personGroupId"::text = "memory"."data" ->> 'subjectId'
+                  and "asset_face"."personGroupId" = case
+                    when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+                  end
               )
             )
             or (
@@ -5027,7 +5466,9 @@ select
                 where
                   "pet_observation"."assetId" = "asset"."id"
                   and "pet_observation"."state" = 'confirmed'
-                  and "pet_observation"."petId"::text = "memory"."data" ->> 'subjectId'
+                  and "pet_observation"."petId" = case
+                    when pg_input_is_valid ("memory"."data" ->> 'subjectId', 'uuid') then ("memory"."data" ->> 'subjectId')::uuid
+                  end
               )
             )
           )

@@ -198,13 +198,19 @@ const applyMemoryAssetVisibilityFilters = <O>(
           where "asset_face"."assetId" = "asset"."id"
             and "asset_face"."deletedAt" is null
             and "asset_face"."isVisible" = true
-            and "asset_face"."personGroupId"::text = "memory"."data"->>'subjectId'
+            and "asset_face"."personGroupId" = case
+              when pg_input_is_valid("memory"."data"->>'subjectId', 'uuid')
+              then ("memory"."data"->>'subjectId')::uuid
+            end
         ))
         or ("memory"."data"->>'subject' = ${sql.lit('pet')} and exists (
           select from "pet_observation"
           where "pet_observation"."assetId" = "asset"."id"
             and "pet_observation"."state" = ${sql.lit(PetObservationState.Confirmed)}
-            and "pet_observation"."petId"::text = "memory"."data"->>'subjectId'
+            and "pet_observation"."petId" = case
+              when pg_input_is_valid("memory"."data"->>'subjectId', 'uuid')
+              then ("memory"."data"->>'subjectId')::uuid
+            end
         ))
       )`,
     )
@@ -352,6 +358,29 @@ export class MemoryRepository implements IBulkAsset {
     return this.searchBuilder(ownerId, dto, options)
       .select((eb) => eb.fn.countAll<number>().as('total'))
       .executeTakeFirstOrThrow();
+  }
+
+  @GenerateSql({
+    params: [
+      DummyValue.UUID,
+      {},
+      [MemoryType.PetStory, MemoryType.Birthday, MemoryType.PersonRecap],
+      { excludeNsfw: true },
+    ],
+  })
+  getSubjectMemories(
+    ownerId: string,
+    dto: MemorySearchDto,
+    types: readonly MemoryType[],
+    options: MemoryPrivacyOptions = {},
+  ) {
+    if (types.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.searchBuilder(ownerId, { ...dto, type: undefined }, options)
+      .select(['memory.id', 'memory.type', 'memory.data'])
+      .where('memory.type', 'in', [...types])
+      .execute();
   }
 
   @GenerateSql(

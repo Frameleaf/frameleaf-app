@@ -122,7 +122,7 @@ import { isLockedRow } from 'src/utils/locked.js';
 import { handlePromiseError } from 'src/utils/misc.js';
 import { getPreferences as readUserPreferences } from 'src/utils/preferences.js';
 import { isSharedSpace, requireInvitableRole, requireSpaceOwner, spaceOwnerId } from 'src/utils/shared-space.js';
-import { readSpaceLinkedContent } from 'src/utils/space-content.js';
+import { readSpacesLinkedContent } from 'src/utils/space-content.js';
 import { getSupporters } from 'src/utils/supporter.js';
 
 /** Why an editor's move is refused. The album's place is one stored value that everyone sees. */
@@ -706,9 +706,14 @@ export class AlbumService extends BaseService {
     if (spaces.length === 0) {
       return new Map();
     }
-    const entries = await Promise.all(
-      spaces.map(async (album) => {
-        const linked = await readSpaceLinkedContent(this.albumUserRepository, album.id, SPACE_CONTENT_OPTIONS);
+    const linkedBySpace = await readSpacesLinkedContent(
+      this.albumUserRepository,
+      spaces.map((album) => album.id),
+      SPACE_CONTENT_OPTIONS,
+    );
+    return new Map(
+      spaces.map((album) => {
+        const linked = linkedBySpace.get(album.id) ?? { albumCount: 0, assetCount: 0, coverAssetId: null };
         return [
           album.id,
           {
@@ -718,7 +723,6 @@ export class AlbumService extends BaseService {
         ] as const;
       }),
     );
-    return new Map(entries);
   }
 
   /** FL-2301: a shared space with no cover of its own shows one from the albums linked into it. */
@@ -1001,9 +1005,7 @@ export class AlbumService extends BaseService {
     }
 
     const load = (async (): Promise<AlbumResponseDto> => {
-      await this.albumRepository.updateThumbnails([id]);
-
-      const record = await this.findOrFail(id, auth, { withAssets: false });
+      let record = await this.findOrFail(id, auth, { withAssets: false });
       if ((auth.oauthApp || auth.desktopOfflineGrant) && record.isLocked) {
         throw new BadRequestException('Album not found');
       }
@@ -1041,6 +1043,13 @@ export class AlbumService extends BaseService {
         auth.sharedLink ? Promise.resolve(null) : this.albumRepository.getFolderAlbumLink(record.id),
         auth.sharedLink ? Promise.resolve(undefined) : this.spaceContents([record]),
       ]);
+
+      if (record.albumThumbnailAssetId === null && (stats?.assetCount ?? 0) > 0) {
+        const updated = await this.albumRepository.updateThumbnails([record.id]);
+        if (updated) {
+          record = await this.findOrFail(id, auth, { withAssets: false });
+        }
+      }
 
       const [safeRecord] = await this.hideNsfwAlbumThumbnails(auth, [record], readOpts, { [record.id]: stats });
       const [readableParentIds, [withSupporters]] = await Promise.all([
