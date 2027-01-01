@@ -1222,9 +1222,20 @@ export class SearchService extends BaseService {
     };
   }
 
+  private readonly cameraNameReads = costReusedRead(
+    async () => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      return { snapshot, result: await this.searchRepository.getCameraNames() };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
   /** Cameras, lenses and credits, with the words in any of them: "canon r5" as well as "sarah studio". */
   private async findCameras(terms: string[]) {
-    const written = await this.searchRepository.getCameraNames(terms);
+    const { result: written } = await this.cameraNameReads('all');
     const found = written.filter((names) => namesMatch(terms, ...CAMERA_NAME_COLUMNS.map((column) => names[column])));
     return { status: SearchMatchStatus.Ready, found };
   }

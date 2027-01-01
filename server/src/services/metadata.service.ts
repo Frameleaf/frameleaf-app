@@ -356,10 +356,13 @@ export class MetadataService extends BaseService {
   // Overnight Backfills & Landmark Jobs
   // --------------------------------------------------------------------------
 
-  private async queuePlaceNameBackfill(): Promise<void> {
+  private async queuePlaceNameBackfill(delay?: number): Promise<void> {
     const { reverseGeocoding } = await this.getConfig({ withCache: true });
     if (reverseGeocoding.enabled) {
-      await this.jobRepository.queue({ name: JobName.PlaceNameBackfill });
+      await this.jobRepository.queue({
+        name: JobName.PlaceNameBackfill,
+        ...(delay && delay > 0 ? { data: { delay } } : {}),
+      });
     }
   }
 
@@ -700,10 +703,23 @@ export class MetadataService extends BaseService {
     if (!reverseGeocoding.enabled) {
       return JobStatus.Skipped;
     }
-    await this.matchCommunities();
+    const defer = async (delay: number): Promise<JobStatus> => {
+      if (delay > 0) {
+        await this.queuePlaceNameBackfill(delay);
+      }
+      return JobStatus.Skipped;
+    };
+    const communitiesDelay = await this.matchCommunities();
+    if (communitiesDelay !== null) {
+      return defer(communitiesDelay);
+    }
     let after: string | undefined;
     for (;;) {
       jobSignal()?.throwIfAborted();
+      const delay = await this.quietHoursDelayMs();
+      if (delay !== null) {
+        return defer(delay);
+      }
       const { count, last } = await this.mapRepository.linkAssetGeonames({ after, limit: PLACE_NAME_BACKFILL_SLICE });
       advanceJobProgress(count);
       if (count < PLACE_NAME_BACKFILL_SLICE) {
@@ -717,13 +733,18 @@ export class MetadataService extends BaseService {
   /**
    * FL-2487: finds the community of every photo taken before the current place data arrived. How far it has come is
    * kept with that place data, so a stopped pass goes on where it was, and a finished one is not repeated.
+   * Returns a quiet-hours delay if deferred, or null when finished.
    */
-  private async matchCommunities(): Promise<void> {
+  private async matchCommunities(): Promise<number | null> {
     for (;;) {
       jobSignal()?.throwIfAborted();
       const state = await this.systemMetadataRepository.get(SystemMetadataKey.CommunityState);
       if (state?.after === undefined) {
-        return;
+        return null;
+      }
+      const delay = await this.quietHoursDelayMs();
+      if (delay !== null) {
+        return delay;
       }
       const { count, last } = await this.mapRepository.matchCommunities(state.after, COMMUNITY_MATCH_SLICE);
       await this.mapRepository.advanceCommunityState(state, count < COMMUNITY_MATCH_SLICE ? undefined : last);

@@ -37,6 +37,7 @@ export type DatabasePostgresOptions = {
   connection?: DatabaseConnectionParams;
   maxConnections?: number;
   connectTimeoutSeconds?: number;
+  idleTimeoutSeconds?: number;
   lockTimeoutMs?: number;
   statementTimeoutMs?: number;
   idleTransactionTimeoutMs?: number;

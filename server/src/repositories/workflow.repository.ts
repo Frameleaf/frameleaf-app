@@ -1042,9 +1042,23 @@ export class WorkflowRepository {
 
   /** Fail-closed privacy gate verifying an asset is safe to expose to workflow plugins. */
   async isWorkflowEligible(assetId: string, { requireEnrichment }: { requireEnrichment: boolean }): Promise<boolean> {
-    const row = await this.db
+    const eligible = await this.filterWorkflowEligibleAssetIds([assetId], { requireEnrichment });
+    return eligible.has(assetId);
+  }
+
+  /** Batched fail-closed privacy gate for workflow asset eligibility checks. */
+  async filterWorkflowEligibleAssetIds(
+    assetIds: string[],
+    { requireEnrichment }: { requireEnrichment: boolean },
+  ): Promise<Set<string>> {
+    const uniqueIds = [...new Set(assetIds)];
+    if (uniqueIds.length === 0) {
+      return new Set();
+    }
+    const rows = await this.db
       .selectFrom('asset')
       .select((eb) => [
+        'asset.id',
         'asset.type',
         effectiveVisibility('asset').as('visibility'),
         nsfwAssetIdExists(sql.ref('asset.id')).as('isNsfw'),
@@ -1058,23 +1072,24 @@ export class WorkflowRepository {
           )
           .as('hasEnrichment'),
       ])
-      .where('asset.id', '=', assetId)
+      .where('asset.id', '=', anyUuid(uniqueIds))
       .where('asset.deletedAt', 'is', null)
-      .executeTakeFirst();
+      .execute();
 
-    if (!row) {
-      return false;
+    const eligible = new Set<string>();
+    for (const row of rows) {
+      if (row.visibility === AssetVisibility.Hidden || row.visibility === AssetVisibility.Locked) {
+        continue;
+      }
+      if (row.isNsfw) {
+        continue;
+      }
+      if (requireEnrichment && row.type === AssetType.Image && !row.hasEnrichment) {
+        continue;
+      }
+      eligible.add(row.id);
     }
-    if (row.visibility === AssetVisibility.Hidden || row.visibility === AssetVisibility.Locked) {
-      return false;
-    }
-    if (row.isNsfw) {
-      return false;
-    }
-    if (requireEnrichment && row.type === AssetType.Image && !row.hasEnrichment) {
-      return false;
-    }
-    return true;
+    return eligible;
   }
 
   getForAssetV1(assetId: string) {

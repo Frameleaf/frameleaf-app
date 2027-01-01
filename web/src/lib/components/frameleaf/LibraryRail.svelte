@@ -789,9 +789,14 @@
   const careCount = $derived(showsCare ? careAttention.count : 0);
   $effect(() => {
     void careAttention.resets;
-    if (authManager.authenticated && showsCare) {
-      untrack(() => void careAttention.refresh());
+    if (!authManager.authenticated || !showsCare) {
+      return;
     }
+    // Defer the settings badge refresh slightly so it does not contend with initial page-load queries.
+    const timer = setTimeout(() => {
+      untrack(() => void careAttention.refresh());
+    }, 200);
+    return () => clearTimeout(timer);
   });
   const recentAlbumLimit = $derived(
     places

@@ -60,6 +60,7 @@ export const createPostgres = (options: DatabasePostgresOptions = {}): postgres.
     convertToJsDate = true,
     convertBigIntToNumber = true,
     connectTimeoutSeconds = 10,
+    idleTimeoutSeconds = 30,
     lockTimeoutMs = 5_000,
     statementTimeoutMs = 600_000,
     idleTransactionTimeoutMs = 60_000,
@@ -96,6 +97,7 @@ export const createPostgres = (options: DatabasePostgresOptions = {}): postgres.
     database: config.database,
     ssl: config.ssl,
     max: maxConnections,
+    idle_timeout: idleTimeoutSeconds,
     connect_timeout: connectTimeoutSeconds,
     connection: {
       TimeZone: timeZone,

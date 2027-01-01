@@ -82,7 +82,7 @@ export const automaticDatabasePoolSize = (role: DatabasePoolRole, memory: number
       return JOB_CAPACITY_LIMIT + 4;
     }
     case 'api': {
-      return Math.min(24, Math.max(10, Math.floor(memory / (512 * 1024 ** 2))));
+      return Math.min(32, Math.max(16, Math.floor(memory / (256 * 1024 ** 2))));
     }
   }
 };

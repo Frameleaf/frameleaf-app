@@ -97,9 +97,9 @@ describe('memory-aware capacity and pool scaling', () => {
     expect(automaticDatabasePoolSize('admin', 32 * gib)).toBe(6);
     // FL-2212: Settings can raise job capacity to the limit without a restart, so every size gets the full pool
     expect(automaticDatabasePoolSize('microservices', 2 * gib)).toBe(JOB_CAPACITY_LIMIT + 4);
-    expect(automaticDatabasePoolSize('api', 2 * gib)).toBe(10);
-    expect(automaticDatabasePoolSize('api', 8 * gib)).toBe(16);
-    expect(automaticDatabasePoolSize('api', 32 * gib)).toBe(24);
+    expect(automaticDatabasePoolSize('api', 2 * gib)).toBe(16);
+    expect(automaticDatabasePoolSize('api', 6 * gib)).toBe(24);
+    expect(automaticDatabasePoolSize('api', 32 * gib)).toBe(32);
   });
 
   it('validates FRAMELEAF_DB_POOL_SIZE overrides', () => {

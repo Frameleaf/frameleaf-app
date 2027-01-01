@@ -13,10 +13,13 @@ import {
   paletteSearchBody,
   type PaletteFacets,
 } from '$lib/frameleaf/search-palette';
+import { eventManager } from '$lib/managers/event-manager.svelte';
+
+const SEARCH_LISTS_FRESH_MS = 5 * 60_000;
 
 /**
  * Who, what and where can be searched for, for 2.0's search box, its labels and the filters over the
- * results (FL-2484). Read once, again each time the box opens, and dropped at once when access changes, so
+ * results (FL-2484). Read once per freshness window and dropped at once when access changes, so
  * a name from the Locked area never outlives a lock.
  */
 class SearchLists {
@@ -27,12 +30,14 @@ class SearchLists {
   months = $state.raw<SearchHistogramBucketDto[]>([]);
   readonly catalog = $derived(buildPaletteCatalog(this.options, this.facets, bucketsByYear(this.months)));
   #request?: AbortController;
+  #loadedAt = 0;
   #wanted = false;
 
   constructor() {
     onLibraryAccessChange((change) => {
       this.#request?.abort();
       this.#request = undefined;
+      this.#loadedAt = 0;
       this.options = emptyFilterPanelOptions();
       this.facets = {};
       this.months = [];
@@ -41,16 +46,26 @@ class SearchLists {
         this.refresh();
       }
     });
+    const invalidateFreshness = () => {
+      this.#loadedAt = 0;
+    };
+    eventManager.on({
+      AlbumCreate: invalidateFreshness,
+      AlbumUpdate: invalidateFreshness,
+      AlbumDelete: invalidateFreshness,
+      PersonUpdate: invalidateFreshness,
+    });
   }
 
   ensure() {
-    if (!this.#request) {
+    if (!this.#request || Date.now() - this.#loadedAt >= SEARCH_LISTS_FRESH_MS) {
       this.refresh();
     }
   }
 
   refresh() {
     this.#wanted = true;
+    this.#loadedAt = Date.now();
     this.#request?.abort();
     const request = new AbortController();
     this.#request = request;
@@ -59,7 +74,10 @@ class SearchLists {
       void work
         .then((value) => !signal.aborted && apply(value))
         .catch(() => {
-          // The box and its labels work without this list; the next opening asks again.
+          // Allow the next opening to retry failed sections once the connection recovers.
+          if (!signal.aborted && this.#request === request) {
+            this.#loadedAt = 0;
+          }
         });
     settle(loadFilterPanelOptions(signal), (options) => {
       this.options = options;

@@ -495,11 +495,20 @@ export class MediaHealthRepository {
     const row = await this.db
       .withSchema('public')
       .selectFrom('asset')
-      .leftJoin('asset_job_status', 'asset_job_status.assetId', 'asset.id')
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .where('asset.deletedAt', 'is', null)
       .where('asset.status', '=', AssetStatus.Active)
-      .where('asset_job_status.metadataExtractedAt', 'is', null)
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('asset_job_status')
+              .select('asset_job_status.assetId')
+              .whereRef('asset_job_status.assetId', '=', 'asset.id')
+              .where('asset_job_status.metadataExtractedAt', 'is not', null),
+          ),
+        ),
+      )
       .$if(!!options.ownerId, (qb) => qb.where('asset.ownerId', '=', asUuid(options.ownerId!)))
       .where((eb) => lockedOwnerScope(eb, options.privacy.lockedOwnerId))
       .$call((qb) => withHiddenContentFilter(qb, options.privacy))

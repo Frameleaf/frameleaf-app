@@ -1,6 +1,6 @@
 import { CLIP_PEOPLE_PROMPTS, CLIP_ZERO_SHOT_LABELS } from 'src/constants/clip-zero-shot-labels.js';
 import { ZERO_SHOT_TAG_NAMESPACE } from 'src/constants/zero-shot-tag.js';
-import { JobStatus } from 'src/enum.js';
+import { JobName, JobStatus } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
@@ -449,7 +449,10 @@ describe(ZeroShotTaggingService.name, () => {
 
   it('takes nothing away when the search model did not return every label', async () => {
     const { sut, mocks } = newTestService(ZeroShotTaggingService);
-    withConfig(mocks, { clip: { modelName: 'partial-model' } });
+    mocks.systemMetadata.get.mockResolvedValue({
+      machineLearning: { clip: { modelName: 'partial-model' } },
+      nightlyTasks: { quietHours: false },
+    });
     mocks.machineLearning.encodeText.mockImplementation((_, text) =>
       Promise.resolve(text === `a photo of ${CLIP_ZERO_SHOT_LABELS[3]}` ? '' : EMBEDDING),
     );
@@ -460,5 +463,32 @@ describe(ZeroShotTaggingService.name, () => {
 
     expect(mocks.tag.removeAssetTagValues).not.toHaveBeenCalled();
     expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
+  });
+
+  it('defers automatic tag cleanup outside quiet hours (FL-2529)', async () => {
+    const { sut, mocks } = newTestService(ZeroShotTaggingService);
+    mocks.systemMetadata.get.mockImplementation((key) => {
+      if (key === 'system-config') {
+        return Promise.resolve({
+          machineLearning: { clip: { modelName: 'quiet-model' } },
+          nightlyTasks: { quietHours: true, startTime: '02:00', endTime: '05:00' },
+        } as never);
+      }
+      return Promise.resolve(null);
+    });
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-31T15:00:00.000Z'));
+      await expect(sut.handleAutomaticTagCleanup()).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.tag.getTaggedEmbeddings).not.toHaveBeenCalled();
+      expect(mocks.job.queue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: JobName.AutomaticTagCleanup,
+          data: expect.objectContaining({ delay: expect.any(Number) }),
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

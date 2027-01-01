@@ -11064,7 +11064,8 @@ with
                 asset_exif
                 left join asset_community on asset_community."assetId" = asset_exif."assetId"
               where
-                (
+                asset_exif.city = any ($42::text[])
+                and (
                   coalesce("asset_community"."name", ''),
                   coalesce("asset_exif"."city", ''),
                   coalesce("asset_exif"."state", ''),
@@ -11074,10 +11075,10 @@ with
                     *
                   from
                     unnest(
-                      $42::text[],
                       $43::text[],
                       $44::text[],
-                      $45::text[]
+                      $45::text[],
+                      $46::text[]
                     )
                 )
               union all
@@ -11100,12 +11101,12 @@ with
                     *
                   from
                     unnest(
-                      $46::text[],
                       $47::text[],
                       $48::text[],
                       $49::text[],
                       $50::text[],
-                      $51::text[]
+                      $51::text[],
+                      $52::text[]
                     )
                 )
               union all
@@ -11117,7 +11118,7 @@ with
                 asset_landmark
                 inner join asset on asset.id = asset_landmark."assetId"
               where
-                asset_landmark."landmarkId" = any ($52::text[])
+                asset_landmark."landmarkId" = any ($53::text[])
                 and (
                   asset_landmark.inference is null
                   or (
@@ -11133,8 +11134,8 @@ with
                             asset_lock."assetId" = "asset"."id"
                         )
                       )
-                      and "asset"."libraryScope" in ($53, $54)
-                      and "asset"."type" = $55
+                      and "asset"."libraryScope" in ($54, $55)
+                      and "asset"."type" = $56
                       and "asset"."deletedAt" is null
                       and not (
                         exists (
@@ -11384,8 +11385,8 @@ with
                                 asset_lock."assetId" = "donor"."id"
                             )
                           )
-                          and "donor"."libraryScope" in ($56, $57)
-                          and "donor"."type" = $58
+                          and "donor"."libraryScope" in ($57, $58)
+                          and "donor"."type" = $59
                           and "donor"."deletedAt" is null
                           and not (
                             exists (
@@ -11627,8 +11628,8 @@ with
                                       asset_lock."assetId" = "nearby"."id"
                                   )
                                 )
-                                and "nearby"."libraryScope" in ($59, $60)
-                                and "nearby"."type" = $61
+                                and "nearby"."libraryScope" in ($60, $61)
+                                and "nearby"."type" = $62
                                 and "nearby"."deletedAt" is null
                                 and not (
                                   exists (
@@ -11850,10 +11851,10 @@ with
                               smart_search donor_embedding
                               join smart_search target_embedding on target_embedding."assetId" = asset.id
                               and coalesce(
-                                $62::text::jsonb ->> "donor_embedding"."producerModelKey",
+                                $63::text::jsonb ->> "donor_embedding"."producerModelKey",
                                 "donor_embedding"."producerModelKey"
                               ) = coalesce(
-                                $63::text::jsonb ->> "target_embedding"."producerModelKey",
+                                $64::text::jsonb ->> "target_embedding"."producerModelKey",
                                 "target_embedding"."producerModelKey"
                               )
                             where
@@ -11885,18 +11886,18 @@ with
                   ) <= user_place."radiusMeters"
                 )
               where
-                user_place."ownerId" = $64::uuid
-                and user_place.id = any ($65::uuid[])
+                user_place."ownerId" = $65::uuid
+                and user_place.id = any ($66::uuid[])
             ) as every_hit
           group by
             id
         ) as "hit" on "hit"."id" = "asset"."id"
       where
-        "asset"."libraryScope" in ($66, $67)
+        "asset"."libraryScope" in ($67, $68)
         and (
-          "asset"."ownerId" = any ($68::uuid[])
+          "asset"."ownerId" = any ($69::uuid[])
           and (
-            "asset"."ownerId" = $69::uuid
+            "asset"."ownerId" = $70::uuid
             or (
               "asset"."deletedAt" is null
               and "asset"."visibility" in ('timeline', 'hidden')
@@ -11912,11 +11913,11 @@ with
             where
               asset_lock."assetId" = "asset"."id"
           )
-          or "asset"."ownerId" = $70::uuid
+          or "asset"."ownerId" = $71::uuid
         )
         and "asset"."visibility" != 'hidden'
         and (
-          "asset"."ownerId" = $71::uuid
+          "asset"."ownerId" = $72::uuid
           or "asset"."deletedAt" is null
         )
         and not (
@@ -11937,7 +11938,7 @@ with
     select
       count(*) filter (
         where
-          kinds & $72::int <> 0
+          kinds & $73::int <> 0
       ) as total,
       count(*) filter (
         where
@@ -11981,16 +11982,16 @@ with
       distance,
       "fileCreatedAt",
       case
-        when kinds & $73::int & 1 <> 0
-        and distance <= $74::float8 then 0
-        when kinds & $75::int & 6 <> 0 then 1
-        when kinds & $76::int & 1 <> 0 then 2
+        when kinds & $74::int & 1 <> 0
+        and distance <= $75::float8 then 0
+        when kinds & $76::int & 6 <> 0 then 1
+        when kinds & $77::int & 1 <> 0 then 2
         else 3
       end as tier
     from
       matched
     where
-      kinds & $77::int <> 0
+      kinds & $78::int <> 0
   ),
   placed as (
     select
@@ -12014,13 +12015,13 @@ with
     from
       placed
     where
-      (tier, position, id) > ($78::int, $79::float8, $80::uuid)
+      (tier, position, id) > ($79::int, $80::float8, $81::uuid)
     order by
       tier,
       position,
       id
     limit
-      $81
+      $82
   )
 select
   counts.*,

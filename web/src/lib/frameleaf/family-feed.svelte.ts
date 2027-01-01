@@ -34,10 +34,14 @@ export const formatUnseenBadge = (count: number): string | undefined => {
   return count > 99 ? '99+' : String(count);
 };
 
+const FEED_UNSEEN_FRESH_MS = 60_000;
+
 /** Shared reactive unseen count so the sidebar badge clears as soon as `/feed` marks items seen. */
 class FeedUnseenStore {
   #count = $state(0);
   #request = 0;
+  #readAt = 0;
+  #inFlight?: Promise<void>;
 
   get count() {
     return this.#count;
@@ -47,20 +51,37 @@ class FeedUnseenStore {
     return formatUnseenBadge(this.#count);
   }
 
-  async refresh() {
-    const id = ++this.#request;
-    try {
-      const response = await getFeedUnseenCount();
-      if (id === this.#request && typeof response?.count === 'number') {
-        this.#count = response.count;
-      }
-    } catch {
-      // keep previous badge on transient network failure
+  refresh({ force = false } = {}): Promise<void> {
+    if (!force && this.#readAt > 0 && Date.now() - this.#readAt < FEED_UNSEEN_FRESH_MS) {
+      return Promise.resolve();
     }
+    if (!force && this.#inFlight) {
+      return this.#inFlight;
+    }
+    const id = ++this.#request;
+    const work = (async () => {
+      try {
+        const response = await getFeedUnseenCount();
+        if (id === this.#request && typeof response?.count === 'number') {
+          this.#count = response.count;
+          this.#readAt = Date.now();
+        }
+      } catch {
+        // keep previous badge on transient network failure
+      } finally {
+        if (id === this.#request) {
+          this.#inFlight = undefined;
+        }
+      }
+    })();
+    this.#inFlight = work;
+    return work;
   }
 
   clear() {
     this.#request++;
+    this.#readAt = 0;
+    this.#inFlight = undefined;
     this.#count = 0;
   }
 }

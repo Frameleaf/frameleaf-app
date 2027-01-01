@@ -109,7 +109,7 @@ export class FeedRepository {
 
   async countSince(viewerId: string, options: HiddenContentQueryOptions, since: Date | undefined): Promise<number> {
     const { rows } = await sql<{ count: number }>`
-      ${this.feedSql(viewerId, options, { since, includeAssetIds: false })}
+      ${this.feedSql(viewerId, options, { since, includeAssetIds: false, branchLimit: FEED_UNSEEN_LIMIT })}
       select count(*)::int as count from (
         select 1 from feed ${since ? sql`where feed."createdAt" > ${since}::timestamptz` : sql``}
         limit ${FEED_UNSEEN_LIMIT}
@@ -373,10 +373,12 @@ export class FeedRepository {
       since,
       beforeAt,
       includeAssetIds = true,
+      branchLimit,
     }: Partial<Pick<FeedCursor, 'snapshot' | 'cutoff'>> & {
       since?: Date;
       beforeAt?: Date;
       includeAssetIds?: boolean;
+      branchLimit?: number;
     } = {},
   ) {
     const viewer = sql`${viewerId}::uuid`;
@@ -384,42 +386,41 @@ export class FeedRepository {
     const upTo = (alias: string) => {
       if (!snapshot) {
         // without a snapshot, a time cutoff: rows stamped no later than the first page's own time, so every row
-        // that page could see stays on later pages. ponytail: a write stamped before the first page but committed
-        // after it still slips in; only the snapshot catches that.
-        return cutoff ? sql`and ${ms(sql.ref(`${alias}.createdAt`))} <= ${cutoff}::timestamptz` : sql``;
+        // that page could see stays on later pages. Keep raw column sargable for B-tree indexes.
+        return cutoff
+          ? sql`and ${sql.ref(`${alias}.createdAt`)} < date_trunc('milliseconds', ${cutoff}::timestamptz) + interval '1 millisecond'`
+          : sql``;
       }
       const xmin = sql`${sql.ref(`${alias}.xmin`)}::text::bigint`;
       // the row's 32-bit xmin in the 64-bit form a snapshot holds: the current epoch, or the one before
       const xid8 = sql`((((${current} >> 32) - (case when ${xmin} > (${current} & 4294967295) then 1 else 0 end)) << 32) | ${xmin})::text::xid8`;
       return sql`and (age(${sql.ref(`${alias}.xmin`)}) >= ${sql.lit(FEED_SNAPSHOT_XID_AGE)} or pg_visible_in_snapshot(${xid8}, ${snapshot}::pg_snapshot))`;
     };
-    // Push time bounds into each branch before GROUP BY so countSince and paginated reads avoid scanning
-    // and aggregating the entire lifetime history. Day-grouped branches keep the whole cursor UTC day intact
-    // so max(createdAt) for that day's groups is never artificially lowered.
+    // Push SARGable time bounds directly on raw createdAt columns so PostgreSQL can use B-tree indexes
+    // instead of wrapping the column in date_trunc('milliseconds', ...).
+    // Note: date_trunc('milliseconds', x) > d  <=>  x >= date_trunc('milliseconds', d) + interval '1 millisecond'
+    //       date_trunc('milliseconds', x) <= b <=>  x <  date_trunc('milliseconds', b) + interval '1 millisecond'
     const timeWindow = (alias: string, groupedByUtcDay: boolean) => {
-      const col = ms(sql.ref(`${alias}.createdAt`));
-      const after = since ? sql`and ${col} > ${since}::timestamptz` : sql``;
+      const col = sql.ref(`${alias}.createdAt`);
+      const after = since
+        ? sql`and ${col} >= date_trunc('milliseconds', ${since}::timestamptz) + interval '1 millisecond'`
+        : sql``;
       const before = !beforeAt
         ? sql``
         : groupedByUtcDay
           ? sql`and ${col} < ((date_trunc('day', ${beforeAt}::timestamptz at time zone 'UTC') + interval '1 day') at time zone 'UTC')`
-          : sql`and ${col} <= ${beforeAt}::timestamptz`;
+          : sql`and ${col} < date_trunc('milliseconds', ${beforeAt}::timestamptz) + interval '1 millisecond'`;
       return sql`${after} ${before}`;
     };
+    const cap = (branch: RawBuilder<unknown>) =>
+      branchLimit ? sql`(select * from (${branch}) capped limit ${sql.lit(branchLimit)})` : branch;
     const visible = this.visible('asset', options);
     const assetIds = (order: RawBuilder<unknown>) =>
       includeAssetIds
         ? sql`(array_agg(asset.id order by ${order}))[1:${sql.lit(FEED_ASSET_ID_LIMIT)}]`
         : sql`'{}'::uuid[]`;
 
-    return sql`
-      with member_album as (
-        select au."albumId", album.kind
-        from album_user au
-        inner join album on album.id = au."albumId" and album."deletedAt" is null
-        where au."userId" = ${viewer}
-      ),
-      feed as (
+    const albumAddedBranch = sql`
         -- someone else's items added to a shared album, grouped per person, album and day
         select ${sql.lit(FeedItemKind.AssetsAdded)}::text as kind,
           'album:' || aa."albumId" || ':' || asset."ownerId" || ':' || ${utcDay(sql`aa."createdAt"`)} as id,
@@ -434,17 +435,17 @@ export class FeedRepository {
           and exists (select 1 from album_user owner_member
             where owner_member."albumId" = aa."albumId" and owner_member."userId" = asset."ownerId")
           and ${visible} ${upTo('aa')} ${timeWindow('aa', true)}
-        group by aa."albumId", asset."ownerId", ${utcDay(sql`aa."createdAt"`)}
+        group by aa."albumId", asset."ownerId", ${utcDay(sql`aa."createdAt"`)}`;
 
-        union all
-
+    const spaceAddedBranch = sql`
         -- items another member added to a shared space and still in it, grouped per person, space and day; an
         -- item added more than once that day counts once, at its latest addition
-        select ${sql.lit(FeedItemKind.AssetsAdded)}::text,
-          'space:' || added."albumId" || ':' || added."actorId" || ':' || added.day,
-          added."actorId", added."albumId",
-          ${assetIds(sql`added."addedAt" desc, asset.id desc`)},
-          count(*)::int, max(added."addedAt"), null::text, null::text
+        select ${sql.lit(FeedItemKind.AssetsAdded)}::text as kind,
+          'space:' || added."albumId" || ':' || added."actorId" || ':' || added.day as id,
+          added."actorId" as "actorId", added."albumId" as "albumId",
+          ${assetIds(sql`added."addedAt" desc, asset.id desc`)} as "assetIds",
+          count(*)::int as count, max(added."addedAt") as "createdAt",
+          null::text as comment, null::text as emoji
         from (
           select event."albumId", event."actorId", ${utcDay(sql`event."createdAt"`)} as day, item.id as "assetId",
             max(${ms(sql`event."createdAt"`)}) as "addedAt"
@@ -459,46 +460,44 @@ export class FeedRepository {
         where exists (select 1 from album_asset in_space
             where in_space."albumId" = added."albumId" and in_space."assetId" = asset.id)
           and ${visible}
-        group by added."albumId", added."actorId", added.day
+        group by added."albumId", added."actorId", added.day`;
 
-        union all
-
+    const partnerBranch = sql`
         -- a partner's items arriving in the viewer's library (their own copies), grouped per partner and day
-        select ${sql.lit(FeedItemKind.PartnerAssets)}::text,
-          'partner:' || origin."partnerSharedById" || ':' || ${utcDay(sql`origin."createdAt"`)},
-          origin."partnerSharedById", null::uuid,
-          ${assetIds(sql`origin."createdAt" desc, asset.id desc`)},
-          count(*)::int, max(${ms(sql`origin."createdAt"`)}), null::text, null::text
+        select ${sql.lit(FeedItemKind.PartnerAssets)}::text as kind,
+          'partner:' || origin."partnerSharedById" || ':' || ${utcDay(sql`origin."createdAt"`)} as id,
+          origin."partnerSharedById" as "actorId", null::uuid as "albumId",
+          ${assetIds(sql`origin."createdAt" desc, asset.id desc`)} as "assetIds",
+          count(*)::int as count, max(${ms(sql`origin."createdAt"`)}) as "createdAt",
+          null::text as comment, null::text as emoji
         from asset_origin origin
         inner join asset on asset.id = origin."assetId" and asset."ownerId" = ${viewer}
         where origin."ownerId" = ${viewer} and origin."partnerSharedById" <> ${viewer} and ${visible}
           ${upTo('origin')} ${timeWindow('origin', true)}
-        group by origin."partnerSharedById", ${utcDay(sql`origin."createdAt"`)}
+        group by origin."partnerSharedById", ${utcDay(sql`origin."createdAt"`)}`;
 
-        union all
-
+    const activityBranch = sql`
         -- comments and likes in a shared album (a space's are read from its events below), on the album or an item still in it
-        select case when activity."isLiked" then ${sql.lit(FeedItemKind.Like)} else ${sql.lit(FeedItemKind.Comment)} end,
-          'activity:' || activity.id, activity."userId", activity."albumId",
-          case when activity."assetId" is null then '{}'::uuid[] else array[activity."assetId"] end,
-          case when activity."assetId" is null then 0 else 1 end,
-          ${ms(sql`activity."createdAt"`)}, activity.comment, null::text
+        select case when activity."isLiked" then ${sql.lit(FeedItemKind.Like)} else ${sql.lit(FeedItemKind.Comment)} end as kind,
+          'activity:' || activity.id as id, activity."userId" as "actorId", activity."albumId" as "albumId",
+          case when activity."assetId" is null then '{}'::uuid[] else array[activity."assetId"] end as "assetIds",
+          case when activity."assetId" is null then 0 else 1 end as count,
+          ${ms(sql`activity."createdAt"`)} as "createdAt", activity.comment as comment, null::text as emoji
         from member_album ma
         inner join activity on activity."albumId" = ma."albumId"
         left join asset on asset.id = activity."assetId"
         where ma.kind <> ${SPACE} and activity."userId" is not null and activity."userId" <> ${viewer}
           and (activity."assetId" is null or (${visible} and exists (select 1 from album_asset in_album
             where in_album."albumId" = activity."albumId" and in_album."assetId" = asset.id)))
-          ${upTo('activity')} ${timeWindow('activity', false)}
+          ${upTo('activity')} ${timeWindow('activity', false)}`;
 
-        union all
-
+    const spaceEventBranch = sql`
         -- comments, replies and likes in a shared space, on the space or on an item still in it
-        select case when event.type = ${sql.lit(SharedSpaceEventType.Like)} then ${sql.lit(FeedItemKind.Like)} else ${sql.lit(FeedItemKind.Comment)} end,
-          'space-event:' || event.id, event."actorId", event."albumId",
-          case when activity."assetId" is null then '{}'::uuid[] else array[activity."assetId"] end,
-          case when activity."assetId" is null then 0 else 1 end,
-          ${ms(sql`event."createdAt"`)}, case when activity."isLiked" then null else activity.comment end, null::text
+        select case when event.type = ${sql.lit(SharedSpaceEventType.Like)} then ${sql.lit(FeedItemKind.Like)} else ${sql.lit(FeedItemKind.Comment)} end as kind,
+          'space-event:' || event.id as id, event."actorId" as "actorId", event."albumId" as "albumId",
+          case when activity."assetId" is null then '{}'::uuid[] else array[activity."assetId"] end as "assetIds",
+          case when activity."assetId" is null then 0 else 1 end as count,
+          ${ms(sql`event."createdAt"`)} as "createdAt", case when activity."isLiked" then null else activity.comment end as comment, null::text as emoji
         from member_album ma
         inner join shared_space_event event on event."albumId" = ma."albumId"
         inner join activity on activity.id = event."activityId"
@@ -507,14 +506,14 @@ export class FeedRepository {
           and event.type in (${sql.lit(SharedSpaceEventType.Comment)}, ${sql.lit(SharedSpaceEventType.Reply)}, ${sql.lit(SharedSpaceEventType.Like)})
           and event."actorId" is not null and event."actorId" <> ${viewer} ${upTo('event')} ${timeWindow('event', false)}
           and (activity."assetId" is null or (${visible} and exists (select 1 from album_asset in_space
-            where in_space."albumId" = event."albumId" and in_space."assetId" = asset.id)))
+            where in_space."albumId" = event."albumId" and in_space."assetId" = asset.id)))`;
 
-        union all
-
+    const reactionBranch = sql`
         -- emoji reactions: in an album or space the viewer and the reactor are both still members of, on an
         -- item still in it; or on the viewer's own item, from someone it is still shared with
-        select ${sql.lit(FeedItemKind.Reaction)}::text, 'reaction:' || r.id, r."userId", r."albumId", array[r."assetId"], 1,
-          ${ms(sql`r."createdAt"`)}, null::text, r.emoji
+        select ${sql.lit(FeedItemKind.Reaction)}::text as kind, 'reaction:' || r.id as id,
+          r."userId" as "actorId", r."albumId" as "albumId", array[r."assetId"] as "assetIds", 1 as count,
+          ${ms(sql`r."createdAt"`)} as "createdAt", null::text as comment, r.emoji as emoji
         from asset_reaction r
         inner join asset on asset.id = r."assetId"
         left join member_album ma on ma."albumId" = r."albumId"
@@ -525,7 +524,22 @@ export class FeedRepository {
               and exists (select 1 from album_asset in_album
                 where in_album."albumId" = r."albumId" and in_album."assetId" = r."assetId"))
             or (r."albumId" is null and asset."ownerId" = ${viewer} and ${this.directReactorStillHasAccess()})
-          )
+          )`;
+
+    return sql`
+      with member_album as (
+        select au."albumId", album.kind
+        from album_user au
+        inner join album on album.id = au."albumId" and album."deletedAt" is null
+        where au."userId" = ${viewer}
+      ),
+      feed as (
+        ${sql.join(
+          [albumAddedBranch, spaceAddedBranch, partnerBranch, activityBranch, spaceEventBranch, reactionBranch].map(
+            cap,
+          ),
+          sql` union all `,
+        )}
       )
     `;
   }

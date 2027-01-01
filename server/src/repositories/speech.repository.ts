@@ -722,6 +722,7 @@ export class SpeechRepository {
     const held = await this.db
       .selectFrom('media_operation')
       .select('id')
+      .where('status', 'in', ACTIVE_MEDIA_OPERATION_STATUSES)
       .where('kind', '=', MediaOperationKind.SpeechTranscription)
       .where('claimExpiresAt', '>', sql<Date>`now()`)
       .limit(1)

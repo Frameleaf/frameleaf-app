@@ -183,8 +183,8 @@
       return;
     }
     untrack(() => {
-      searchLists.refresh();
-      void savedSearchesStore.load(true);
+      searchLists.ensure();
+      void savedSearchesStore.load();
       active = undefined;
     });
     input?.focus();

@@ -1676,10 +1676,14 @@ export class SearchRepository {
       .execute();
   }
 
-  /** The cameras, lenses and credits written on photos that have all these words. Only for matching names, as `getPlaceNames`. */
+  /** The cameras, lenses and credits written on photos (optionally filtered by words). Only for matching names, as `getPlaceNames`. */
   @GenerateSql({ params: [[DummyValue.STRING]] })
-  async getCameraNames(words: string[]): Promise<CameraNames[]> {
+  async getCameraNames(words?: string[]): Promise<CameraNames[]> {
     const names = sql.join(CAMERA_NAME_COLUMNS.map((column) => sql.ref(column)));
+    if (!words || words.length === 0) {
+      const { rows } = await sql<CameraNames>`select ${names} from asset_exif group by ${names}`.execute(this.db);
+      return rows;
+    }
     // Grouped first: a library has few cameras, and comparing words costs more than reading a photo's camera.
     const { rows } = await sql<CameraNames>`
       with named as materialized (select ${names} from asset_exif group by ${names})
@@ -1696,11 +1700,22 @@ export class SearchRepository {
   private withNames<T extends string>(kind: number, columns: readonly T[], names: Record<T, string | null>[]) {
     const written = columns.map((column) => sql`coalesce(${nameRef(column)}, '')`);
     const wanted = columns.map((column) => sql`${names.map((name) => name[column] ?? '')}::text[]`);
-    const communities = columns.some((column) => column === 'community')
+    const hasCommunity = columns.some((column) => column === 'community');
+    const communities = hasCommunity
       ? sql`left join asset_community on asset_community."assetId" = asset_exif."assetId"`
       : sql``;
+    // Push an indexable city pre-filter when all matched places carry a city so PostgreSQL can use
+    // asset_exif_city_state_country_idx instead of sequentially scanning asset_exif.
+    const hasCity = columns.some((column) => column === 'city');
+    const cities = hasCity ? names.map((name) => name['city' as T]) : [];
+    const cityPrefilter =
+      hasCity &&
+      cities.length > 0 &&
+      cities.every((city): city is string => typeof city === 'string' && city.length > 0)
+        ? sql`asset_exif.city = any(${[...new Set(cities)]}::text[]) and `
+        : sql``;
     return sql`select asset_exif."assetId", ${sql.lit(kind)}, null::float8 as distance
-      from asset_exif ${communities} where (${sql.join(written)}) in (select * from unnest(${sql.join(wanted)}))`;
+      from asset_exif ${communities} where ${cityPrefilter}(${sql.join(written)}) in (select * from unnest(${sql.join(wanted)}))`;
   }
 
   /** Where each kind found the words, before any of it is checked against what the viewer may see. */

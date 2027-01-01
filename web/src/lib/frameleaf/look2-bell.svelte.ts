@@ -42,6 +42,7 @@ class Look2Bell {
   });
   count = $derived(this.loaded ? bellCount(this.items) : notificationManager.notifications.length);
   #turns = new Turns();
+  #started = false;
 
   constructor() {
     eventManager.on({ AuthLogout: () => this.clear() });
@@ -49,17 +50,25 @@ class Look2Bell {
 
   clear() {
     this.#turns.forget();
+    this.#started = false;
     this.#sources = EMPTY;
     this.#changes = [];
     this.loaded = false;
     this.incomplete = false;
   }
 
-  /** Reads again whenever the unread list does: at sign-in, after a reconnect and on each notification. */
+  /**
+   * Reads again whenever the unread list changes once the bell has started loading. Before first open, `count` already
+   * uses `notificationManager.notifications.length`, avoiding a duplicate full-notification storm on cold boot.
+   */
   watch() {
     $effect(() => {
       void notificationManager.notifications;
-      untrack(() => void this.load());
+      untrack(() => {
+        if (this.#started) {
+          void this.load();
+        }
+      });
     });
   }
 
@@ -67,6 +76,7 @@ class Look2Bell {
     if (!authManager.authenticated) {
       return;
     }
+    this.#started = true;
     const isNews = this.#turns.take();
     const isCurrentSession = authManager.captureSession();
     let incomplete = false;

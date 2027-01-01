@@ -838,10 +838,25 @@ export class WorkflowService extends BaseService {
   /** FL-1976: lists pending approval requests for eligible non-private assets. */
   async getApprovals(auth: AuthDto): Promise<WorkflowApprovalResponseDto[]> {
     const pendingRows = await this.workflowRepository.getApprovals(auth.user.id);
-    const visibleApprovals: WorkflowApprovalResponseDto[] = [];
+    if (pendingRows.length === 0) {
+      return [];
+    }
 
+    const eligible =
+      typeof this.workflowRepository.filterWorkflowEligibleAssetIds === 'function'
+        ? await this.workflowRepository.filterWorkflowEligibleAssetIds(
+            pendingRows.map((row) => row.assetId),
+            { requireEnrichment: false },
+          )
+        : undefined;
+
+    const visibleApprovals: WorkflowApprovalResponseDto[] = [];
     for (const row of pendingRows) {
-      if (await this.workflowRepository.isWorkflowEligible(row.assetId, { requireEnrichment: false })) {
+      const isEligible =
+        eligible instanceof Set
+          ? eligible.has(row.assetId)
+          : await this.workflowRepository.isWorkflowEligible(row.assetId, { requireEnrichment: false });
+      if (isEligible) {
         visibleApprovals.push({
           id: row.id,
           workflowId: row.workflowId,

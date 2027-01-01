@@ -69,6 +69,7 @@ const SPOKEN_WORDS_IDLE_COUNTS_MS = 2 * 60_000;
 export class RunningJobService {
   private queueRunsInFlight?: Promise<QueueRuns>;
   private spokenWordsCounts?: { at: number; counts: SpokenWordsCounts | null; isWorking: boolean };
+  private spokenWordsInFlight?: Promise<SpokenWordsCounts | null>;
 
   constructor(
     private logger: LoggingRepository,
@@ -187,19 +188,24 @@ export class RunningJobService {
    * Counting looks at every account's videos, so it is done again only while a video is being listened to, once more
    * after that ends, and now and then for what else changes them.
    */
-  private async getSpokenWordsCounts(): Promise<SpokenWordsCounts | null> {
+  private getSpokenWordsCounts(): Promise<SpokenWordsCounts | null> {
     const last = this.spokenWordsCounts;
     const age = last ? Date.now() - last.at : Infinity;
     if (last && age < SPOKEN_WORDS_COUNTS_MS) {
-      return last.counts;
+      return Promise.resolve(last.counts);
     }
-    const isWorking = await this.speechRepository.isWorking();
-    if (last && !isWorking && !last.isWorking && age < SPOKEN_WORDS_IDLE_COUNTS_MS) {
-      return last.counts;
-    }
-    const counts = await this.speechRepository.serverCounts();
-    this.spokenWordsCounts = { at: Date.now(), counts, isWorking };
-    return counts;
+    this.spokenWordsInFlight ??= (async () => {
+      const isWorking = await this.speechRepository.isWorking();
+      if (last && !isWorking && !last.isWorking && age < SPOKEN_WORDS_IDLE_COUNTS_MS) {
+        return last.counts;
+      }
+      const counts = await this.speechRepository.serverCounts();
+      this.spokenWordsCounts = { at: Date.now(), counts, isWorking };
+      return counts;
+    })().finally(() => {
+      this.spokenWordsInFlight = undefined;
+    });
+    return this.spokenWordsInFlight;
   }
 
   private async getQueueRun(

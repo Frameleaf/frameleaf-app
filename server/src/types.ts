@@ -978,7 +978,7 @@ type MaintenanceAndIntegrityJobItem =
   | OptionalJobEntry<JobName.HlsSessionCleanup>
   | OptionalJobEntry<JobName.TagCleanup>
   | OptionalJobEntry<JobName.DescriptionFillerTagCleanup>
-  | OptionalJobEntry<JobName.AutomaticTagCleanup>
+  | OptionalJobEntry<JobName.AutomaticTagCleanup, IBaseJob & { delay?: number }>
   | JobEntry<JobName.VersionCheck, IBaseJob>
   | JobEntry<JobName.MediaHealthScanMissing, IMediaHealthScanJob>
   | JobEntry<JobName.MediaHealthLocateMissing, IMediaHealthLocateJob>
@@ -1010,7 +1010,7 @@ type CloudAndNotificationsJobItem =
   | JobEntry<JobName.HolidayMessagePrepare, { id?: string; force?: boolean }>
   | OptionalJobEntry<JobName.LandmarkMatchAll>
   | OptionalJobEntry<JobName.LandmarkInfer, IBaseJob & { id?: string; trigger?: 'metadata' | 'embedding' }>
-  | OptionalJobEntry<JobName.PlaceNameBackfill>
+  | OptionalJobEntry<JobName.PlaceNameBackfill, IBaseJob & { delay?: number }>
   | OptionalJobEntry<JobName.ContentCredentialsBackfill, IBaseJob & { delay?: number; cameraDetails?: true }>
   | JobEntry<JobName.AlbumSuggestionAutoAdd, IEntityJob>
   | JobEntry<JobName.AlbumSuggestionOutfit, IEntityJob>
@@ -1852,7 +1852,12 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
   [SystemMetadataKey.OverviewDismissed]: { ids: string[] };
   [SystemMetadataKey.FileFixSourceRoots]: string[];
   [SystemMetadataKey.DescriptionFillerTagCleanup]: { completedAt: string; assets: number; deletedTags: number };
-  [SystemMetadataKey.AutomaticTagCleanup]: { completedAt: string; assets: number; deletedTags: number };
+  [SystemMetadataKey.AutomaticTagCleanup]: {
+    completedAt?: string;
+    afterAssetId?: string;
+    assets: number;
+    deletedTags: number;
+  };
 }
 
 // ============================================================================
