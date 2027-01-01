@@ -778,6 +778,21 @@ export class ICloudRelationsRepository {
         .where('ownerId', '=', ownerId)
         .where('livePhotoVideoId', '=', motionId)
         .execute();
+      await db
+        .updateTable('asset')
+        .set({ deletedAt: new Date(), status: AssetStatus.Trashed })
+        .where('id', '=', motionId)
+        .where('ownerId', '=', ownerId)
+        .where('visibility', '=', AssetVisibility.Hidden)
+        .where('deletedAt', 'is', null)
+        .where((eb) =>
+          eb.not(
+            eb.exists(
+              eb.selectFrom('asset as still').select('still.id').where('still.livePhotoVideoId', '=', motionId),
+            ),
+          ),
+        )
+        .execute();
     }
     state.editedMotionAssetId = undefined;
     state.editedMotionStillAssetId = undefined;
