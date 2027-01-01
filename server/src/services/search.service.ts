@@ -422,6 +422,18 @@ export class SearchService extends BaseService {
     },
   );
 
+  private readonly statisticsV3Reads = costReusedRead(
+    async ({ options, scope }: { options: AssetSearchBuilderV3Options; scope: AssetSearchScope }) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      return { snapshot, result: await this.searchRepository.searchStatisticsV3(options, scope) };
+    },
+    {
+      minCostMs: 100,
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
   private readonly facetReads = costReusedRead(
     async ({
       legacy,
@@ -1431,10 +1443,13 @@ export class SearchService extends BaseService {
 
   private async searchStatisticsV3(auth: AuthDto, dto: StatisticsSearchDto): Promise<SearchStatisticsResponseDto> {
     const { filter, scope } = await this.resolveSearchScopeV3(auth, dto);
-    return this.searchRepository.searchStatisticsV3(
-      { filter, ...getPrivacyQueryOptions(auth, dto.suppressedOnly), imageEnrichment: dto.imageEnrichment },
-      scope,
-    );
+    const options: AssetSearchBuilderV3Options = {
+      filter,
+      ...getPrivacyQueryOptions(auth, dto.suppressedOnly),
+      imageEnrichment: dto.imageEnrichment,
+    };
+    const { result } = await this.statisticsV3Reads({ options, scope });
+    return result;
   }
 
   private async searchRandomV3(auth: AuthDto, dto: RandomSearchDto): Promise<AssetResponseDto[]> {

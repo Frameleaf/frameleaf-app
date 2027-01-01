@@ -690,7 +690,8 @@ with recursive
         "asset_exif"
         inner join "asset" on "asset"."id" = "asset_exif"."assetId"
       where
-        "asset"."ownerId" = any ($1::uuid[])
+        "asset_exif"."city" is not null
+        and "asset"."ownerId" = any ($1::uuid[])
         and (
           "asset"."visibility" = 'timeline'
           and not exists (
@@ -725,7 +726,8 @@ with recursive
             "asset_exif"
             inner join "asset" on "asset"."id" = "asset_exif"."assetId"
           where
-            "asset"."ownerId" = any ($6::uuid[])
+            "asset_exif"."city" is not null
+            and "asset"."ownerId" = any ($6::uuid[])
             and (
               "asset"."visibility" = 'timeline'
               and not exists (

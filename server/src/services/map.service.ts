@@ -90,15 +90,41 @@ export class MapService extends BaseService {
     return { ...clusterData, complete: isComplete };
   }
 
+  private readonly mapStatisticsReads = costReusedRead(
+    async ({
+      ownerId,
+      options,
+    }: {
+      ownerId: string;
+      options: {
+        isFavorite?: boolean;
+        fileCreatedAfter?: Date;
+        fileCreatedBefore?: Date;
+      } & ReturnType<typeof getHiddenContentQueryOptions>;
+    }) => {
+      const snapshot = await this.assetRepository.currentSnapshot?.().catch(() => {});
+      return { snapshot, result: await this.mapRepository.getMapStatistics(ownerId, [], options) };
+    },
+    {
+      minCostMs: 100,
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince?.(snapshot)) !== undefined,
+    },
+  );
+
   /** Computes map filter statistics (archived, partner, unlocated) scoped to the viewer session. */
   async getMapStatistics(auth: AuthDto, options: MapMarkerDto): Promise<MapStatisticsResponseDto> {
     const visibility = getHiddenContentQueryOptions(auth);
-    return this.mapRepository.getMapStatistics(auth.user.id, [], {
-      isFavorite: options.isFavorite,
-      fileCreatedAfter: options.fileCreatedAfter,
-      fileCreatedBefore: options.fileCreatedBefore,
-      ...visibility,
+    const { result } = await this.mapStatisticsReads({
+      ownerId: auth.user.id,
+      options: {
+        isFavorite: options.isFavorite,
+        fileCreatedAfter: options.fileCreatedAfter,
+        fileCreatedBefore: options.fileCreatedBefore,
+        ...visibility,
+      },
     });
+    return result;
   }
 
   async reverseGeocode(dto: MapReverseGeocodeDto) {
@@ -148,6 +174,7 @@ export class MapService extends BaseService {
       };
     },
     {
+      minCostMs: 100,
       current: async ({ snapshot }) =>
         !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
     },
@@ -184,6 +211,7 @@ export class MapService extends BaseService {
       return { snapshot, rows: await this.mapRepository.getTowns(ownerId, options) };
     },
     {
+      minCostMs: 100,
       current: async ({ snapshot }) =>
         !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
     },
@@ -203,6 +231,7 @@ export class MapService extends BaseService {
       return { snapshot, rows: await this.mapRepository.getPlaceHighlights(ownerId, options, home) };
     },
     {
+      minCostMs: 100,
       current: async ({ snapshot }) =>
         !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
     },
@@ -224,8 +253,31 @@ export class MapService extends BaseService {
       return { snapshot, rows: await this.mapRepository.getThenAndNow(ownerId, options, scope, take) };
     },
     {
+      minCostMs: 100,
       current: async ({ snapshot }) =>
         !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
+  );
+
+  private readonly placeReads = costReusedRead(
+    async ({
+      ownerId,
+      options,
+      scope,
+      parts,
+    }: {
+      ownerId: string;
+      options: ReturnType<typeof getHiddenContentQueryOptions>;
+      scope: PlaceScope;
+      parts: { people: boolean; businesses: boolean };
+    }) => {
+      const snapshot = await this.assetRepository.currentSnapshot?.().catch(() => {});
+      return { snapshot, row: await this.mapRepository.getPlace(ownerId, options, scope, parts) };
+    },
+    {
+      minCostMs: 100,
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince?.(snapshot)) !== undefined,
     },
   );
 
@@ -285,12 +337,17 @@ export class MapService extends BaseService {
   /** Everything one place's own page shows. A place without visible photos answers with none, whatever the reason. */
   async getPlace(auth: AuthDto, dto: MapPlaceDto): Promise<MapPlaceResponseDto> {
     const place = (await this.resolvePlace(auth, dto))!;
-    const { days, people, towns, landmarks, west, south, east, north, ...row } = await this.mapRepository.getPlace(
-      auth.user.id,
-      getHiddenContentQueryOptions(auth),
-      place.scope,
-      { people: this.mayRead(auth, Permission.PersonRead), businesses: this.mayRead(auth, Permission.AssetRead) },
-    );
+    const {
+      row: { days, people, towns, landmarks, west, south, east, north, ...row },
+    } = await this.placeReads({
+      ownerId: auth.user.id,
+      options: getHiddenContentQueryOptions(auth),
+      scope: place.scope,
+      parts: {
+        people: this.mayRead(auth, Permission.PersonRead),
+        businesses: this.mayRead(auth, Permission.AssetRead),
+      },
+    });
     const icons = this.mapRepository.getLandmarkIcons();
     // each town in the caller's language, looked up through its cover photo
     const localizedTowns = await this.localizeMarkerPlaces(

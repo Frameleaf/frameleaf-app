@@ -70,10 +70,7 @@ select
 from
   "integrity_report"
   left join "asset_file" on "asset_file"."id" = "integrity_report"."fileAssetId"
-  left join "asset" on (
-    "asset"."id" = "integrity_report"."assetId"
-    or "asset"."id" = "asset_file"."assetId"
-  )
+  left join "asset" on asset.id = coalesce(integrity_report."assetId", asset_file."assetId")
 where
   "integrity_report"."type" = $1
   and NOT EXISTS (

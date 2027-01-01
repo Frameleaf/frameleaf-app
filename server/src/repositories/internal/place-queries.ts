@@ -78,9 +78,21 @@ const inScope = (scope: PlaceScope): RawBuilder<SqlBool> => {
       and earth_distance(${centre}, ${photo}) <= ${radiusMeters}::float8)`;
   }
   const { city, state, country, community } = scope;
+  const stateClause =
+    state === undefined
+      ? sql``
+      : state === ''
+        ? sql`and (asset_exif.state is null or asset_exif.state = '')`
+        : sql`and asset_exif.state = ${state}`;
+  const countryClause =
+    country === undefined
+      ? sql``
+      : country === ''
+        ? sql`and (asset_exif.country is null or asset_exif.country = '')`
+        : sql`and asset_exif.country = ${country}`;
   return sql<SqlBool>`(asset_exif.city = ${city}
-    ${state === undefined ? sql`` : sql`and coalesce(asset_exif.state, '') = ${state}`}
-    ${country === undefined ? sql`` : sql`and coalesce(asset_exif.country, '') = ${country}`}
+    ${stateClause}
+    ${countryClause}
     ${
       community === undefined
         ? sql``
@@ -228,8 +240,14 @@ export const getCloseByAttractions = async (
       sql<number>`round(asset_exif.longitude::numeric, 3)::float8`.as('longitude'),
     ])
     .distinct();
-  const visited = placeAssets(db, ownerId, options)
-    .innerJoin('asset_landmark', 'asset_landmark.assetId', 'asset.id')
+  const visited = db
+    .selectFrom('asset_landmark')
+    .innerJoin('asset', 'asset.id', 'asset_landmark.assetId')
+    .where('asset.ownerId', '=', ownerId)
+    .where(isTimelineVisible('asset', options.revealLockedOwnerId))
+    .where(libraryScopePredicate(LibraryScope.Personal))
+    .where('asset.deletedAt', 'is', null)
+    .$call((qb) => withHiddenContentFilter(qb, options))
     .where(validLandmarkMatch())
     .select('asset_landmark.landmarkId');
   const pattern = name === undefined ? undefined : `%${escapeLike(name)}%`;
@@ -427,6 +445,7 @@ export const getPlace = async (
   { people = true, businesses = true }: PlaceParts = {},
 ): Promise<PlaceRow> => {
   const photos = placeAssets(db, ownerId, options, scope)
+    .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
     .select([
       'asset.id as assetId',
       'asset.localDateTime',
@@ -438,19 +457,19 @@ export const getPlace = async (
       'asset_exif.city',
       'asset_exif.state',
       'asset_exif.country',
+      'asset_best_photo_score.score as bestPhotoScore',
     ])
     .select(sql<boolean>`asset."dateAccuracy" is null and ${hasGoodDate('asset')}`.as('dated'));
   // O(1)-memory binary max-key matching `bestLandmarkCover` (scored first, landscape/square first, highest score, newest, id)
   // so grouped subqueries never buffer or sort every matching asset ID into an array.
   const coverKey = sql<Buffer>`(
-    (case when asset_best_photo_score.score is not null then decode('01', 'hex') else decode('00', 'hex') end)
+    (case when matched."bestPhotoScore" is not null then decode('01', 'hex') else decode('00', 'hex') end)
     || (case when coalesce(matched.width::float / nullif(matched.height, 0), 1.5) >= 0.9 then decode('01', 'hex') else decode('00', 'hex') end)
-    || int4send(greatest(0, least(1000000, round(coalesce(asset_best_photo_score.score, 0) * 1000000)::int)))
+    || int4send(greatest(0, least(1000000, round(coalesce(matched."bestPhotoScore", 0) * 1000000)::int)))
     || set_byte(timestamptz_send(matched."localDateTime"), 0, get_byte(timestamptz_send(matched."localDateTime"), 0) # 128)
     || uuid_send(matched."assetId")
   )`;
   const cover = sql`encode(substring(max(${coverKey}) from 15 for 16), 'hex')::uuid`;
-  const scored = sql`matched left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"`;
   const none = sql`'[]'::json`;
   const list = (query: RawBuilder<unknown>) => sql`(select coalesce(json_agg(item), '[]') from (${query}) item)`;
   const { rows } = await sql<PlaceRow & { westAcross: number | null; eastAcross: number | null }>`
@@ -489,7 +508,7 @@ export const getPlace = async (
           ? none
           : list(sql`
         select city, state, country, count(*)::int as "assetCount", ${cover} as "coverAssetId"
-        from ${scored} where city is not null
+        from matched where city is not null
         group by city, state, country order by 4 desc, 1, 2, 3 limit ${PLACE_LIST_LIMIT}`)
       } as towns,
       ${list(sql`
@@ -503,7 +522,6 @@ export const getPlace = async (
           ${'landmarkId' in scope ? sql`where landmark.id != ${scope.landmarkId}` : sql``}
         ) matched
         inner join landmark on landmark.id = matched."landmarkId"
-        left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"
         group by landmark.id
         having bool_or(matched.position = 1) or landmark."radiusM" > ${LANDMARK_WIDE_RADIUS_M}
         order by 4 desc, landmark.id limit ${PLACE_LIST_LIMIT}`)} as landmarks,
@@ -512,13 +530,13 @@ export const getPlace = async (
           ? list(sql`
         select (array_agg(i.insight->>'name' order by i."createdAt" desc))[1] as name, min(i.insight->>'relation') as relation,
           count(*)::int as "assetCount", ${cover} as "coverAssetId"
-        from ${scored}
+        from matched
         inner join asset_location_insight i on i."assetId" = matched."assetId" and not i.dismissed
           and i.insight is not null and i.latitude = matched.latitude and i.longitude = matched.longitude
         group by i.insight->>'placeId' order by 3 desc, 1 limit ${PLACE_LIST_LIMIT}`)
           : none
       } as stops
-    from ${scored}
+    from matched
   `.execute(db);
   const [{ westAcross, eastAcross, ...place }] = rows;
   // the narrower way round: across 180 degrees, west is then greater than east
@@ -656,9 +674,9 @@ export const getThenAndNow = async (
     spot as materialized (
       select "row", "column", min(year) as first, max(year) as last from placed
       group by 1, 2 having max(year) - min(year) >= ${years}
-      order by max(year) - min(year) desc, count(*) desc, 1, 2 limit 600
+      order by max(year) - min(year) desc, count(*) desc, 1, 2 limit ${Math.min(600, Math.max(40, take * 12))}
     ),
-    daily as (
+    daily as materialized (
       select distinct on ("row", "column", ${day}) placed.*, spot.first, spot.last
       from placed inner join spot using ("row", "column")
       order by "row", "column", ${day}, "localDateTime", id

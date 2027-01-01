@@ -331,9 +331,8 @@ with
           select
             "asset_landmark"."landmarkId"
           from
-            "asset"
-            inner join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
-            inner join "asset_landmark" on "asset_landmark"."assetId" = "asset"."id"
+            "asset_landmark"
+            inner join "asset" on "asset"."id" = "asset_landmark"."assetId"
           where
             "asset"."ownerId" = $4
             and (
@@ -1959,6 +1958,7 @@ with
         "asset_exif"."city",
         "asset_exif"."state",
         "asset_exif"."country",
+        "asset_best_photo_score"."score" as "bestPhotoScore",
         asset."dateAccuracy" is null
         and (
           not (
@@ -1980,6 +1980,7 @@ with
       from
         "asset"
         inner join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
+        left join "asset_best_photo_score" on "asset_best_photo_score"."assetId" = "asset"."id"
       where
         "asset"."ownerId" = $1
         and (
@@ -1997,7 +1998,7 @@ with
         and "asset"."deletedAt" is null
         and (
           asset_exif.city = $4
-          and coalesce(asset_exif.country, '') = $5
+          and asset_exif.country = $5
         )
     )
   ),
@@ -2030,7 +2031,7 @@ select
         (
           (
             case
-              when asset_best_photo_score.score is not null then decode('01', 'hex')
+              when matched."bestPhotoScore" is not null then decode('01', 'hex')
               else decode('00', 'hex')
             end
           ) || (
@@ -2046,9 +2047,7 @@ select
               0,
               least(
                 1000000,
-                round(
-                  coalesce(asset_best_photo_score.score, 0) * 1000000
-                )::int
+                round(coalesce(matched."bestPhotoScore", 0) * 1000000)::int
               )
             )
           ) || set_byte(
@@ -2179,7 +2178,7 @@ select
                 (
                   (
                     case
-                      when asset_best_photo_score.score is not null then decode('01', 'hex')
+                      when matched."bestPhotoScore" is not null then decode('01', 'hex')
                       else decode('00', 'hex')
                     end
                   ) || (
@@ -2195,9 +2194,7 @@ select
                       0,
                       least(
                         1000000,
-                        round(
-                          coalesce(asset_best_photo_score.score, 0) * 1000000
-                        )::int
+                        round(coalesce(matched."bestPhotoScore", 0) * 1000000)::int
                       )
                     )
                   ) || set_byte(
@@ -2233,7 +2230,6 @@ select
               inner join landmark on landmark.id = at."landmarkId"
           ) matched
           inner join landmark on landmark.id = matched."landmarkId"
-          left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"
         group by
           landmark.id
         having
@@ -2267,7 +2263,7 @@ select
                 (
                   (
                     case
-                      when asset_best_photo_score.score is not null then decode('01', 'hex')
+                      when matched."bestPhotoScore" is not null then decode('01', 'hex')
                       else decode('00', 'hex')
                     end
                   ) || (
@@ -2283,9 +2279,7 @@ select
                       0,
                       least(
                         1000000,
-                        round(
-                          coalesce(asset_best_photo_score.score, 0) * 1000000
-                        )::int
+                        round(coalesce(matched."bestPhotoScore", 0) * 1000000)::int
                       )
                     )
                   ) || set_byte(
@@ -2302,7 +2296,6 @@ select
           )::uuid as "coverAssetId"
         from
           matched
-          left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"
           inner join asset_location_insight i on i."assetId" = matched."assetId"
           and not i.dismissed
           and i.insight is not null
@@ -2319,7 +2312,6 @@ select
   ) as stops
 from
   matched
-  left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"
 
 -- MapRepository.getTowns
 with
@@ -2580,9 +2572,9 @@ with
       1,
       2
     limit
-      600
+      $5
   ),
-  daily as (
+  daily as materialized (
     select distinct
       on (
         "row",
@@ -2688,10 +2680,10 @@ with
       pair.*,
       case
         when coalesce(
-          $5::text::jsonb ->> "old_look"."producerModelKey",
+          $6::text::jsonb ->> "old_look"."producerModelKey",
           "old_look"."producerModelKey"
         ) is not distinct from coalesce(
-          $6::text::jsonb ->> "new_look"."producerModelKey",
+          $7::text::jsonb ->> "new_look"."producerModelKey",
           "new_look"."producerModelKey"
         ) then old_look.embedding <=> new_look.embedding
       end as looks
@@ -2700,7 +2692,7 @@ with
       left join smart_search old_look on old_look."assetId" = pair."thenId"
       left join smart_search new_look on new_look."assetId" = pair.id
     where
-      distance <= $7
+      distance <= $8
   ),
   best as (
     select distinct
@@ -2709,7 +2701,7 @@ with
       compared
     where
       looks is null
-      or looks <= $8
+      or looks <= $9
     order by
       "row",
       "column",
