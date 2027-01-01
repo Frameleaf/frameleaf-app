@@ -90,6 +90,7 @@ import {
   canSelectRestoration,
   cappedOutputSize,
   isActiveRestoration,
+  isDesktopRestoration,
   isSmoothMotionFactor,
   mediaOperationDestinationOf,
   photoOperationLabel,
@@ -1027,6 +1028,7 @@ export class AssetRestorationService {
       source,
       restoration.mode as AssetRestorationMode,
       photoOperation,
+      restoration.modelName ? { name: restoration.modelName, version: restoration.modelVersion } : undefined,
     );
     const destination = await this.requireDestination(restoration.destinationId);
     // FL-955: a photo operation keeps the photo's own size, above 4K included.
@@ -1393,6 +1395,8 @@ export class AssetRestorationService {
     source: RestorationSource,
     mode: AssetRestorationMode,
     photoOperation?: RestorationPhotoOperation,
+    /** The model that made the preview being accepted: the full result is made by the same one. */
+    model?: RestorationSnapshot['model'],
   ) {
     const deps = this.selectionDeps;
     const row = await this.mlDestinationRepository.getById(destinationId);
@@ -1402,19 +1406,34 @@ export class AssetRestorationService {
         throw new MlDestinationRefusedError(MlAdmissionRefusal.RoleConflict, workload, row.id, conflict);
       }
     }
+    const readyDesktop = (row: { id: string; kind: MlDestinationKind }) =>
+      selectRestorationDesktop(deps, row, {
+        ...this.desktopWork(source),
+        mode,
+        operation: photoOperation,
+        jobName,
+        model,
+      });
+    if (row && isDesktopRestoration(model?.version)) {
+      if (!(await readyDesktop(row))) {
+        throw new MlDestinationRefusedError(
+          MlAdmissionRefusal.DestinationUnhealthy,
+          workload,
+          row.id,
+          'The preview was made by Frameleaf Desktop, and no computer with the same model is ready. Request a new preview',
+        );
+      }
+      return;
+    }
     try {
       await selectMlDestination(deps, { workload, destinationId, jobName, ...(photoOperation && { photoOperation }) });
     } catch (error) {
       const desktop =
         row &&
+        !model &&
         error instanceof MlDestinationRefusedError &&
         DESKTOP_MAY_RESTORE.has(error.refusal) &&
-        (await selectRestorationDesktop(deps, row, {
-          ...this.desktopWork(source),
-          mode,
-          operation: photoOperation,
-          jobName,
-        }));
+        (await readyDesktop(row));
       if (!desktop) {
         throw error;
       }

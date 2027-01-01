@@ -377,12 +377,21 @@ class OrtSession:
         The processor runs the same model, so the task is answered, only slower.
         """
         log.warning(f"CoreML cannot compile {self.model_path.name}; using the processor: {error}")
-        self.providers = ["CPUExecutionProvider"]
-        self.disabled_optimizers = _disabled_optimizers_default(self.providers)
-        self.provider_options = self._provider_options_default
-        self.sess_options = self._sess_options_default
-        self.session = self._open(self.sess_options, self.provider_options, lambda: self._sess_options_default)
-        self.session.disable_fallback()
+        settings_before = ("providers", "disabled_optimizers", "provider_options", "sess_options", "model_sha256")
+        before = {name: getattr(self, name) for name in settings_before if hasattr(self, name)}
+        try:
+            self.providers = ["CPUExecutionProvider"]
+            self.disabled_optimizers = _disabled_optimizers_default(self.providers)
+            self.provider_options = self._provider_options_default
+            self.sess_options = self._sess_options_default
+            session = self._open(self.sess_options, self.provider_options, lambda: self._sess_options_default)
+            session.disable_fallback()
+        except BaseException:
+            # Still on CoreML, so the next task tries again instead of using a session for another shape.
+            for name, value in before.items():
+                setattr(self, name, value)
+            raise
+        self.session = session
         self._coreml_any_size = True
 
     def _open_without_npu(self, error: Exception, fresh: Callable[[], ort.SessionOptions] | None) -> None:

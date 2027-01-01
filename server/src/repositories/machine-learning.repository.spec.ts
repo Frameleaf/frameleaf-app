@@ -1549,14 +1549,14 @@ describe(MachineLearningRepository.name, () => {
         .mockResolvedValue(kind === 'whole' ? { base64, ...size } : { base64, metadata: size });
       const fetch = vi.fn();
       vi.stubGlobal('fetch', fetch);
-      const selection = Object.assign(await admit(), { desktopTask });
+      const selection = Object.assign(await admit(), { desktopTask, desktopModelRevision: 'a'.repeat(40) });
       const photo: RestorationInferenceInput = { kind: 'image', path: sourcePath, width: 640, height: 360 };
 
       await expect(sut.restore(selection, photo, options())).resolves.toEqual({
         outputPath,
         ...size,
         modelName: 'realesr-general-x4v3',
-        modelVersion: 'desktop',
+        modelVersion: 'desktop+aaaaaaaaaaaa',
       });
       expect(await readFile(outputPath)).toEqual(restored);
       expect(fetch).not.toHaveBeenCalled();
@@ -1564,6 +1564,7 @@ describe(MachineLearningRepository.name, () => {
         expect.objectContaining({
           workload: 'restoration-faithful',
           config: { options: { scale: 2, maxWidth: 1280, maxHeight: 720 } },
+          signal: expect.any(AbortSignal),
         }),
       );
       // never over a file that is already there
@@ -1576,12 +1577,15 @@ describe(MachineLearningRepository.name, () => {
         .fn()
         .mockResolvedValue({ base64: restored.toString('base64'), width: 640, height: 360, frames: 20 });
       const lan = { ...mlDestinationStub.lan, workloads: [MlWorkload.Interpolation] };
-      const selection = Object.assign(await admit(lan, false, AssetRestorationMode.SmoothMotion), { desktopTask });
+      const selection = Object.assign(await admit(lan, false, AssetRestorationMode.SmoothMotion), {
+        desktopTask,
+        desktopModelRevision: 'a'.repeat(40),
+      });
       const smooth = { mode: AssetRestorationMode.SmoothMotion, upscale: 1 as const, interpolationFactor: 2 as const };
 
       await expect(
         sut.restore(selection, input(), { ...options(), ...smooth, trailingContextFrame: true }),
-      ).resolves.toMatchObject({ outputPath, modelName: 'rife-4.25-onnx', modelVersion: 'desktop' });
+      ).resolves.toMatchObject({ outputPath, modelName: 'rife-4.25-onnx', modelVersion: 'desktop+aaaaaaaaaaaa' });
       expect(await readFile(outputPath)).toEqual(restored);
       expect(desktopTask).toHaveBeenCalledWith(
         expect.objectContaining({

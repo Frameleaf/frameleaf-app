@@ -82,7 +82,6 @@ import { parseBoundOcrResult } from 'src/utils/ocr-result.js';
 import { assertEndpointHostResolvesSafely, checkSafeEndpointUrl } from 'src/utils/public-fetch.js';
 import { recoveryMlRefusal } from 'src/utils/recovery-ml-authority.js';
 import {
-  DESKTOP_RESTORATION_VERSION,
   LOCAL_RIFE_CANDIDATE_ID,
   RestorationInference,
   RestorationInferenceInput,
@@ -90,6 +89,7 @@ import {
   RestorationInferenceResult,
   RestorationSelection,
   desktopRestorationModel,
+  desktopRestorationVersion,
   restorationAdmissionOf,
   workloadForMode,
 } from 'src/utils/restoration.js';
@@ -334,6 +334,7 @@ export type DesktopTaskRunner = (params: {
   priority?: number;
   timeoutMs?: number;
   decodeResult?: (value: unknown) => unknown;
+  signal?: AbortSignal;
 }) => Promise<unknown>;
 
 export type MlSelection = {
@@ -346,6 +347,8 @@ export type MlSelection = {
   ) => Promise<unknown>;
   desktopClip?: (payload: ModelPayload, profile: DesktopModelProfile) => Promise<unknown>;
   desktopTask?: DesktopTaskRunner;
+  /** The published revision of the model files `desktopTask` runs, the same on every computer. */
+  desktopModelRevision?: string;
   destinationId: string;
   kind: MlDestinationKind;
   workload: MlWorkload;
@@ -4984,6 +4987,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           },
           priority: 10,
           timeoutMs: 600_000,
+          signal: options.signal,
         }),
       );
       const photo = Buffer.from(answer.base64, 'base64');
@@ -4996,7 +5000,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         width: answer.width,
         height: answer.height,
         modelName: model.modelName,
-        modelVersion: DESKTOP_RESTORATION_VERSION,
+        modelVersion: desktopRestorationVersion(selection),
       };
     } finally {
       selection.record({ bytesSent, bytesReceived, durationMs: Date.now() - started, outcome });

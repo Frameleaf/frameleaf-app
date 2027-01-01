@@ -573,6 +573,26 @@ export const planRifeFrameChunks = (
 };
 
 /**
+ * A whole video in clips a Desktop makes smooth one at a time, each at least two frames. A clip starts a quarter
+ * frame early and ends half a frame short: FFmpeg counts its length from the first frame it keeps, and a time rounded
+ * to a millisecond then never gains or loses a frame.
+ */
+export const planDesktopMotionChunks = (
+  frameCount: number,
+  cadence: { num: number; den: number },
+  clipSeconds: number,
+): RestorationChunk[] => {
+  const frameSeconds = cadence.den / cadence.num;
+  return planRifeFrameChunks(frameCount, cadence, Math.max(2, Math.floor(clipSeconds / frameSeconds))).map(
+    ({ sequence, startFrame, endFrame, context }) => {
+      const start = startFrame === 0 ? 0 : startFrame - 0.25;
+      const end = context ? start + endFrame - startFrame - 0.5 : endFrame;
+      return { sequence, startSeconds: start * frameSeconds, endSeconds: end * frameSeconds };
+    },
+  );
+};
+
+/**
  * FL-1444: where a Smooth motion chunk starts decoding and exactly which frames it keeps, so a
  * chunk no longer decodes the source from its first frame. `framePts` is every decoded frame's
  * timestamp in presentation order and `keyframePts` every keyframe's, both in stream ticks.
@@ -728,8 +748,14 @@ export const selectRestorationDestination = async (
   return selection as RestorationSelection;
 };
 
-/** The model version recorded for a result a Frameleaf Desktop made, so its full render goes to a Desktop again. */
-export const DESKTOP_RESTORATION_VERSION = 'desktop';
+/**
+ * The model version recorded for a result a Frameleaf Desktop made: that a Desktop made it, so its full render
+ * goes to a Desktop again, and which published model files it used, so an updated model never finishes it.
+ */
+export const desktopRestorationVersion = ({ desktopModelRevision }: Pick<MlSelection, 'desktopModelRevision'>) =>
+  `desktop+${desktopModelRevision?.slice(0, 12) ?? 'unknown'}`;
+
+export const isDesktopRestoration = (version?: string | null) => version?.startsWith('desktop+') ?? false;
 
 export type DesktopRestorationWork = {
   mode: AssetRestorationMode;
@@ -776,7 +802,14 @@ export const DESKTOP_MAY_RESTORE = new Set([
 export const selectRestorationDesktop = async (
   deps: MlSelectionDeps & { machineLearningRepository: Pick<MachineLearningRepository, 'selectV3DesktopPool'> },
   destination: { id: string; kind: MlDestinationKind },
-  work: DesktopRestorationWork & { ownerId: string; assetId: string; jobId?: string | null; jobName?: string | null },
+  work: DesktopRestorationWork & {
+    ownerId: string;
+    assetId: string;
+    jobId?: string | null;
+    jobName?: string | null;
+    /** The model that made the approved preview. Only a Desktop with the same one may make the full result. */
+    model?: RestorationSnapshot['model'];
+  },
 ): Promise<RestorationSelection | null> => {
   const model = desktopRestorationModel(work);
   if (!model || destination.kind !== MlDestinationKind.Local) {
@@ -809,7 +842,7 @@ export const selectRestorationDesktop = async (
     priority: 10,
     requireReady: true,
   });
-  if (!pooled?.desktopTask) {
+  if (!pooled?.desktopTask || (work.model && work.model.version !== desktopRestorationVersion(pooled))) {
     return null;
   }
   admissions.set(pooled, { cloudUploadConfirmed: false });

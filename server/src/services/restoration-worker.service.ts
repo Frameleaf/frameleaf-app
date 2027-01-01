@@ -54,7 +54,6 @@ import { mimeTypes } from 'src/utils/mime-types.js';
 import { MlDestinationNotFoundError, MlDestinationRefusedError } from 'src/utils/ml-destination.js';
 import {
   DESKTOP_MAY_RESTORE,
-  DESKTOP_RESTORATION_VERSION,
   LOCAL_RIFE_CANDIDATE_ID,
   RESTORATION_OPERATION_KINDS,
   RESTORATION_PREVIEW_EDGE,
@@ -70,10 +69,12 @@ import {
   canRunStage,
   cappedOutputSize,
   desktopSmoothMotionSeconds,
+  isDesktopRestoration,
   isFullRegion,
   isReviewedModel,
   localRifeFingerprint,
   parseRestorationSnapshot,
+  planDesktopMotionChunks,
   planRestorationChunks,
   planRifeFrameChunks,
   previewExpiryAfterReady,
@@ -613,7 +614,7 @@ export class RestorationWorkerService {
       const destination = await this.mlDestinationRepository.getById(snapshot.destinationId);
       return destination ? selectRestorationDesktop(deps, destination, { ...snapshot, ...request }) : null;
     };
-    if (snapshot.model?.version === DESKTOP_RESTORATION_VERSION) {
+    if (isDesktopRestoration(snapshot.model?.version)) {
       // The approved preview came from a Desktop, and the full photo must match it.
       const selection = await desktop();
       if (selection) {
@@ -621,7 +622,7 @@ export class RestorationWorkerService {
       }
       throw new RestorationFailure(
         RestorationErrorCode.DestinationRefused,
-        'The preview was made by Frameleaf Desktop, and no computer running it is ready',
+        'The preview was made by Frameleaf Desktop, and no computer with the same model is ready. Request a new preview',
       );
     }
     try {
@@ -629,7 +630,11 @@ export class RestorationWorkerService {
     } catch (error) {
       const selection =
         // A model the person picked by name runs on the worker that offered it, or not at all.
-        !snapshot.modelId && error instanceof MlDestinationRefusedError && DESKTOP_MAY_RESTORE.has(error.refusal)
+        // The approved preview's model is this server's own, so a Desktop could not match it.
+        !snapshot.modelId &&
+        !snapshot.model &&
+        error instanceof MlDestinationRefusedError &&
+        DESKTOP_MAY_RESTORE.has(error.refusal)
           ? await desktop()
           : null;
       if (selection) {
@@ -947,10 +952,18 @@ export class RestorationWorkerService {
     const duration = rife
       ? (rife.frameCount * rife.cadence.den) / rife.cadence.num
       : (snapshot.sourceDurationSeconds ?? 0);
+    // FL-162 Smooth motion: every chunk but the last also carries the next chunk's first frame, so the
+    // in-between frames across the join are made too; the worker uses it as context and drops it.
+    const motion =
+      !rife && snapshot.interpolationFactor ? await this.sourceMotion(source.originalPath, duration) : null;
+    const frameSeconds = motion ? motion.cadence.den / motion.cadence.num : 0;
+    const desktopClip = this.desktopClipSeconds(ctx);
     const chunks = rife
       ? planRifeFrameChunks(rife.frameCount, rife.cadence, rife.maxFrames)
-      : planRestorationChunks(duration, this.desktopClipSeconds(ctx));
-    if (rife) {
+      : motion && desktopClip && motion.frameCount >= 2
+        ? planDesktopMotionChunks(motion.frameCount, motion.cadence, desktopClip)
+        : planRestorationChunks(duration);
+    if (chunks.length + 3 !== total || rife) {
       total = chunks.length + 3;
       await this.progress(ctx, MediaOperationStatus.Preparing, 1, total);
     }
@@ -1024,10 +1037,6 @@ export class RestorationWorkerService {
         reusable.delete(key);
       }
     }
-
-    // FL-162 Smooth motion: every chunk but the last also carries the next chunk's first frame, so the
-    // in-between frames across the join are made too; the worker uses it as context and drops it.
-    const frameSeconds = !rife && snapshot.interpolationFactor ? await this.sourceFrameSeconds(source.originalPath) : 0;
 
     const frameIndex = rife ? await this.rifeFrameIndex(ctx, rife) : null;
 
@@ -1628,10 +1637,16 @@ export class RestorationWorkerService {
   }
 
   /** How long one frame of the source lasts, from its measured frame rate (FL-162 Smooth motion chunks). */
-  private async sourceFrameSeconds(file: string): Promise<number> {
+  private async sourceMotion(file: string, duration: number) {
     const probe = await this.mediaRepository.probe(file);
-    const fps = probe.videoStreams[0]?.frameRate ?? 0;
-    return 1 / (fps > 0 ? fps : 30);
+    const stream = probe.videoStreams[0];
+    const exact = stream?.frameRateRational;
+    const cadence =
+      exact && exact.num > 0 && exact.den > 0
+        ? exact
+        : { num: Math.round((stream?.frameRate || 30) * 1000), den: 1000 };
+    const frameCount = stream?.frameCount || Math.round((duration * cadence.num) / cadence.den);
+    return { cadence, frameCount };
   }
 
   /** A restored still must exist, decode, and fit inside the cap the adapter was given. */

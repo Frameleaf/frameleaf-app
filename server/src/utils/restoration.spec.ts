@@ -1,3 +1,7 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MlDestinationRepository, MlDestinationRow } from 'src/repositories/ml-destination.repository.js';
 import {
@@ -18,6 +22,7 @@ import {
   type MlEndpointProbe,
 } from 'src/repositories/machine-learning.repository.js';
 import * as cloudDisclosure from 'src/utils/frameleaf-cloud.js';
+import { chunkClipOutputOptions } from 'src/utils/media-privacy.js';
 import { MlDestinationRefusedError, selectMlDestination } from 'src/utils/ml-destination.js';
 import {
   RESTORATION_PREVIEW_AFTER_DECISION_DAYS,
@@ -36,6 +41,7 @@ import {
   isReviewedModel,
   mediaOperationDestinationOf,
   parseRestorationSnapshot,
+  planDesktopMotionChunks,
   planRestorationChunks,
   planRifeFrameChunks,
   previewExpiryAfterDecision,
@@ -281,6 +287,82 @@ describe('restoration rules (FL-115)', () => {
         239, 2,
       ]);
       expect(() => planRifeFrameChunks(241, cadence, 1)).toThrow(RangeError);
+    });
+
+    /** The cut `fullVideo` asks FFmpeg for: a start and a length in milliseconds. */
+    const cutOf = (chunks: ReturnType<typeof planDesktopMotionChunks>, index: number, frameSeconds: number) => {
+      const { startSeconds, endSeconds } = chunks[index];
+      const context = index < chunks.length - 1 ? frameSeconds : 0;
+      return { start: startSeconds.toFixed(3), length: (endSeconds - startSeconds + context).toFixed(3) };
+    };
+
+    it('gives a Desktop every frame of a video once, and never a clip of one frame', () => {
+      for (const cadence of [
+        { num: 24_000, den: 1001 },
+        { num: 30, den: 1 },
+        { num: 30_000, den: 1001 },
+        { num: 60_000, den: 1001 },
+        { num: 120, den: 1 },
+      ]) {
+        const frameSeconds = cadence.den / cadence.num;
+        for (let count = 2; count < 700; count++) {
+          const chunks = planDesktopMotionChunks(count, cadence, 1);
+          const clips = chunks.map((_, index) => {
+            const { start, length } = cutOf(chunks, index, frameSeconds);
+            const first = Math.ceil(Number(start) / frameSeconds - 1e-6);
+            const end = Math.min(count, first + Math.ceil(Number(length) / frameSeconds - 1e-6));
+            return { first, end, own: end - first - Number(index < chunks.length - 1) };
+          });
+          expect(clips.every(({ first, end }) => end - first >= 2)).toBe(true);
+          expect(clips.reduce((sum, { own }) => sum + own, 0)).toBe(count);
+          expect(clips.slice(1).every(({ first }, index) => first === clips[index].end - 1)).toBe(true);
+        }
+      }
+    });
+
+    it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)('cuts those frames with FFmpeg, tail included', () => {
+      const folder = mkdtempSync(path.join(tmpdir(), 'motion-'));
+      const frames = (file: string) => {
+        const { stderr } = spawnSync('ffmpeg', ['-i', file, '-map', '0:v:0', '-f', 'null', '-'], { encoding: 'utf8' });
+        return Number(
+          stderr
+            .matchAll(/frame=\s*(\d+)/g)
+            .toArray()
+            .at(-1)?.[1],
+        );
+      };
+      try {
+        for (const cadence of [
+          { num: 30, den: 1 },
+          { num: 30_000, den: 1001 },
+        ]) {
+          const source = path.join(folder, `source-${cadence.den}.mp4`);
+          const input = `testsrc2=size=64x64:rate=${cadence.num}/${cadence.den}`;
+          execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', input, '-frames:v', '181', source]);
+          const chunks = planDesktopMotionChunks(181, cadence, 1);
+          const cut = chunks.map((_, index) => {
+            const { start, length } = cutOf(chunks, index, cadence.den / cadence.num);
+            const clip = path.join(folder, `clip-${cadence.den}-${index}.mp4`);
+            execFileSync('ffmpeg', [
+              '-v',
+              'error',
+              '-ss',
+              start,
+              '-t',
+              length,
+              '-i',
+              source,
+              ...chunkClipOutputOptions(),
+              clip,
+            ]);
+            return frames(clip);
+          });
+          expect(Math.min(...cut)).toBeGreaterThanOrEqual(2);
+          expect(cut.reduce((sum, count) => sum + count, 0) - (chunks.length - 1)).toBe(181);
+        }
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
     });
 
     it.each([

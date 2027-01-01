@@ -687,6 +687,7 @@ export class DesktopMlService {
       priority,
       timeoutMs,
       decodeResult,
+      signal,
     }) => {
       const resolvedWorkload = normalizeDesktopWorkloadKey(workload) ?? workloadKey;
       const rawModelName = modelName ?? options.modelName;
@@ -790,6 +791,7 @@ export class DesktopMlService {
         },
         assertAuthority,
         decodeResult: decodeResult ?? ((value) => value),
+        signal,
         forget: !context,
       });
     };
@@ -797,6 +799,7 @@ export class DesktopMlService {
       ...selection,
       endpoint,
       desktopTask,
+      desktopModelRevision: profile.modelSnapshotRevision,
     });
   }
 

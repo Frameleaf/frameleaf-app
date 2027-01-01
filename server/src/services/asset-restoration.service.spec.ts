@@ -994,6 +994,31 @@ describe(AssetRestorationService.name, () => {
       expect(operations.create).not.toHaveBeenCalled();
     });
 
+    it('accepts a preview a computer made only while one with the same model is ready', async () => {
+      const made = { modelName: 'realesr-general-x4v3', modelVersion: 'desktop+aaaaaaaaaaaa' };
+      const local = { ...mlDestinationStub.local, workloads: [MlWorkload.RestorationFaithful] };
+      restorations.getForOwner.mockResolvedValue(row({ destinationId: local.id, ...made }));
+      mocks.mlDestination.getById.mockResolvedValue(local);
+      // this server can restore photos now, but only with its own model
+      mocks.machineLearning.probe.mockResolvedValue({
+        ...mlProbeStub.healthy,
+        workloads: [MlWorkload.RestorationFaithful],
+      });
+      const computer = { ...local, desktopTask: vi.fn() };
+      for (const pool of [local, { ...computer, desktopModelRevision: 'b'.repeat(40) }]) {
+        mocks.machineLearning.selectV3DesktopPool.mockResolvedValue(pool as never);
+        await expect(sut.accept(authStub.user1, asset.id, RESTORATION_ID)).rejects.toThrow('Frameleaf Desktop');
+      }
+      expect(operations.create).not.toHaveBeenCalled();
+
+      mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({
+        ...computer,
+        desktopModelRevision: 'a'.repeat(40),
+      } as never);
+      await sut.accept(authStub.user1, asset.id, RESTORATION_ID);
+      expect(operations.create).toHaveBeenCalledTimes(1);
+    });
+
     it('refuses anything that is not a ready preview', async () => {
       restorations.getForOwner.mockResolvedValue(row({ status: AssetRestorationStatus.Restored }));
       await expect(sut.accept(authStub.user1, asset.id, RESTORATION_ID)).rejects.toBeInstanceOf(BadRequestException);

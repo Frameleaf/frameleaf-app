@@ -496,7 +496,7 @@ describe(RestorationWorkerService.name, () => {
     });
 
     describe('with Frameleaf Desktop', () => {
-      const desktop = { ...mlDestinationStub.local, desktopTask: vi.fn() };
+      const desktop = { ...mlDestinationStub.local, desktopTask: vi.fn(), desktopModelRevision: 'a'.repeat(40) };
       const here = { destinationId: mlDestinationStub.local.id, destinationKind: MlDestinationKind.Local };
 
       beforeEach(() => {
@@ -534,6 +534,7 @@ describe(RestorationWorkerService.name, () => {
       it.each([
         { name: 'a creative restoration', work: { mode: AssetRestorationMode.Creative } },
         { name: 'a model picked by name', work: { modelId: 'faithful-v1' } },
+        { name: 'a photo this server previewed', work: { model: { name: 'faithful-v1', version: '1.0' } } },
       ])('never sends $name to a computer', async ({ work }) => {
         await sut.run(operation({ snapshot: snapshot({ ...here, ...work }) }), CLAIM);
 
@@ -542,7 +543,7 @@ describe(RestorationWorkerService.name, () => {
       });
 
       it('makes the full photo where its preview was made, or says no computer is ready', async () => {
-        const model = { name: 'realesr-general-x4v3', version: 'desktop' };
+        const model = { name: 'realesr-general-x4v3', version: 'desktop+aaaaaaaaaaaa' };
         const full = operation({
           kind: MediaOperationKind.Restoration,
           snapshot: snapshot({ ...here, stage: 'full', model }),
@@ -559,6 +560,14 @@ describe(RestorationWorkerService.name, () => {
         expect(restore.mock.calls[0][0].desktopTask).toBe(desktop.desktopTask);
 
         restore.mockClear();
+        // the same model name, with files published since the preview
+        mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({
+          ...desktop,
+          desktopModelRevision: 'b'.repeat(40),
+        } as never);
+        await sut.run(full, CLAIM);
+        expect(restore).not.toHaveBeenCalled();
+
         mocks.machineLearning.selectV3DesktopPool.mockResolvedValue(mlDestinationStub.local as never);
         await sut.run(full, CLAIM);
         expect(restore).not.toHaveBeenCalled();
@@ -1257,6 +1266,51 @@ describe(RestorationWorkerService.name, () => {
       ]);
       expect(restore.mock.calls.map((call) => call[2].trailingContextFrame)).toEqual([true, true, false]);
       expect(restore.mock.calls.every((call) => call[2].interpolationFactor === 4)).toBe(true);
+    });
+
+    it('cuts a video for a computer into short clips and counts every one in the progress', async () => {
+      const version = 'desktop+aaaaaaaaaaaa';
+      mocks.mlDestination.getById.mockResolvedValue(mlDestinationStub.local);
+      mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({
+        ...mlDestinationStub.local,
+        desktopTask: vi.fn(),
+        desktopModelRevision: 'a'.repeat(40),
+      } as never);
+      // 6 s and one frame at 30 fps: a clip of that one frame could not be made smooth
+      mocks.media.probe.mockResolvedValue({
+        format: { formatName: 'mp4', formatLongName: 'mp4', duration: 181 / 30, bitrate: 0 },
+        videoStreams: [
+          { width: 1920, height: 1080, frameRate: 30, frameRateRational: { num: 30, den: 1 }, frameCount: 181 },
+        ],
+        audioStreams: [],
+      } as never);
+      restorations.get.mockResolvedValue(
+        row({ status: AssetRestorationStatus.Accepted, mode: AssetRestorationMode.SmoothMotion, upscale: 4 }),
+      );
+      restore.mockImplementation((_selection, _input, options) =>
+        Promise.resolve({
+          outputPath: options.outputPath,
+          width: 1920,
+          height: 1080,
+          modelName: 'rife-4.25-onnx',
+          modelVersion: version,
+        }),
+      );
+      mocks.storage.stat.mockResolvedValue({ size: 1024 } as never);
+      mocks.crypto.hashFile.mockResolvedValue(Buffer.alloc(32, 1));
+      const model = { name: 'rife-4.25-onnx', version };
+      const reviewed = { ...smooth('full'), sourceDurationSeconds: 181 / 30, model };
+      await sut.run(operation({ kind: MediaOperationKind.Restoration, snapshot: reviewed }), CLAIM);
+
+      expect(restore.mock.calls.map((call) => call[2].trailingContextFrame)).toEqual([
+        ...Array.from({ length: 6 }, () => true),
+        false,
+      ]);
+      const reports = operations.reportProgress.mock.calls.map((call) => call[2] as Record<string, unknown>);
+      expect(reports.at(-1)).toMatchObject({ totalUnits: 10 });
+      for (const { processedUnits, totalUnits } of reports as { processedUnits: number; totalUnits: number }[]) {
+        expect(processedUnits).toBeLessThanOrEqual(totalUnits);
+      }
     });
   });
 

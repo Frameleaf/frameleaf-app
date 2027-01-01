@@ -4,6 +4,7 @@ import hashlib
 import json
 import shutil
 from base64 import b64decode
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from fractions import Fraction
 
@@ -217,8 +218,9 @@ def test_mask_models_load_from_the_staged_folders(monkeypatch, tmp_path) -> None
         (tmp_path / "staged" / folder).mkdir(parents=True)
         for name in model["files"]:
             (tmp_path / "staged" / folder / name).write_text(name)
-    for _ in range(2):
-        cache = native_tasks.pinned_snapshots(tmp_path / "staged")
+    with ThreadPoolExecutor(8) as pool:  # first requests that arrive together
+        cache = list(pool.map(native_tasks.pinned_snapshots, [tmp_path / "staged"] * 8))[0]
+    assert not list(cache.rglob("partial-*"))
     for model in MANIFEST:
         repository = cache / "hub" / f"models--{model['repository'].replace('/', '--')}"
         assert (repository / "snapshots" / model["revision"] / "config.json").read_text() == "config.json"
@@ -374,6 +376,13 @@ def test_smooth_motion_makes_exactly_the_frames_asked_for(monkeypatch, tmp_path)
             assert facts.frame_rate == Fraction(30000 * factor, 1001)
             assert facts.duration_ms == round(count * 1001 / (30 * factor))
             assert facts.color_space == "bt709" and facts.audio_codecs == ("aac",)
+        smaller = {"interpolationFactor": 2, "maxWidth": 200, "maxHeight": 180}
+        answer = ask({"options": smaller}, image=moving).json()
+        assert (answer["width"], answer["height"], answer["frames"]) == (200, 112, 20)
+        made = tmp_path / "smaller.mp4"
+        made.write_bytes(b64decode(answer["base64"]))
+        facts = native_restoration.clip_facts(made, "ffmpeg")
+        assert (facts.width, facts.height) == (200, 112)
         assert ask({"options": {"interpolationFactor": 3}}, image=moving).status_code == 400
         assert ask({"options": {"interpolationFactor": 2}}, image=b"not a video").status_code == 400
         assert "steady" in ask({"options": {"interpolationFactor": 2}}, image=uneven).text

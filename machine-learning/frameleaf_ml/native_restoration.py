@@ -253,6 +253,15 @@ def clip_facts(clip: Path, ffmpeg: str) -> Any:
     )
 
 
+def clip_target(size: tuple[int, int], options: dict[str, Any]) -> tuple[int, int]:
+    """The clip's own size, or the largest even size inside what the server accepts."""
+    width, height = size
+    shrink = min(options.get("maxWidth", width) / width, options.get("maxHeight", height) / height)
+    if shrink >= 1:
+        return size
+    return max(2, int(width * shrink) // 2 * 2), max(2, int(height * shrink) // 2 * 2)
+
+
 def smooth(data: bytes, model: Path, options: dict[str, Any]) -> dict[str, Any]:
     """The clip at 2, 4 or 8 times its frame rate. A cut or a still moment holds its frame instead of blending."""
     from .video_restoration import media
@@ -294,12 +303,13 @@ def smooth(data: bytes, model: Path, options: dict[str, Any]) -> dict[str, Any]:
             size = (facts.width, facts.height)
             media.validate_interpolated_frames(frames, media.list_frames(made), factor=factor, expected_size=size)
             count = media.conform_interpolated_frames(made, factor=factor, trailing_context=trailing)
+            target = clip_target(size, options)
             media.encode_output(
                 made,
                 output,
                 source=clip,
                 source_probe=facts,
-                target=size,
+                target=target,
                 start_ms=None,
                 end_ms=None,
                 timeout=CLIP_TIMEOUT_S,
@@ -308,7 +318,7 @@ def smooth(data: bytes, model: Path, options: dict[str, Any]) -> dict[str, Any]:
         except (media.MediaError, subprocess.TimeoutExpired, FileNotFoundError) as error:
             raise RuntimeError("Smooth motion could not read or write this video") from error
         return media_result(
-            output.read_bytes(), ".mp4", "video/mp4", width=size[0], height=size[1], frames=count, warnings=[]
+            output.read_bytes(), ".mp4", "video/mp4", width=target[0], height=target[1], frames=count, warnings=[]
         )
 
 

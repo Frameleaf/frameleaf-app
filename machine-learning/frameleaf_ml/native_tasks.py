@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 import tempfile
+import threading
 from base64 import b64decode
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -193,6 +194,9 @@ async def _animal_embed(entry: InferenceEntry, data: bytes, extra: dict[str, Any
     return {"embedding": found[0]["embedding"]}
 
 
+_snapshot_lock = threading.Lock()
+
+
 def pinned_snapshots(staged: Path) -> Path:
     """The staged `florence2/` and `sam2.1/` folders under the hub names and revisions the mask models load by."""
     from .models.semantic_mask import MANIFEST
@@ -201,13 +205,14 @@ def pinned_snapshots(staged: Path) -> Path:
     for folder, model in zip(("florence2", "sam2.1"), MANIFEST, strict=True):
         snapshots = cache / "hub" / f"models--{model['repository'].replace('/', '--')}" / "snapshots"
         target = snapshots / str(model["revision"])
-        if target.is_dir():
-            continue
-        partial = Path(tempfile.mkdtemp(prefix="partial-", dir=_folder(snapshots)))
-        for name in model["files"]:
-            # A hard link costs no space; a cache on another drive is copied.
-            _link_or_copy(staged / folder / name, partial / name)
-        partial.rename(target)
+        with _snapshot_lock:  # two first requests at once would otherwise both publish the folder
+            if target.is_dir():
+                continue
+            partial = Path(tempfile.mkdtemp(prefix="partial-", dir=_folder(snapshots)))
+            for name in model["files"]:
+                # A hard link costs no space; a cache on another drive is copied.
+                _link_or_copy(staged / folder / name, partial / name)
+            partial.rename(target)
     return cache
 
 
