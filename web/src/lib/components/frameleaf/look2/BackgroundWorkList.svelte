@@ -10,18 +10,9 @@
   import type { AdvancedParts, AdvancedTask } from '$lib/components/frameleaf/jobs/JobsAdvancedList.svelte';
   import type { FeatureAction, FeatureParts } from '$lib/components/frameleaf/jobs/BackgroundWorkEveryday.svelte';
   import WorkBar from '$lib/components/frameleaf/look2/WorkBar.svelte';
-  import { formatActivityDuration } from '$lib/frameleaf/activity';
-  import { buildBackgroundWorkCards, buildWorkFeatureRows } from '$lib/frameleaf/background-work';
-  import { isFeatureOff, isWorkOff } from '$lib/frameleaf/job-queues';
-  import { workGroup, workPercent, type WorkGroup } from '$lib/frameleaf/look2-work';
-  import {
-    featureEtaSeconds,
-    SPOKEN_WORDS_FEATURE,
-    spokenWordsRow,
-    type SpokenWordsWork,
-  } from '$lib/frameleaf/work-answer';
-  import { WORK_FEATURES, type WorkFeature, type WorkFeatureId } from '$lib/frameleaf/work-features';
-  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
+  import { workPercent, type WorkGroup } from '$lib/frameleaf/look2-work';
+  import type { SpokenWordsWork } from '$lib/frameleaf/work-answer';
+  import type { WorkFeature, WorkFeatureId } from '$lib/frameleaf/work-features';
   import type { DurableRunningJobs, QueueName } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {

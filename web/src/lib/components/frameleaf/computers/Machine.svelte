@@ -33,7 +33,7 @@
   </g>
 {/snippet}
 
-<svg class="fl2-machine is-{state}" viewBox="0 0 96 72" width={size} height={size * 0.75} aria-hidden="true">
+<svg class="fl2-machine" data-state={state} viewBox="0 0 96 72" width={size} height={size * 0.75} aria-hidden="true">
   {#if kind === 'nas'}
     <rect class="body" x="18" y="8" width="60" height="56" rx="7" />
     {#each [0, 1, 2, 3] as bay (bay)}
@@ -110,13 +110,13 @@
     flex: none;
     overflow: visible;
   }
-  .is-warn {
+  [data-state='warn'] {
     --lamp: var(--fl-warning);
   }
-  .is-bad {
+  [data-state='bad'] {
     --lamp: var(--fl-danger);
   }
-  .is-off {
+  [data-state='off'] {
     --lamp: var(--fl-border-strong);
   }
   .body {

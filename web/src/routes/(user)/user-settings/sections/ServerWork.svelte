@@ -338,7 +338,7 @@
       [ASK]: { drawn: 'ask', name: 'frameleaf_server2_ask', about: 'frameleaf_server2_ask_about' },
       [NONE]: { drawn: 'off', name: 'frameleaf_server2_none', about: 'frameleaf_server2_none_about' },
     };
-  const isShared = (lane: LaneKey): lane is keyof typeof SHARED => lane in SHARED;
+  const isShared = (lane: LaneKey): lane is keyof typeof SHARED => Object.hasOwn(SHARED, lane);
   const computerAt = (lane: LaneKey) => computers.find((computer) => laneOfComputer(computer) === lane);
   const laneName = (lane: LaneKey) => {
     const computer = computerAt(lane);
@@ -356,7 +356,7 @@
       return lane === CLOUD ? 'cloud' : 'nas';
     }
     const computer = computerAt(lane);
-    return computer?.desktops.some(({ platform }) => String(platform).startsWith('mac'))
+    return computer?.desktops.some(({ platform }) => platform.startsWith('mac'))
       ? 'studio'
       : computer && whereOf(computer) === 'server'
         ? 'crate'
@@ -583,6 +583,13 @@
     return params.has('add') ? { rule: 'add' } : work ? { work } : key ? { lane: laneOfComputer({ key }) } : undefined;
   };
   let open = $state<Open | undefined>(opened());
+  const remember = async (url: URL) => {
+    try {
+      await replaceState(url, page.state);
+    } catch {
+      // Before the router's first navigation the address stays as it was.
+    }
+  };
   const show = (next: Open | undefined) => {
     open = next;
     const url = new URL(page.url.href);
@@ -597,11 +604,7 @@
     if (feature) {
       url.searchParams.set('feature', feature);
     }
-    try {
-      replaceState(url, page.state);
-    } catch {
-      // Before the router's first navigation the address stays as it was.
-    }
+    void remember(url);
   };
   const toggle = (next: Open) => show(JSON.stringify(next) === JSON.stringify(open) ? undefined : next);
   const title = $derived(
@@ -886,23 +889,22 @@
     {/if}
     {@render helpers([], enrolRequest)}
   {:else if rule === 'down'}
-    <!-- drawn again after each save, so one that failed shows what is still true -->
-    {#key inventoryKey}
-      <SegmentedControl
+    <div>
+      <Select
         label={$t('frameleaf_workruns_away_title')}
+        value={whenDown}
+        disabled={locked || saving || !processing}
         options={(['wait', 'fallback', 'stop'] as const).map((value) => ({
           value,
           label: $t(`frameleaf_workruns_away_${value}` as Translations),
         }))}
-        value={whenDown}
-        disabled={locked || saving || !processing}
         onChange={(value) =>
           void saveOrder({
             unavailableMode: value as MlUnavailableMode,
             whenUnavailable: value === MlUnavailableMode.Stop ? MlWhenUnavailable.Stop : MlWhenUnavailable.Wait,
           })}
       />
-    {/key}
+    </div>
     <p>{$t(`frameleaf_workruns_away_${whenDown}_help` as Translations)}</p>
   {:else if rule === 'checks'}
     <ConnectionChecks />
@@ -920,7 +922,7 @@
 {/snippet}
 
 {#snippet body(what: Open)}
-  <div class="fl2-sv-body">
+  <div class="fl2-sv-body" class:is-rule={'rule' in what}>
     {#if 'work' in what}
       {@render workBody(what.work)}
     {:else if 'lane' in what}
@@ -948,7 +950,10 @@
     </Notice>
   {/if}
 
-  <div class="fl2-sv-columns">
+  <div
+    class="fl2-sv-columns"
+    class:has-list={open && 'rule' in open && ['limits', 'checks', 'history'].includes(open.rule)}
+  >
     <div class="fl2-sv-main">
       {#if !everyday}
         <div class="fl2-sv-views">

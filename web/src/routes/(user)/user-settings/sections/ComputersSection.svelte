@@ -30,12 +30,10 @@
     ownPreferencesPending,
   } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
-  import Facts from '$lib/components/frameleaf/settings/kit/Facts.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Pill, { type KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
-  import Said from '$lib/components/frameleaf/settings/kit/Said.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import WorkerInventoryPanel from '$lib/components/frameleaf/WorkerInventoryPanel.svelte';
   import {

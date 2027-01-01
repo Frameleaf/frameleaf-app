@@ -276,6 +276,55 @@
     font-size: var(--fl-font-callout);
     line-height: 1.5;
   }
+  /* What a computer and a rule open is the managers' own. The panel is their frame, so they bring none. */
+  .fl2-sv-body :is(section.fl-continuous-corners, .destination, article, .scroll) {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .fl2-sv-body :is(.destination + .destination, article + article) {
+    padding-top: var(--fl-space-4);
+    border-top: 1px solid var(--fl-border);
+  }
+  .fl2-sv-body .kit-section .heading {
+    flex-wrap: wrap;
+    padding-top: 0;
+  }
+  .fl2-sv-body .kit-section h2 {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+  /* A rule's own heading says what the panel's title says. */
+  .fl2-sv-body.is-rule > .kit-section:first-child > .heading h2 {
+    display: none;
+  }
+  .fl2-sv-body :is(.inventory, .inventory .group, .inventory .list, article) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fl2-sv-body .inventory .heading {
+    flex-wrap: wrap;
+  }
+  .fl2-sv-body .facts dt {
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .fl2-sv-body .facts {
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  }
+  /* One Studio helper reads down the panel instead of across a table. */
+  .fl2-sv-body .scroll thead {
+    display: none;
+  }
+  .fl2-sv-body .scroll :is(table, tbody, tr) {
+    display: grid;
+    gap: var(--fl-space-3);
+  }
+  .fl2-sv-body .scroll :is(td, th) {
+    padding: 0;
+  }
   .fl2-sv-does {
     display: flex;
     flex-wrap: wrap;
@@ -429,6 +478,10 @@
   @media (min-width: 1180px) {
     .fl2-sv-columns {
       grid-template-columns: minmax(0, 1fr) clamp(320px, 27%, 400px);
+    }
+    /* Lists of people, checks and history need more room than one computer */
+    .fl2-sv-columns.has-list {
+      grid-template-columns: minmax(0, 1fr) clamp(400px, 42%, 640px);
     }
     .fl2-sv-columns > .fl2-sv-panel {
       position: sticky;
