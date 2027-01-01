@@ -5,6 +5,7 @@
    * Job manager owns the queues and every command, and the two classic lists lend their parts (`parts`, `kit`).
    */
   import '$lib/frameleaf/look2-work.css';
+  import { isTaskOff as isOff, leftOf, workFeatureRows, type FeatureRow as Row } from '$lib/frameleaf/look2-work-rows';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import type { AdvancedParts, AdvancedTask } from '$lib/components/frameleaf/jobs/JobsAdvancedList.svelte';
   import type { FeatureAction, FeatureParts } from '$lib/components/frameleaf/jobs/BackgroundWorkEveryday.svelte';
@@ -67,115 +68,7 @@
     recent: Snippet;
   } = $props();
 
-  type Row = {
-    feature: WorkFeature;
-    name: string;
-    group: WorkGroup;
-    running: boolean;
-    paused: boolean;
-    /** Tasks that wait for the night, when nothing of the feature runs: Start now brings them forward. */
-    tonight: QueueName[];
-    canPause: boolean;
-    done: number;
-    left: number;
-    failed: number;
-    line: string;
-    tasks: AdvancedTask[];
-  };
-
-  const sum = (tasks: AdvancedTask[], key: 'active' | 'pending' | 'done' | 'failed') =>
-    tasks.reduce((total, { counts }) => total + counts[key], 0);
-  const timeLeft = (seconds: number | null) =>
-    seconds === null
-      ? kit.stateWords('running')
-      : $t('frameleaf_activity_time_left', {
-          values: { time: formatActivityDuration(seconds, $locale ?? undefined) },
-        });
-  /** Off by a setting: false until the server's settings have been read. */
-  const isOff = ({ row }: AdvancedTask) => {
-    try {
-      return isFeatureOff(row.definition, featureFlagsManager.value);
-    } catch {
-      return false;
-    }
-  };
-  const activityRows = $derived(summary ? buildWorkFeatureRows(buildBackgroundWorkCards(summary)) : []);
-
-  const queueRow = (feature: WorkFeature): Row => {
-    const tasks = parts.tasks.filter(({ row }) => feature.queues.includes(row.definition.name));
-    const unknown = tasks.some(({ dash }) => dash);
-    const running = tasks.some(({ state }) => state === 'running');
-    const off = isWorkOff(feature, () => featureFlagsManager.value);
-    // what waits for something turned off does nothing when it runs: it is not work that is left (FL-1872)
-    const live = tasks.filter((task) => !isOff(task) || task.counts.active > 0);
-    const left = tasks.reduce((total, task) => total + leftOf(task), 0);
-    const failed = sum(tasks, 'failed');
-    const paused = kit.stateOf(feature) === 'paused';
-    // what holds the work that is left; a task held with nothing to do is not the reason
-    const held = live.filter(({ state, counts }) => state === 'held' && counts.pending > 0);
-    const own = activityRows.find((row) => row.feature.id === feature.id);
-    return {
-      feature,
-      name: $t(`frameleaf_work_feature_${feature.id}` as Translations),
-      group: workGroup({ running, left, paused, unknown, off }),
-      running,
-      paused,
-      tonight:
-        running || paused ? [] : held.filter(({ button }) => button === 'start').map(({ row }) => row.definition.name),
-      // nothing to pause while it is off; what was paused before can still be resumed
-      canPause: (!off || running || paused) && tasks.some(({ row }) => row.definition.canPause),
-      done: sum(tasks, 'done'),
-      left,
-      failed,
-      line: unknown
-        ? $t('frameleaf_computers_cover_unknown')
-        : running
-          ? timeLeft(own ? featureEtaSeconds(own, summary) : null)
-          : off
-            ? kit.stateWords('off')
-            : tasks.length === 0
-              ? $t(`frameleaf_work_feature_${feature.id}_started` as Translations)
-              : left > 0
-                ? (held[0]?.line ?? kit.stateWords('waiting'))
-                : paused
-                  ? kit.stateWords('paused')
-                  : failed > 0
-                    ? $t('frameleaf_jobs_adv_failed', { values: { count: failed } })
-                    : kit.stateWords('up-to-date'),
-      tasks,
-    };
-  };
-  const spokenRow = (work: SpokenWordsWork): Row => {
-    const own = spokenWordsRow(work);
-    const running = own.state === 'running';
-    return {
-      feature: SPOKEN_WORDS_FEATURE,
-      name: $t('frameleaf_work_feature_spoken'),
-      group: workGroup({ running, left: work.waiting, paused: work.isPaused, unknown: false }),
-      running,
-      paused: work.isPaused,
-      tonight: [],
-      canPause: true,
-      done: work.done,
-      left: work.waiting,
-      failed: work.failed,
-      line: running
-        ? timeLeft(featureEtaSeconds(own, summary, work))
-        : work.isPaused
-          ? kit.stateWords('paused')
-          : work.waiting > 0
-            ? $t('frameleaf_jobs_adv_why_night')
-            : work.failed > 0
-              ? $t('frameleaf_jobs_adv_failed', { values: { count: work.failed } })
-              : kit.stateWords('up-to-date'),
-      tasks: [],
-    };
-  };
-  const rows = $derived(
-    WORK_FEATURES.flatMap((feature) =>
-      feature.id === 'transcripts' && spokenWords ? [queueRow(feature), spokenRow(spokenWords)] : [queueRow(feature)],
-    ),
-  );
+  const rows = $derived(workFeatureRows({ parts, kit, summary, spokenWords, words: $t, locale: $locale ?? undefined }));
 
   // ---- what is open --------------------------------------------------------------------------------
 
@@ -200,9 +93,6 @@
     doneOpen = !allOpen;
     open = allOpen ? [] : openable.map((row) => row.feature.id);
   };
-  /** What waits for something turned off does nothing when it runs: it is not work that is left (FL-1872). */
-  const leftOf = (task: AdvancedTask) =>
-    task.counts.active + (isOff(task) && task.counts.active === 0 ? 0 : task.counts.pending);
   /** A task with work, failures or a pause has a row, busiest first. The rest are named on one line, by what they say. */
   const splitTasks = (tasks: AdvancedTask[]) => {
     const busy = (task: AdvancedTask) => leftOf(task) + task.counts.failed > 0;

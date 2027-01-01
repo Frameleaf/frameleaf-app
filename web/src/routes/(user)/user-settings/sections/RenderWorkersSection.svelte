@@ -47,9 +47,11 @@
     enrolRequest?: number;
     /** Called when a helper is added, changed or removed, so the page's list can follow. */
     onChanged?: () => void;
+    /** `helpers` only: just these, for one computer's own settings. */
+    only?: readonly string[];
   };
 
-  const { data, part = 'all', store: given, enrolRequest = 0, onChanged }: Props = $props();
+  const { data, part = 'all', store: given, enrolRequest = 0, onChanged, only }: Props = $props();
 
   // svelte-ignore state_referenced_locally (the store and the data it starts from are fixed for the page)
   const store = given ?? new RenderWorkersState(data, () => $t('frameleaf_render_workers_unable_to_load'));
@@ -183,6 +185,7 @@
 {:else if part === 'helpers'}
   <RenderWorkersPanel
     workers={store.workers}
+    {only}
     now={store.now}
     onEnrol={() => (workerDialog = {})}
     onEdit={(worker) => (workerDialog = { worker })}

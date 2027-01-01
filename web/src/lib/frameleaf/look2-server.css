@@ -1,0 +1,454 @@
+/*
+ * Computers and Work in 2.0 (FL-2542, prototype server3.css). The picture is a container: how its rows fold depends
+ * on the room beside the panel, not on the window.
+ */
+:root[data-look='2'] .fl2-sv {
+  display: grid;
+  gap: var(--fl-space-8);
+
+  :is(h2, h3, p, ul) {
+    margin: 0;
+  }
+  ul {
+    padding: 0;
+    list-style: none;
+  }
+  small {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    line-height: 1.5;
+  }
+  :is(.fl2-sv-machine, .fl2-sv-work, .fl2-sv-places > button, .fl2-sv-rules button, .fl2-sv-close) {
+    border: 0;
+    color: var(--fl-text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  :is(.fl2-sv-machine, .fl2-sv-work, .fl2-sv-places > button, .fl2-sv-rules button, .fl2-sv-close):focus-visible {
+    outline: var(--fl-focus-ring);
+    outline-offset: var(--fl-focus-offset);
+  }
+  .is-look,
+  .is-look small {
+    color: var(--fl-warning);
+  }
+
+  /* ---- The picture beside its panel ---- */
+  .fl2-sv-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--fl-space-8) var(--fl-space-12);
+  }
+  .fl2-sv-main {
+    min-width: 0;
+  }
+  .fl2-sv-views {
+    margin-bottom: var(--fl-space-5);
+  }
+  .fl2-sv-map {
+    container-type: inline-size;
+  }
+  .fl2-sv-map > h2 {
+    margin: var(--fl-space-8) 0 var(--fl-space-1);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+    font-weight: 600;
+  }
+  .fl2-sv-map > h2:first-child {
+    margin-top: 0;
+  }
+  .fl2-sv-lane {
+    position: relative;
+    display: grid;
+    grid-template-columns: 330px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--fl-space-6);
+    min-height: 96px;
+    padding: var(--fl-space-2) var(--fl-space-3);
+    padding-inline-start: var(--fl-space-8);
+    transition:
+      background-color 0.15s,
+      opacity 0.15s;
+  }
+  .fl2-sv-lane + .fl2-sv-lane {
+    border-top: 1px solid var(--fl-border);
+  }
+  .fl2-sv-machine {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--fl-space-3h);
+    padding: var(--fl-space-1) var(--fl-space-2);
+    border-radius: var(--fl-shape-choice);
+    background: none;
+  }
+  .fl2-sv-machine > span {
+    display: grid;
+    justify-items: start;
+    gap: var(--fl-space-half);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .fl2-sv-machine strong {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .fl2-sv-machine:hover {
+    background: var(--fl-panel);
+  }
+  .fl2-sv-lane:is(.is-open, .can-take) {
+    border-radius: var(--fl-shape-card);
+  }
+  .fl2-sv-lane.is-open {
+    background: var(--fl-panel);
+  }
+
+  /* The cable: down from the server, with a branch to each computer, running while that computer works. */
+  .is-wired > .fl2-sv-lane::before,
+  .is-wired > .fl2-sv-lane::after {
+    content: '';
+    position: absolute;
+    inset-inline-start: 12px;
+    background: var(--fl-border-strong);
+    pointer-events: none;
+  }
+  .is-wired > .fl2-sv-lane::before {
+    inset-block: -1px 0;
+    width: 2px;
+  }
+  .is-wired > .fl2-sv-lane:first-child::before {
+    top: 50%;
+  }
+  .is-wired > .fl2-sv-lane:last-child::before {
+    bottom: 50%;
+  }
+  .is-wired > .fl2-sv-lane::after {
+    --dash: var(--fl-border-strong);
+    top: calc(50% - 1px);
+    width: 40px;
+    height: 2px;
+  }
+  .is-wired > .fl2-sv-lane:is(.is-moving, .is-warn, .is-add)::after {
+    background: repeating-linear-gradient(90deg, var(--dash) 0 6px, transparent 6px 10px);
+    background-size: 10px 2px;
+  }
+  .is-wired > .fl2-sv-lane.is-warn::after {
+    --dash: var(--fl-warning);
+  }
+  .is-wired > .fl2-sv-lane.is-moving::after {
+    --dash: var(--fl-accent);
+    animation: fl2-sv-run 0.7s linear infinite;
+  }
+
+  /* Work on a computer: its own fill is how far it has got. */
+  .fl2-sv-holds {
+    min-width: 0;
+  }
+  .fl2-sv-holds > ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-2);
+  }
+  .fl2-sv-holds > p {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+  }
+  .fl2-sv-holds > .is-hidden {
+    visibility: hidden;
+  }
+  .fl2-sv-work {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2h);
+    min-height: 48px;
+    padding: var(--fl-space-1h) var(--fl-space-4) var(--fl-space-1h) var(--fl-space-3);
+    overflow: hidden;
+    border-radius: var(--fl-shape-choice);
+    background: var(--fl-raised);
+    cursor: grab;
+  }
+  .fl2-sv-work.is-fixed {
+    cursor: pointer;
+  }
+  .fl2-sv-work:hover {
+    background: var(--fl-hover);
+  }
+  .fl2-sv-work > * {
+    position: relative;
+  }
+  .fl2-sv-work > svg {
+    flex: none;
+    color: var(--fl-muted);
+  }
+  .fl2-sv-work strong {
+    display: block;
+    font-size: var(--fl-font-callout);
+    font-weight: 550;
+  }
+  .fl2-sv-work small {
+    display: block;
+  }
+  .fl2-sv-work.is-running::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: var(--done);
+    background: color-mix(in srgb, var(--fl-accent) 30%, transparent);
+    transition: width 0.4s;
+  }
+  .fl2-sv-work.is-running small {
+    color: var(--fl-text);
+  }
+  .fl2-sv-work.is-look > svg {
+    color: var(--fl-warning);
+  }
+  .fl2-sv-work[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 2px var(--fl-accent);
+  }
+
+  /* While work is dragged. The answer is as tall as the two lines it stands in for. */
+  .fl2-sv-hint {
+    min-height: 42px;
+  }
+  .fl2-sv-lane.can-take {
+    background: color-mix(in srgb, var(--fl-accent) 9%, transparent);
+  }
+  .fl2-sv-lane.can-take .fl2-sv-hint {
+    color: var(--fl-text);
+    font-weight: 550;
+  }
+  .fl2-sv-lane.is-over {
+    background: color-mix(in srgb, var(--fl-accent) 24%, transparent);
+  }
+  .fl2-sv-lane.cannot {
+    opacity: 0.45;
+  }
+
+  /* ---- The panel ---- */
+  .fl2-sv-panel {
+    min-width: 0;
+  }
+  .fl2-sv-panel > header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 40px;
+    align-items: center;
+    gap: var(--fl-space-3);
+    margin-bottom: var(--fl-space-2);
+  }
+  .fl2-sv-panel > header > svg {
+    color: var(--fl-accent);
+  }
+  .fl2-sv-panel > header h2 {
+    font-size: 20px;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+  .fl2-sv-close {
+    display: grid;
+    grid-column: 3;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--fl-shape-choice);
+    background: none;
+    color: var(--fl-muted);
+  }
+  .fl2-sv-close:hover {
+    background: var(--fl-raised);
+  }
+  .fl2-sv-body {
+    display: grid;
+    gap: var(--fl-space-4);
+    container: kit / inline-size;
+  }
+  .fl2-sv-body h3 {
+    margin-top: var(--fl-space-3);
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .fl2-sv-body p,
+  .fl2-sv-rest p {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+    line-height: 1.5;
+  }
+  .fl2-sv-does {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fl-space-2);
+  }
+  .fl2-sv-link {
+    justify-self: start;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fl-accent);
+    font: inherit;
+    font-size: var(--fl-font-callout);
+    font-weight: 550;
+    line-height: 40px;
+    text-align: start;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .fl2-sv-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .fl2-sv-places {
+    display: grid;
+    gap: var(--fl-space-half);
+    margin-inline: calc(-1 * var(--fl-space-2));
+  }
+  .fl2-sv-places > button {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) 20px;
+    align-items: center;
+    gap: var(--fl-space-3);
+    min-height: 56px;
+    padding: var(--fl-space-1h) var(--fl-space-2);
+    border-radius: var(--fl-shape-choice);
+    background: none;
+  }
+  .fl2-sv-places span {
+    display: grid;
+  }
+  .fl2-sv-places strong {
+    font-size: var(--fl-font-callout);
+    font-weight: 550;
+  }
+  .fl2-sv-places > button:hover:not(:disabled) {
+    background: var(--fl-raised);
+  }
+  .fl2-sv-places > button[aria-checked='true'] {
+    background: color-mix(in srgb, var(--fl-accent) 16%, transparent);
+  }
+  .fl2-sv-places > button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .fl2-sv-rest {
+    display: grid;
+    gap: var(--fl-space-8);
+  }
+  .fl2-sv-rest > section {
+    display: grid;
+    justify-items: start;
+    gap: var(--fl-space-2h);
+  }
+  .fl2-sv-rest h2 {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  /* What needs a look, in the narrow panel: its button goes under its words */
+  .fl2-sv-rest .ja-section {
+    margin-top: 0;
+  }
+  .fl2-sv-rest .ja-section-head h3 {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+  .fl2-sv-rest .ja-problem.ja-problem {
+    grid-template-columns: 22px minmax(0, 1fr);
+    gap: var(--fl-space-1) var(--fl-space-3);
+  }
+  .fl2-sv-rest .ja-problem-action {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .fl2-sv-rules {
+    display: grid;
+    width: 100%;
+  }
+  .fl2-sv-rules button {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) 18px;
+    align-items: center;
+    gap: var(--fl-space-3);
+    min-height: 44px;
+    padding: 0;
+    background: none;
+    font-size: var(--fl-font-callout);
+  }
+  .fl2-sv-rules button:hover {
+    color: var(--fl-accent);
+  }
+  .fl2-sv-rules svg {
+    color: var(--fl-muted);
+  }
+
+  @container (max-width: 760px) {
+    .fl2-sv-lane {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--fl-space-2);
+      padding-block: var(--fl-space-3);
+    }
+    .fl2-sv-holds {
+      padding-inline-start: var(--fl-space-2);
+    }
+    .is-wired > .fl2-sv-lane:first-child::before {
+      top: 52px;
+    }
+    .is-wired > .fl2-sv-lane:last-child::before {
+      bottom: calc(100% - 52px);
+    }
+    .is-wired > .fl2-sv-lane::after {
+      top: 51px;
+    }
+  }
+  @container (max-width: 460px) {
+    .fl2-sv-lane {
+      padding-inline: 0;
+    }
+    .is-wired > .fl2-sv-lane {
+      padding-inline-start: var(--fl-space-5);
+    }
+    .is-wired > .fl2-sv-lane::before,
+    .is-wired > .fl2-sv-lane::after {
+      inset-inline-start: 4px;
+    }
+    .is-wired > .fl2-sv-lane::after {
+      width: 26px;
+    }
+    .fl2-sv-machine {
+      grid-template-columns: 72px minmax(0, 1fr);
+      gap: var(--fl-space-2h);
+    }
+    .fl2-sv-machine .fl2-machine {
+      width: 72px;
+      height: 54px;
+    }
+  }
+  @media (min-width: 1180px) {
+    .fl2-sv-columns {
+      grid-template-columns: minmax(0, 1fr) clamp(320px, 27%, 400px);
+    }
+    .fl2-sv-columns > .fl2-sv-panel {
+      position: sticky;
+      top: 0;
+      max-height: calc(100vh - 120px);
+      padding-inline: var(--fl-space-8) var(--fl-space-3);
+      padding-bottom: var(--fl-space-6);
+      overflow-y: auto;
+      border-inline-start: 1px solid var(--fl-border);
+      scrollbar-width: thin;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .is-wired > .fl2-sv-lane.is-moving::after {
+      animation: none;
+    }
+  }
+}
+@keyframes fl2-sv-run {
+  to {
+    background-position: 10px 0;
+  }
+}

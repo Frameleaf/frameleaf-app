@@ -10,6 +10,8 @@
     stateWords: (state: string) => string;
     /** Where it runs, by the place's name. */
     placeOf: (feature: WorkFeature) => string;
+    /** How hard it works, when heavy work runs and, in Advanced, how much runs at once. */
+    paces: Snippet;
   };
 </script>
 
@@ -411,6 +413,32 @@
   />
 {/snippet}
 
+<!-- 2.0: the choices, each with what it means under it. The page places them. -->
+{#snippet paces()}
+  <section class="paces" aria-label={$headingName($t('frameleaf_bgwork_pace'))}>
+    <div>
+      <h3>{$t('frameleaf_bgwork_effort')}</h3>
+      {@render effortControl()}
+      <p>{effortHelp}</p>
+    </div>
+    <div>
+      <h3>{$t('frameleaf_bgwork_when')}</h3>
+      {@render whenControl()}
+      <p>{whenHelp} <a class="pace-link" href={overnightHref}>{$t('frameleaf_bgwork_overnight_schedule')}</a></p>
+    </div>
+    {#if !simple}
+      <div>
+        <h3>{$t('frameleaf_bgwork_capacity')}</h3>
+        {@render capacityControl()}
+        <p>
+          {capacityHelp}
+          <button type="button" class="pace-link" onclick={onAtOnce}>{$t('frameleaf_bgwork_set_each_task')}</button>
+        </p>
+      </div>
+    {/if}
+  </section>
+{/snippet}
+
 {#if unavailable}
   <InlineError compact message={$t('frameleaf_bgwork_unavailable')} {onRetry} />
 {/if}
@@ -449,31 +477,7 @@
   </Hero>
 {/if}
 
-{#if list}
-  <!-- 2.0: the choices side by side where they fit, each with what it means under it. -->
-  <section class="paces" aria-label={$headingName($t('frameleaf_bgwork_pace'))}>
-    <div>
-      <h3>{$t('frameleaf_bgwork_effort')}</h3>
-      {@render effortControl()}
-      <p>{effortHelp}</p>
-    </div>
-    <div>
-      <h3>{$t('frameleaf_bgwork_when')}</h3>
-      {@render whenControl()}
-      <p>{whenHelp} <a class="pace-link" href={overnightHref}>{$t('frameleaf_bgwork_overnight_schedule')}</a></p>
-    </div>
-    {#if !simple}
-      <div>
-        <h3>{$t('frameleaf_bgwork_capacity')}</h3>
-        {@render capacityControl()}
-        <p>
-          {capacityHelp}
-          <button type="button" class="pace-link" onclick={onAtOnce}>{$t('frameleaf_bgwork_set_each_task')}</button>
-        </p>
-      </div>
-    {/if}
-  </section>
-{:else}
+{#if !list}
   <Section title={$t('frameleaf_bgwork_pace')}>
     <Row label={$t('frameleaf_bgwork_effort')} help={effortHelp}>{@render effortControl()}</Row>
     <Row label={$t('frameleaf_bgwork_when')} help={whenHelp}>
@@ -486,7 +490,7 @@
 {/if}
 
 {#if list}
-  {@render list({ menu: featureMenu, stateOf: featureState, stateWords, placeOf })}
+  {@render list({ menu: featureMenu, stateOf: featureState, stateWords, placeOf, paces })}
 {:else}
   <Section title={$t('frameleaf_bgwork_features')} description={$t('frameleaf_bgwork_features_description')}>
     <ul class="features">

@@ -30,8 +30,10 @@ import {
   FOLLOWERS,
   NONE,
   ROW_WORKLOAD,
+  routeWrites,
   SAME,
   type Follower,
+  type RouteChoice,
   type RouteFacts,
 } from '$lib/frameleaf/work-routes';
 
@@ -65,6 +67,9 @@ const LOCKED_LANE: Record<DesktopAffinityMode, LaneKey> = {
   [DesktopAffinityMode.ServerOnly]: SERVER_LANE,
   [DesktopAffinityMode.DesktopGpuOnlyWait]: DESKTOPS,
   [DesktopAffinityMode.PreferDesktopWithServerFallback]: FOLLOW,
+  // Locked content never leaves home and is never asked about, so the server treats these as the usual order.
+  [DesktopAffinityMode.Cloud]: FOLLOW,
+  [DesktopAffinityMode.AskEachTime]: FOLLOW,
 };
 
 const aiEntries = (computer: Computer) =>
@@ -269,6 +274,26 @@ export const moveTo = (kind: WorkKind, lane: LaneKey, facts: MapFacts): Move | u
     }
   }
   return { placements };
+};
+
+/** What giving a follower (Individual pets, Creative restoration) its own place saves. */
+export const placeFollower = (follower: Follower, choice: RouteChoice, facts: MapFacts): MlPlacementDto[] => {
+  const { workload, follows } = FOLLOWERS[follower];
+  const desktopId = choice === SAME ? chosenDesktopId(ROW_WORKLOAD[follows], facts) : undefined;
+  if (desktopId) {
+    return [{ workload, sources: [MlProcessingSource.Desktops], desktopId }];
+  }
+  const writes = routeWrites({}, { [follower]: choice }, facts);
+  return [
+    ...writes.follow.map((one) => ({ workload: one, sources: null })),
+    ...writes.desktops.map((one) => ({ workload: one, sources: [MlProcessingSource.Desktops] })),
+    ...writes.routes.map(({ workload: one, destinationId }) => {
+      const source = SOURCE[facts.destinations.find(({ id }) => id === destinationId)?.kind ?? ''];
+      return destinationId && source
+        ? { workload: one, sources: [source], destinationId }
+        : { workload: one, sources: [] };
+    }),
+  ];
 };
 
 /** Search and faces read the library again when they move to or from Frameleaf Cloud: agreed to first. */

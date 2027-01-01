@@ -170,8 +170,7 @@ const NAMES: Record<string, string> = {
   who: 'Who Can Sign In',
   backup: 'Backup',
   cloud: 'Frameleaf Cloud',
-  work: 'Background Work',
-  computers: 'Computers',
+  work: 'Computers and Work',
   night: 'Overnight Schedule',
   server: 'Server and Updates',
 };
@@ -298,7 +297,7 @@ describe('Settings in Frameleaf 2.0', () => {
 
   it('keeps whose photos are shown in every link, for a new tab', async () => {
     await open('/user-settings?area=analytics&scope=user%3Aada', { view: LookView.Advanced });
-    const work = within(nav()).getByRole('link', { name: 'Background Work' });
+    const work = within(nav()).getByRole('link', { name: 'Computers and Work' });
     expect(work).toHaveAttribute('href', '/user-settings?area=processing&section=queues&scope=user%3Aada');
     cleanup();
     await open('/user-settings?scope=user%3Aada', { isAdmin: false });
@@ -481,7 +480,7 @@ describe('Settings in Frameleaf 2.0', () => {
       expect(document.querySelector('.cc-collapsed')).toBeNull();
       expect(screen.queryByRole('button', { name: en.frameleaf_cc_expand })).toBeNull();
       expect(screen.queryByRole('button', { name: en.frameleaf_cc_collapse })).toBeNull();
-      expect(within(nav()).getByText('Background Work')).toBeInTheDocument();
+      expect(within(nav()).getByText('Computers and Work')).toBeInTheDocument();
       expect(nav().parentElement!.contains(await screen.findByRole('combobox'))).toBe(true);
     } finally {
       sidebarCollapsed.set(false);
@@ -541,9 +540,9 @@ describe('Settings in Frameleaf 2.0', () => {
   it('keeps older links working', async () => {
     for (const [href, name] of [
       ['?isOpen=storage-template', 'Storage and Trash'],
-      ['?isOpen=job', 'Background Work'],
+      ['?isOpen=job', 'Computers and Work'],
       ['?isOpen=nightly-tasks', 'Overnight Schedule'],
-      ['?area=processing&section=workers', 'Computers'],
+      ['?area=processing&section=workers', 'Computers and Work'],
       ['?area=security&section=password', 'Sign-In and Privacy'],
       ['?open=oauth', 'Sign-In and Privacy'],
       ['?area=maintenance', 'Server and Updates'],

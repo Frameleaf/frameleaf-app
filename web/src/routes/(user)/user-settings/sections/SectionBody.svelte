@@ -49,6 +49,7 @@
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Lazy from '$lib/components/frameleaf/settings/Lazy.svelte';
   import Loader from '$lib/components/frameleaf/settings/Loader.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import type { SettingsHostSection } from '$lib/frameleaf/settings-areas';
   import UserSettingsList from '../UserSettingsList.svelte';
   import { loadComputers } from './loaders';
@@ -64,7 +65,10 @@
   });
 </script>
 
-{#if section.admin && section.key === 'computers'}
+{#if section.admin && section.key === 'computers' && look.isV2}
+  <!-- 2.0 has one page for the computers and their work (FL-2542). -->
+  <Lazy load={ADMIN_PAGES.queues} />
+{:else if section.admin && section.key === 'computers'}
   <Loader load={loadComputersPage}>
     {#snippet children({ Page, data })}
       <Page {data} />
