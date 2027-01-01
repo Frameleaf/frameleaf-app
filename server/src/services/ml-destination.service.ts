@@ -1,7 +1,11 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Transaction } from 'kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { SystemConfig } from 'src/dtos/config.dto.js';
+import type { WorkerWorkReason } from 'src/dtos/worker-inventory.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
-import type { MlDestinationRow } from 'src/repositories/ml-destination.repository.js';
+import type { MlDestinationRepository, MlDestinationRow } from 'src/repositories/ml-destination.repository.js';
+import type { DB } from 'src/schema/index.js';
 import { OnEvent } from 'src/decorators.js';
 import {
   MlAdmissionRequestDto,
@@ -12,6 +16,9 @@ import {
   MlDestinationHealthStateDto,
   MlDestinationResponseDto,
   MlDestinationUpdateDto,
+  MlPlacementDto,
+  MlPlacementsResponseDto,
+  MlPlacementsUpdateDto,
   MlProcessingOrderResponseDto,
   MlProcessingOrderUpdateDto,
   MlWorkloadCapabilityDto,
@@ -31,6 +38,7 @@ import {
   MlAdmissionRefusal,
   MlDestinationHealth,
   MlDestinationKind,
+  MlProcessingSource,
   MlWorkerRole,
   MlWorkload,
   RESTORATION_ML_WORKLOADS,
@@ -59,6 +67,7 @@ import { mapMlDestination, mlDestinationHealthOf } from 'src/utils/ml-destinatio
 import {
   ML_BUDGET_WINDOW_DAYS,
   MlProbeRestorationModel,
+  ROUTED_KIND,
   accelerationOf,
   hardwareFromProbe,
   hasRequiredConsent,
@@ -96,6 +105,18 @@ import {
 import { STUDIO_EXPORT_FORMATS } from 'src/utils/studio-export.js';
 import { supportsLocalRenderKind } from 'src/utils/studio-preview-worker.js';
 import { LANDSCAPE_REFRAME_PROFILE, REFRAME_PROFILE } from 'src/utils/studio-reframe.js';
+import { desktopCanTake } from 'src/utils/worker-inventory.js';
+
+type CloudRouting = SystemConfig['frameleafCloud']['cloudMl']['routing'];
+type CloudRoutedKind = keyof CloudRouting;
+
+/** FL-2538: why work can't go to a Frameleaf Desktop when waiting will not change it. */
+const LASTING_REASONS: ReadonlySet<WorkerWorkReason> = new Set([
+  'not-supported',
+  'turned-off',
+  'pro-gpu-pack-needed',
+  'own-photos-only',
+]);
 
 /**
  * The check summary a local destination carries while it is off because its URL left the
@@ -708,6 +729,20 @@ export class MlDestinationService extends BaseService {
       return this.getRoutes();
     }
     const destination = await this.require(dto.destinationId);
+    await this.assertMayRun(destination, workload);
+    // FL-186: the Frameleaf Cloud model is chosen per model group (`ml_cloud_model_choice`), not on the
+    // route, so moving a route never changes it.
+    await this.mlDestinationRepository.setRoute(workload, destination.id);
+    await this.mlDestinationRepository.setProcessingOrder(workload, [KIND_SOURCE[destination.kind]]);
+    return this.getRoutes();
+  }
+
+  /** Whether an administrator may send this work to this destination; throws with the reason when not. */
+  private async assertMayRun(
+    destination: MlDestinationRow,
+    workload: MlWorkload,
+    repository = this.mlDestinationRepository,
+  ) {
     if (!destination.workloads.includes(workload)) {
       throw new BadRequestException(`${destination.name} is not allowed to run ${workload}`);
     }
@@ -719,7 +754,7 @@ export class MlDestinationService extends BaseService {
     // FL-72: a restoration route never lands on an endpoint library analysis uses.
     const conflict = await restorationRoleConflict(
       {
-        mlDestinationRepository: this.mlDestinationRepository,
+        mlDestinationRepository: repository,
         machineLearningRepository: this.machineLearningRepository,
       },
       destination,
@@ -728,16 +763,132 @@ export class MlDestinationService extends BaseService {
     if (conflict) {
       throw new BadRequestException(conflict);
     }
-    // FL-186: the Frameleaf Cloud model is chosen per model group (`ml_cloud_model_choice`), not on the
-    // route, so moving a route never changes it.
-    await this.mlDestinationRepository.setRoute(workload, destination.id);
-    await this.mlDestinationRepository.setProcessingOrder(workload, [KIND_SOURCE[destination.kind]]);
-    return this.getRoutes();
+  }
+
+  /**
+   * FL-2538: move one or more kinds of work in a single save. Everything is written in the transaction the
+   * settings are saved in, then checked as it would be, so a refusal leaves nothing changed. The answer is
+   * where the work was, in the same words: sending it back is the undo.
+   */
+  async setPlacements(auth: AuthDto, { placements }: MlPlacementsUpdateDto): Promise<MlPlacementsResponseDto> {
+    const wantedModes = new Map<CloudRoutedKind, NonNullable<MlPlacementDto['cloud']>>();
+    for (const { workload, cloud } of placements) {
+      if (!cloud) continue;
+      const kind = ROUTED_KIND[workload];
+      if (!kind) throw new BadRequestException(`${workload} has no Frameleaf Cloud choice of its own`);
+      if ((wantedModes.get(kind) ?? cloud) !== cloud) {
+        throw new BadRequestException(`Work that shares a Frameleaf Cloud choice was given two (${kind})`);
+      }
+      wantedModes.set(kind, cloud);
+    }
+    const apply = async (routing: CloudRouting, tx: Transaction<DB>) => {
+      const repository = this.mlDestinationRepository.withTransaction(tx);
+      const previous = await this.readPlacements(repository, placements, routing);
+      for (const placement of placements) {
+        await this.place(repository, placement);
+      }
+      // checked last, so work that leaves a computer makes room for work that may not share it
+      for (const { workload, destinationId } of placements) {
+        const destination = destinationId && (await repository.getById(destinationId));
+        if (destination) await this.assertMayRun(destination, workload, repository);
+      }
+      return previous;
+    };
+
+    const { routing } = (await this.getConfig({ withCache: false })).frameleafCloud.cloudMl;
+    if ([...wantedModes].every(([kind, mode]) => routing[kind] === mode)) {
+      // nothing in the settings changes, so a server whose settings come from a file can move work too
+      const previous = await this.databaseRepository.withLock(DatabaseLock.SystemConfigUpdate, () =>
+        this.systemMetadataRepository.withConfigTransaction((_, tx) => apply(routing, tx)),
+      );
+      return { previous };
+    }
+
+    let previous: MlPlacementDto[] = [];
+    const { oldConfig, newConfig } = await this.updateConfigExclusively(async (config, tx) => {
+      const { cloudMl } = config.frameleafCloud;
+      previous = await apply({ ...cloudMl.routing }, tx!);
+      for (const [kind, mode] of wantedModes) cloudMl.routing[kind] = mode;
+    });
+    await this.recordConfigChange(oldConfig, newConfig, auth, { kind: 'settings' });
+    await this.eventRepository.emit('ConfigUpdate', { oldConfig, newConfig });
+    return { previous };
+  }
+
+  private async readPlacements(
+    repository: MlDestinationRepository,
+    placements: MlPlacementDto[],
+    routing: CloudRouting,
+  ): Promise<MlPlacementDto[]> {
+    const [order, destinations, stored, choices] = await Promise.all([
+      repository.getProcessingOrder(),
+      repository.getAll(),
+      repository.getRouteStates(),
+      repository.getDesktopChoices(),
+    ]);
+    return placements.map(({ workload, cloud }) => {
+      const storedRoute = stored.find((route) => route.workload === workload);
+      const kind = ROUTED_KIND[workload];
+      const pinned = storedRoute?.origin === 'pinned' ? storedRoute.destinationId : null;
+      const desktopId = choices[workload]?.deviceId;
+      return {
+        workload,
+        sources: followsMainOrder(order, workload, storedRoute)
+          ? null
+          : sourcesFor(order, workload, { storedRoute, destinations }),
+        ...(pinned && { destinationId: pinned }),
+        ...(desktopId && { desktopId }),
+        ...(cloud && kind && { cloud: routing[kind] }),
+      };
+    });
+  }
+
+  /** Writes one placement. `destinationId` and `desktopId` each name the one place, so they exclude each other. */
+  private async place(
+    repository: MlDestinationRepository,
+    { workload, sources, destinationId, desktopId }: MlPlacementDto,
+  ) {
+    if (destinationId && desktopId) {
+      throw new BadRequestException('Name one computer');
+    }
+    if (destinationId) {
+      const destination = await repository.getById(destinationId);
+      if (!destination) throw new NotFoundException('Destination not found');
+      if (!sources?.includes(KIND_SOURCE[destination.kind])) {
+        throw new BadRequestException(`The places named leave out ${destination.name}`);
+      }
+      await repository.setRoute(workload, destinationId);
+      await repository.setProcessingOrder(workload, sources);
+      return;
+    }
+    await repository.setProcessingOrder(workload, sources);
+    if (sources?.length === 0) {
+      await repository.clearRoute(workload);
+      return;
+    }
+    // the desktops take work through the route this server makes on its own
+    await repository.restoreDefaultRoute(workload);
+    if (!desktopId) return;
+    if (!sources?.includes(MlProcessingSource.Desktops)) {
+      throw new BadRequestException('The places named leave out your computers');
+    }
+    const desktop = (await repository.getDesktopHelpers()).find(({ id }) => id === desktopId);
+    if (!desktop) throw new NotFoundException('Computer not found');
+    // asleep, still downloading or paused: the work waits for it as the setting says. These never pass on their own.
+    const verdict = desktopCanTake(desktop).find((entry) => entry.workload === workload);
+    const reason = verdict ? (desktop.household ? verdict.reason : 'own-photos-only') : 'not-supported';
+    if (reason && LASTING_REASONS.has(reason)) {
+      throw new ConflictException({ message: `${desktop.name} can't take ${workload}`, code: reason });
+    }
+    await repository.setDesktopChoice(workload, { deviceId: desktopId });
+    if (!(await repository.resolveRoute(workload)).some((candidate) => candidate.desktopPool)) {
+      throw new ConflictException({ message: `This server can't hand ${workload} to a computer`, code: 'no-server' });
+    }
   }
 
   /** FL-456: the processing order, the workloads with a list of their own, and what each place can do now. */
   async getProcessingOrder(): Promise<MlProcessingOrderResponseDto> {
-    const [order, rows, stored, desktops, config, behaviour, rawAffinity] = await Promise.all([
+    const [order, rows, stored, desktops, config, behaviour, rawAffinity, choices] = await Promise.all([
       this.mlDestinationRepository.getProcessingOrder(),
       this.mlDestinationRepository.getAll(),
       this.mlDestinationRepository.getRouteStates(),
@@ -745,6 +896,7 @@ export class MlDestinationService extends BaseService {
       this.getConfig({ withCache: true }),
       this.systemMetadataRepository.get(SystemMetadataKey.MlUnavailableBehaviour),
       this.systemMetadataRepository.get(DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey),
+      this.mlDestinationRepository.getDesktopChoices(),
     ]);
     const affinityParsed = DesktopAffinityConfigSchema.safeParse(rawAffinity ?? DEFAULT_DESKTOP_AFFINITY_CONFIG);
     const storedBehaviour = behaviour?.whenUnavailable ?? 'wait';
@@ -760,6 +912,12 @@ export class MlDestinationService extends BaseService {
       }),
       sources: processingSourceStatuses(rows, desktops, config.frameleafCloud.cloudMl.enabled),
       affinity: affinityParsed.success ? affinityParsed.data : DEFAULT_DESKTOP_AFFINITY_CONFIG,
+      desktops: Object.values(MlWorkload).flatMap((workload) => {
+        const choice = choices[workload];
+        return choice
+          ? [{ workload, desktopId: choice.deviceId ?? null, ...(choice.returned && { returned: choice.returned }) }]
+          : [];
+      }),
     };
   }
 

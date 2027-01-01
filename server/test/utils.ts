@@ -560,6 +560,7 @@ const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
   mocks.mlDestination.resolveRoute.mockResolvedValue([]);
   mocks.mlDestination.getRoutes.mockResolvedValue([]);
   mocks.mlDestination.getDesktopCounts.mockResolvedValue({ approved: 1, ready: 0 });
+  mocks.mlDestination.getDesktopChoices.mockResolvedValue({});
   mocks.mlDestination.getSpend.mockResolvedValue(0);
   mocks.mlDestination.recordProbe.mockResolvedValue();
   mocks.mlDestination.recordAccounting.mockResolvedValue();

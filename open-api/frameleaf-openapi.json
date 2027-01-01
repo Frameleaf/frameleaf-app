@@ -52430,6 +52430,63 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/ml-destinations/placements": {
+      "put": {
+        "description": "Choose where one or more workloads run in a single save: everything is saved, or nothing is. Answers with where they ran before, which undoes the move when sent back.",
+        "operationId": "setMlPlacements",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MlPlacementsUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MlPlacementsResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Move work",
+        "tags": [
+          "ML destinations"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "systemConfig.update",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/ml-destinations/processing-order": {
       "get": {
         "description": "The order processing tries its places in (this server, your computers, Frameleaf Cloud), the workloads with a list of their own, and whether each place can take work now. A job runs on the first available place in its list and waits when none is.",
@@ -163046,6 +163103,56 @@
         ],
         "type": "object"
       },
+      "MlDesktopChoiceDto": {
+        "properties": {
+          "desktopId": {
+            "description": "The one Frameleaf Desktop the workload runs on",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "returned": {
+            "description": "The chosen computer was removed, or stopped working on everyone’s photos",
+            "properties": {
+              "at": {
+                "description": "When it went",
+                "format": "date-time",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name of the computer that is gone",
+                "type": "string"
+              },
+              "to": {
+                "$ref": "#/components/schemas/MlDesktopReturnedTo",
+                "description": "Where its work went"
+              }
+            },
+            "required": [
+              "name",
+              "to",
+              "at"
+            ],
+            "type": "object"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/MlWorkload"
+          }
+        },
+        "required": [
+          "desktopId",
+          "workload"
+        ],
+        "type": "object"
+      },
+      "MlDesktopReturnedTo": {
+        "enum": [
+          "server",
+          "off"
+        ],
+        "type": "string"
+      },
       "MlDestinationCloudDto": {
         "properties": {
           "balanceUsd": {
@@ -163488,6 +163595,83 @@
         },
         "type": "object"
       },
+      "MlPlacementCloudMode": {
+        "enum": [
+          "local",
+          "both",
+          "cloud"
+        ],
+        "type": "string"
+      },
+      "MlPlacementDto": {
+        "properties": {
+          "cloud": {
+            "$ref": "#/components/schemas/MlPlacementCloudMode",
+            "description": "Whether the kind of work stays home, asks each time or runs on Frameleaf Cloud; left out, unchanged"
+          },
+          "desktopId": {
+            "description": "The one Frameleaf Desktop it runs on; left out, any of your computers may take it",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "destinationId": {
+            "description": "The one destination (a computer added by address, this server or Frameleaf Cloud) it runs on",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "sources": {
+            "description": "The workload's own list, first to last; empty keeps it off; null makes it follow the main order",
+            "items": {
+              "$ref": "#/components/schemas/MlProcessingSource"
+            },
+            "maxItems": 3,
+            "nullable": true,
+            "type": "array"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/MlWorkload"
+          }
+        },
+        "required": [
+          "sources",
+          "workload"
+        ],
+        "type": "object"
+      },
+      "MlPlacementsResponseDto": {
+        "properties": {
+          "previous": {
+            "description": "Where they ran before; send it back to undo",
+            "items": {
+              "$ref": "#/components/schemas/MlPlacementDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "previous"
+        ],
+        "type": "object"
+      },
+      "MlPlacementsUpdateDto": {
+        "properties": {
+          "placements": {
+            "description": "Where each workload runs. All are saved, or none is",
+            "items": {
+              "$ref": "#/components/schemas/MlPlacementDto"
+            },
+            "maxItems": 11,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "placements"
+        ],
+        "type": "object"
+      },
       "MlProcessingOrderResponseDto": {
         "properties": {
           "affinity": {
@@ -163512,6 +163696,13 @@
               }
             },
             "type": "object"
+          },
+          "desktops": {
+            "description": "FL-2538: workloads given to one Frameleaf Desktop, and those that came back from a removed one",
+            "items": {
+              "$ref": "#/components/schemas/MlDesktopChoiceDto"
+            },
+            "type": "array"
           },
           "order": {
             "description": "The places processing tries, first to last, for every workload without a list of its own",

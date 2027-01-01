@@ -920,6 +920,8 @@ export enum SystemMetadataKey {
   IntegrityCheckStop = 'integrity-check-stop',
   /** Policy governing routed ML work when a LAN helper computer is unreachable. */
   MlUnavailableBehaviour = 'ml-unavailable-behaviour',
+  /** Kinds of work given to one chosen Frameleaf Desktop, and the ones that came back when it was removed. */
+  DesktopWorkChoice = 'desktop-work-choice',
   /** Marker queuing a full duplicate re-comparison on the next overnight run. */
   DuplicateRecompare = 'duplicate-recompare',
   /** Recorded restore verification timestamps for database metadata and original files. */

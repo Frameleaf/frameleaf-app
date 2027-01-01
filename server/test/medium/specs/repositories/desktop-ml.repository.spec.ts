@@ -40,6 +40,7 @@ import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-
 import { DesktopMlService } from 'src/services/desktop-ml.service.js';
 import { type DesktopModelProfile, parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { desktopImageModelKey } from 'src/utils/desktop-model-catalogue.js';
+import { DESKTOP_CATEGORIES_METADATA_KEY } from 'src/utils/desktop-gpu-policy.js';
 import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
 import {
   DESKTOP_CANCELS_BEFORE_FAILURE,
@@ -229,7 +230,7 @@ it('knows when an online, qualified helper of the owner is ready for a model (FL
     (await new MlDestinationRepository(db).getDesktopHelpers()).filter((helper) => unqualifiedIds.has(helper.id));
   expect(await unqualified.sut.hasReadyWorker(unqualified.request.ownerId, unqualified.request.modelKey)).toBe(true);
   expect((await listedUnqualified()).map((helper) => helper.ready)).toEqual([...unqualifiedIds].map(() => true));
-  expect(await new MlDestinationRepository(db).hasReadyDesktop()).toBe(true);
+  expect((await new MlDestinationRepository(db).getDesktopCounts()).ready).toBeGreaterThan(0);
   await sql`UPDATE desktop_worker_session SET "modelKeys" = '[]'::jsonb
     WHERE "deviceId" IN (${sql.join(unqualified.grants.map((grant) => grant.deviceId))})`.execute(db);
   expect(await unqualified.sut.hasReadyWorker(unqualified.request.ownerId, unqualified.request.modelKey)).toBe(false);
@@ -263,6 +264,45 @@ it('says what each desktop is working on, and which one holds a queue job (FL-25
     WHERE id = ${claim.attempt.id}`.execute(db);
   expect(await working()).toEqual([]);
   expect(await destinations.getDesktopJobNames([jobId])).toEqual(new Map());
+});
+
+it('offers photo work given to one computer to that computer alone (FL-2538)', async () => {
+  const face = desktopProfiles.find((profile) => profile.workload === 'face')!;
+  const { sut, grants, request } = await setup(true, face);
+  const destinations = new MlDestinationRepository(db);
+  const [chosen, other] = grants;
+  const claim = (grant: (typeof grants)[number]) => sut.claim(grant, [request.modelKey]);
+  const waiting = async (grant: (typeof grants)[number]) =>
+    (await sut.pendingCounts(grant, [request.modelKey]))[request.modelKey] ?? 0;
+  try {
+    const photo = await sut.create(request);
+    await fromPhoto(photo.id, request.ownerId);
+    await destinations.setDesktopChoice(MlWorkload.Face, { deviceId: chosen.deviceId });
+    expect(await waiting(other)).toBe(0);
+    expect(await claim(other)).toBeUndefined();
+    expect(await waiting(chosen)).toBe(1);
+
+    // a kind of work turned off for desktops is given to none of them
+    const categories = { ai: false, descriptions: true, speech: true, studio: true, restoration: true };
+    await new SystemMetadataRepository(db).set(
+      DESKTOP_CATEGORIES_METADATA_KEY as SystemMetadataKey,
+      categories as never,
+    );
+    expect(await waiting(chosen)).toBe(0);
+    expect(await claim(chosen)).toBeUndefined();
+    await new SystemMetadataRepository(db).delete(DESKTOP_CATEGORIES_METADATA_KEY as SystemMetadataKey);
+    expect((await claim(chosen))?.task.id).toBe(photo.id);
+
+    // the chosen one is away: others being awake does not make it ready, except for the owner's own words
+    await sql`UPDATE desktop_worker_session SET "lastSeenAt" = clock_timestamp() - interval '5 minutes'
+      WHERE "deviceId" = ${chosen.deviceId}`.execute(db);
+    expect(await sut.hasReadyWorker(request.ownerId, request.modelKey)).toBe(false);
+    expect(await sut.hasReadyWorker(request.ownerId, request.modelKey, { household: false })).toBe(true);
+    const unnamed = await sut.create({ ...request, authorityKey: 'no-photo' });
+    expect((await claim(other))?.task.id).toBe(unnamed.id);
+  } finally {
+    await destinations.setProcessingOrder(MlWorkload.Face, null);
+  }
 });
 
 it('two repository instances racing claim one task once and preserve scoped input', async () => {

@@ -46,6 +46,7 @@ import {
   DesktopAffinityConfigSchema,
   type DesktopV3WorkloadKey,
   HIGH_PRIORITY_DESKTOP_LANE,
+  getMlWorkloadForDesktopKey,
   normalizeDesktopWorkloadKey,
   stripDesktopV3ConfigEnvelope,
   validateDesktopRuntimeOptions,
@@ -626,7 +627,12 @@ export class DesktopMlService {
       const rawAffinity = await this.systemMetadataRepository.get(DESKTOP_AFFINITY_METADATA_KEY as SystemMetadataKey);
       const affinity = DesktopAffinityConfigSchema.safeParse(rawAffinity ?? DEFAULT_DESKTOP_AFFINITY_CONFIG);
       const mode = affinity.success ? affinity.data.workloads?.[workloadKey] : undefined;
-      if (mode === 'server-only' || mode === 'cloud') return selection;
+      if (mode === 'cloud') return selection;
+      if (
+        mode === 'server-only' &&
+        !(await this.routes.getDesktopChoices())[getMlWorkloadForDesktopKey(workloadKey)]?.deviceId
+      )
+        return selection;
     }
     const requestedProfileModelName =
       workloadKey === 'assistant-plan' && options.modelName === 'Qwen3-8B'

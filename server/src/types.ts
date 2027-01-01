@@ -1,3 +1,4 @@
+import type { DesktopChoices } from 'src/utils/desktop-choice.js';
 import type { ShallowDehydrateObject } from 'kysely';
 import type { VECTOR_EXTENSIONS } from 'src/constants.js';
 import type { AssetFile } from 'src/database.js';
@@ -1836,6 +1837,7 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
     whenUnavailable: 'wait' | 'fallback' | 'stop';
     notified?: Record<string, string>;
   };
+  [SystemMetadataKey.DesktopWorkChoice]: { workloads?: DesktopChoices };
   [SystemMetadataKey.DuplicateRecompare]: { requestedAt: string };
   [SystemMetadataKey.BackupRestoreVerification]: BackupRestoreVerification;
   [SystemMetadataKey.BackupSequence]: BackupSequenceState;

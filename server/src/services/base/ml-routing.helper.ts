@@ -177,6 +177,7 @@ async function handleDesktopDestinationUnavailable(
   >,
   error: unknown,
   source: MlProcessingSource | undefined,
+  workload: MlWorkload,
 ): Promise<unknown> {
   if (source !== MlProcessingSource.Desktops || !(error instanceof MlDestinationRefusedError) || !error.destinationId) {
     return error;
@@ -194,10 +195,15 @@ async function handleDesktopDestinationUnavailable(
   ) {
     return error;
   }
-  const displayName = destination?.name ?? 'A computer at home';
+  // FL-2538: work given to one Frameleaf Desktop waits for that one, not for the server handing it out
+  const chosenId = (await deps.mlDestinationRepository.getDesktopChoices())?.[workload]?.deviceId;
+  const chosen = chosenId && (await deps.mlDestinationRepository.getDesktopHelpers()).find(({ id }) => id === chosenId);
+  const displayName = (chosen ? chosen.name : destination?.name) ?? 'A computer at home';
+
+  const awayId = chosen ? chosen.id : destinationId;
 
   const recentlyNotified = (state: typeof stored): boolean => {
-    const timestamp = state?.notified?.[destinationId];
+    const timestamp = state?.notified?.[awayId];
     return Boolean(timestamp && Date.now() - Date.parse(timestamp) <= COMPUTER_AWAY_REMINDER_MS);
   };
 
@@ -211,7 +217,7 @@ async function handleDesktopDestinationUnavailable(
         }
         await deps.systemMetadataRepository.set(SystemMetadataKey.MlUnavailableBehaviour, {
           whenUnavailable: current?.whenUnavailable ?? 'wait',
-          notified: { ...current?.notified, [destinationId]: new Date().toISOString() },
+          notified: { ...current?.notified, [awayId]: new Date().toISOString() },
         });
         return true;
       }));
@@ -273,7 +279,11 @@ export async function resolveRoutedMlDestination(
     if (homeOnly && candidate.source === MlProcessingSource.Cloud) {
       return false;
     }
-    if (affinityMode === 'server-only' && candidate.source === MlProcessingSource.Desktops) {
+    if (
+      affinityMode === 'server-only' &&
+      candidate.source === MlProcessingSource.Desktops &&
+      !candidate.desktopChosen
+    ) {
       return false;
     }
     if (affinityMode === 'desktop-gpu-only-wait' && candidate.source !== MlProcessingSource.Desktops) {
@@ -317,7 +327,7 @@ export async function resolveRoutedMlDestination(
     try {
       return await admit({ ...request, destinationId, ...(desktopPool && { desktopPool }) });
     } catch (error) {
-      throw await handleDesktopDestinationUnavailable(deps, error, candidates[0]?.source);
+      throw await handleDesktopDestinationUnavailable(deps, error, candidates[0]?.source, request.workload);
     }
   }
 
@@ -360,7 +370,7 @@ export async function resolveRoutedMlDestination(
     return fallback;
   }
 
-  throw await handleDesktopDestinationUnavailable(deps, firstFailure!.error, available[0]?.source);
+  throw await handleDesktopDestinationUnavailable(deps, firstFailure!.error, available[0]?.source, request.workload);
 }
 
 /** Admits a local-network CLIP text query with SLA-bounded desktop dispatch and automatic local fallback. */
