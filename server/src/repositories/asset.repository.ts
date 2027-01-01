@@ -107,6 +107,7 @@ import {
   buildTimelineHighlightsQuery,
   executeSortedTimeBucketLookup,
   executeTimelineAssetColumns,
+  isNonUtcAddedTimeZone,
   timelineBucketDateExpr,
 } from 'src/repositories/internal/asset-timeline.js';
 import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
@@ -2725,10 +2726,11 @@ export class AssetRepository {
         const bucketDate = timelineBucketDateExpr(options);
         const bucket = timeBucket.replace(/^[+-]/, '');
         const tz = addedTimeZoneExpr(options);
+        const useAddedRange = added && isNonUtcAddedTimeZone(options);
         const cursor = await buildTimelineAssetsQuery(tx, options, auth, bucketDate)
           .where('asset.id', '=', asUuid(anchorId))
-          .$if(!added, (qb) => qb.where(bucketDate, '=', sql<Date>`${bucket}::timestamptz`))
-          .$if(added, (qb) =>
+          .$if(!useAddedRange, (qb) => qb.where(bucketDate, '=', sql<Date>`${bucket}::timestamptz`))
+          .$if(useAddedRange, (qb) =>
             qb
               .where(
                 sql<boolean>`asset."createdAt" >= (date_trunc('MONTH', ${bucket}::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE ${tz})`,

@@ -321,13 +321,16 @@ const isBestPhotoOf = (eb: ExpressionBuilder<DB, 'asset'>, { ownerId, minScore }
     ),
   ]);
 
+export const isNonUtcAddedTimeZone = (options: TimeBucketOptions): boolean =>
+  Boolean(
+    options.timeZone &&
+    options.timeZone !== 'UTC' &&
+    !/^[+-]/.test(options.timeZone) &&
+    isValidIanaTimeZone(options.timeZone),
+  );
+
 export const addedTimeZoneExpr = (options: TimeBucketOptions) =>
-  options.timeZone &&
-  options.timeZone !== 'UTC' &&
-  !/^[+-]/.test(options.timeZone) &&
-  isValidIanaTimeZone(options.timeZone)
-    ? sql`${options.timeZone}`
-    : sql`'UTC'`;
+  isNonUtcAddedTimeZone(options) ? sql`${options.timeZone}` : sql`'UTC'`;
 
 export const timelineBucketDateExpr = (options: TimeBucketOptions, size: 'MONTH' | 'YEAR' = 'MONTH') =>
   options.dateType === TimeBucketDateType.Added || options.orderBy === AssetOrderBy.CreatedAt
@@ -639,10 +642,10 @@ export const executeTimelineAssetColumns = (
         )
         .$if(Boolean(options.imageEnrichment), (qb) => withImageEnrichmentFilter(qb, options.imageEnrichment!))
         .$if(Boolean(options.bbox), (qb) => applyBoundingBoxFilter(qb, options.bbox!))
-        .$if(timeBucket !== undefined && !useAddedDate, (qb) =>
+        .$if(timeBucket !== undefined && (!useAddedDate || !isNonUtcAddedTimeZone(options)), (qb) =>
           qb.where(timeBucketDate, '=', timeBucket!.replace(/^[+-]/, '')),
         )
-        .$if(timeBucket !== undefined && useAddedDate, (qb) => {
+        .$if(timeBucket !== undefined && useAddedDate && isNonUtcAddedTimeZone(options), (qb) => {
           const tz = addedTimeZoneExpr(options);
           const bucket = timeBucket!.replace(/^[+-]/, '');
           return qb
