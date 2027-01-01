@@ -28,7 +28,12 @@
     problems: Snippet;
     /** The search box and the buttons beside it; takes a button of the page's own. */
     tools: Snippet<[Snippet]>;
-    task: Snippet<[AdvancedTask]>;
+    /** How many of a task run at once, and the dialog that changes it. */
+    atOnce: (name: QueueName) => number;
+    onAtOnce: () => void;
+    canChangeAtOnce: boolean;
+    onOpen: (name: QueueName, tab?: JobTab) => void;
+    onCommand: (command: 'pause' | 'resume', row: Row) => void;
   };
 </script>
 
@@ -419,7 +424,7 @@
 
 {#snippet taskRow(task: AdvancedTask)}
   {@const { row, name, counts, button } = task}
-  <li class="ja-task" class:is-found={!!page && !!query && matches(task)}>
+  <li class="ja-task">
     <button type="button" class="ja-task-main" onclick={() => onOpen(row.definition.name)}>
       <span class="ja-task-icon"><Icon icon={row.definition.icon} size="17px" aria-hidden={true} /></span>
       <span class="ja-task-name">
@@ -661,7 +666,11 @@
       matches,
       problems: problemsFor2,
       tools: toolsFor2,
-      task: taskRow,
+      atOnce: workersOf,
+      onAtOnce: onConcurrency,
+      canChangeAtOnce: canChangeWorkers,
+      onOpen,
+      onCommand,
     })}
   </div>
 {:else}
