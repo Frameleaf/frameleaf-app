@@ -1,5 +1,5 @@
 import { Kysely } from 'kysely';
-import { AssetMetadataKey, AssetType, AssetVisibility } from 'src/enum.js';
+import { AssetLockReason, AssetMetadataKey, AssetType, AssetVisibility } from 'src/enum.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -209,6 +209,114 @@ describe(MapService.name, () => {
       ]);
       expect(assets.slice(0, 3).map(({ id }) => id)).toContain(result.clusters[0].id);
       expect(result.markers).toEqual([expect.objectContaining({ id: assets[3].id, city: 'city-3', country: 'C' })]);
+    });
+
+    it('adds what others share in albums to the kept cells, and drops what they lock at once (FL-2529)', async () => {
+      const { sut, ctx } = setup();
+      const { user } = await ctx.newUser();
+      const { user: friend } = await ctx.newUser();
+      const mine = await located(ctx, user.id, [
+        [48.85, 2.35],
+        [48.852, 2.352],
+      ]);
+      const theirs = await located(ctx, friend.id, [
+        [48.854, 2.354],
+        [-33.86, 151.2],
+        [10, 10],
+      ]);
+      const { album } = await ctx.newAlbum({ ownerId: friend.id });
+      await ctx.newAlbumUser({ albumId: album.id, userId: user.id });
+      // my own photo in the album counts once, and the third of theirs is not shared
+      for (const { id: assetId } of [mine[0], theirs[0], theirs[1]]) {
+        await ctx.newAlbumAsset({ albumId: album.id, assetId });
+      }
+      const map = ctx.get(MapRepository);
+      const auth = factory.auth({ user });
+
+      const shared = await map.getMapClusters(user.id, [user.id], [album.id], 4, 0);
+      expect(shared).toMatchObject({
+        total: 4,
+        bounds: { west: 2.35, south: -33.86, east: 151.2, north: 48.854 },
+        clusters: [{ count: 3, videos: 2, lat: expect.closeTo(48.852, 3), lon: expect.closeTo(2.352, 3) }],
+        markers: [{ id: theirs[1].id }],
+      });
+      await expect(sut.getMapClusters(auth, { zoom: 4 })).resolves.toMatchObject({ total: 2 });
+      await expect(sut.getMapClusters(auth, { zoom: 4, withSharedAlbums: true })).resolves.toMatchObject({ total: 4 });
+      await ctx.database
+        .insertInto('asset_lock')
+        .values({ assetId: theirs[0].id, reason: AssetLockReason.Marked })
+        .execute();
+      await expect(sut.getMapClusters(auth, { zoom: 4, withSharedAlbums: true })).resolves.toMatchObject({ total: 3 });
+    });
+
+    it('describes the items it returns, also when the kept cells are older (FL-2529)', async () => {
+      const { ctx } = setup();
+      const { user } = await ctx.newUser();
+      const map = ctx.get(MapRepository);
+      await located(ctx, user.id, [[48.85, 2.35]]);
+      const kept = await map.getMapCells(user.id, { ownerIds: [user.id] }, 4);
+      await located(ctx, user.id, [
+        [-33.86, 151.2],
+        [10, 10],
+      ]);
+
+      const few = await map.getMapClusters(user.id, [user.id], [], 4, 5, {}, kept);
+      expect(few.markers).toHaveLength(3);
+      expect(few).toMatchObject({ total: 3, bounds: { west: 2.35, south: -33.86, east: 151.2, north: 48.85 } });
+
+      // more than fit by now: counted again instead of sent one by one
+      const many = await map.getMapClusters(user.id, [user.id], [], 0, 2, {}, kept);
+      expect(many.total).toBe(3);
+      expect(many.clusters.length + many.markers.length).toBeLessThanOrEqual(3);
+      expect(many).toEqual(await map.getMapClusters(user.id, [user.id], [], 0, 2));
+    });
+
+    it('covers a lone item moved since the kept cells were counted (FL-2529)', async () => {
+      const { ctx } = setup();
+      const { user } = await ctx.newUser();
+      const map = ctx.get(MapRepository);
+      const assets = await located(ctx, user.id, [
+        [48.85, 2.35],
+        [48.851, 2.351],
+        [10, 10],
+      ]);
+      const kept = await map.getMapCells(user.id, { ownerIds: [user.id] }, 4);
+      await ctx.database
+        .updateTable('asset_exif')
+        .set({ latitude: -33.86, longitude: 151.2 })
+        .where('assetId', '=', assets[2].id)
+        .execute();
+
+      await expect(map.getMapClusters(user.id, [user.id], [], 4, 0, {}, kept)).resolves.toMatchObject({
+        total: 3,
+        clusters: [{ count: 2 }],
+        markers: [{ id: assets[2].id, lat: -33.86, lon: 151.2 }],
+        bounds: { west: 2.35, south: -33.86, east: 151.2, north: 48.851 },
+      });
+    });
+
+    it('does not count a lone item that left the area since the kept cells were counted (FL-2529)', async () => {
+      const { ctx } = setup();
+      const { user } = await ctx.newUser();
+      const map = ctx.get(MapRepository);
+      const assets = await located(ctx, user.id, [
+        [48.85, 2.35],
+        [48.851, 2.351],
+        [10, 10],
+      ]);
+      const area = { west: 0, south: 0, east: 20, north: 60 };
+      const kept = await map.getMapCells(user.id, { ownerIds: [user.id] }, 4, { area });
+      await ctx.database
+        .updateTable('asset_exif')
+        .set({ latitude: -33.86, longitude: 151.2 })
+        .where('assetId', '=', assets[2].id)
+        .execute();
+
+      await expect(map.getMapClusters(user.id, [user.id], [], 4, 0, { area }, kept)).resolves.toMatchObject({
+        total: 2,
+        clusters: [{ count: 2 }],
+        markers: [],
+      });
     });
 
     it('keeps to the area asked for, across the date line too', async () => {

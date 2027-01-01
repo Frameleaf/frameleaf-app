@@ -16,6 +16,7 @@ import {
 import { requestSessionLock } from '$lib/frameleaf/session-lock';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
+import { Route } from '$lib/route';
 import { sidebarStore } from '$lib/stores/sidebar.svelte';
 import { discardAuthStatusReads } from '$lib/utils/auth-status-read';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
@@ -52,6 +53,7 @@ const deferred = <T>() => {
 beforeEach(() => {
   vi.clearAllMocks();
   discardAuthStatusReads();
+  document.documentElement.removeAttribute('style'); // a lock hides the document it is about to replace
   addMessages('dev', en);
   setSessionLockPending(false);
   sessionAccess.isElevated = false;
@@ -152,6 +154,7 @@ describe('TopBar session privacy', () => {
   });
 
   it('hides immediately on an explicit lock while auth status is pending, then ignores the stale elevated response', async () => {
+    app.page.url = new URL(Route.pinPrompt(), 'http://localhost'); // the one route a lock refreshes in place
     const auth = deferred<ReturnType<typeof authStatus>>();
     const lock = deferred<void>();
     const sanitized = deferred<void>();
@@ -284,6 +287,7 @@ describe('TopBar session privacy', () => {
   });
 
   it('unmounts body-mounted private dialogs before exposing the refreshed app', async () => {
+    app.page.url = new URL(Route.pinPrompt(), 'http://localhost'); // the one route a lock refreshes in place
     sdkMock.getAuthStatus.mockResolvedValue(authStatus(true) as never);
     sdkMock.lockAuthSession.mockResolvedValue(undefined as never);
     const refreshed = deferred<void>();

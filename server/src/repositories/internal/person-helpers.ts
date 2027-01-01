@@ -1,11 +1,12 @@
-import { type ExpressionBuilder, type Kysely, sql } from 'kysely';
+import { type ExpressionBuilder, type Insertable, type Kysely, sql } from 'kysely';
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 import type { DB } from 'src/schema/index.js';
+import type { PersonSummaryTable } from 'src/schema/tables/person-summary.table.js';
 import type { VideoUnderstandingTables } from 'src/schema/tables/video-understanding.table.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { AssetVisibility, LibraryScope, SourceType } from 'src/enum.js';
 import { uuidV7Floor } from 'src/repositories/album-summary.repository.js';
-import { anyUuid, withHiddenContentFilter } from 'src/utils/database.js';
+import { anyUuid, preferSeveralCores, withHiddenContentFilter } from 'src/utils/database.js';
 import { FACE_MIN_FRAME_SHARE, FACE_SIDEWAYS_RATIO } from 'src/utils/face-quality.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { revealedLockScope } from 'src/utils/locked.js';
@@ -19,6 +20,7 @@ export const SUMMARY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export const SUMMARY_CHANGE_MARGIN_MS = 20 * 60 * 1000;
 export const SUMMARY_CHANGES_CAP = 10_000;
 export const SUMMARY_SCAN_CAP = 50_000;
+const SUMMARY_INSERT_ROWS = 5000;
 export const MERGE_CENTRE_FACES = 10;
 
 export const faceBoxWidth = sql<number>`(asset_face."boundingBoxX2" - asset_face."boundingBoxX1")`;
@@ -176,6 +178,15 @@ export const computePeopleChangeToken = async (db: Kysely<DB>, userId: string, f
   return most >= SUMMARY_CHANGES_CAP || scanned >= SUMMARY_SCAN_CAP ? null : token;
 };
 
+const storeSummaries = async (tx: Kysely<DB>, rows: Insertable<PersonSummaryTable>[]) => {
+  for (let offset = 0; offset < rows.length; offset += SUMMARY_INSERT_ROWS) {
+    await tx
+      .insertInto('person_summary')
+      .values(rows.slice(offset, offset + SUMMARY_INSERT_ROWS))
+      .execute();
+  }
+};
+
 export const rebuildPersonSummaries = async (
   db: Kysely<DB>,
   userId: string,
@@ -206,65 +217,60 @@ export const rebuildPersonSummaries = async (
     const changeToken = await computePeopleChangeToken(tx, userId, checkedFrom);
 
     await tx.deleteFrom('person_summary').where('ownerId', '=', userId).where('viewerKey', '=', viewerKey).execute();
-    await tx
-      .insertInto('person_summary')
-      .columns(['ownerId', 'viewerKey', 'personGroupId', 'assetCount', 'faceCount', 'lastSeenAt'])
-      .expression(
-        tx
-          .selectFrom('person')
-          .innerJoin('asset_face', 'asset_face.personGroupId', 'person.personGroupId')
-          .innerJoin('asset', (join) =>
-            join
-              .onRef('asset_face.assetId', '=', 'asset.id')
-              .onRef('asset.ownerId', '=', 'person.ownerId')
-              .on(isPeopleVisible(userId, 'asset', options.revealLockedOwnerId))
-              .on('asset.deletedAt', 'is', null),
-          )
-          .$call((qb) => withHiddenContentFilter(qb, options))
-          .where('person.ownerId', '=', userId)
-          .where(libraryScopePredicate(LibraryScope.Personal))
-          .where('asset_face.deletedAt', 'is', null)
-          .where('asset_face.isVisible', 'is', true)
-          .groupBy(['person.ownerId', 'person.personGroupId'])
-          .select((eb) => [
-            'person.ownerId',
-            sql<string>`${viewerKey}`.as('viewerKey'),
-            'person.personGroupId',
-            eb.fn.count<number>('asset_face.assetId').distinct().as('assetCount'),
-            eb.fn.count<number>('asset_face.assetId').as('faceCount'),
-            eb.fn.max('asset.fileCreatedAt').as('lastSeenAt'),
-          ]),
+    // Read, then stored: PostgreSQL never spreads a count inside INSERT … SELECT over several cores, which made this
+    // 6 s instead of 1 s for a million photos (FL-2529).
+    await preferSeveralCores(tx);
+    const inPhotos = await tx
+      .selectFrom('person')
+      .innerJoin('asset_face', 'asset_face.personGroupId', 'person.personGroupId')
+      .innerJoin('asset', (join) =>
+        join
+          .onRef('asset_face.assetId', '=', 'asset.id')
+          .onRef('asset.ownerId', '=', 'person.ownerId')
+          .on(isPeopleVisible(userId, 'asset', options.revealLockedOwnerId))
+          .on('asset.deletedAt', 'is', null),
       )
+      .$call((qb) => withHiddenContentFilter(qb, options))
+      .where('person.ownerId', '=', userId)
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .where('asset_face.deletedAt', 'is', null)
+      .where('asset_face.isVisible', 'is', true)
+      .groupBy(['person.ownerId', 'person.personGroupId'])
+      .select((eb) => [
+        'person.ownerId',
+        sql<string>`${viewerKey}`.as('viewerKey'),
+        'person.personGroupId',
+        eb.fn.count<number>('asset_face.assetId').distinct().as('assetCount'),
+        eb.fn.count<number>('asset_face.assetId').as('faceCount'),
+        eb.fn.max('asset.fileCreatedAt').as('lastSeenAt'),
+      ])
       .execute();
+    await storeSummaries(tx, inPhotos);
 
-    await tx
-      .insertInto('person_summary')
-      .columns(['ownerId', 'viewerKey', 'personGroupId', 'assetCount', 'faceCount', 'lastSeenAt'])
-      .expression(
-        facesInVideosQuery(tx, userId, options)
-          .innerJoin('person', (join) =>
-            join
-              .onRef('person.personGroupId', '=', 'video_face.personGroupId')
-              .onRef('person.ownerId', '=', 'asset.ownerId'),
-          )
-          .where(
-            sql<boolean>`not exists (
-                select 1 from person_summary counted
-                where counted."ownerId" = "person"."ownerId" and counted."viewerKey" = ${viewerKey}
-                  and counted."personGroupId" = "person"."personGroupId"
-              )`,
-          )
-          .groupBy(['person.ownerId', 'person.personGroupId'])
-          .select((eb) => [
-            'person.ownerId',
-            sql<string>`${viewerKey}`.as('viewerKey'),
-            'person.personGroupId',
-            eb.fn.count<number>('video_face.assetId').distinct().as('assetCount'),
-            eb.fn.count<number>('video_face.assetId').as('faceCount'),
-            eb.fn.max('asset.fileCreatedAt').as('lastSeenAt'),
-          ]),
+    const onlyInVideos = await facesInVideosQuery(tx, userId, options)
+      .innerJoin('person', (join) =>
+        join
+          .onRef('person.personGroupId', '=', 'video_face.personGroupId')
+          .onRef('person.ownerId', '=', 'asset.ownerId'),
       )
+      .where(
+        sql<boolean>`not exists (
+            select 1 from person_summary counted
+            where counted."ownerId" = "person"."ownerId" and counted."viewerKey" = ${viewerKey}
+              and counted."personGroupId" = "person"."personGroupId"
+          )`,
+      )
+      .groupBy(['person.ownerId', 'person.personGroupId'])
+      .select((eb) => [
+        'person.ownerId',
+        sql<string>`${viewerKey}`.as('viewerKey'),
+        'person.personGroupId',
+        eb.fn.count<number>('video_face.assetId').distinct().as('assetCount'),
+        eb.fn.count<number>('video_face.assetId').as('faceCount'),
+        eb.fn.max('asset.fileCreatedAt').as('lastSeenAt'),
+      ])
       .execute();
+    await storeSummaries(tx, onlyInVideos);
 
     await tx
       .insertInto('person_summary_state')
@@ -364,7 +370,7 @@ export const executeReassignCluster = async (
 
     if (moved.length > 0) {
       const ids = (key: 'oldId' | 'newId') => `{${moved.map((row) => row[key]).join(',')}}`;
-      await sql`update video_face set "personGroupId" = moved."newId"
+      await sql`update video_face set "personGroupId" = moved."newId", "matchedAt" = now()
           from asset, unnest(${ids('oldId')}::uuid[], ${ids('newId')}::uuid[]) as moved("oldId", "newId")
           where asset.id = video_face."assetId"
             and asset."ownerId" = ${userId}::uuid

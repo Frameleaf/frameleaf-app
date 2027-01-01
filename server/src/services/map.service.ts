@@ -23,11 +23,17 @@ import {
   MapStatisticsResponseDto,
 } from 'src/dtos/map.dto.js';
 import { Permission } from 'src/enum.js';
-import { costReusedRead } from 'src/queue/coalesced-task.js';
-import { MAP_SINGLES_LIMIT, type MapArea, type MapMarkerSearchOptions } from 'src/repositories/map.repository.js';
+import {
+  MAP_SINGLES_LIMIT,
+  type MapArea,
+  type MapMarkerPageOptions,
+  type MapMarkerSearchOptions,
+  mergeMapCells,
+} from 'src/repositories/map.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { isGranted } from 'src/utils/access.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
+import { libraryRead } from 'src/utils/library-read.js';
 import { groupVisits, isHomeName, simplifyRing } from 'src/utils/places.js';
 
 /** Libraries at or below this count of geotagged items are returned complete for client-side grouping. */
@@ -76,21 +82,57 @@ export class MapService extends BaseService {
     const effectiveZoom = area ? zoom : Math.min(zoom, MAP_WORLD_MAX_ZOOM);
     const singlesThreshold = area ? MAP_SINGLES_LIMIT : MAP_COMPLETE_LIMIT;
 
+    const ownerId = auth.user.id;
+    const { othersRulesViewerId: _, ...ownOptions } = searchOptions; // what others hide is never the viewer's own
+    const [own, shared] = await Promise.all([
+      this.cellReads({ ownerId, from: {}, zoom: effectiveZoom, options: { ...ownOptions, area } }),
+      albumIds.length > 0
+        ? this.cellReads({ ownerId, from: { albumIds }, zoom: effectiveZoom, options: { ...searchOptions, area } })
+        : undefined,
+    ]);
     const clusterData = await this.mapRepository.getMapClusters(
-      auth.user.id,
-      [auth.user.id],
+      ownerId,
+      [ownerId],
       albumIds,
       effectiveZoom,
       singlesThreshold,
       { ...searchOptions, area },
+      mergeMapCells(own.cells, shared?.cells ?? []),
     );
-
     await this.localizeMarkerPlaces(auth, [...clusterData.markers, ...clusterData.clusters]);
-    const isComplete = !area && clusterData.total <= MAP_COMPLETE_LIMIT;
+    const isComplete = !area && clusterData.clusters.length === 0 && clusterData.total <= MAP_COMPLETE_LIMIT;
     return { ...clusterData, complete: isComplete };
   }
 
-  private readonly mapStatisticsReads = costReusedRead(
+  /**
+   * The viewer's own photos on the map, or what others have in the albums shared with them. The two are kept apart: what
+   * others share is counted again after any change (`othersRulesViewerId`), which the viewer's million need not be.
+   */
+  private readonly cellReads = libraryRead(
+    () => this.assetRepository,
+    async ({
+      ownerId,
+      from: { albumIds },
+      zoom,
+      options,
+    }: {
+      ownerId: string;
+      from: { albumIds?: string[] };
+      zoom: number;
+      options: MapMarkerPageOptions;
+    }) => ({
+      cells: await this.mapRepository.getMapCells(
+        ownerId,
+        albumIds ? { albumIds } : { ownerIds: [ownerId] },
+        zoom,
+        options,
+      ),
+    }),
+    ({ ownerId, options }) => ({ ownerIds: [ownerId], options }),
+  );
+
+  private readonly mapStatisticsReads = libraryRead(
+    () => this.assetRepository,
     async ({
       ownerId,
       options,
@@ -102,14 +144,9 @@ export class MapService extends BaseService {
         fileCreatedBefore?: Date;
       } & ReturnType<typeof getHiddenContentQueryOptions>;
     }) => {
-      const snapshot = await this.assetRepository.currentSnapshot?.().catch(() => {});
-      return { snapshot, result: await this.mapRepository.getMapStatistics(ownerId, [], options) };
+      return { result: await this.mapRepository.getMapStatistics(ownerId, [], options) };
     },
-    {
-      minCostMs: 100,
-      current: async ({ snapshot }) =>
-        !!snapshot && (await this.assetRepository.timelineUnchangedSince?.(snapshot)) !== undefined,
-    },
+    ({ ownerId, options }) => ({ ownerIds: [ownerId], options }),
   );
 
   /** Computes map filter statistics (archived, partner, unlocated) scoped to the viewer session. */
@@ -153,7 +190,8 @@ export class MapService extends BaseService {
     return { attribution: OUTLINE_ATTRIBUTION, outlines: outlines.filter(({ areas }) => areas.length > 0) };
   }
 
-  private readonly attractionReads = costReusedRead(
+  private readonly attractionReads = libraryRead(
+    () => this.assetRepository,
     async ({
       ownerId,
       options,
@@ -167,17 +205,11 @@ export class MapService extends BaseService {
       name: string | undefined;
       take: number;
     }) => {
-      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
       return {
-        snapshot,
         rows: await this.mapRepository.getCloseByAttractions(ownerId, options, { scope, name, take }),
       };
     },
-    {
-      minCostMs: 100,
-      current: async ({ snapshot }) =>
-        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
-    },
+    ({ ownerId, options }) => ({ ownerIds: [ownerId], options }),
   );
 
   /** Attractions the viewer has no photos at: near their photos, near one place, or by name. */
@@ -205,19 +237,16 @@ export class MapService extends BaseService {
     }));
   }
 
-  private readonly townReads = costReusedRead(
+  private readonly townReads = libraryRead(
+    () => this.assetRepository,
     async ({ ownerId, options }: { ownerId: string; options: ReturnType<typeof getHiddenContentQueryOptions> }) => {
-      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
-      return { snapshot, rows: await this.mapRepository.getTowns(ownerId, options) };
+      return { rows: await this.mapRepository.getTowns(ownerId, options) };
     },
-    {
-      minCostMs: 100,
-      current: async ({ snapshot }) =>
-        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
-    },
+    ({ ownerId, options }) => ({ ownerIds: [ownerId], options }),
   );
 
-  private readonly highlightReads = costReusedRead(
+  private readonly highlightReads = libraryRead(
+    () => this.assetRepository,
     async ({
       ownerId,
       options,
@@ -227,17 +256,13 @@ export class MapService extends BaseService {
       options: ReturnType<typeof getHiddenContentQueryOptions>;
       home?: { latitude: number; longitude: number };
     }) => {
-      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
-      return { snapshot, rows: await this.mapRepository.getPlaceHighlights(ownerId, options, home) };
+      return { rows: await this.mapRepository.getPlaceHighlights(ownerId, options, home) };
     },
-    {
-      minCostMs: 100,
-      current: async ({ snapshot }) =>
-        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
-    },
+    ({ ownerId, options }) => ({ ownerIds: [ownerId], options }),
   );
 
-  private readonly thenAndNowReads = costReusedRead(
+  private readonly thenAndNowReads = libraryRead(
+    () => this.assetRepository,
     async ({
       ownerId,
       options,
@@ -249,17 +274,13 @@ export class MapService extends BaseService {
       scope: PlaceScope | undefined;
       take: number;
     }) => {
-      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
-      return { snapshot, rows: await this.mapRepository.getThenAndNow(ownerId, options, scope, take) };
+      return { rows: await this.mapRepository.getThenAndNow(ownerId, options, scope, take) };
     },
-    {
-      minCostMs: 100,
-      current: async ({ snapshot }) =>
-        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
-    },
+    ({ ownerId, options }) => ({ ownerIds: [ownerId], options }),
   );
 
-  private readonly placeReads = costReusedRead(
+  private readonly placeReads = libraryRead(
+    () => this.assetRepository,
     async ({
       ownerId,
       options,
@@ -271,14 +292,9 @@ export class MapService extends BaseService {
       scope: PlaceScope;
       parts: { people: boolean; businesses: boolean };
     }) => {
-      const snapshot = await this.assetRepository.currentSnapshot?.().catch(() => {});
-      return { snapshot, row: await this.mapRepository.getPlace(ownerId, options, scope, parts) };
+      return { row: await this.mapRepository.getPlace(ownerId, options, scope, parts) };
     },
-    {
-      minCostMs: 100,
-      current: async ({ snapshot }) =>
-        !!snapshot && (await this.assetRepository.timelineUnchangedSince?.(snapshot)) !== undefined,
-    },
+    ({ ownerId, options }) => ({ ownerIds: [ownerId], options }),
   );
 
   /** The highest photo, the farthest from home and the newest place. */

@@ -2,10 +2,10 @@ import { Injectable } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { AssetResponseDto, mapAsset } from 'src/dtos/asset-response.dto.js';
 import { FolderSummaryResponseDto } from 'src/dtos/view.dto.js';
-import { costReusedRead } from 'src/queue/coalesced-task.js';
 import { BaseService } from 'src/services/base.service.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { getHiddenContentQueryOptions, markHiddenByRules } from 'src/utils/hidden-content.js';
+import { libraryRead } from 'src/utils/library-read.js';
 
 interface FolderPageParams {
   take?: number;
@@ -16,22 +16,18 @@ const toFolderPage = ({ take, after }: FolderPageParams) => (take === undefined 
 
 @Injectable()
 export class ViewService extends BaseService {
-  private readonly folderSummaryReads = costReusedRead(
+  private readonly folderSummaryReads = libraryRead(
+    () => this.assetRepository,
     async ({ userId, visibility }: { userId: string; visibility: ReturnType<typeof getHiddenContentQueryOptions> }) => {
-      const snapshot = await this.assetRepository.currentSnapshot?.();
       const summaries = await this.viewRepository.getFolderSummary(userId, visibility);
       const result = summaries.map(({ startDate, endDate, ...rest }) => ({
         ...rest,
         startDate: asDateTimeString(startDate),
         endDate: asDateTimeString(endDate),
       }));
-      return { result, snapshot };
+      return { result };
     },
-    {
-      minCostMs: 100,
-      current: async ({ snapshot }) =>
-        Boolean(snapshot && (await this.assetRepository.timelineUnchangedSince?.(snapshot))),
-    },
+    ({ userId, visibility }) => ({ ownerIds: [userId], options: visibility }),
   );
 
   getUniqueOriginalPaths(auth: AuthDto): Promise<string[]> {

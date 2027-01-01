@@ -110,6 +110,7 @@ import {
   isNonUtcAddedTimeZone,
   timelineBucketDateExpr,
 } from 'src/repositories/internal/asset-timeline.js';
+import { mayHaveHiddenSince } from 'src/repositories/internal/hidden-since.js';
 import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
 import { getLivePhotoMotion } from 'src/utils/asset.util.js';
 import {
@@ -2538,6 +2539,29 @@ export class AssetRepository {
     } catch {
       return;
     }
+  }
+
+  /**
+   * Whether an answer counted at `since` may hold something its viewer must not see any more (`mayHaveHiddenSince`).
+   */
+  @GenerateSql({
+    params: [
+      [DummyValue.UUID],
+      {
+        hiddenContent: {
+          userId: DummyValue.UUID,
+          includeNsfw: false,
+          tagIds: [DummyValue.UUID],
+          personIds: [DummyValue.UUID],
+          petIds: [DummyValue.UUID],
+          scope: 'owned',
+        },
+      },
+      DummyValue.DATE,
+    ],
+  })
+  async mayHaveHiddenSince(ownerIds: string[], options: HiddenContentQueryOptions, since: Date): Promise<boolean> {
+    return mayHaveHiddenSince(this.db, ownerIds, options, since);
   }
 
   async pruneTimelineChanges() {

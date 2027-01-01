@@ -129,7 +129,7 @@ where
 order by
   "asset"."fileCreatedAt" desc
 
--- MapRepository.getMapClusters
+-- MapRepository.getMapCells (owned)
 select
   "cell".*,
   "asset_exif"."city",
@@ -138,6 +138,20 @@ select
 from
   (
     select
+      floor(
+        (
+          1 - ln(
+            tan(
+              radians(greatest(-85, least(85, asset_exif.latitude)))
+            ) + 1 / cos(
+              radians(greatest(-85, least(85, asset_exif.latitude)))
+            )
+          ) / pi()
+        ) / 2 * 64
+      ) * 64 + least(
+        63,
+        floor((asset_exif.longitude + 180) / 360 * 64)
+      ) as "key",
       any_value (asset.id) as "id",
       avg(asset_exif.latitude) as "lat",
       avg(asset_exif.longitude) as "lon",
@@ -171,17 +185,7 @@ from
             asset_lock."assetId" = "asset"."id"
         )
       )
-      and (
-        "ownerId" in ($3)
-        or exists (
-          select
-          from
-            "album_asset"
-          where
-            "asset"."id" = "album_asset"."assetId"
-            and "album_asset"."albumId" in ($4)
-        )
-      )
+      and "ownerId" in ($3)
     group by
       floor(
         (
@@ -192,13 +196,102 @@ from
               radians(greatest(-85, least(85, asset_exif.latitude)))
             )
           ) / pi()
-        ) / 2 * $5
-      ) * $6 + least(
-        $7,
-        floor((asset_exif.longitude + 180) / 360 * $8)
+        ) / 2 * 64
+      ) * 64 + least(
+        63,
+        floor((asset_exif.longitude + 180) / 360 * 64)
       )
   ) as "cell"
   left join "asset_exif" on "asset_exif"."assetId" = "cell"."id"
+
+-- MapRepository.getMapCells (shared)
+select
+  "id"
+from
+  "user"
+where
+  "id" != $1
+
+-- MapRepository.getMapClusters
+select
+  "cell".*,
+  "asset_exif"."city",
+  "asset_exif"."state",
+  "asset_exif"."country"
+from
+  (
+    select
+      floor(
+        (
+          1 - ln(
+            tan(
+              radians(greatest(-85, least(85, asset_exif.latitude)))
+            ) + 1 / cos(
+              radians(greatest(-85, least(85, asset_exif.latitude)))
+            )
+          ) / pi()
+        ) / 2 * 64
+      ) * 64 + least(
+        63,
+        floor((asset_exif.longitude + 180) / 360 * 64)
+      ) as "key",
+      any_value (asset.id) as "id",
+      avg(asset_exif.latitude) as "lat",
+      avg(asset_exif.longitude) as "lon",
+      count(*)::int as "count",
+      (
+        count(*) filter (
+          where
+            asset.type = 'VIDEO'
+        )
+      )::int as "videos",
+      min(asset_exif.longitude) as "west",
+      min(asset_exif.latitude) as "south",
+      max(asset_exif.longitude) as "east",
+      max(asset_exif.latitude) as "north"
+    from
+      "asset"
+      inner join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
+      and "asset_exif"."latitude" is not null
+      and "asset_exif"."longitude" is not null
+    where
+      "asset"."deletedAt" is null
+      and "asset"."libraryScope" in ($1, $2)
+      and (
+        "asset"."visibility" = 'timeline'
+        and not exists (
+          select
+            1
+          from
+            asset_lock
+          where
+            asset_lock."assetId" = "asset"."id"
+        )
+      )
+      and "ownerId" in ($3)
+    group by
+      floor(
+        (
+          1 - ln(
+            tan(
+              radians(greatest(-85, least(85, asset_exif.latitude)))
+            ) + 1 / cos(
+              radians(greatest(-85, least(85, asset_exif.latitude)))
+            )
+          ) / pi()
+        ) / 2 * 64
+      ) * 64 + least(
+        63,
+        floor((asset_exif.longitude + 180) / 360 * 64)
+      )
+  ) as "cell"
+  left join "asset_exif" on "asset_exif"."assetId" = "cell"."id"
+select
+  "id"
+from
+  "user"
+where
+  "id" != $1
 
 -- MapRepository.getLandmarkOutlines
 select
@@ -237,6 +330,10 @@ limit
   $10
 
 -- MapRepository.getCloseByAttractions
+begin
+select
+  set_config('parallel_tuple_cost', '0.001', true),
+  set_config('work_mem', '64MB', true)
 with
   spot as materialized (
     select
@@ -1719,8 +1816,13 @@ from
 order by
   l.rank desc,
   l.id
+commit
 
 -- MapRepository.getPlaceHighlights
+begin
+select
+  set_config('parallel_tuple_cost', '0.001', true),
+  set_config('work_mem', '64MB', true)
 with
   photo as materialized (
     (
@@ -1942,6 +2044,7 @@ union all
   limit
     1
 )
+commit
 
 -- MapRepository.getPlace
 with
@@ -2314,6 +2417,10 @@ from
   matched
 
 -- MapRepository.getTowns
+begin
+select
+  set_config('parallel_tuple_cost', '0.001', true),
+  set_config('work_mem', '64MB', true)
 with
   matched as materialized (
     (
@@ -2451,6 +2558,7 @@ order by
   town.state,
   town.country,
   town.community nulls first
+commit
 
 -- MapRepository.getLandmark
 select
@@ -2463,10 +2571,31 @@ where
   "id" = $1
 
 -- MapRepository.getThenAndNow
+begin
+select
+  set_config('parallel_tuple_cost', '0.001', true),
+  set_config('work_mem', '64MB', true)
 with
   photo as materialized (
     (
       select
+        (
+          not (
+            "asset"."fileCreatedAt" > now() + interval '24 hours'
+            or ("asset"."localDateTime" at time zone 'UTC')::date = any ('{1970-01-01,1980-01-01,2000-01-01}'::date[])
+          )
+          or coalesce(
+            (
+              select
+                'dateTimeOriginal' = any (date_check_exif."lockedProperties")
+              from
+                asset_exif date_check_exif
+              where
+                date_check_exif."assetId" = "asset"."id"
+            ),
+            false
+          )
+        ) as "dated",
         "asset"."id",
         "asset"."localDateTime",
         "asset_exif"."latitude",
@@ -2504,23 +2633,6 @@ with
         )
         and "asset"."type" = $4
         and asset."dateAccuracy" is distinct from 'decade'
-        and (
-          not (
-            "asset"."fileCreatedAt" > now() + interval '24 hours'
-            or ("asset"."localDateTime" at time zone 'UTC')::date = any ('{1970-01-01,1980-01-01,2000-01-01}'::date[])
-          )
-          or coalesce(
-            (
-              select
-                'dateTimeOriginal' = any (date_check_exif."lockedProperties")
-              from
-                asset_exif date_check_exif
-              where
-                date_check_exif."assetId" = "asset"."id"
-            ),
-            false
-          )
-        )
     )
   ),
   placed as materialized (
@@ -2552,6 +2664,9 @@ with
           (0),
           (1)
       ) columns (east)
+      -- not among the photos' own conditions: PostgreSQL then expects few of them and reads them one at a time
+    where
+      dated
   ),
   spot as materialized (
     select
@@ -2729,6 +2844,7 @@ order by
   best.looks nulls last,
   best.years desc,
   best.id
+commit
 
 -- MapRepository.getUserPlaces
 select

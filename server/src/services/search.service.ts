@@ -89,6 +89,7 @@ import {
   markPartnerLocked,
   requireSuppressedOnlyAccess,
 } from 'src/utils/hidden-content.js';
+import { libraryRead } from 'src/utils/library-read.js';
 import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { isOcrEnabled, isSmartSearchEnabled } from 'src/utils/misc.js';
 import { placeNameSpellings } from 'src/utils/place-names.js';
@@ -1273,26 +1274,20 @@ export class SearchService extends BaseService {
     return pending > 0 ? SearchMatchStatus.Preparing : SearchMatchStatus.Ready;
   }
 
-  private readonly assetsByCityReads = costReusedRead(
+  private readonly assetsByCityReads = libraryRead(
+    () => this.assetRepository,
     async ({ userIds, options }: { userIds: string[]; options: ReturnType<typeof getHiddenContentQueryOptions> }) => {
-      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
-      return { snapshot, rows: await this.searchRepository.getAssetsByCity(userIds, options) };
+      return { rows: await this.searchRepository.getAssetsByCity(userIds, options) };
     },
-    {
-      current: async ({ snapshot }) =>
-        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
-    },
+    ({ userIds, options }) => ({ ownerIds: userIds, options }),
   );
 
-  private readonly cityAssetCountReads = costReusedRead(
+  private readonly cityAssetCountReads = libraryRead(
+    () => this.assetRepository,
     async ({ userIds, options }: { userIds: string[]; options: ReturnType<typeof getHiddenContentQueryOptions> }) => {
-      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
-      return { snapshot, rows: await this.searchRepository.getCityAssetCounts(userIds, options) };
+      return { rows: await this.searchRepository.getCityAssetCounts(userIds, options) };
     },
-    {
-      current: async ({ snapshot }) =>
-        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
-    },
+    ({ userIds, options }) => ({ ownerIds: userIds, options }),
   );
 
   async getAssetsByCity(auth: AuthDto): Promise<AssetResponseDto[]> {
@@ -1316,18 +1311,15 @@ export class SearchService extends BaseService {
 
   /**
    * Explore and Places read the visited landmarks on every visit; on a 900k library one count took 30 s. A read
-   * over a second is reused for ten times as long as it took (`costReusedRead`), per owner set and privacy scope,
-   * and only while no photo changed: one just locked, hidden, trashed or deleted is never in an answer (FL-2501).
+   * is kept per owner set and privacy scope (`libraryRead`): one just locked, hidden, trashed or deleted is never in an
+   * answer (FL-2501).
    */
-  private readonly landmarkReads = costReusedRead(
+  private readonly landmarkReads = libraryRead(
+    () => this.assetRepository,
     async ({ userIds, options }: { userIds: string[]; options: ReturnType<typeof getHiddenContentQueryOptions> }) => {
-      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
-      return { snapshot, rows: await this.searchRepository.getVisitedLandmarks(userIds, options) };
+      return { rows: await this.searchRepository.getVisitedLandmarks(userIds, options) };
     },
-    {
-      current: async ({ snapshot }) =>
-        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
-    },
+    ({ userIds, options }) => ({ ownerIds: userIds, options }),
   );
 
   async getVisitedLandmarks(auth: AuthDto): Promise<SearchLandmarkResponseDto[]> {

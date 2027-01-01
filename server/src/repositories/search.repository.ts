@@ -54,6 +54,7 @@ import {
   hasReadText,
   hiddenContentOrOthersRules,
   insideUserPlace,
+  overWholeLibrary,
   searchAssetBuilder,
   searchAssetBuilderLegacy,
   searchMetadataV3Examples,
@@ -1564,7 +1565,9 @@ export class SearchRepository {
     options: AssetSearchOptions,
     { viewerId, suppressedTagIds }: { viewerId: string; suppressedTagIds: string[] },
   ): Promise<TagStatisticsRow[]> {
-    return executeTagStatisticsQuery(this.db, searchAssetBuilderLegacy(this.db, options), viewerId, suppressedTagIds);
+    return overWholeLibrary(this.db, (tx) =>
+      executeTagStatisticsQuery(tx, searchAssetBuilderLegacy(tx, options), viewerId, suppressedTagIds),
+    );
   }
 
   @GenerateSql({ params: [legacySearchExample, SearchHistogramGranularity.Month] })

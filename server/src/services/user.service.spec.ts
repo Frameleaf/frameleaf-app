@@ -24,6 +24,8 @@ import { UserService as UserSvc, describePreferenceChanges } from 'src/services/
 import { UserMetadataItem } from 'src/types.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
+import { turnOnBoardsInPhotos } from 'src/utils/library-scope.js';
+import { changedOwnSince, noteOwnChange } from 'src/utils/own-changes.js';
 import { getPreferences, getPreferencesRevision } from 'src/utils/preferences.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import * as authFactoryMod from 'test/factories/auth.factory.js';
@@ -33,6 +35,11 @@ import * as configStubMod from 'test/fixtures/system-config.stub.js';
 import * as userFixtureMod from 'test/fixtures/user.stub.js';
 import { newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
+
+vi.mock('src/utils/library-scope.js', async (original) => ({
+  ...(await original<object>()),
+  turnOnBoardsInPhotos: vi.fn(),
+}));
 
 const { AuthFactory } = authFactoryMod;
 const { UserFactory } = userFactoryMod;
@@ -1314,6 +1321,20 @@ function suiteBlock_1() {
         { key: UserMetadataKey.Preferences, value: { cast: { gCastEnabled: true } } },
         undefined,
       );
+    });
+
+    it('counts turning on Boards in Photos as a change to the library, but no other preference (FL-2529)', async () => {
+      const userId = authStub.user1.user.id;
+      const takenAt = Date.now();
+      noteOwnChange(userId, 0);
+      mocks.user.getMetadata.mockResolvedValue([]);
+
+      await sut.updateMyPreferences(authStub.user1, { ratings: { enabled: false } });
+      expect(changedOwnSince([userId], takenAt)).toBe(false);
+
+      await sut.updateMyPreferences(authStub.user1, { boards: { showInPhotos: true } });
+      expect(turnOnBoardsInPhotos).toHaveBeenCalledOnce();
+      expect(changedOwnSince([userId], takenAt)).toBe(true);
     });
 
     it('should report casting off from getMyPreferences while an administrator has turned it off', async () => {

@@ -1,14 +1,13 @@
 import { isHttpError, lockAuthSession } from '@frameleaf/sdk';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
-import { goto, invalidateAll } from '$app/navigation';
+import { invalidateAll } from '$app/navigation';
 import { page } from '$app/state';
 import { clearPrivateBrowserState } from '$lib/frameleaf/private-browser-state';
 import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { Route } from '$lib/route';
 import { getServerErrorMessage, handleError } from '$lib/utils/handle-error';
-import { isAssetViewerRoute, navigate } from '$lib/utils/navigation';
 import { clearSessionMedia, revokeSessionView } from '$lib/utils/session-privacy';
 import {
   closeSessionModals,
@@ -22,10 +21,7 @@ import {
 
 let lockFlight: Promise<void> | undefined;
 
-/**
- * Upper bound on post-lock view cleanup before the full-document reload (`revokeSessionView`),
- * so a stalled mounted view refresh can never freeze the user on "Locking this session...".
- */
+/** The longest the shield waits for playing media to stop before the document is replaced (`revokeSessionView`). */
 export const POST_LOCK_CLEANUP_TIMEOUT_MS = 3000;
 
 const settleWithin = (work: Promise<unknown>, timeoutMs: number): Promise<void> =>
@@ -50,11 +46,6 @@ const settleWithin = (work: Promise<unknown>, timeoutMs: number): Promise<void> 
 export const isWrongPinError = (error: unknown) =>
   isHttpError(error) && error.status === 400 && getServerErrorMessage(error) === 'Wrong PIN code';
 
-const isSensitiveRoute = (pathname: string) => {
-  const roots = [Route.locked(), Route.suppressed()];
-  return roots.some((root) => pathname === root || pathname.startsWith(`${root}/`));
-};
-
 /** One lock flight for the root shield and TopBar, including PIN-prompt routes without a TopBar. */
 export const requestSessionLock = (): Promise<void> => {
   if (lockFlight) {
@@ -73,25 +64,19 @@ export const requestSessionLock = (): Promise<void> => {
       await lockAuthSession({ signal: AbortSignal.timeout(15_000) });
       markSessionLockSucceeded();
       await closeSessionModals();
-      const pathname = page.url.pathname;
-      const willReloadDocument = pathname !== Route.pinPrompt();
-      const postLockCleanup = (async () => {
-        if (isSensitiveRoute(pathname)) {
-          await goto(Route.photos(), { replaceState: true, invalidateAll: true });
-        } else if (isAssetViewerRoute(page)) {
-          await navigate({ targetRoute: 'current', assetId: null }, { replaceState: true, invalidateAll: true });
-        } else {
-          await invalidateAll();
-        }
+      const willReloadDocument = page.url.pathname !== Route.pinPrompt();
+      if (willReloadDocument) {
+        // The whole document is replaced below, so nothing is read for the old one first: every list and count would
+        // be asked for twice, the second time while the first is still being counted (FL-2529). It is hidden before
+        // the shield lifts, as what it shows was read while unlocked.
+        document.documentElement.style.setProperty('display', 'none', 'important');
+        await settleWithin(Promise.resolve(mediaCleared), POST_LOCK_CLEANUP_TIMEOUT_MS);
+      } else {
+        await invalidateAll();
         eventManager.emit('SessionLocked');
         eventManager.emit('SessionAccessChanged', { isElevated: false });
         await waitForSessionLockRefreshes();
         await mediaCleared;
-      })();
-      if (willReloadDocument) {
-        await settleWithin(postLockCleanup, POST_LOCK_CLEANUP_TIMEOUT_MS);
-      } else {
-        await postLockCleanup;
       }
       await releaseSessionLock();
       clearPrivateBrowserState();
@@ -108,6 +93,10 @@ export const requestSessionLock = (): Promise<void> => {
         sessionAccess.lockStatus = 'idle';
         revokeSessionView(Route.logout());
         return;
+      }
+      if (sessionAccess.lockPending) {
+        // the shield is still up, and the person retries from it
+        document.documentElement.style.removeProperty('display');
       }
       // The shield stays up and says so itself: toasts are hidden underneath it.
       sessionAccess.lockStatus = 'failed';

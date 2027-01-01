@@ -77,6 +77,9 @@ describe('the one Locked predicate (FL-34)', () => {
     const revealed = compile(revealedLockScope('owner-1', 'asset'));
     expect(revealed.sql).toContain(`asset_lock.reason in ('marked', 'detected', 'frameleaf-locked-folder')`);
     expect(revealed.parameters).toEqual(['owner-1']);
+    // one NOT EXISTS with the owner inside: split by an OR, PostgreSQL asks it per photo, 10 s for a million (FL-2529)
+    expect(revealed.sql.match(/exists/g)).toHaveLength(1);
+    expect(revealed.sql).toMatch(/^\s*\(?not exists/);
     expect(compile(revealedLockScope(undefined, 'asset')).sql).toBe(compile(isNotLocked('asset')).sql);
 
     const timeline = compile(visibilityIs(AssetVisibility.Timeline, 'asset', 'owner-1')).sql;

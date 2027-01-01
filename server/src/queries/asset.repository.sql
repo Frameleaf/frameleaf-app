@@ -1661,6 +1661,95 @@ group by
 order by
   "timeBucket" desc
 
+-- AssetRepository.mayHaveHiddenSince
+select
+  exists (
+    select
+      1
+    from
+      unnest($1::uuid[]) owner (id)
+      cross join lateral (
+        select
+          "deletedAt"
+        from
+          asset
+        where
+          "ownerId" = owner.id
+          and "deletedAt" is not null
+        order by
+          "deletedAt" desc
+        limit
+          1
+      ) newest
+    where
+      newest."deletedAt" >= $2
+  )
+  or exists (
+    select
+      1
+    from
+      asset_audit
+    where
+      "deletedAt" >= $3
+      and "ownerId" = any ($4::uuid[])
+  )
+  or exists (
+    select
+      1
+    from
+      asset_lock
+      inner join asset on asset.id = asset_lock."assetId"
+    where
+      asset_lock."lockedAt" >= $5
+      and asset."ownerId" = any ($6::uuid[])
+  )
+  or exists (
+    select
+      1
+    from
+      tag_asset
+      inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+    where
+      tag_asset."updateId" >= $7::uuid
+      and tag_closure.id_ancestor = any ($8::uuid[])
+  )
+  or exists (
+    select
+      1
+    from
+      tag
+    where
+      "updateId" >= $9::uuid
+      and "userId" = $10::uuid
+  )
+  or exists (
+    select
+      1
+    from
+      asset_face
+    where
+      "updateId" >= $11::uuid
+      and "personGroupId" = any ($12::uuid[])
+  )
+  or exists (
+    select
+      1
+    from
+      video_face
+    where
+      "personGroupId" = any ($13::uuid[])
+      and "matchedAt" >= $14
+  )
+  or exists (
+    select
+      1
+    from
+      pet_observation
+    where
+      "updateId" >= $15::uuid
+      and "petId" = any ($16::uuid[])
+  ) as hidden
+
 -- AssetRepository.readTimelineSummary
 select
   "timeBucket",

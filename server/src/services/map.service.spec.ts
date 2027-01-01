@@ -83,6 +83,8 @@ describe('MapService', () => {
   describe('map clustering (FL-1214)', () => {
     const sampleBounds = { west: -10, south: -5, east: 10, north: 5 };
 
+    beforeEach(() => env.mocks.map.getMapCells.mockResolvedValue([]));
+
     it('marks small whole-world queries complete and caps zoom at world limit', async () => {
       const viewer = Auth.create();
       env.mocks.map.getMapClusters.mockResolvedValue({ total: 3, bounds: sampleBounds, clusters: [], markers: [] });
@@ -101,6 +103,7 @@ describe('MapService', () => {
         MAP_WORLD_MAX_ZOOM,
         MAP_COMPLETE_LIMIT,
         expect.objectContaining({ area: undefined }),
+        [],
       );
     });
 
@@ -113,6 +116,16 @@ describe('MapService', () => {
         markers: [],
       });
       await expect(env.sut.getMapClusters(viewer, { zoom: 2 })).resolves.toMatchObject({ complete: false });
+    });
+
+    it('is never complete while it holds clusters, whatever the total (FL-2529)', async () => {
+      env.mocks.map.getMapClusters.mockResolvedValue({
+        total: MAP_COMPLETE_LIMIT,
+        bounds: sampleBounds,
+        clusters: [{ count: MAP_COMPLETE_LIMIT } as never],
+        markers: [],
+      });
+      await expect(env.sut.getMapClusters(Auth.create(), { zoom: 2 })).resolves.toMatchObject({ complete: false });
     });
 
     it('clusters bounded viewport queries at requested zoom and never marks them complete', async () => {
@@ -129,6 +142,7 @@ describe('MapService', () => {
         12,
         MAP_SINGLES_LIMIT,
         expect.objectContaining({ area: viewport }),
+        [],
       );
     });
 
@@ -143,6 +157,7 @@ describe('MapService', () => {
         1,
         MAP_COMPLETE_LIMIT,
         expect.objectContaining({ area: undefined }),
+        [],
       );
     });
   });

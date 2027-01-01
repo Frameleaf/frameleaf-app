@@ -61,6 +61,7 @@ afterAll(async () => {
 
 type PlanNode = {
   'Node Type': string;
+  'Parent Relationship'?: string;
   'Relation Name'?: string;
   'CTE Name'?: string;
   'Rows Removed by Filter'?: number;
@@ -170,6 +171,15 @@ describe('large-library query plans (FL-139)', () => {
       expect(pages.length).toBeLessThanOrEqual(Math.ceil(LIBRARY_SIZE / 500) + 61);
       expect(new Set(pages.map((page) => page.firstAssetId)).size).toBe(pages.length);
     });
+  });
+
+  scaleIt('asks once, not per photo, which photos are locked in an unlocked session (%i photos)', 1, async () => {
+    const auth = factory.auth({ user: { id: ownerId }, session: { hasElevatedPermission: true } });
+    const options = { userIds: [ownerId], visibility: AssetVisibility.Timeline, revealLockedOwnerId: ownerId };
+    const plan = await planOfLast(() => repository.getTimeBuckets(options, auth));
+    const locks = plan.filter((node) => node['Relation Name'] === 'asset_lock');
+    expect(locks.length).toBeGreaterThan(0);
+    expect(locks.filter((node) => node['Parent Relationship'] === 'SubPlan')).toEqual([]);
   });
 
   scaleIt('opens one month without reading the whole library (%i photos)', 1, async () => {

@@ -35,7 +35,7 @@ it('moves the merged-away person’s video faces with their photo faces', async 
       corrected: true,
     });
     expect(queries).toHaveLength(2);
-    expect(queries[1].sql).toContain('update video_face set "personGroupId" = $1::uuid');
+    expect(queries[1].sql).toContain('update video_face set "personGroupId" = $1::uuid, "matchedAt" = now()');
     expect(queries[1].sql).toContain('asset."ownerId" = $3::uuid');
     expect(queries[1].parameters).toEqual([to, from, ownerId]);
   } finally {
@@ -64,6 +64,7 @@ it('moves video faces to the groups a user’s people move to', async () => {
       newClusterId: '00000000-0000-4000-a000-000000000003',
     });
     const move = queries.find(({ sql }) => sql.startsWith('update video_face'));
+    expect(move?.sql).toContain('"matchedAt" = now()');
     expect(move?.sql).toContain('unnest($1::uuid[], $2::uuid[]) as moved("oldId", "newId")');
     expect(move?.parameters).toEqual([`{${from}}`, `{${to}}`, ownerId]);
     expect(queries.at(-1)?.sql).toBe('commit');

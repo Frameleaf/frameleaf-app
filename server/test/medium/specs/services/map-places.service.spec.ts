@@ -16,6 +16,7 @@ import { MemoryService } from 'src/services/memory.service.js';
 import { captureDetails } from 'src/utils/capture-details.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { distanceMeters } from 'src/utils/named-place.js';
+import { noteOwnChange } from 'src/utils/own-changes.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getActiveForkKyselyDB as getKyselyDB } from 'test/utils.js';
@@ -611,7 +612,10 @@ describe('Places page (FL-2488)', () => {
         how === 'person'
           ? { ...auth, hiddenContent: { ...emptyHiddenContentFilter(user.id), personIds: [person.personGroupId] } }
           : auth;
+      // the person added them, so they show; what is hidden below happens behind the page (FL-2529)
+      noteOwnChange(user.id);
       const before = await ask(session);
+      noteOwnChange(user.id, 0);
       expect(before.highlights.highest!.assetId).toBe(there);
       expect(before.town.assetCount).toBe(1);
       expect(before.pairs).toHaveLength(1);

@@ -28,6 +28,7 @@ import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
 import { searchAssetBuilder } from 'src/utils/database.js';
 import { showBoardsAlbumsInPhotos, showBoardsItemsInPhotos } from 'src/utils/library-scope.js';
+import { noteOwnChange } from 'src/utils/own-changes.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getActiveForkKyselyDB } from 'test/utils.js';
 
@@ -418,6 +419,7 @@ describe('library scope persistence and personal defaults', () => {
     const people = ctx.get(PersonRepository);
     expect((await people.getAllForUser({ take: 20 }, user.id)).items).toHaveLength(1);
     await db.updateTable('asset').set({ libraryScope: LibraryScope.Design }).where('id', '=', asset.id).execute();
+    noteOwnChange(user.id); // as the request that moves it does (FL-2529)
     expect((await people.getAllForUser({ take: 20 }, user.id)).items).toHaveLength(0);
     expect(await people.getByName(user.id, 'Designer Person', { withHidden: false })).toEqual([]);
     expect(

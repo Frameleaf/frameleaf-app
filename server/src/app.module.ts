@@ -19,6 +19,7 @@ import { FileUploadInterceptor } from 'src/middleware/file-upload.interceptor.js
 import { GlobalExceptionFilter } from 'src/middleware/global-exception.filter.js';
 import { LibraryMoveFenceGuard } from 'src/middleware/library-move-fence.guard.js';
 import { LoggingInterceptor } from 'src/middleware/logging.interceptor.js';
+import { OwnChangeInterceptor } from 'src/middleware/own-change.interceptor.js';
 import { PrivateJsonCacheInterceptor } from 'src/middleware/private-json-cache.interceptor.js';
 import { RateLimitFailureInterceptor, RateLimitGuard } from 'src/middleware/rate-limit.guard.js';
 import { ServedMarkerInterceptor } from 'src/middleware/served-marker.interceptor.js';
@@ -73,6 +74,7 @@ const apiRequestPipeline = [
   { provide: APP_INTERCEPTOR, useClass: RateLimitFailureInterceptor },
   { provide: APP_INTERCEPTOR, useClass: ServedMarkerInterceptor },
   { provide: APP_INTERCEPTOR, useClass: PrivateJsonCacheInterceptor },
+  { provide: APP_INTERCEPTOR, useClass: OwnChangeInterceptor },
 ];
 
 const maintenanceProviders = [

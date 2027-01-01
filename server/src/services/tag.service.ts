@@ -19,7 +19,6 @@ import {
   mapTag,
 } from 'src/dtos/tag.dto.js';
 import { AssetVisibility, JobName, JobStatus, Permission, QueueName, UserMetadataKey } from 'src/enum.js';
-import { costReusedRead } from 'src/queue/coalesced-task.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { TagAssetTable } from 'src/schema/tables/tag-asset.table.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -28,6 +27,7 @@ import { isGranted, requireEntityAccess } from 'src/utils/access.js';
 import { addAssets, removeAssets } from 'src/utils/asset.util.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { libraryRead } from 'src/utils/library-read.js';
 import { getLockedOwnerId } from 'src/utils/locked.js';
 import {
   type FrameleafUserPreferences,
@@ -89,21 +89,18 @@ export const followMergedTags = (
 
 @Injectable()
 export class TagService extends BaseService {
-  private readonly allTagReads = costReusedRead(
+  private readonly allTagReads = libraryRead(
+    () => this.assetRepository,
     async ({ userId, queryOptions }: { userId: string; queryOptions: TagSearchOptions }) => {
-      const snapshot = await this.assetRepository.currentSnapshot?.().catch(() => {});
       const records = await this.tagRepository.getAll(userId, queryOptions);
-      return { snapshot, records };
+      return { records };
     },
-    {
-      factor: 2,
-      minCostMs: 100,
-      current: async ({ snapshot }) =>
-        !!snapshot && (await this.assetRepository.timelineUnchangedSince?.(snapshot)) !== undefined,
-    },
+    ({ userId, queryOptions }) => ({ ownerIds: [userId], options: queryOptions }),
+    { factor: 2 },
   );
 
-  private readonly tagStatisticsReads = costReusedRead(
+  private readonly tagStatisticsReads = libraryRead(
+    () => this.assetRepository,
     async ({
       searchOptions,
       viewerOptions,
@@ -111,16 +108,11 @@ export class TagService extends BaseService {
       searchOptions: Parameters<TagService['searchRepository']['searchTagStatistics']>[0];
       viewerOptions: Parameters<TagService['searchRepository']['searchTagStatistics']>[1];
     }) => {
-      const snapshot = await this.assetRepository.currentSnapshot?.().catch(() => {});
       const statistics = await this.searchRepository.searchTagStatistics(searchOptions, viewerOptions);
-      return { snapshot, statistics };
+      return { statistics };
     },
-    {
-      factor: 5,
-      minCostMs: 100,
-      current: async ({ snapshot }) =>
-        !!snapshot && (await this.assetRepository.timelineUnchangedSince?.(snapshot)) !== undefined,
-    },
+    ({ searchOptions }) => ({ ownerIds: searchOptions.userIds ?? [], options: searchOptions }),
+    { factor: 5 },
   );
 
   async getAll(auth: AuthDto, { search, take }: Partial<TagSearchDto> = {}): Promise<TagResponseDto[]> {

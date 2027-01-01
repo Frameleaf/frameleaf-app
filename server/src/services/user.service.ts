@@ -75,6 +75,7 @@ import { isLockedAsset } from 'src/utils/locked-state.js';
 import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { findOrFail } from 'src/utils/misc.js';
+import { noteOwnChange } from 'src/utils/own-changes.js';
 import {
   type FrameleafUserPreferences,
   LOCKED_RULES_REQUIRE_UNLOCK_MESSAGE,
@@ -288,6 +289,11 @@ export class UserService extends BaseService {
 
       return { previous: snapshot, updated: merged };
     });
+
+    if (!previous.boards.showInPhotos && updated.boards.showInPhotos) {
+      // the one preference that moves photos; `OwnChangeInterceptor` takes the others for changing nothing
+      noteOwnChange(auth.user.id);
+    }
 
     if (changesSyncVisibility(previous, updated)) {
       await this.sessionRepository.requestSyncResetForUser(auth.user.id);
