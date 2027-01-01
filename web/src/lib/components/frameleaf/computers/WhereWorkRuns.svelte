@@ -105,7 +105,6 @@
 
   type Routed = Exclude<WorkKind, 'render'>;
   const ROUTED = WORK_KINDS.filter((kind): kind is Routed => kind !== 'render');
-  const DESKTOP_PRO_PACK_ROWS = new Set<WorkKind>(['upscale', 'restoration', 'interpolation']);
 
   let destinations = $state<MlDestinationResponseDto[]>();
   let routes = $state<MlWorkloadRouteDto[]>([]);
@@ -609,7 +608,6 @@
     return needs !== null && needs > maxDesktopUsableGb ? { needs, has: maxDesktopUsableGb } : null;
   };
   const sleepingDesktop = $derived(desktopFleet.find((item) => item.sleeping) ?? null);
-  const missingProPackDesktop = $derived(desktopFleet.find((item) => !item.proPack) ?? null);
   const solo = $derived(helpers.length === 0 && !cloudOn);
   /** Where a row's work goes now: for a row that follows the order, the place the server picked from it. */
   const where = (kind: Routed): RouteChoice => {
@@ -793,16 +791,6 @@
             {$t('frameleaf_workruns_desktop_asleep_body', { values: { name: sleepingDesktop.name } })}
           </Notice>
         {/if}
-        {#if missingProPackDesktop}
-          <Notice
-            tone="info"
-            title={$t('frameleaf_editing_pro_pack_title', { values: { name: missingProPackDesktop.name } })}
-          >
-            {$t('frameleaf_workruns_pro_pack_body', {
-              values: { name: missingProPackDesktop.name, chip: missingProPackDesktop.chip },
-            })}
-          </Notice>
-        {/if}
         <ul class="grid">
           {#each ROUTED as kind (kind)}
             {@const options =
@@ -841,11 +829,6 @@
                     ? $t('frameleaf_workruns_desktop_memory_shortfall', {
                         values: { needs: shortfall.needs, has: shortfall.has },
                       })
-                    : '',
-                  DESKTOP_PRO_PACK_ROWS.has(kind) &&
-                  missingProPackDesktop &&
-                  desktopFleet.every((item) => !item.proPack)
-                    ? $t('frameleaf_workruns_row_needs_pro_pack', { values: { name: missingProPackDesktop.name } })
                     : '',
                   reason(kind, current, fixed),
                   isIndexWork(kind) && current !== NONE ? $t('frameleaf_index_one_place') : '',

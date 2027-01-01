@@ -34,7 +34,6 @@
     /** When the home Desktop computer is currently asleep. */
     desktopSleeping?: boolean;
     /** When an enrolled Desktop GPU could run this once the Pro GPU pack is installed. */
-    proPackNeeded?: boolean;
     disabled?: boolean;
     onChange?: (stop: EnhanceStop) => void;
   };
@@ -47,7 +46,6 @@
     gpu,
     noLocalReason = '',
     desktopSleeping = false,
-    proPackNeeded = false,
     disabled = false,
     onChange,
   }: Props = $props();
@@ -141,9 +139,6 @@
           <strong>{nameOf(selected)}</strong>{#if selected.runsOn === 'local'}&nbsp;· {where}{/if}
           {#if selected.runsOn === 'local' && desktopSleeping}
             <Pill tone="warn">{$t('frameleaf_model_pill_desktop_asleep', { values: { name: computer ?? '' } })}</Pill>
-          {/if}
-          {#if proPackNeeded && selected.runsOn !== 'local'}
-            <Pill tone="off">{$t('frameleaf_model_pill_needs_pro_pack')}</Pill>
           {/if}
         </span>
         <small>

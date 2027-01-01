@@ -1102,7 +1102,6 @@
       {@const desktopMatch = enhanceLocal
         ? (desktopFleet.find((item) => item.name === enhanceLocal.name) ?? null)
         : null}
-      {@const proPackNeeded = !enhanceLocal && desktopFleet.some((item) => !item.proPack)}
       <RestorationModelSlider
         stops={enhanceSliderStops}
         value={enhanceStopId}
@@ -1110,7 +1109,6 @@
         computer={enhanceLocal && enhanceLocal.kind !== MlDestinationKind.Local ? enhanceLocal.name : null}
         gpu={enhanceGpu}
         desktopSleeping={!!desktopMatch?.sleeping}
-        {proPackNeeded}
         noLocalReason={$t('frameleaf_enhance_no_local')}
         disabled={optionsPending}
         onChange={chooseEnhanceStop}
