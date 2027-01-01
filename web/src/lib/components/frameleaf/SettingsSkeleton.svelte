@@ -50,7 +50,7 @@
     flex: 1;
     flex-direction: column;
     gap: var(--fl-space-4);
-    max-width: 980px;
+    max-width: 1680px;
     padding: var(--fl-space-10) var(--fl-space-12);
   }
   .card {

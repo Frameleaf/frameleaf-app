@@ -196,8 +196,9 @@
   .cc-main {
     padding: var(--fl-space-5) var(--fl-gutter) var(--fl-space-12);
   }
+  /* Settings use the window (FL-2536); past this width the eye loses the row. */
   .cc-main > *:not(dialog) {
-    max-width: 980px;
+    max-width: 1680px;
     margin-inline: 0 auto;
   }
   /* A page of data uses the whole pane, as it does in the classic look. */
@@ -225,7 +226,7 @@
   /* The sidebar says where you are. */
   .cc-main > :is(.notice, .cc-notice) {
     align-items: center;
-    max-width: 980px;
+    max-width: 1680px;
     margin-block-end: var(--fl-space-5);
     border-inline-start: 0;
     border-radius: var(--fl-shape-card);
@@ -260,6 +261,27 @@
     > .heading p {
       max-width: 68ch;
       font-size: var(--fl-font-size);
+    }
+  }
+  /* With room to spare, a section's name stands beside its rows, so a control is never far from its words. */
+  @container kit (min-width: 1100px) {
+    .kit-page:not(.wide) .kit-section:not(.kit-section .kit-section):has(> .heading ~ *) {
+      display: grid;
+      grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+      column-gap: var(--fl-space-12);
+
+      > * {
+        grid-column: 2;
+        min-width: 0;
+      }
+      > .heading {
+        display: grid;
+        grid-row: 1 / span 60;
+        grid-column: 1;
+        align-content: start;
+        justify-items: start;
+        padding-top: var(--fl-space-4);
+      }
     }
   }
   .cc-section:not(.cc-manager) {
