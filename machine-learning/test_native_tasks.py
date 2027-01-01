@@ -199,6 +199,18 @@ def test_a_speech_model_is_checked_where_the_desktop_stages_it(tmp_path) -> None
     assert isinstance(models[0], TranscribeModel) and models[0].model_path.is_file()
 
 
+def test_a_cut_out_model_with_a_dot_in_its_name_passes_the_check(tmp_path) -> None:
+    name = "frameleaf-florence2-sam2.1"
+    folder = tmp_path / "subject-matte" / name
+    (folder / "sam2.1").mkdir(parents=True)
+    (folder / "sam2.1" / "config.json").write_bytes(b"{}")
+    hashes = cache_hashes(folder)
+    (folder / RECEIPT).write_text(json.dumps(hashes))
+    binding_spec = spec("subject-matte", "segmentation", name, "image", hashes)
+    _, models = verify_models(binding_spec.model_copy(update={"engine": "torch"}), tmp_path)
+    assert models[0].cache_dir == folder
+
+
 def test_mask_models_load_from_the_staged_folders(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(native_tasks.tempfile, "tempdir", str(tmp_path))
     for folder, model in zip(("florence2", "sam2.1"), MANIFEST, strict=True):

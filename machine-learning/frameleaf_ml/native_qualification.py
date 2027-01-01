@@ -23,6 +23,7 @@ import orjson
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
+from frameleaf_ml.config import clean_name
 from frameleaf_ml.native_hardware import snapshot
 from frameleaf_ml.native_ort import NativeOrtPolicy, configure
 from frameleaf_ml.qualification import compare_output, execution_evidence
@@ -338,9 +339,8 @@ def verify_models(
         if item.task == ModelTask.SCAN_SPLIT:
             models.append(model)
             continue
-        if model.model_name != item.name and not (
-            item.name == "parakeet-tdt-0.6b-v3" and model.model_name == "parakeet-tdt-06b-v3"
-        ):
+        # A model class keeps the cache-folder form of its name, which has no dots.
+        if model.model_name not in (item.name, clean_name(item.name)):
             raise ValueError("native_model_name_not_canonical")
         if not model.cache_dir.resolve().is_relative_to(cache_dir.resolve()):
             raise ValueError("native_cache_directory_invalid")
