@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 import tempfile
-from base64 import b64decode, b64encode
+from base64 import b64decode
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -34,8 +34,6 @@ from .schemas import (
 GRANT_PREFIX = "frameleaf-grant-"
 # The server cuts a long video's speech into short chunks; four hours of 16 kHz sound is the model's own limit.
 MAX_GRANT_BYTES = 512 * 1024 * 1024
-# Larger sound is left as a file for the desktop to upload, since an answer itself holds at most 8 MiB of media.
-MAX_INLINE_BYTES = 8 * 1024 * 1024
 
 
 def read_grant(descriptor: str) -> bytes:
@@ -61,16 +59,9 @@ def read_grant(descriptor: str) -> bytes:
 
 
 def sound_result(wav: bytes, seconds: float) -> dict[str, Any]:
-    if len(wav) <= MAX_INLINE_BYTES:
-        return {"base64": b64encode(wav).decode("ascii"), "sha256": hashlib.sha256(wav).hexdigest(), "seconds": seconds}
-    with tempfile.NamedTemporaryFile(prefix="frameleaf-result-", suffix=".wav", delete=False) as stream:
-        stream.write(wav)
-    return {
-        "resultKind": "artifact-upload",
-        "artifactFile": stream.name,
-        "mimeType": "audio/wav",
-        "metadata": {"seconds": seconds},
-    }
+    from .native_restoration import media_result
+
+    return media_result(wav, ".wav", "audio/wav", seconds=seconds)
 
 
 def staged_folder(entry: InferenceEntry) -> Path:
@@ -272,6 +263,13 @@ async def _subject_matte(entry: InferenceEntry, data: bytes, extra: dict[str, An
     return {"frames": [{"index": item["index"], "png": item["png"]} for item in found if item["type"] == "frame"]}
 
 
+async def _restore_photo(entry: InferenceEntry, data: bytes, extra: dict[str, Any], runtime: dict[str, Any]) -> Any:
+    from . import main
+    from .native_restoration import restore_photo
+
+    return await main.run(restore_photo, entry, staged_folder(entry), data, extra.get("options") or {})
+
+
 Handler = Callable[[InferenceEntry, bytes, dict[str, Any], dict[str, Any]], Awaitable[Any]]
 HANDLERS: dict[str, Handler] = {
     "speech-transcribe": _transcribe,
@@ -283,6 +281,8 @@ HANDLERS: dict[str, Handler] = {
     "animal-embed": _animal_embed,
     "semantic-mask": _semantic_mask,
     "subject-matte": _subject_matte,
+    "restoration-faithful": _restore_photo,
+    "photo-repair": _restore_photo,
 }
 
 

@@ -26,7 +26,7 @@ from fastapi.routing import APIRoute
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .schemas import InferenceEntries
+from .schemas import InferenceEntries, InferenceEntry
 
 
 @dataclass(frozen=True)
@@ -237,7 +237,8 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
             if matched_task is not None and entries_of(matched_task[0].spec.entries) in HANDLERS:
                 task_binding, extra = matched_task
                 task_options = validate_runtime_options(task_binding.spec, parsed_runtime_options)
-                task_entry = next(entry for group in task_binding._get_entries() for entry in group)
+                model = task_binding.spec.models[0]
+                task_entry: InferenceEntry = {"name": model.name, "task": model.task, "type": model.type, "options": {}}
                 body = orjson.dumps(await run_task(task_entry, data, extra, task_options))
                 if len(body) > 12 * 1024 * 1024:
                     raise HTTPException(413, "Native inference output too large")

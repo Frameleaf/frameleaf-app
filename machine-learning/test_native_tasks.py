@@ -8,7 +8,7 @@ from contextlib import contextmanager
 import numpy as np
 import pytest
 
-from frameleaf_ml import main, native_tasks
+from frameleaf_ml import main, native_restoration, native_tasks
 from frameleaf_ml.models.semantic_mask import MANIFEST
 from frameleaf_ml.models.transcribe import TranscribeModel
 from frameleaf_ml.models.voice_cleanup import to_voice_wav
@@ -141,12 +141,12 @@ def test_voice_cleanup_takes_its_settings_and_hands_over_long_sound_as_a_file(mo
         answer = ask(clean, image=wav).json()
         assert b64decode(answer["base64"]) == b"short"
         assert answer["sha256"] == hashlib.sha256(b"short").hexdigest() and answer["seconds"] == 2.0
-        model.wav = bytes(native_tasks.MAX_INLINE_BYTES + 1)
+        model.wav = bytes(native_restoration.MAX_INLINE_BYTES + 1)
         large = ask(clean, image=wav).json()
         assert large["resultKind"] == "artifact-upload" and large["metadata"] == {"seconds": 2.0}
         from pathlib import Path
 
-        assert Path(large["artifactFile"]).stat().st_size == native_tasks.MAX_INLINE_BYTES + 1
+        assert Path(large["artifactFile"]).stat().st_size == native_restoration.MAX_INLINE_BYTES + 1
         assert ask({"options": {"mode": "sing"}}, image=wav).status_code == 422
 
 
@@ -211,3 +211,66 @@ def test_mask_models_load_from_the_staged_folders(monkeypatch, tmp_path) -> None
     (tmp_path / "staged" / "florence2" / "config.json").unlink()
     with pytest.raises(FileNotFoundError):
         native_tasks._link_or_copy(tmp_path / "staged" / "florence2" / "config.json", tmp_path / "copy")
+
+
+def test_upscaling_has_no_seams_and_keeps_the_size_asked_for(monkeypatch, tmp_path) -> None:
+    import io
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    class Enlarge:
+        """Nearest-neighbour: any misplaced tile or mirrored edge left in the picture shows as a changed pixel."""
+
+        def get_inputs(self):
+            return [SimpleNamespace(name="input")]
+
+        def run(self, _, feed):
+            assert feed["input"].shape == (1, 3, 256, 256)
+            return [feed["input"].repeat(4, axis=2).repeat(4, axis=3)]
+
+    pixels = np.random.default_rng(1).integers(0, 256, (377, 190, 3), dtype=np.uint8)
+    for height, width in ((377, 190), (188, 1), (20, 189)):
+        photo = pixels[:height, :width]
+        assert (native_restoration.upscale(photo, Enlarge()) == photo.repeat(4, axis=0).repeat(4, axis=1)).all()
+
+    monkeypatch.setattr(native_restoration, "_session", lambda _: Enlarge())
+    packed = io.BytesIO()
+    Image.fromarray(pixels).save(packed, format="PNG")
+    faithful = spec("restoration-faithful", "restoration", "realesr-general-x4v3", "image")
+    with desktop(monkeypatch, tmp_path, faithful, None) as (ask, _, _s):
+        options = {"scale": 2, "maxWidth": 3840, "maxHeight": 377}
+        answer = ask({"options": options}, image=packed.getvalue()).json()
+        assert (answer["width"], answer["height"]) == (190, 377)
+        assert Image.open(io.BytesIO(b64decode(answer["base64"]))).size == (190, 377)
+        assert ask({"options": {**options, "scale": 3}}, image=packed.getvalue()).status_code == 400
+        assert ask(image=packed.getvalue()).status_code == 422
+        assert ask({"options": options}, image=b"not a photo").status_code == 400
+
+
+def test_repair_fills_a_scratch_and_never_touches_a_face(monkeypatch, tmp_path) -> None:
+    from types import SimpleNamespace
+
+    import cv2
+
+    class Fill:
+        def get_inputs(self):
+            return [SimpleNamespace(name="image"), SimpleNamespace(name="mask")]
+
+        def run(self, _, feed):
+            return [np.full_like(feed["image"], 0.5)]
+
+    class Finder:
+        def predict(self, image, minScore):
+            whole = image.shape[:2] == (700, 900)
+            return {"boxes": np.array([[600, 100, 800, 300]], np.float32) if whole else np.empty((0, 4))}
+
+    photo = np.full((700, 900, 3), 120, np.uint8)
+    cv2.line(photo, (100, 400), (300, 520), (255, 255, 255), 2)
+    cv2.line(photo, (650, 150), (750, 250), (255, 255, 255), 2)
+    monkeypatch.setattr(native_restoration, "_session", lambda _: Fill())
+    monkeypatch.setattr(native_restoration, "_face_finder", lambda _: Finder())
+    repaired, warnings = native_restoration.repair(photo, tmp_path)
+    assert not warnings
+    assert repaired[460, 200].tolist() == [128] * 3
+    assert (repaired[100:300, 600:800] == photo[100:300, 600:800]).all()
