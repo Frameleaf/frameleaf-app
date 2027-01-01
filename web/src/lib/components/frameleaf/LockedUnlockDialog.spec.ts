@@ -31,6 +31,7 @@ vi.mock('$lib/utils/navigation', () => ({ isAssetViewerRoute: () => false, navig
 beforeEach(() => {
   vi.clearAllMocks();
   discardAuthStatusReads();
+  document.documentElement.removeAttribute('style'); // a lock hides the document it is about to replace
   setSessionLockPending(false);
   vi.mocked(lockAuthSession).mockResolvedValue(undefined as never);
   addMessages('dev', en);

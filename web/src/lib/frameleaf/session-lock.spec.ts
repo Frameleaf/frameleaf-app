@@ -99,6 +99,24 @@ describe('requestSessionLock', () => {
     expect(revokeSessionView).toHaveBeenCalledExactlyOnceWith('/photos');
   });
 
+  it('shows the shield again, to retry from, when a dialog will not close at the end', async () => {
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('open', '');
+    dialog.close = () => {
+      throw new Error('stuck');
+    };
+    document.body.append(dialog);
+    vi.mocked(lockAuthSession).mockResolvedValueOnce(undefined as never);
+
+    await requestSessionLock();
+
+    dialog.remove();
+    expect(sessionAccess.lockStatus).toBe('failed');
+    expect(sessionAccess.lockPending).toBe(true);
+    expect(document.documentElement.style.display).toBe('');
+    expect(revokeSessionView).not.toHaveBeenCalled();
+  });
+
   it('still reloads when playing media never stops', async () => {
     vi.useFakeTimers();
     try {

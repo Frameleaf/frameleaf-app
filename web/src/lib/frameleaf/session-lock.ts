@@ -94,6 +94,10 @@ export const requestSessionLock = (): Promise<void> => {
         revokeSessionView(Route.logout());
         return;
       }
+      if (sessionAccess.lockPending) {
+        // the shield is still up, and the person retries from it
+        document.documentElement.style.removeProperty('display');
+      }
       // The shield stays up and says so itself: toasts are hidden underneath it.
       sessionAccess.lockStatus = 'failed';
       handleError(error, get(t)('errors.something_went_wrong'));
