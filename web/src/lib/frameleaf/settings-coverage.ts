@@ -1378,7 +1378,7 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     pattern: 'nightlyTasks.steps.*',
     kind: 'control',
     file: 'src/lib/components/frameleaf/settings/overnight/OvernightSchedule.svelte',
-    evidence: '[id]: event.currentTarget.value as OvernightStepTiming',
+    evidence: 'setTiming(id, event.currentTarget.value as OvernightStepTiming)',
   },
   {
     pattern: 'nightlyTasks.stopTime',
