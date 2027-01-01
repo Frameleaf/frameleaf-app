@@ -64,11 +64,8 @@ export class ViewRepository {
     const likePrefix = isAbsolute ? '' : '%';
     const sortedName = naturalFileName('asset');
 
-    return this.db
+    const base = this.db
       .selectFrom('asset')
-      .selectAll('asset')
-      .select(isLocked('asset').as('isLocked'))
-      .$call(withExif)
       .where('ownerId', '=', asUuid(userId))
       .where(isTimelineVisible('asset', options?.revealLockedOwnerId))
       .where('deletedAt', 'is', null)
@@ -82,19 +79,37 @@ export class ViewRepository {
       )
       .where(displayPathSql(), 'like', `${likePrefix}${escapedFolder}/%`)
       .where(displayPathSql(), 'not like', `${likePrefix}${escapedFolder}/%/%`)
-      .$call((qb) => withHiddenContentFilter(qb, options))
-      .$if(!page, (qb) =>
-        qb.orderBy(
-          (eb) => eb.fn('regexp_replace', [displayPathSql(), eb.val('.*/(.+)'), eb.val(String.raw`\1`)]),
-          'asc',
-        ),
-      )
-      .$if(Boolean(page), (qb) => qb.orderBy(sortedName, 'asc').orderBy('asset.id', 'asc').limit(page!.take))
-      .$if(Boolean(page?.after), (qb) =>
-        qb.where(
-          sql<boolean>`(${sortedName}, ${sql.ref('asset.id')}) > (select ${naturalFileName('after')}, "after"."id" from "asset" as "after" where "after"."id" = ${asUuid(page!.after!)} and "after"."ownerId" = ${asUuid(userId)})`,
-        ),
-      )
+      .$call((qb) => withHiddenContentFilter(qb, options));
+
+    if (page) {
+      return this.db
+        .with('picked', () =>
+          base
+            .select(['asset.id', sortedName.as('sortedName')])
+            .$if(Boolean(page.after), (qb) =>
+              qb.where(
+                sql<boolean>`(${sortedName}, ${sql.ref('asset.id')}) > (select ${naturalFileName('after')}, "after"."id" from "asset" as "after" where "after"."id" = ${asUuid(page.after!)} and "after"."ownerId" = ${asUuid(userId)})`,
+              ),
+            )
+            .orderBy(sortedName, 'asc')
+            .orderBy('asset.id', 'asc')
+            .limit(page.take),
+        )
+        .selectFrom('picked')
+        .innerJoin('asset', 'asset.id', 'picked.id')
+        .selectAll('asset')
+        .select(isLocked('asset').as('isLocked'))
+        .$call(withExif)
+        .orderBy(sql`picked."sortedName"`, 'asc')
+        .orderBy('asset.id', 'asc')
+        .execute();
+    }
+
+    return base
+      .selectAll('asset')
+      .select(isLocked('asset').as('isLocked'))
+      .$call(withExif)
+      .orderBy((eb) => eb.fn('regexp_replace', [displayPathSql(), eb.val('.*/(.+)'), eb.val(String.raw`\1`)]), 'asc')
       .execute();
   }
 

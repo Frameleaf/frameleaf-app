@@ -1700,6 +1700,21 @@ with
         )
     )
   ),
+  assets_with_exif as materialized (
+    select
+      a.id,
+      a."timeBucket",
+      a."sortDate",
+      e.rating,
+      coalesce(
+        nullif(trim(e.city), ''),
+        nullif(trim(e.state), ''),
+        nullif(trim(e.country), '')
+      ) as place
+    from
+      asset a
+      left join asset_exif e on e."assetId" = a.id
+  ),
   ranked as (
     select
       a.id,
@@ -1710,51 +1725,33 @@ with
           a."timeBucket"
         order by
           s.score desc nulls last,
-          nullif(greatest(e.rating, 0), 0) desc nulls last,
+          nullif(greatest(a.rating, 0), 0) desc nulls last,
           a."sortDate" desc,
           a.id asc
       ) as rank
     from
-      asset a
-      left join asset_exif e on e."assetId" = a.id
+      assets_with_exif a
       left join "public"."asset_best_photo_score" s on s."assetId" = a.id
   ),
   places as materialized (
     select
       a."timeBucket",
-      coalesce(
-        nullif(trim(e.city), ''),
-        nullif(trim(e.state), ''),
-        nullif(trim(e.country), '')
-      ) as place,
+      a.place,
       row_number() over (
         partition by
           a."timeBucket"
         order by
           count(*) desc,
-          coalesce(
-            nullif(trim(e.city), ''),
-            nullif(trim(e.state), ''),
-            nullif(trim(e.country), '')
-          ) asc
+          a.place asc
       ) as rank
     from
-      asset a
-      inner join asset_exif e on e."assetId" = a.id
+      assets_with_exif a
     where
       true
-      and coalesce(
-        nullif(trim(e.city), ''),
-        nullif(trim(e.state), ''),
-        nullif(trim(e.country), '')
-      ) is not null
+      and a.place is not null
     group by
       a."timeBucket",
-      coalesce(
-        nullif(trim(e.city), ''),
-        nullif(trim(e.state), ''),
-        nullif(trim(e.country), '')
-      )
+      a.place
   )
 select
   (r."timeBucket" at time zone 'UTC')::date::text as "timeBucket",
@@ -1867,55 +1864,12 @@ with
       "asset_exif"."fileSizeInByte",
       "asset_exif"."city",
       "asset_exif"."country",
-      (
-        SELECT
-          CASE
-            WHEN acc."isAiGenerated"
-            AND acc."validationOk" THEN 'generated'
-            WHEN acc."isAiGenerated" THEN 'generated-unconfirmed'
-            WHEN acc."isAiEdited"
-            AND acc."validationOk" THEN 'edited'
-            WHEN acc."isAiEdited" THEN 'edited-unconfirmed'
-            ELSE NULL
-          END
-        FROM
-          asset_content_credential acc
-        WHERE
-          acc."assetId" = asset.id
-      ) as "aiContent",
-      "stack"
+      "asset"."stackId"
     from
       "asset"
       inner join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
-      left join lateral (
-        select
-          array[stacked."stackId"::text, count('stacked')::text] as "stack"
-        from
-          "asset" as "stacked"
-        where
-          "stacked"."stackId" = "asset"."stackId"
-          and "stacked"."deletedAt" is null
-          and "stacked"."visibility" = $3
-          and exists (
-            select
-              1
-            from
-              asset_lock
-            where
-              asset_lock."assetId" = "stacked"."id"
-          ) = exists (
-            select
-              1
-            from
-              asset_lock
-            where
-              asset_lock."assetId" = "asset"."id"
-          )
-        group by
-          "stacked"."stackId"
-      ) as "stacked_assets" on true
     where
-      "asset"."libraryScope" in ($4, $5)
+      "asset"."libraryScope" in ($3, $4)
       and "asset"."deletedAt" is null
       and (
         "asset"."visibility" in ('archive', 'timeline')
@@ -1928,7 +1882,7 @@ with
             asset_lock."assetId" = "asset"."id"
         )
       )
-      and date_trunc('MONTH', "localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' = $6
+      and date_trunc('MONTH', "localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' = $5
       and (
         "asset"."stackId" is null
         or not exists (
@@ -1947,9 +1901,53 @@ with
   ),
   "cte" as (
     select
-      *
+      "asset".*,
+      (
+        SELECT
+          CASE
+            WHEN acc."isAiGenerated"
+            AND acc."validationOk" THEN 'generated'
+            WHEN acc."isAiGenerated" THEN 'generated-unconfirmed'
+            WHEN acc."isAiEdited"
+            AND acc."validationOk" THEN 'edited'
+            WHEN acc."isAiEdited" THEN 'edited-unconfirmed'
+            ELSE NULL
+          END
+        FROM
+          asset_content_credential acc
+        WHERE
+          acc."assetId" = asset.id
+      ) as "aiContent",
+      "stack"
     from
-      "selection"
+      "selection" as "asset"
+      left join lateral (
+        select
+          array[stacked."stackId"::text, count('stacked')::text] as "stack"
+        from
+          "asset" as "stacked"
+        where
+          "stacked"."stackId" = "asset"."stackId"
+          and "stacked"."deletedAt" is null
+          and "stacked"."visibility" = $6
+          and exists (
+            select
+              1
+            from
+              asset_lock
+            where
+              asset_lock."assetId" = "stacked"."id"
+          ) = exists (
+            select
+              1
+            from
+              asset_lock
+            where
+              asset_lock."assetId" = "asset"."id"
+          )
+        group by
+          "stacked"."stackId"
+      ) as "stacked_assets" on true
   ),
   "agg" as (
     select
@@ -2063,55 +2061,12 @@ with
       "asset_exif"."fileSizeInByte",
       "asset_exif"."city",
       "asset_exif"."country",
-      (
-        SELECT
-          CASE
-            WHEN acc."isAiGenerated"
-            AND acc."validationOk" THEN 'generated'
-            WHEN acc."isAiGenerated" THEN 'generated-unconfirmed'
-            WHEN acc."isAiEdited"
-            AND acc."validationOk" THEN 'edited'
-            WHEN acc."isAiEdited" THEN 'edited-unconfirmed'
-            ELSE NULL
-          END
-        FROM
-          asset_content_credential acc
-        WHERE
-          acc."assetId" = asset.id
-      ) as "aiContent",
-      "stack"
+      "asset"."stackId"
     from
       "asset"
       inner join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
-      left join lateral (
-        select
-          array[stacked."stackId"::text, count('stacked')::text] as "stack"
-        from
-          "asset" as "stacked"
-        where
-          "stacked"."stackId" = "asset"."stackId"
-          and "stacked"."deletedAt" is null
-          and "stacked"."visibility" = $3
-          and exists (
-            select
-              1
-            from
-              asset_lock
-            where
-              asset_lock."assetId" = "stacked"."id"
-          ) = exists (
-            select
-              1
-            from
-              asset_lock
-            where
-              asset_lock."assetId" = "asset"."id"
-          )
-        group by
-          "stacked"."stackId"
-      ) as "stacked_assets" on true
     where
-      "asset"."libraryScope" in ($4, $5)
+      "asset"."libraryScope" in ($3, $4)
       and "asset"."deletedAt" is null
       and (
         "asset"."visibility" in ('archive', 'timeline')
@@ -2126,17 +2081,17 @@ with
       )
       and (
         f_unaccent ("asset_exif"."make") ilike (
-          '%' || regexp_replace(f_unaccent ($6), $7, $8, 'g') || '%'
+          '%' || regexp_replace(f_unaccent ($5), $6, $7, 'g') || '%'
         )
         and (
-          "asset"."fileCreatedAt" >= $9
+          "asset"."fileCreatedAt" >= $8
           or (
             asset."dateAccuracy" is not null
-            and "asset"."fileCreatedAt" > $10
+            and "asset"."fileCreatedAt" > $9
             and "asset"."fileCreatedAt" + case asset."dateAccuracy"
               when 'decade' then interval '10 years'
               else interval '1 year'
-            end > $11
+            end > $10
           )
         )
         and exists (
@@ -2147,19 +2102,19 @@ with
           where
             "asset_face"."assetId" = "asset"."id"
             and "asset_face"."deletedAt" is null
-            and "asset_face"."isVisible" = $12
-            and "asset_face"."personGroupId" = any ($13::uuid[])
+            and "asset_face"."isVisible" = $11
+            and "asset_face"."personGroupId" = any ($12::uuid[])
           group by
             "asset_face"."assetId"
           having
-            count(distinct "asset_face"."personGroupId") = $14
+            count(distinct "asset_face"."personGroupId") = $13
         )
         and (
-          "asset_exif"."city" = $15
-          or "asset_exif"."rating" >= $16
+          "asset_exif"."city" = $14
+          or "asset_exif"."rating" >= $15
         )
       )
-      and "asset"."type" = $17
+      and "asset"."type" = $16
       and not exists (
         select
           1
@@ -2167,10 +2122,10 @@ with
           asset_metadata
         where
           asset_metadata."assetId" = "asset"."id"
-          and asset_metadata.key = $18
+          and asset_metadata.key = $17
           and asset_metadata.value #>> '{description,status}' = 'success'
       )
-      and date_trunc('MONTH', "localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' = $19
+      and date_trunc('MONTH', "localDateTime" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' = $18
       and (
         "asset"."stackId" is null
         or not exists (
@@ -2189,9 +2144,53 @@ with
   ),
   "cte" as (
     select
-      *
+      "asset".*,
+      (
+        SELECT
+          CASE
+            WHEN acc."isAiGenerated"
+            AND acc."validationOk" THEN 'generated'
+            WHEN acc."isAiGenerated" THEN 'generated-unconfirmed'
+            WHEN acc."isAiEdited"
+            AND acc."validationOk" THEN 'edited'
+            WHEN acc."isAiEdited" THEN 'edited-unconfirmed'
+            ELSE NULL
+          END
+        FROM
+          asset_content_credential acc
+        WHERE
+          acc."assetId" = asset.id
+      ) as "aiContent",
+      "stack"
     from
-      "selection"
+      "selection" as "asset"
+      left join lateral (
+        select
+          array[stacked."stackId"::text, count('stacked')::text] as "stack"
+        from
+          "asset" as "stacked"
+        where
+          "stacked"."stackId" = "asset"."stackId"
+          and "stacked"."deletedAt" is null
+          and "stacked"."visibility" = $19
+          and exists (
+            select
+              1
+            from
+              asset_lock
+            where
+              asset_lock."assetId" = "stacked"."id"
+          ) = exists (
+            select
+              1
+            from
+              asset_lock
+            where
+              asset_lock."assetId" = "asset"."id"
+          )
+        group by
+          "stacked"."stackId"
+      ) as "stacked_assets" on true
   ),
   "agg" as (
     select
@@ -2312,55 +2311,12 @@ with
       "asset_exif"."fileSizeInByte",
       "asset_exif"."city",
       "asset_exif"."country",
-      (
-        SELECT
-          CASE
-            WHEN acc."isAiGenerated"
-            AND acc."validationOk" THEN 'generated'
-            WHEN acc."isAiGenerated" THEN 'generated-unconfirmed'
-            WHEN acc."isAiEdited"
-            AND acc."validationOk" THEN 'edited'
-            WHEN acc."isAiEdited" THEN 'edited-unconfirmed'
-            ELSE NULL
-          END
-        FROM
-          asset_content_credential acc
-        WHERE
-          acc."assetId" = asset.id
-      ) as "aiContent",
-      "stack"
+      "asset"."stackId"
     from
       "asset"
       inner join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
-      left join lateral (
-        select
-          array[stacked."stackId"::text, count('stacked')::text] as "stack"
-        from
-          "asset" as "stacked"
-        where
-          "stacked"."stackId" = "asset"."stackId"
-          and "stacked"."deletedAt" is null
-          and "stacked"."visibility" = $3
-          and exists (
-            select
-              1
-            from
-              asset_lock
-            where
-              asset_lock."assetId" = "stacked"."id"
-          ) = exists (
-            select
-              1
-            from
-              asset_lock
-            where
-              asset_lock."assetId" = "asset"."id"
-          )
-        group by
-          "stacked"."stackId"
-      ) as "stacked_assets" on true
     where
-      "asset"."libraryScope" in ($4, $5)
+      "asset"."libraryScope" in ($3, $4)
       and "asset"."deletedAt" is null
       and (
         "asset"."visibility" in ('archive', 'timeline')
@@ -2389,15 +2345,59 @@ with
       "asset"."fileCreatedAt" desc,
       "asset"."id" asc
     limit
-      $6
+      $5
     offset
-      $7
+      $6
   ),
   "cte" as (
     select
-      *
+      "asset".*,
+      (
+        SELECT
+          CASE
+            WHEN acc."isAiGenerated"
+            AND acc."validationOk" THEN 'generated'
+            WHEN acc."isAiGenerated" THEN 'generated-unconfirmed'
+            WHEN acc."isAiEdited"
+            AND acc."validationOk" THEN 'edited'
+            WHEN acc."isAiEdited" THEN 'edited-unconfirmed'
+            ELSE NULL
+          END
+        FROM
+          asset_content_credential acc
+        WHERE
+          acc."assetId" = asset.id
+      ) as "aiContent",
+      "stack"
     from
-      "selection"
+      "selection" as "asset"
+      left join lateral (
+        select
+          array[stacked."stackId"::text, count('stacked')::text] as "stack"
+        from
+          "asset" as "stacked"
+        where
+          "stacked"."stackId" = "asset"."stackId"
+          and "stacked"."deletedAt" is null
+          and "stacked"."visibility" = $7
+          and exists (
+            select
+              1
+            from
+              asset_lock
+            where
+              asset_lock."assetId" = "stacked"."id"
+          ) = exists (
+            select
+              1
+            from
+              asset_lock
+            where
+              asset_lock."assetId" = "asset"."id"
+          )
+        group by
+          "stacked"."stackId"
+      ) as "stacked_assets" on true
   ),
   "agg" as (
     select
