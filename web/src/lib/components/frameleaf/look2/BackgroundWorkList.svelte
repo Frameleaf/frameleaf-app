@@ -25,6 +25,7 @@
   import { Icon } from '@frameleaf/ui';
   import {
     mdiChevronDown,
+    mdiChevronRight,
     mdiChevronUp,
     mdiPause,
     mdiPlay,
@@ -107,7 +108,7 @@
     const off = isWorkOff(feature, () => featureFlagsManager.value);
     // what waits for something turned off does nothing when it runs: it is not work that is left (FL-1872)
     const live = tasks.filter((task) => !isOff(task) || task.counts.active > 0);
-    const left = sum(live, 'active') + sum(live, 'pending');
+    const left = tasks.reduce((total, task) => total + leftOf(task), 0);
     const failed = sum(tasks, 'failed');
     const paused = kit.stateOf(feature) === 'paused';
     // what holds the work that is left; a task held with nothing to do is not the reason
@@ -199,10 +200,32 @@
     doneOpen = !allOpen;
     open = allOpen ? [] : openable.map((row) => row.feature.id);
   };
-  // the tasks with something going on come first; the rest keep their order
-  const busyFirst = (tasks: AdvancedTask[]) => {
-    const busy = ({ counts }: AdvancedTask) => counts.active + counts.pending + counts.failed > 0;
-    return [...tasks.filter((task) => busy(task)), ...tasks.filter((task) => !busy(task))];
+  /** What waits for something turned off does nothing when it runs: it is not work that is left (FL-1872). */
+  const leftOf = (task: AdvancedTask) =>
+    task.counts.active + (isOff(task) && task.counts.active === 0 ? 0 : task.counts.pending);
+  /** A task with work, failures or a pause has a row, busiest first. The rest are named on one line, by what they say. */
+  const splitTasks = (tasks: AdvancedTask[]) => {
+    const busy = (task: AdvancedTask) => leftOf(task) + task.counts.failed > 0;
+    const quiet = tasks.filter((task) => !busy(task) && !task.dash && !task.row.queue.isPaused);
+    const paused = tasks.filter((task) => !busy(task) && !quiet.includes(task));
+    return {
+      shown: [...tasks.filter((task) => busy(task)), ...paused],
+      quiet: [
+        { line: $t('frameleaf_jobs_adv_nothing'), tasks: quiet.filter((task) => !isOff(task)) },
+        { line: $t('frameleaf_jobs_adv_why_off'), tasks: quiet.filter((task) => isOff(task)) },
+      ].filter(({ tasks }) => tasks.length > 0),
+    };
+  };
+  const isFound = (task: AdvancedTask) => !!parts.query && parts.matches(task);
+  /** A right-click opens the row's own menu; on a link it stays the browser's. */
+  const openMenu = (event: MouseEvent & { currentTarget: HTMLElement }) => {
+    const trigger = event.currentTarget.querySelector<HTMLElement>('[aria-haspopup]');
+    if (trigger && !(event.target as Element).closest('a')) {
+      event.preventDefault();
+      if (trigger.getAttribute('aria-expanded') !== 'true') {
+        trigger.click();
+      }
+    }
   };
 
   // a link to one feature lands on it
@@ -227,25 +250,29 @@
   {@const tonight = row.tonight.length > 0 || (feature.id === 'spoken' && !!spokenWords?.heldForNight && row.left > 0)}
   {@const starts = row.paused || tonight}
   <li class="fl2-bw-feature" class:is-running={row.running} data-feature={feature.id} use:land={feature.id}>
-    <div class="fl2-bw-row">
+    <div class="fl2-bw-row" role="presentation" oncontextmenu={openMenu}>
       <Icon icon={feature.icon} size="22" aria-hidden />
-      {#if everyday || row.tasks.length === 0}
-        <span class="fl2-bw-name" title={does}>{@render about(row, false)}</span>
-      {:else}
-        <button type="button" class="fl2-bw-name" title={does} aria-expanded={shown} onclick={() => toggle(row)}>
-          {@render about(row, true)}
-        </button>
-      {/if}
-      <span class="fl2-bw-left">
-        {#if row.left > 0}
-          <WorkBar
-            label={$t('frameleaf_bgwork_progress', { values: { name } })}
-            value={workPercent(row.done, row.left)}
-            still={!row.running}
-          />
-          <small>{$t('frameleaf_bgwork_left', { values: { count: row.left } })}</small>
+      <span class="fl2-bw-name">
+        {#if everyday || row.tasks.length === 0}
+          <span title={does}>{name}</span>
+        {:else}
+          <button type="button" title={does} aria-expanded={shown} onclick={() => toggle(row)}>
+            {name}
+            <Icon icon={shown ? mdiChevronUp : mdiChevronDown} size="18" aria-hidden />
+          </button>
+        {/if}
+        {#if row.failed > 0 && (row.left > 0 || row.paused)}
+          <small class="is-look">{$t('frameleaf_jobs_adv_failed', { values: { count: row.failed } })}</small>
         {/if}
       </span>
+      {@render going({
+        name,
+        line: row.line,
+        done: row.done,
+        left: row.left,
+        running: row.running,
+        look: row.failed > 0 && row.left === 0 && !row.paused,
+      })}
       {#if !everyday}
         {#if feature.routed}
           <a class="fl2-bw-where" href={computersHref}>{kit.placeOf(feature)}</a>
@@ -254,28 +281,11 @@
         {/if}
       {/if}
       {#if row.canPause}
-        <button
-          type="button"
-          class="fl2-bw-act"
-          disabled={busy}
-          aria-label={$t(
-            row.paused
-              ? 'frameleaf_jobs_resume_named'
-              : tonight
-                ? 'frameleaf_jobs_adv_start_named'
-                : 'frameleaf_jobs_pause_named',
-            { values: { name } },
-          )}
-          onclick={() =>
-            feature.id === 'spoken'
-              ? onSpoken(!starts)
-              : onFeature(feature, starts ? 'resume' : 'pause', tonight ? row.tonight : undefined)}
-        >
-          <Icon icon={starts ? mdiPlay : mdiPause} size="18" aria-hidden />
-          {$t(
-            row.paused ? 'frameleaf_bgwork_resume' : tonight ? 'frameleaf_bgwork_start_now' : 'frameleaf_bgwork_pause',
-          )}
-        </button>
+        {@render act(name, row.paused ? 'resume' : tonight ? 'start' : 'pause', () =>
+          feature.id === 'spoken'
+            ? onSpoken(!starts)
+            : onFeature(feature, starts ? 'resume' : 'pause', tonight ? row.tonight : undefined),
+        )}
       {:else}
         <span></span>
       {/if}
@@ -285,30 +295,129 @@
         {@render kit.menu(feature)}
       {/if}
     </div>
-    {#if shown}
-      <ul aria-label={name}>
-        {#each busyFirst(row.tasks) as task (task.row.definition.name)}
-          {@render parts.task(task)}
-        {/each}
-      </ul>
-    {/if}
+    {#if shown}{@render taskRows(row)}{/if}
   </li>
 {/snippet}
 
-{#snippet about(row: Row, opens: boolean)}
-  <strong>
-    {row.name}
-    {#if opens}<Icon icon={isOpen(row) ? mdiChevronUp : mdiChevronDown} size="18" aria-hidden />{/if}
-  </strong>
-  <small class:is-look={row.failed > 0 && row.left === 0 && !row.paused}>
-    {row.line}
-    {#if row.failed > 0 && (row.left > 0 || row.paused)}
-      <em>{$t('frameleaf_jobs_adv_failed', { values: { count: row.failed } })}</em>
+<!-- How it is going and how much is left, over the bar they are about. -->
+{#snippet going({
+  name,
+  line,
+  done,
+  left,
+  running,
+  look = false,
+}: {
+  name: string;
+  line: string;
+  done: number;
+  left: number;
+  running: boolean;
+  look?: boolean;
+})}
+  <span class="fl2-bw-going">
+    <span>
+      <span class:is-look={look}>{line}</span>
+      {#if left > 0}<span>{$t('frameleaf_bgwork_left', { values: { count: left } })}</span>{/if}
+    </span>
+    {#if left > 0}
+      <WorkBar
+        label={$t('frameleaf_bgwork_progress', { values: { name } })}
+        value={workPercent(done, left)}
+        still={!running}
+      />
     {/if}
-  </small>
+  </span>
 {/snippet}
 
-<div class="fl2-bw">
+<!-- Pause is a symbol everyone knows. Starting something again says so in words, because it is the thing to do. -->
+{#snippet act(name: string, does: 'pause' | 'resume' | 'start', onclick: () => void)}
+  {@const label = $t(
+    does === 'pause'
+      ? 'frameleaf_jobs_pause_named'
+      : does === 'resume'
+        ? 'frameleaf_jobs_resume_named'
+        : 'frameleaf_jobs_adv_start_named',
+    { values: { name } },
+  )}
+  <button
+    type="button"
+    class="fl2-bw-act"
+    class:is-quiet={does === 'pause'}
+    disabled={busy}
+    aria-label={label}
+    title={does === 'pause' ? label : undefined}
+    {onclick}
+  >
+    <Icon icon={does === 'pause' ? mdiPause : mdiPlay} size="18" aria-hidden />
+    {#if does !== 'pause'}
+      {$t(does === 'resume' ? 'frameleaf_bgwork_resume' : 'frameleaf_bgwork_start_now')}
+    {/if}
+  </button>
+{/snippet}
+
+{#snippet taskRows(row: Row)}
+  {@const { shown, quiet } = splitTasks(row.tasks)}
+  <ul aria-label={row.name}>
+    {#each shown as task (task.row.definition.name)}
+      {@const { name, counts, button } = task}
+      {@const queue = task.row.definition.name}
+      <li class="fl2-bw-row fl2-bw-task" class:is-found={isFound(task)}>
+        <span class="fl2-bw-name">
+          <button type="button" onclick={() => parts.onOpen(queue)}>{name}</button>
+          {#if counts.failed > 0}
+            <button type="button" class="is-look" onclick={() => parts.onOpen(queue, 'failed')}>
+              {$t('frameleaf_jobs_adv_failed', { values: { count: counts.failed } })}
+            </button>
+          {/if}
+        </span>
+        {@render going({
+          name,
+          line: task.line,
+          done: counts.done,
+          left: task.dash ? 0 : leftOf(task),
+          running: task.state === 'running',
+        })}
+        <button
+          type="button"
+          class="fl2-bw-once"
+          disabled={!parts.canChangeAtOnce}
+          aria-label={$t('frameleaf_bgwork_at_once_aria', { values: { name, count: parts.atOnce(queue) } })}
+          onclick={parts.onAtOnce}
+        >
+          {$t('frameleaf_jobs_adv_at_once', { values: { count: parts.atOnce(queue) } })}
+        </button>
+        {#if button}
+          {@render act(name, button, () => parts.onCommand(button === 'pause' ? 'pause' : 'resume', task.row))}
+        {:else}
+          <span></span>
+        {/if}
+        <button
+          type="button"
+          class="fl2-bw-open"
+          aria-label={$t('frameleaf_jobs_open_queue', { values: { name } })}
+          onclick={() => parts.onOpen(queue)}
+        >
+          <Icon icon={mdiChevronRight} size="20" aria-hidden />
+        </button>
+      </li>
+    {/each}
+    {#each quiet as { line, tasks } (line)}
+      <li class="fl2-bw-quiet">
+        <span>{line}</span>
+        <span>
+          {#each tasks as task (task.row.definition.name)}
+            <button type="button" class:is-found={isFound(task)} onclick={() => parts.onOpen(task.row.definition.name)}>
+              {task.name}
+            </button>
+          {/each}
+        </span>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+<div class="fl2-bw" class:is-simple={everyday}>
   {@render parts.problems()}
 
   {#if !everyday}

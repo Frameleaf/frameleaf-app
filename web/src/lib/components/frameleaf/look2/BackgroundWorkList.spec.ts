@@ -134,7 +134,7 @@ describe('Background Work in 2.0 (FL-2491)', () => {
     await screen.findByRole('heading', { name: /Needs a Look/ });
     expect(screen.queryByText('Show every task')).toBeNull();
     expect(screen.queryByText(/ffmpeg/)).toBeNull();
-    expect(within(feature('ready')).queryByRole('button', { expanded: false })).not.toHaveClass('fl2-bw-name');
+    expect(within(feature('ready')).queryByRole('button', { expanded: false })).toHaveAttribute('aria-haspopup');
   });
 
   it('pauses, resumes and starts a feature with one press', async () => {
@@ -189,15 +189,40 @@ describe('Background Work in 2.0 (FL-2491)', () => {
   it('opens each feature to its tasks in Advanced, and finds one', async () => {
     look.isAdvanced = true;
     await mount();
-    await fireEvent.click(feature('ready').querySelector('button.fl2-bw-name')!);
-    expect(feature('ready').querySelectorAll('.ja-task')).toHaveLength(1);
+    await fireEvent.click(feature('ready').querySelector('.fl2-bw-name > button')!);
+    expect(feature('ready').querySelectorAll('.fl2-bw-task')).toHaveLength(1);
     await fireEvent.click(screen.getByRole('button', { name: 'Show every task' }));
-    expect(document.querySelectorAll('.ja-task')).toHaveLength(4);
+    // the one with nothing to do is named on a line of its own, and still opens
+    expect(document.querySelectorAll('.fl2-bw-task')).toHaveLength(3);
+    const quiet = screen.getByText('Nothing to do').closest('li')!;
+    expect(within(quiet).getAllByRole('button')).toHaveLength(1);
     await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'zzz' } });
     expect(screen.getByText('No task matches “zzz”.')).toBeInTheDocument();
     for (const name of ['Search and recognition tasks', 'Create a job', 'Set each task']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     }
+  });
+
+  it('shows no progress for a task that is turned off, whatever waits for it', async () => {
+    look.isAdvanced = true;
+    // recognizing pets follows visual search
+    Object.assign(flags, { smartSearch: false });
+    queues.list = [...queues.list, queue(QueueName.FaceDetection), queue(QueueName.PetRecognition, { waiting: 22 })];
+    await mount();
+    await fireEvent.click(screen.getByRole('button', { name: 'Show every task' }));
+    const off = within(feature('faces')).getByText('This feature is off').closest('li')!;
+    expect(within(off).getByRole('button', { name: 'Recognizing pets' })).toBeInTheDocument();
+    expect(screen.queryByText('22 left')).toBeNull();
+  });
+
+  it('opens a row’s menu with a right-click, and leaves a link its own', async () => {
+    look.isAdvanced = true;
+    await mount();
+    const row = feature('search').querySelector('.fl2-bw-row')!;
+    await fireEvent.contextMenu(row.querySelector('a')!);
+    expect(screen.queryByRole('menu')).toBeNull();
+    await fireEvent.contextMenu(row.querySelector('.fl2-bw-name')!);
+    expect(await screen.findByRole('menu')).toBeInTheDocument();
   });
 
   it('takes a feature to its tasks by turning Advanced on', async () => {
