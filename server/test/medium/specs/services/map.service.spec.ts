@@ -271,6 +271,30 @@ describe(MapService.name, () => {
       expect(many).toEqual(await map.getMapClusters(user.id, [user.id], [], 0, 2));
     });
 
+    it('covers a lone item moved since the kept cells were counted (FL-2529)', async () => {
+      const { ctx } = setup();
+      const { user } = await ctx.newUser();
+      const map = ctx.get(MapRepository);
+      const assets = await located(ctx, user.id, [
+        [48.85, 2.35],
+        [48.851, 2.351],
+        [10, 10],
+      ]);
+      const kept = await map.getMapCells(user.id, { ownerIds: [user.id] }, 4);
+      await ctx.database
+        .updateTable('asset_exif')
+        .set({ latitude: -33.86, longitude: 151.2 })
+        .where('assetId', '=', assets[2].id)
+        .execute();
+
+      await expect(map.getMapClusters(user.id, [user.id], [], 4, 0, {}, kept)).resolves.toMatchObject({
+        total: 3,
+        clusters: [{ count: 2 }],
+        markers: [{ id: assets[2].id, lat: -33.86, lon: 151.2 }],
+        bounds: { west: 2.35, south: -33.86, east: 151.2, north: 48.851 },
+      });
+    });
+
     it('keeps to the area asked for, across the date line too', async () => {
       const { ctx } = setup();
       const { user } = await ctx.newUser();

@@ -207,6 +207,13 @@ export const mergeMapCells = (cells: MapCell[], more: MapCell[]): MapCell[] => {
 
 const itemsIn = (cells: MapCell[]) => cells.reduce((sum, { count }) => sum + count, 0);
 
+const areaOf = ({ lat, lon }: { lat: number; lon: number }): MapArea => ({
+  west: lon,
+  south: lat,
+  east: lon,
+  north: lat,
+});
+
 const boundsAround = (areas: MapArea[]): MapArea | null => {
   if (areas.length === 0) {
     return null;
@@ -785,8 +792,7 @@ export class MapRepository {
               .$if(cells !== undefined, (qb) => qb.limit(allBelow + 1))
               .execute();
       if (!cells || markers.length <= allBelow) {
-        const points = markers.map(({ lat, lon }) => ({ west: lon, south: lat, east: lon, north: lat }));
-        return { total: markers.length, bounds: boundsAround(points), clusters: [], markers };
+        return { total: markers.length, bounds: boundsAround(markers.map(areaOf)), clusters: [], markers };
       }
       groupedCells = await count();
     }
@@ -814,7 +820,8 @@ export class MapRepository {
         ? []
         : await this.selectMarkers(scoped().where('asset.id', '=', sql<string>`any(${singleIds}::uuid[])`)).execute();
 
-    return { total: itemsIn(groupedCells), bounds: boundsAround(groupedCells), clusters, markers };
+    const bounds = boundsAround([...clusters, ...markers.map(areaOf)]);
+    return { total: itemsIn(groupedCells), bounds, clusters, markers };
   }
 
   /** Counts archived located, partner located, and unlocated timeline assets for the map settings panel. */
