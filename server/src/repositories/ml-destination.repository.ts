@@ -112,9 +112,9 @@ export type DesktopHelperRow = {
   workloadRates?: DesktopWorkloadRatesMap;
   /** FL-2380: overall measured first-scan items per hour on this computer, or null before measurement. */
   perHour?: number | null;
-  /** FL-2537: the tasks it holds a live lease for, counted per kind of work. */
-  working?: Array<{ workload: string; active: number }>;
 };
+/** FL-2537: how many tasks of one kind a desktop is working on. */
+export type DesktopWorkRow = { deviceId: string; workload: string; active: number };
 export type MlCloudModelChoiceRow = Selectable<MlCloudModelChoiceTable>;
 export type MlWorkloadRouteRow = Selectable<MlWorkloadRouteTable>;
 export type MlWorkloadAccountingRow = Selectable<MlWorkloadAccountingTable>;
@@ -643,7 +643,6 @@ export class MlDestinationRepository {
       viewerId,
       hiddenContent,
     );
-    const working = await this.getDesktopWork();
     return rows
       .filter((row) => desktopAccountPermitted(policy.data, row.userId))
       .map(({ id, name, platform, architecture, ready, lastSeenAt, ownerName, qualifiedWorkloads }) => {
@@ -687,14 +686,16 @@ export class MlDestinationRepository {
           qualifiedWorkloads: qualifiedWorkloads ?? [],
           workloadRates,
           perHour,
-          working: working.filter((row) => row.deviceId === id).map(({ workload, active }) => ({ workload, active })),
         };
       });
   }
 
-  /** FL-2537: the tasks every desktop holds a live lease for under its current authorization. Counts only. */
-  private async getDesktopWork() {
-    const { rows } = await sql<{ deviceId: string; workload: string; active: number }>`
+  /**
+   * FL-2537: the tasks every desktop holds a live lease for under its current authorization. Counts only. Apart from
+   * `getDesktopHelpers`, which every routed job reads.
+   */
+  async getDesktopWork(): Promise<DesktopWorkRow[]> {
+    const { rows } = await sql<DesktopWorkRow>`
       SELECT a."deviceId", split_part(t."modelKey", ':', 1) AS workload, count(*)::int AS active
       FROM desktop_ml_attempt a
       JOIN desktop_ml_task t ON t."attemptId" = a.id AND t.state = 'running'

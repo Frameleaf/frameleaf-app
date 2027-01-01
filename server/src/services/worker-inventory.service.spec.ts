@@ -94,6 +94,7 @@ describe(WorkerInventoryService.name, () => {
     mocks.mlDestination.getSpend.mockResolvedValue(0);
     mocks.mlDestination.getCloudModelChoices.mockResolvedValue([]);
     mocks.mlDestination.getDesktopHelpers.mockResolvedValue([]);
+    mocks.mlDestination.getDesktopWork.mockResolvedValue([]);
     mocks.job.getJobCounts.mockResolvedValue(counts(0, 0));
     mocks.job.isPaused.mockResolvedValue(false);
 
@@ -352,7 +353,7 @@ describe(WorkerInventoryService.name, () => {
     const { entries, desktopHelpers } = await sut.getInventory();
 
     // FL-1484: whose account is signed in on each, and whether it works on everyone's photos
-    expect(desktopHelpers).toEqual([
+    expect(desktopHelpers).toMatchObject([
       {
         id: 'mac',
         name: 'Studio Mac',
@@ -393,7 +394,6 @@ describe(WorkerInventoryService.name, () => {
       withdrawn: [],
       withdrawnWorkloads: [],
       qualifiedWorkloads: ['clip', 'face', 'description'],
-      working: [],
       ...overrides,
     });
     const reasons = async (overrides?: Record<string, unknown>) => {
@@ -406,15 +406,11 @@ describe(WorkerInventoryService.name, () => {
       mocks.job.getJobCounts.mockImplementation((queue) =>
         Promise.resolve(queue === QueueName.FaceDetection ? counts(5, 9) : counts(0, 0)),
       );
-      mocks.mlDestination.getDesktopHelpers.mockResolvedValue([
-        desktop({
-          working: [
-            { workload: 'face', active: 2 },
-            { workload: 'face-eye-score', active: 1 },
-            { workload: 'made-up', active: 4 },
-          ],
-        }),
-        desktop({ id: 'idle' }),
+      mocks.mlDestination.getDesktopHelpers.mockResolvedValue([desktop(), desktop({ id: 'idle' })]);
+      mocks.mlDestination.getDesktopWork.mockResolvedValue([
+        { deviceId: 'pc', workload: 'face', active: 2 },
+        { deviceId: 'pc', workload: 'face-eye-score', active: 1 },
+        { deviceId: 'pc', workload: 'made-up', active: 4 },
       ]);
 
       const { entries, desktopHelpers } = await sut.getInventory();

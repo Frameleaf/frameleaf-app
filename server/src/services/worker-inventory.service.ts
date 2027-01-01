@@ -108,7 +108,7 @@ export class WorkerInventoryService {
       { configRepo: this.configRepository, metadataRepo: this.systemMetadataRepository, logger: this.logger },
       { withCache: true },
     );
-    const [rows, routes, renderWorkers, restorationLoad, claimants, queues, desktops] = await Promise.all([
+    const [rows, routes, renderWorkers, restorationLoad, claimants, queues, desktops, desktopWork] = await Promise.all([
       this.mlDestinationRepository.getAll(),
       this.mlDestinationRepository.getRoutes(),
       this.renderWorkerService.list(),
@@ -116,6 +116,7 @@ export class WorkerInventoryService {
       this.mediaOperationRepository.getClaimants(RENDER_WORKER_MEDIA_OPERATION_KINDS),
       readQueueBacklogs(this.jobRepository, ALL_LIBRARY_ANALYSIS_QUEUES),
       this.mlDestinationRepository.getDesktopHelpers(viewerId, hiddenContent),
+      this.mlDestinationRepository.getDesktopWork(),
     ]);
 
     const backlog = libraryAnalysisBacklog(queues);
@@ -127,7 +128,7 @@ export class WorkerInventoryService {
     // FL-186: Frameleaf Cloud is judged with the models an administrator chose
     const choices = await readCloudModelChoices(this.mlDestinationRepository, rows);
 
-    const onDesktops = desktopWorking(desktops.flatMap((desktop) => desktop.working ?? []));
+    const onDesktops = desktopWorking(desktopWork);
     const entries: WorkerInventoryEntryDto[] = [];
     for (const row of rows) {
       entries.push(
@@ -216,9 +217,8 @@ export class WorkerInventoryService {
               }),
             }
           : {}),
-        ...(desktop.working === undefined
-          ? {}
-          : { working: desktopWorking(desktop.working), canTake: desktopCanTake(desktop) }),
+        working: desktopWorking(desktopWork.filter(({ deviceId }) => deviceId === desktop.id)),
+        canTake: desktopCanTake(desktop),
       })),
       libraryRoutes: Object.values(MlWorkload)
         .filter((workload) => LIBRARY_ML_WORKLOADS.includes(workload))

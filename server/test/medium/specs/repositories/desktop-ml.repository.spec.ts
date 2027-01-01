@@ -240,7 +240,9 @@ it('says what each desktop is working on, and which one holds a queue job (FL-25
   const { sut, grants, request } = await setup();
   const destinations = new MlDestinationRepository(db);
   const working = async () =>
-    (await destinations.getDesktopHelpers()).find((helper) => helper.id === grants[0].deviceId)!.working;
+    (await destinations.getDesktopWork())
+      .filter(({ deviceId }) => deviceId === grants[0].deviceId)
+      .map(({ workload, active }) => ({ workload, active }));
   expect(await working()).toEqual([]);
 
   const task = await sut.create(request);

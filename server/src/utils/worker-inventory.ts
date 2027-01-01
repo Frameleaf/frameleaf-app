@@ -1,6 +1,6 @@
 import type { WorkerInventoryEntryDto, WorkerWorkReason } from 'src/dtos/worker-inventory.dto.js';
 import type { JobRepository } from 'src/repositories/job.repository.js';
-import type { DesktopHelperRow } from 'src/repositories/ml-destination.repository.js';
+import type { DesktopHelperRow, DesktopWorkRow } from 'src/repositories/ml-destination.repository.js';
 import { MlWorkerReadiness, MlWorkload, QueueName } from 'src/enum.js';
 import {
   DESKTOP_V3_WORKLOAD_KEYS,
@@ -136,7 +136,7 @@ export const destinationCanTake = ({
 };
 
 /** FL-2537: desktop work by model, added up per kind of work. */
-export const desktopWorking = (working: DesktopHelperRow['working'] = []) => {
+export const desktopWorking = (working: readonly Pick<DesktopWorkRow, 'workload' | 'active'>[]) => {
   const byWorkload = new Map<MlWorkload, number>();
   for (const { workload, active } of working) {
     const key = DesktopV3WorkloadKeySchema.safeParse(workload);
