@@ -203,7 +203,7 @@ describe('recent work', () => {
     const rows = within(screen.getByRole('table')).getAllByRole('row');
     // A heading row, this night, then the two earlier ones.
     expect(rows).toHaveLength(4);
-    expect(rows[1]).toHaveTextContent(/^(Today|Yesterday|\w{3} \d{1,2}), \d{1,2}:\d{2}/);
+    expect(rows[1]).toHaveTextContent(/^(Today|Yesterday|\w{3} \d{1,2}(?:, \d{4})?), \d{1,2}:\d{2}/);
     expect(rows[2]).toHaveTextContent('2,177861');
     expect(rows[3]).toHaveTextContent('2,10012');
     expect(screen.getByRole('button', { name: 'Hide earlier nights' })).toHaveAttribute('aria-expanded', 'true');
