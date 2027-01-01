@@ -1324,7 +1324,12 @@
       "path": "patches/0285-gpu-time-interpolation.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "effdcd325ca227adfd4db8be1dd8b60829680d51ff0be2355537dc26abb8a678"
+    },
+    {
+      "path": "patches/0286-engine-typecheck.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "18f465cf3377f29233795231e4cab81f7a3a723766cf537756fcbfb280231344"
     }
   ],
-  "sourceSha256": "982e03ac95ec007c3233c35d25cb6cdf4c52a615a86c547401885dd815891bf6"
+  "sourceSha256": "c7f10afb13b60d14237f9147b6cf650977f61fe243a4c80768ff07edb09b3e7f"
 }

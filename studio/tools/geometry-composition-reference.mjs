@@ -266,7 +266,9 @@ export function compositionSourcesFor(sourceSha256) {
   if (
     sourceSha256 === '4923498a44fe56716cbe9d155401b27c7c1b04437688cb4aa0f87a5b4598495b' ||
     // FL-1622: the main sequence keeps its name and caption settings; changes no composition or raster producer.
-    sourceSha256 === '982e03ac95ec007c3233c35d25cb6cdf4c52a615a86c547401885dd815891bf6'
+    sourceSha256 === '982e03ac95ec007c3233c35d25cb6cdf4c52a615a86c547401885dd815891bf6' ||
+    // FL-97: type-only fixes for the engine type check; changes no composition or raster producer.
+    sourceSha256 === 'c7f10afb13b60d14237f9147b6cf650977f61fe243a4c80768ff07edb09b3e7f'
   )
     return {
       ...COMPOSITION_SOURCES,

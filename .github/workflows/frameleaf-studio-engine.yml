@@ -151,6 +151,11 @@ jobs:
         run: node studio/tools/allocation-audit.mjs
       - name: Install locked dependencies without lifecycle scripts
         run: npm --prefix studio/engine ci --ignore-scripts --no-audit --no-fund
+      # The engine is built by Vite, which drops types unchecked: without this, a patch that removes an
+      # import still in use only fails at run time (FL-97).
+      - name: Type-check the prepared engine (FL-97)
+        working-directory: studio/engine
+        run: ./node_modules/.bin/tsc --noEmit
       - name: Verify file URL sourcemap fidelity
         run: node --test studio/tools/stable-file-url-sourcemaps.test.mjs
       # Test-only FL-103 red packet. Preparation must first admit the exact

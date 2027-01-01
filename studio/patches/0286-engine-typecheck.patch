@@ -1,0 +1,92 @@
+diff --git a/src/features/keyframes/utils/animatable-property-base-value.ts b/src/features/keyframes/utils/animatable-property-base-value.ts
+index 386704a..14b491f 100644
+--- a/src/features/keyframes/utils/animatable-property-base-value.ts
++++ b/src/features/keyframes/utils/animatable-property-base-value.ts
+@@ -32,7 +32,7 @@ function getItemSpecificBaseValue(
+   if (property === 'volume') return item.volume ?? 0
+   if (property === 'timeRemap') {
+     if (item.type === 'video' || item.type === 'audio' || item.type === 'composition') {
+-      const sourceStart = item.sourceStart ?? item.trimStart ?? item.offset ?? 0
++      const sourceStart = item.sourceStart ?? item.trimStart ?? ('offset' in item ? (item.offset ?? 0) : 0)
+       const sourceFps = item.sourceFps ?? canvas.fps ?? 30
+       return sourceFps > 0 ? sourceStart / sourceFps : 0
+     }
+diff --git a/src/features/media-library/utils/audio-scrub-preview.test.ts b/src/features/media-library/utils/audio-scrub-preview.test.ts
+index bcacbad..ab6a3ad 100644
+--- a/src/features/media-library/utils/audio-scrub-preview.test.ts
++++ b/src/features/media-library/utils/audio-scrub-preview.test.ts
+@@ -140,7 +140,7 @@ describe('audio scrub preview', () => {
+   it('evicts the least recently scrubbed buffer first', async () => {
+     const fake = makeFakeAudioContext()
+     const decodeAudioData = vi.fn(async () => ({ duration: 10, length: 100, numberOfChannels: 2 }) as AudioBuffer)
+-    const fetchArrayBuffer = vi.fn(async () => new ArrayBuffer(8))
++    const fetchArrayBuffer = vi.fn(async (_url: string) => new ArrayBuffer(8))
+     const scrub = createAudioScrubPreview({
+       createAudioContext: () => ({ ...fake.context, decodeAudioData }) as unknown as AudioContext,
+       fetchArrayBuffer,
+diff --git a/src/features/timeline/components/timeline-header.tsx b/src/features/timeline/components/timeline-header.tsx
+index bb93f49..738a880 100644
+--- a/src/features/timeline/components/timeline-header.tsx
++++ b/src/features/timeline/components/timeline-header.tsx
+@@ -684,7 +684,7 @@ export const TimelineHeader = memo(function TimelineHeader({
+   const tools = TIMELINE_TOOLS.filter(
+     (tool) => SLIP_SLIDE_TOOLS_ENABLED || (tool.id !== 'slip' && tool.id !== 'slide'),
+   )
+-  const currentTool = tools.find((tool) => tool.id === activeTool) ?? tools[0]
++  const currentTool = tools.find((tool) => tool.id === activeTool) ?? TIMELINE_TOOLS[0]
+   const CurrentToolIcon = currentTool.icon
+   const pointLabel = (frame: number | null) =>
+     frame === null ? null : formatTimecodeCompact(frame, fps > 0 ? fps : 30)
+diff --git a/src/runtime/composition-runtime/compositions/main-composition.tsx b/src/runtime/composition-runtime/compositions/main-composition.tsx
+index bf805cb..4bf0dd4 100644
+--- a/src/runtime/composition-runtime/compositions/main-composition.tsx
++++ b/src/runtime/composition-runtime/compositions/main-composition.tsx
+@@ -366,7 +366,7 @@ export const MainComposition: React.FC<MainCompositionProps> = ({
+       })),
+     [busAudioEq, transitionAudioSegments],
+   )
+-  const generatorAudioSegments = useMemo(
++  const generatorAudioSegments = useMemo<AudioSegment[]>(
+     () =>
+       tracks.flatMap((track) => {
+         if (track.visible === false) return []
+diff --git a/src/shared/utils/planar-rgb.ts b/src/shared/utils/planar-rgb.ts
+index c088caa..05e5280 100644
+--- a/src/shared/utils/planar-rgb.ts
++++ b/src/shared/utils/planar-rgb.ts
+@@ -44,8 +44,8 @@ export function planarRgbToRgba(
+   planar: Float32Array,
+   width: number,
+   height: number,
+-  out?: Uint8ClampedArray,
+-): Uint8ClampedArray {
++  out?: Uint8ClampedArray<ArrayBuffer>,
++): Uint8ClampedArray<ArrayBuffer> {
+   const pixels = width * height
+   if (planar.length < 3 * pixels) {
+     throw new Error(`planarRgbToRgba: expected ${3 * pixels} floats, got ${planar.length}`)
+diff --git a/src/shared/utils/time-interpolation.ts b/src/shared/utils/time-interpolation.ts
+index 92d3b57..ee10d11 100644
+--- a/src/shared/utils/time-interpolation.ts
++++ b/src/shared/utils/time-interpolation.ts
+@@ -213,7 +213,7 @@ export async function synthesizeOpticalFlowRgba(
+   height: number,
+   alpha: number,
+   synthesizer: OpticalFlowSynthesizer,
+-): Promise<Uint8ClampedArray> {
++): Promise<Uint8ClampedArray<ArrayBuffer>> {
+   const left = rgbaToPlanarRgb(aRgba, width, height)
+   const right = rgbaToPlanarRgb(bRgba, width, height)
+   if (!framesDiffer(left, right, IDENTICAL_FRAME_THRESHOLD)) {
+diff --git a/src/types/keyframe.ts b/src/types/keyframe.ts
+index 05adab1..0d9129f 100644
+--- a/src/types/keyframe.ts
++++ b/src/types/keyframe.ts
+@@ -116,7 +116,6 @@ export type ShapeAnimatableProperty =
+   | 'taperEndWidth'
+   | 'taperStartLength'
+   | 'taperEndLength'
+-  | 'timeRemap'
+ 
+ const SHAPE_ANIMATABLE_PROPERTIES = new Set<ShapeAnimatableProperty>([
+   'trimPathStart',
