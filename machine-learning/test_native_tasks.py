@@ -275,3 +275,18 @@ def test_repair_fills_a_scratch_and_never_touches_a_face(monkeypatch, tmp_path) 
     assert not warnings
     assert repaired[460, 200].tolist() == [128] * 3
     assert (repaired[100:300, 600:800] == photo[100:300, 600:800]).all()
+
+
+def test_restoration_files_are_checked_before_the_worker_starts(tmp_path) -> None:
+    name = "frameleaf-photo-repair"
+    folder = tmp_path / "photo-repair" / name
+    for part in ("visual", "detection"):
+        (folder / part).mkdir(parents=True)
+        (folder / part / "model.onnx").write_bytes(part.encode())
+    hashes = cache_hashes(folder)
+    (folder / RECEIPT).write_text(json.dumps(hashes))
+    entries, _ = verify_models(spec("photo-repair", "restoration", name, "image", hashes), tmp_path)
+    assert [entry["name"] for group in entries for entry in group] == [name]
+    changed = {**hashes, "visual/model.onnx": "0" * 64}
+    with pytest.raises(ValueError, match="native_staged_hash_mismatch"):
+        verify_models(spec("photo-repair", "restoration", name, "image", changed), tmp_path)

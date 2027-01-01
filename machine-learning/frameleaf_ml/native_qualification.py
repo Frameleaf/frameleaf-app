@@ -239,6 +239,31 @@ def _validate_external_weights_once(model_path: Path, root: Path, artifacts: dic
         _validated_weights[key] = None
 
 
+# Run by `native_restoration`, not by a model class, so the library's own list of models does not have them.
+RESTORATION_TASKS = frozenset(
+    {
+        ModelTask.RESTORATION_FAITHFUL,
+        ModelTask.RESTORATION_CREATIVE,
+        ModelTask.PHOTO_REPAIR,
+        ModelTask.COLOURISE,
+        ModelTask.INTERPOLATION,
+    }
+)
+
+
+def spec_entries(spec: ModelBindingSpec) -> InferenceEntries:
+    """The entries a binding names: as the library reads them, or as written for a restoration model."""
+    if spec.models and all(item.task in RESTORATION_TASKS for item in spec.models):
+        return [
+            {"name": value["modelName"], "task": ModelTask(task), "type": ModelType(kind), "options": {}}
+            for task, kinds in spec.entries.items()
+            for kind, value in kinds.items()
+        ], []
+    from frameleaf_ml.main import get_entries
+
+    return get_entries(orjson.dumps(spec.entries).decode())
+
+
 def verify_models(
     spec: ModelBindingSpec, cache_dir: Path, *, require_staged: bool = True, reuse_checks: bool = True
 ) -> tuple[InferenceEntries, list[InferenceModel]]:
@@ -247,16 +272,11 @@ def verify_models(
     Bound requests call this twice each, so by default a file hash or ONNX check is reused while
     the file is unchanged (see `cache_hashes`). Qualification passes `reuse_checks=False`.
     """
-    from frameleaf_ml.main import get_entries
     from frameleaf_ml.models import from_model_type
     from frameleaf_ml.native_runtime import library_entries
     from frameleaf_ml.staging import cache_hashes, verify_staged
 
-    entries = (
-        library_entries(orjson.dumps(spec.entries).decode())
-        if spec.protocol_version == 1
-        else get_entries(orjson.dumps(spec.entries).decode())
-    )
+    entries = library_entries(orjson.dumps(spec.entries).decode()) if spec.protocol_version == 1 else spec_entries(spec)
     selected = {(entry["name"], entry["task"], entry["type"]): entry for group in entries for entry in group}
     if len(selected) != len(spec.models) or set(selected) != {
         (item.name, item.task, item.type) for item in spec.models
@@ -293,19 +313,12 @@ def verify_models(
             ModelTask.INTERPOLATION,
         }
     )
-    pro_gpu_tasks = {
-        ModelTask.RESTORATION_FAITHFUL,
-        ModelTask.RESTORATION_CREATIVE,
-        ModelTask.PHOTO_REPAIR,
-        ModelTask.COLOURISE,
-        ModelTask.INTERPOLATION,
-    }
     engine = getattr(spec, "engine", "onnx")
     models: list[InferenceModel] = []
     for item in spec.models:
         if item.task not in allowed_tasks:
             raise ValueError("native_engine_qualification_not_supported")
-        if engine == "pro-gpu" or item.task in pro_gpu_tasks:
+        if engine == "pro-gpu" or item.task in RESTORATION_TASKS:
             model_dir = (cache_dir / item.task.value / item.name).resolve()
             if not model_dir.is_relative_to(cache_dir.resolve()):
                 raise ValueError("native_cache_directory_invalid")

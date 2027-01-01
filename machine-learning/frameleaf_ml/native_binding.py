@@ -9,7 +9,7 @@ import orjson
 from .config import settings
 from .models.base import ModelUnavailableError
 from .native_hardware import snapshot
-from .native_qualification import QualificationSpec, preprocessing_identity, verify_models
+from .native_qualification import QualificationSpec, preprocessing_identity, spec_entries, verify_models
 from .schemas import InferenceEntries, InferenceEntry
 
 _logger = logging.getLogger(__name__)
@@ -355,9 +355,7 @@ def _apply_runtime_options(resolved: InferenceEntries, runtime_options: dict[str
 def _entries_for_spec(spec: QualificationSpec) -> InferenceEntries:
     if getattr(spec, "engine", "onnx") == "qwen-gguf":
         return [], []
-    from .main import get_entries
-
-    return get_entries(orjson.dumps(spec.entries).decode("utf-8"))
+    return spec_entries(spec)
 
 
 CORE_PRELOAD_WORKLOADS = frozenset({"clip", "face", "ocr"})
