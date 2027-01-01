@@ -236,6 +236,33 @@ it('knows when an online, qualified helper of the owner is ready for a model (FL
   expect((await listedUnqualified()).map((helper) => helper.ready)).toEqual([...unqualifiedIds].map(() => false));
 });
 
+it('says what each desktop is working on, and which one holds a queue job (FL-2537)', async () => {
+  const { sut, grants, request } = await setup();
+  const destinations = new MlDestinationRepository(db);
+  const working = async () =>
+    (await destinations.getDesktopHelpers()).find((helper) => helper.id === grants[0].deviceId)!.working;
+  expect(await working()).toEqual([]);
+
+  const task = await sut.create(request);
+  const jobId = randomUUID();
+  await brokerDb
+    .updateTable('desktop_ml_task')
+    .set({ disclosure: { job: { id: jobId } } })
+    .where('id', '=', task.id)
+    .execute();
+  // waiting for a desktop is not being worked on
+  expect(await destinations.getDesktopJobNames([jobId])).toEqual(new Map());
+  const claim = (await sut.claim(grants[0], [request.modelKey]))!;
+  expect(await working()).toEqual([{ workload: request.modelKey, active: 1 }]);
+  expect(await destinations.getDesktopJobNames([jobId, randomUUID()])).toEqual(new Map([[jobId, 'Synthetic worker']]));
+
+  // a lease that ran out is no longer work
+  await sql`UPDATE desktop_ml_attempt SET "expiresAt" = clock_timestamp() - interval '1 second'
+    WHERE id = ${claim.attempt.id}`.execute(db);
+  expect(await working()).toEqual([]);
+  expect(await destinations.getDesktopJobNames([jobId])).toEqual(new Map());
+});
+
 it('two repository instances racing claim one task once and preserve scoped input', async () => {
   const { sut, second, grants, request } = await setup();
   // Inside the lease length: a deadline of exactly one lease ends after the lease whenever the database

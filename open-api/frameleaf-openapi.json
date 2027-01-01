@@ -194448,6 +194448,10 @@
       },
       "QueueJobWorkerDto": {
         "properties": {
+          "desktopName": {
+            "description": "The Frameleaf Desktop running the job now, when one is",
+            "type": "string"
+          },
           "kind": {
             "$ref": "#/components/schemas/QueueJobWorkerKind"
           },
@@ -228807,6 +228811,27 @@
         ],
         "type": "object"
       },
+      "WorkerCanTakeDto": {
+        "properties": {
+          "reason": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkerWorkReason"
+              }
+            ],
+            "description": "Why it cannot take this work, or null when it can",
+            "nullable": true
+          },
+          "workload": {
+            "$ref": "#/components/schemas/MlWorkload"
+          }
+        },
+        "required": [
+          "reason",
+          "workload"
+        ],
+        "type": "object"
+      },
       "WorkerCredentialState": {
         "description": "How a worker credential is held",
         "enum": [
@@ -228819,6 +228844,13 @@
       },
       "WorkerDesktopHelperDto": {
         "properties": {
+          "canTake": {
+            "description": "Each kind of work, and why it cannot run here",
+            "items": {
+              "$ref": "#/components/schemas/WorkerCanTakeDto"
+            },
+            "type": "array"
+          },
           "categorySwitches": {
             "properties": {
               "ai": {
@@ -229178,6 +229210,13 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "working": {
+            "description": "What it is working on now, besides playback copies",
+            "items": {
+              "$ref": "#/components/schemas/WorkerWorkingDto"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -229277,6 +229316,13 @@
             },
             "type": "array"
           },
+          "canTake": {
+            "description": "Each kind of work, and why it cannot run here",
+            "items": {
+              "$ref": "#/components/schemas/WorkerCanTakeDto"
+            },
+            "type": "array"
+          },
           "checkedAt": {
             "description": "Last check or check-in",
             "format": "date-time",
@@ -229354,6 +229400,13 @@
             },
             "type": "array"
           },
+          "rendering": {
+            "description": "What a render worker is working on now",
+            "items": {
+              "$ref": "#/components/schemas/WorkerRenderingDto"
+            },
+            "type": "array"
+          },
           "role": {
             "allOf": [
               {
@@ -229396,6 +229449,13 @@
           "waitingForLibraryAnalysis": {
             "description": "Full restorations bound here are waiting because library analysis has work",
             "type": "boolean"
+          },
+          "working": {
+            "description": "What an ML destination is working on now",
+            "items": {
+              "$ref": "#/components/schemas/WorkerWorkingDto"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -229557,6 +229617,23 @@
         ],
         "type": "object"
       },
+      "WorkerRenderingDto": {
+        "properties": {
+          "active": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MediaOperationKind"
+          }
+        },
+        "required": [
+          "active",
+          "kind"
+        ],
+        "type": "object"
+      },
       "WorkerRunnerDto": {
         "properties": {
           "activeOperations": {
@@ -229585,6 +229662,37 @@
           "kinds",
           "lastHeartbeatAt",
           "workerId"
+        ],
+        "type": "object"
+      },
+      "WorkerWorkReason": {
+        "enum": [
+          "not-supported",
+          "turned-off",
+          "not-answering",
+          "held-back",
+          "pro-gpu-pack-needed",
+          "no-model",
+          "own-photos-only",
+          "refused"
+        ],
+        "type": "string"
+      },
+      "WorkerWorkingDto": {
+        "properties": {
+          "active": {
+            "description": "Jobs of this kind running there now",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/MlWorkload"
+          }
+        },
+        "required": [
+          "active",
+          "workload"
         ],
         "type": "object"
       },

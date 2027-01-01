@@ -112,6 +112,8 @@ export type DesktopHelperRow = {
   workloadRates?: DesktopWorkloadRatesMap;
   /** FL-2380: overall measured first-scan items per hour on this computer, or null before measurement. */
   perHour?: number | null;
+  /** FL-2537: the tasks it holds a live lease for, counted per kind of work. */
+  working?: Array<{ workload: string; active: number }>;
 };
 export type MlCloudModelChoiceRow = Selectable<MlCloudModelChoiceTable>;
 export type MlWorkloadRouteRow = Selectable<MlWorkloadRouteTable>;
@@ -641,6 +643,7 @@ export class MlDestinationRepository {
       viewerId,
       hiddenContent,
     );
+    const working = await this.getDesktopWork();
     return rows
       .filter((row) => desktopAccountPermitted(policy.data, row.userId))
       .map(({ id, name, platform, architecture, ready, lastSeenAt, ownerName, qualifiedWorkloads }) => {
@@ -684,8 +687,35 @@ export class MlDestinationRepository {
           qualifiedWorkloads: qualifiedWorkloads ?? [],
           workloadRates,
           perHour,
+          working: working.filter((row) => row.deviceId === id).map(({ workload, active }) => ({ workload, active })),
         };
       });
+  }
+
+  /** FL-2537: the tasks every desktop holds a live lease for under its current authorization. Counts only. */
+  private async getDesktopWork() {
+    const { rows } = await sql<{ deviceId: string; workload: string; active: number }>`
+      SELECT a."deviceId", split_part(t."modelKey", ':', 1) AS workload, count(*)::int AS active
+      FROM desktop_ml_attempt a
+      JOIN desktop_ml_task t ON t."attemptId" = a.id AND t.state = 'running'
+      JOIN desktop_device d ON d.id = a."deviceId" AND d."authorizationEpoch" = a."authorizationEpoch"
+      WHERE a.outcome IS NULL AND a."expiresAt" > clock_timestamp()
+      GROUP BY 1, 2
+      ORDER BY 1, 2`.execute(this.db);
+    return rows;
+  }
+
+  /** FL-2537: which desktop holds a live lease for each of these queue jobs now, by job id. */
+  async getDesktopJobNames(jobIds: string[]): Promise<Map<string, string>> {
+    if (jobIds.length === 0) return new Map();
+    const { rows } = await sql<{ jobId: string; name: string }>`
+      SELECT t.disclosure -> 'job' ->> 'id' AS "jobId", d.name
+      FROM desktop_ml_task t
+      JOIN desktop_ml_attempt a ON a.id = t."attemptId"
+      JOIN desktop_device d ON d.id = a."deviceId" AND d."authorizationEpoch" = a."authorizationEpoch"
+      WHERE t.state = 'running' AND a.outcome IS NULL AND a."expiresAt" > clock_timestamp()
+        AND t.disclosure -> 'job' ->> 'id' = ANY(${jobIds}::text[])`.execute(this.db);
+    return new Map(rows.map(({ jobId, name }) => [jobId, name]));
   }
 
   /** FL-1761: the playback copy each computer that is turned on holds a live lease for. */

@@ -890,6 +890,7 @@ import type {
   Worker,
   WorkerCredentialState,
   WorkerInventorySource,
+  WorkerWorkReason,
   WorkflowApprovalAnswer,
   WorkflowBatchReason,
   WorkflowBatchStatus,
@@ -7018,6 +7019,8 @@ export type WorkerInventoryResponseDto = {
 };
 
 export type WorkerDesktopHelperDto = {
+  /** Each kind of work, and why it cannot run here */
+  canTake?: WorkerCanTakeDto[];
   categorySwitches?: {
     ai?: boolean;
     descriptions?: boolean;
@@ -7103,6 +7106,14 @@ export type WorkerDesktopHelperDto = {
     until: string | null;
     workload: string;
   })[];
+  /** What it is working on now, besides playback copies */
+  working?: WorkerWorkingDto[];
+};
+
+export type WorkerCanTakeDto = {
+  /** Why it cannot take this work, or null when it can */
+  reason: WorkerWorkReason | null;
+  workload: MlWorkload;
 };
 
 export type WorkerDesktopWorkloadRateDto = {
@@ -7118,6 +7129,12 @@ export type WorkerDesktopTranscodingDto = {
   progress: number;
 };
 
+export type WorkerWorkingDto = {
+  /** Jobs of this kind running there now */
+  active: number;
+  workload: MlWorkload;
+};
+
 export type WorkerInventoryEntryDto = {
   acceleration: MlWorkerAcceleration;
   /** Jobs running here now */
@@ -7125,6 +7142,8 @@ export type WorkerInventoryEntryDto = {
   /** Per allowed workload, from the last check */
   admission: WorkerWorkloadAdmissionDto[];
   allowedWorkloads: MlWorkload[];
+  /** Each kind of work, and why it cannot run here */
+  canTake?: WorkerCanTakeDto[];
   /** Last check or check-in */
   checkedAt: string | null;
   /** For a local destination: its URL is still in the machine-learning URL list. Always true otherwise */
@@ -7152,6 +7171,8 @@ export type WorkerInventoryEntryDto = {
   readiness: MlWorkerReadiness;
   /** Operation kinds a render worker may claim */
   renderKinds: MediaOperationKind[];
+  /** What a render worker is working on now */
+  rendering?: WorkerRenderingDto[];
   /** What an ML destination is for; null for a render worker */
   role: MlWorkerRole | null;
   /** Workloads whose route names this destination */
@@ -7165,6 +7186,8 @@ export type WorkerInventoryEntryDto = {
   url: string | null;
   /** Full restorations bound here are waiting because library analysis has work */
   waitingForLibraryAnalysis: boolean;
+  /** What an ML destination is working on now */
+  working?: WorkerWorkingDto[];
 };
 
 export type WorkerWorkloadAdmissionDto = {
@@ -7179,6 +7202,11 @@ export type WorkerWorkloadAdmissionDto = {
 export type WorkerGpuDto = {
   memoryTotalBytes: number;
   name: string;
+};
+
+export type WorkerRenderingDto = {
+  active: number;
+  kind: MediaOperationKind;
 };
 
 export type WorkerQueueBacklogDto = {
@@ -25332,6 +25360,8 @@ export type QueueInternalJobResponseDto = {
 };
 
 export type QueueJobWorkerDto = {
+  /** The Frameleaf Desktop running the job now, when one is */
+  desktopName?: string;
   kind: QueueJobWorkerKind;
   /** The processing destination name, for a machine-learning worker */
   name: string | null;

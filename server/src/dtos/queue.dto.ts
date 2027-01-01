@@ -109,6 +109,8 @@ const QueueJobWorkerSchema = z
   .object({
     kind: QueueJobWorkerKindSchema,
     name: z.string().nullable().describe('The processing destination name, for a machine-learning worker'),
+    // a field of its own: response enums never gain values, so `kind` cannot say "desktop" (FL-2537)
+    desktopName: z.string().optional().describe('The Frameleaf Desktop running the job now, when one is'),
   })
   .meta({ id: 'QueueJobWorkerDto' });
 
