@@ -71,6 +71,13 @@ export type DesktopTaskInputPayload = {
   bytes?: number;
 };
 
+const EXACT_MODEL_WORKLOADS = new Set<DesktopV3WorkloadKey>([
+  'nsfw-detection',
+  'restoration-faithful',
+  'photo-repair',
+  'colourise',
+]);
+
 @Injectable()
 export class DesktopMlService {
   constructor(
@@ -643,8 +650,8 @@ export class DesktopMlService {
           (!requestedProfileModelName || item.modelName === requestedProfileModelName),
       ) ?? catalogue.profiles.find((item) => item.workload === workloadKey && item.spec.protocolVersion === 3);
     if (!profile) return selection;
-    // The check that Locks photos runs the model the settings name, never another one in its place.
-    if (workloadKey === 'nsfw-detection' && profile.modelName !== requestedProfileModelName) return selection;
+    // The check that Locks photos, and every restoration, runs the model named, never another one in its place.
+    if (EXACT_MODEL_WORKLOADS.has(workloadKey) && profile.modelName !== requestedProfileModelName) return selection;
 
     const context = queueExecution.getStore();
     const sources = context?.sourceAuthorities;
@@ -680,6 +687,7 @@ export class DesktopMlService {
       priority,
       timeoutMs,
       decodeResult,
+      signal,
     }) => {
       const resolvedWorkload = normalizeDesktopWorkloadKey(workload) ?? workloadKey;
       const rawModelName = modelName ?? options.modelName;
@@ -783,6 +791,7 @@ export class DesktopMlService {
         },
         assertAuthority,
         decodeResult: decodeResult ?? ((value) => value),
+        signal,
         forget: !context,
       });
     };
@@ -790,6 +799,7 @@ export class DesktopMlService {
       ...selection,
       endpoint,
       desktopTask,
+      desktopModelKey: profile.modelKey,
     });
   }
 

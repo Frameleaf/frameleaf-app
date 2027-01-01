@@ -216,6 +216,39 @@ describe(AssetRestorationService.name, () => {
   });
 
   describe('getOptions', () => {
+    it.each([
+      { work: {}, modelName: 'realesr-general-x4v3' },
+      { work: { operation: AssetRestorationOperation.Repair }, modelName: 'frameleaf-photo-repair' },
+      { work: { operation: AssetRestorationOperation.Colourise }, modelName: 'ddcolor-onnx' },
+      { work: { mode: AssetRestorationMode.SmoothMotion }, modelName: 'rife-4.25-onnx', video: true },
+    ])('offers a ready Desktop for what this server cannot run ($modelName)', async ({ work, modelName, video }) => {
+      const source = AssetFactory.from({
+        ownerId: authStub.user1.user.id,
+        ...(video && { type: AssetType.Video, duration: 30 }),
+      })
+        .exif({ exifImageWidth: 1280, exifImageHeight: 720, orientation: '1', fileSizeInByte: 5_000_000 })
+        .build();
+      mocks.asset.getById.mockResolvedValue(source as never);
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([source.id]));
+      const local = { ...mlDestinationStub.local, lastProbeWorkloads: [MlWorkload.Clip] };
+      mocks.mlDestination.getAll.mockResolvedValue([local]);
+      mocks.mlDestination.getById.mockResolvedValue(local);
+      mocks.machineLearning.probe.mockResolvedValue({ ...mlProbeStub.healthy, workloads: [MlWorkload.Clip] });
+      const request = { mode: AssetRestorationMode.Faithful, upscale: 1 as const, ...work };
+
+      mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({ ...local } as never);
+      const without = await sut.getOptions(authStub.user1, source.id, request);
+      expect(without.destinations[0].available).toBe(false);
+
+      mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({ ...local, desktopTask: vi.fn() } as never);
+      const ready = await sut.getOptions(authStub.user1, source.id, request);
+      expect(ready.destinations[0]).toMatchObject({ available: true, refusal: null });
+      expect(mocks.machineLearning.selectV3DesktopPool).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ modelName, requireReady: true }),
+      );
+    });
+
     it('requires the administrator Cloud model choice through the approved disclosure policy', async () => {
       expect(vi.isMockFunction(cloudDisclosure.hasPendingCloudDisclosure)).toBe(false);
       const video = AssetFactory.from({ ownerId: authStub.user1.user.id, type: AssetType.Video, duration: 30 })
@@ -959,6 +992,34 @@ describe(AssetRestorationService.name, () => {
         MlDestinationRefusedError,
       );
       expect(operations.create).not.toHaveBeenCalled();
+    });
+
+    it('accepts a preview a computer made only while one with the same model is ready', async () => {
+      const made = {
+        modelName: 'realesr-general-x4v3',
+        modelVersion: `desktop+restoration-faithful:${'a'.repeat(64)}`,
+      };
+      const local = { ...mlDestinationStub.local, workloads: [MlWorkload.RestorationFaithful] };
+      restorations.getForOwner.mockResolvedValue(row({ destinationId: local.id, ...made }));
+      mocks.mlDestination.getById.mockResolvedValue(local);
+      // this server can restore photos now, but only with its own model
+      mocks.machineLearning.probe.mockResolvedValue({
+        ...mlProbeStub.healthy,
+        workloads: [MlWorkload.RestorationFaithful],
+      });
+      const computer = { ...local, desktopTask: vi.fn() };
+      for (const pool of [local, { ...computer, desktopModelKey: `restoration-faithful:${'b'.repeat(64)}` }]) {
+        mocks.machineLearning.selectV3DesktopPool.mockResolvedValue(pool as never);
+        await expect(sut.accept(authStub.user1, asset.id, RESTORATION_ID)).rejects.toThrow('Frameleaf Desktop');
+      }
+      expect(operations.create).not.toHaveBeenCalled();
+
+      mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({
+        ...computer,
+        desktopModelKey: `restoration-faithful:${'a'.repeat(64)}`,
+      } as never);
+      await sut.accept(authStub.user1, asset.id, RESTORATION_ID);
+      expect(operations.create).toHaveBeenCalledTimes(1);
     });
 
     it('refuses anything that is not a ready preview', async () => {

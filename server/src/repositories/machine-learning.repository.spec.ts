@@ -1541,6 +1541,68 @@ describe(MachineLearningRepository.name, () => {
       expect(recordAccounting).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success', bytesReceived: 20 }));
     });
 
+    it.each(['whole', 'uploaded'])('sends a photo to Frameleaf Desktop and writes its %s answer', async (kind) => {
+      const size = { width: 1280, height: 720 };
+      const base64 = restored.toString('base64');
+      const desktopTask = vi
+        .fn()
+        .mockResolvedValue(kind === 'whole' ? { base64, ...size } : { base64, metadata: size });
+      const fetch = vi.fn();
+      vi.stubGlobal('fetch', fetch);
+      const selection = Object.assign(await admit(), {
+        desktopTask,
+        desktopModelKey: `restoration-faithful:${'a'.repeat(64)}`,
+      });
+      const photo: RestorationInferenceInput = { kind: 'image', path: sourcePath, width: 640, height: 360 };
+
+      await expect(sut.restore(selection, photo, options())).resolves.toEqual({
+        outputPath,
+        ...size,
+        modelName: 'realesr-general-x4v3',
+        modelVersion: `desktop+restoration-faithful:${'a'.repeat(64)}`,
+      });
+      expect(await readFile(outputPath)).toEqual(restored);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(desktopTask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workload: 'restoration-faithful',
+          config: { options: { scale: 2, maxWidth: 1280, maxHeight: 720 } },
+          signal: expect.any(AbortSignal),
+        }),
+      );
+      // never over a file that is already there
+      await expect(sut.restore(selection, photo, options())).rejects.toThrow('EEXIST');
+      await expect(sut.restore(selection, input(), options())).rejects.toThrow('cannot run this restoration');
+    });
+
+    it('sends a clip to Frameleaf Desktop for Smooth motion', async () => {
+      const desktopTask = vi
+        .fn()
+        .mockResolvedValue({ base64: restored.toString('base64'), width: 640, height: 360, frames: 20 });
+      const lan = { ...mlDestinationStub.lan, workloads: [MlWorkload.Interpolation] };
+      const selection = Object.assign(await admit(lan, false, AssetRestorationMode.SmoothMotion), {
+        desktopTask,
+        desktopModelKey: `restoration-faithful:${'a'.repeat(64)}`,
+      });
+      const smooth = { mode: AssetRestorationMode.SmoothMotion, upscale: 1 as const, interpolationFactor: 2 as const };
+
+      await expect(
+        sut.restore(selection, input(), { ...options(), ...smooth, trailingContextFrame: true }),
+      ).resolves.toMatchObject({
+        outputPath,
+        modelName: 'rife-4.25-onnx',
+        modelVersion: `desktop+restoration-faithful:${'a'.repeat(64)}`,
+      });
+      expect(await readFile(outputPath)).toEqual(restored);
+      expect(desktopTask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workload: 'restoration-faithful',
+          input: { filePath: sourcePath, mimeType: 'video/mp4' },
+          config: { options: expect.objectContaining({ interpolationFactor: 2, trailingContextFrame: true }) },
+        }),
+      );
+    });
+
     it.each(['disable', 'quarantine', 'rebind'])(
       'refuses a delayed restoration body after %s and deletes its output',
       async () => {
@@ -1926,6 +1988,54 @@ describe(MachineLearningRepository.name, () => {
       });
       await expect(check({})).rejects.toThrow();
       await expect(check({ 'nsfw-detection': { isNsfw: false } })).rejects.toThrow();
+    });
+
+    it('reads a desktop’s spoken words under the identity the index compares', async () => {
+      const chosen = {
+        ...selection(MlDestinationKind.Local, localUrl, vi.fn()),
+        desktopTask: vi.fn().mockResolvedValue({
+          info: {
+            type: 'info',
+            model: 'the-worker-name',
+            fingerprint: 'a'.repeat(64),
+            language: 'en',
+            languageProbability: 1,
+            duration: 2,
+          },
+          segments: [{ type: 'segment', start: 0, end: 1, text: 'hello', words: [] }],
+        }),
+      } as never;
+      const identity = await sut.transcriptionIdentity(chosen, 'parakeet-auto');
+      const segments = vi.fn();
+      const { info } = await sut.transcribe(
+        chosen,
+        imagePath,
+        { language: null, modelName: 'parakeet-auto' },
+        new AbortController().signal,
+        segments,
+      );
+      expect(info).toMatchObject({ ...identity, language: 'en' });
+      expect(segments).toHaveBeenCalledWith(expect.objectContaining({ text: 'hello' }));
+    });
+
+    it('saves a desktop’s music whether its length is beside the sound or in the upload’s details', async () => {
+      const wav = `${imagePath}.wav`;
+      extraImagePaths.push(wav);
+      const base64 = Buffer.from('sound').toString('base64');
+      const make = (value: unknown) =>
+        sut.generateMusic(
+          {
+            ...selection(MlDestinationKind.Local, localUrl, vi.fn()),
+            desktopTask: vi.fn().mockResolvedValue(value),
+          } as never,
+          { prompt: 'calm piano', durationSeconds: 3, seed: 1 },
+          wav,
+          new AbortController().signal,
+          vi.fn(),
+        );
+      await expect(make({ base64, seconds: 3 })).resolves.toEqual({ seconds: 3 });
+      await expect(make({ base64, metadata: { seconds: 4 } })).resolves.toEqual({ seconds: 4 });
+      await expect(make({ base64 })).rejects.toThrow();
     });
 
     it('coalesces concurrent clip, face, ocr, and nsfw tasks on the same photo into one /predict call', async () => {

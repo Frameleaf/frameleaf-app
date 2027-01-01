@@ -53,6 +53,7 @@ import { chunkClipOutputOptions, previewClipOutputOptions, strippedStillFormat }
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { MlDestinationNotFoundError, MlDestinationRefusedError } from 'src/utils/ml-destination.js';
 import {
+  DESKTOP_MAY_RESTORE,
   LOCAL_RIFE_CANDIDATE_ID,
   RESTORATION_OPERATION_KINDS,
   RESTORATION_PREVIEW_EDGE,
@@ -60,16 +61,20 @@ import {
   RestorationErrorCode,
   RestorationInferenceResult,
   RestorationSelection,
+  RestorationSelectionRequest,
   RestorationSnapshot,
   RestorationStage,
   RifeFrameChunk,
   STAGE_STATUSES,
   canRunStage,
   cappedOutputSize,
+  desktopSmoothMotionSeconds,
+  isDesktopRestoration,
   isFullRegion,
   isReviewedModel,
   localRifeFingerprint,
   parseRestorationSnapshot,
+  planDesktopMotionChunks,
   planRestorationChunks,
   planRifeFrameChunks,
   previewExpiryAfterReady,
@@ -79,6 +84,7 @@ import {
   restorationWorkDir,
   resultExpiryAfterAbandon,
   rifeChunkWindow,
+  selectRestorationDesktop,
   selectRestorationDestination,
   stageOfKind,
 } from 'src/utils/restoration.js';
@@ -522,20 +528,14 @@ export class RestorationWorkerService {
         // inferred, and the restoration panel says when it leaves the network), so that choice
         // is the per-request cloud confirmation FL-114's restore requires. Admission still needs
         // the administrator's recorded consent, budget, health and a qualified model.
-        selection = await selectRestorationDestination(
-          {
-            mlDestinationRepository: this.mlDestinationRepository,
-            machineLearningRepository: this.machineLearningRepository,
-          },
-          {
-            mode: snapshot.mode,
-            ...(snapshot.operation && { operation: snapshot.operation }),
-            destinationId: snapshot.destinationId,
-            acknowledgeCloudUpload: true,
-            jobId: operation.id,
-            jobName: operation.kind,
-          },
-        );
+        selection = await this.selectWorker(snapshot, {
+          mode: snapshot.mode,
+          ...(snapshot.operation && { operation: snapshot.operation }),
+          destinationId: snapshot.destinationId,
+          acknowledgeCloudUpload: true,
+          jobId: operation.id,
+          jobName: operation.kind,
+        });
       } catch (error) {
         if (error instanceof MlDestinationRefusedError || error instanceof MlDestinationNotFoundError) {
           throw new RestorationFailure(RestorationErrorCode.DestinationRefused, error.message);
@@ -598,6 +598,49 @@ export class RestorationWorkerService {
       if (this.activeController === controller) {
         this.activeController = undefined;
       }
+    }
+  }
+
+  /** This server's own worker, or a Desktop where that worker cannot take the photo. */
+  private async selectWorker(
+    snapshot: RestorationSnapshot,
+    request: RestorationSelectionRequest,
+  ): Promise<RestorationSelection> {
+    const deps = {
+      mlDestinationRepository: this.mlDestinationRepository,
+      machineLearningRepository: this.machineLearningRepository,
+    };
+    const desktop = async () => {
+      const destination = await this.mlDestinationRepository.getById(snapshot.destinationId);
+      return destination ? selectRestorationDesktop(deps, destination, { ...snapshot, ...request }) : null;
+    };
+    if (isDesktopRestoration(snapshot.model?.version)) {
+      // The approved preview came from a Desktop, and the full photo must match it.
+      const selection = await desktop();
+      if (selection) {
+        return selection;
+      }
+      throw new RestorationFailure(
+        RestorationErrorCode.DestinationRefused,
+        'The preview was made by Frameleaf Desktop, and no computer with the same model is ready. Request a new preview',
+      );
+    }
+    try {
+      return await selectRestorationDestination(deps, request);
+    } catch (error) {
+      const selection =
+        // A model the person picked by name runs on the worker that offered it, or not at all.
+        // The approved preview's model is this server's own, so a Desktop could not match it.
+        !snapshot.modelId &&
+        !snapshot.model &&
+        error instanceof MlDestinationRefusedError &&
+        DESKTOP_MAY_RESTORE.has(error.refusal)
+          ? await desktop()
+          : null;
+      if (selection) {
+        return selection;
+      }
+      throw error;
     }
   }
 
@@ -819,11 +862,12 @@ export class RestorationWorkerService {
           Math.max(2, Math.floor(RESTORATION_PREVIEW_SECONDS / frameSeconds)),
         )
       : 0;
+    const previewSeconds = this.desktopClipSeconds(ctx) ?? RESTORATION_PREVIEW_SECONDS;
     const clipSeconds = previewFrames
       ? previewFrames * frameSeconds
       : duration > 0
-        ? Math.min(RESTORATION_PREVIEW_SECONDS, duration)
-        : RESTORATION_PREVIEW_SECONDS;
+        ? Math.min(previewSeconds, duration)
+        : previewSeconds;
     const sourceSeconds = ctx.rife ? ctx.rife.frameCount * frameSeconds : duration;
     const defaultStart = Math.max(0, (sourceSeconds - clipSeconds) / 2);
     const start = Math.max(
@@ -908,10 +952,18 @@ export class RestorationWorkerService {
     const duration = rife
       ? (rife.frameCount * rife.cadence.den) / rife.cadence.num
       : (snapshot.sourceDurationSeconds ?? 0);
+    // FL-162 Smooth motion: every chunk but the last also carries the next chunk's first frame, so the
+    // in-between frames across the join are made too; the worker uses it as context and drops it.
+    const motion =
+      !rife && snapshot.interpolationFactor ? await this.sourceMotion(source.originalPath, duration) : null;
+    const frameSeconds = motion ? motion.cadence.den / motion.cadence.num : 0;
+    const desktopClip = this.desktopClipSeconds(ctx);
     const chunks = rife
       ? planRifeFrameChunks(rife.frameCount, rife.cadence, rife.maxFrames)
-      : planRestorationChunks(duration);
-    if (rife) {
+      : motion && desktopClip && motion.frameCount >= 2
+        ? planDesktopMotionChunks(motion.frameCount, motion.cadence, desktopClip)
+        : planRestorationChunks(duration);
+    if (chunks.length + 3 !== total || rife) {
       total = chunks.length + 3;
       await this.progress(ctx, MediaOperationStatus.Preparing, 1, total);
     }
@@ -985,10 +1037,6 @@ export class RestorationWorkerService {
         reusable.delete(key);
       }
     }
-
-    // FL-162 Smooth motion: every chunk but the last also carries the next chunk's first frame, so the
-    // in-between frames across the join are made too; the worker uses it as context and drops it.
-    const frameSeconds = !rife && snapshot.interpolationFactor ? await this.sourceFrameSeconds(source.originalPath) : 0;
 
     const frameIndex = rife ? await this.rifeFrameIndex(ctx, rife) : null;
 
@@ -1528,6 +1576,12 @@ export class RestorationWorkerService {
     return StorageCore.getNestedFolder(StorageFolder.Thumbnails, ctx.restoration.ownerId, ctx.restoration.assetId);
   }
 
+  private desktopClipSeconds({ selection, snapshot }: RunContext) {
+    return selection.desktopTask && snapshot.interpolationFactor
+      ? desktopSmoothMotionSeconds(snapshot.output, snapshot.interpolationFactor)
+      : undefined;
+  }
+
   private inferenceOptions(
     ctx: RunContext,
     outputPath: string,
@@ -1583,10 +1637,16 @@ export class RestorationWorkerService {
   }
 
   /** How long one frame of the source lasts, from its measured frame rate (FL-162 Smooth motion chunks). */
-  private async sourceFrameSeconds(file: string): Promise<number> {
+  private async sourceMotion(file: string, duration: number) {
     const probe = await this.mediaRepository.probe(file);
-    const fps = probe.videoStreams[0]?.frameRate ?? 0;
-    return 1 / (fps > 0 ? fps : 30);
+    const stream = probe.videoStreams[0];
+    const exact = stream?.frameRateRational;
+    const cadence =
+      exact && exact.num > 0 && exact.den > 0
+        ? exact
+        : { num: Math.round((stream?.frameRate || 30) * 1000), den: 1000 };
+    const frameCount = stream?.frameCount || Math.round((duration * cadence.num) / cadence.den);
+    return { cadence, frameCount };
   }
 
   /** A restored still must exist, decode, and fit inside the cap the adapter was given. */

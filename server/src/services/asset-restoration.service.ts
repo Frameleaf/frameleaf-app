@@ -77,6 +77,7 @@ import {
 import { KIND_SOURCE, sourcesFor } from 'src/utils/ml-processing-order.js';
 import { HAND_TINTED, colourRefusalReason, photoColourRefusal } from 'src/utils/photo-monochrome.js';
 import {
+  DESKTOP_MAY_RESTORE,
   INTERPOLATION_PREVIEW_SECONDS,
   RESTORATION_OUTPUT_CAP,
   RESTORATION_PREVIEW_SECONDS,
@@ -89,6 +90,7 @@ import {
   canSelectRestoration,
   cappedOutputSize,
   isActiveRestoration,
+  isDesktopRestoration,
   isSmoothMotionFactor,
   mediaOperationDestinationOf,
   photoOperationLabel,
@@ -98,6 +100,7 @@ import {
   restorationEstimate,
   restorationModeLabel,
   restorationWorkDir,
+  selectRestorationDesktop,
   storedDurationSeconds,
   toPhotoOperation,
   workloadForMode,
@@ -305,19 +308,6 @@ export class AssetRestorationService {
     const since = windowStart(ESTIMATE_WINDOW_DAYS);
     // FL-186: Frameleaf Cloud is judged with the model an administrator chose for this mode
     const choices = await readCloudModelChoices(this.mlDestinationRepository, rows);
-    let cachedHasProGpuDesktop: boolean | undefined;
-    const hasProGpuDesktop = async () => {
-      if (cachedHasProGpuDesktop !== undefined) return cachedHasProGpuDesktop;
-      try {
-        const desktopHelpers = (await this.mlDestinationRepository.getDesktopHelpers?.()) ?? [];
-        cachedHasProGpuDesktop = desktopHelpers.some(
-          (helper) => helper.ready && !helper.sleeping && helper.proGpuPack?.installed,
-        );
-      } catch {
-        cachedHasProGpuDesktop = false;
-      }
-      return cachedHasProGpuDesktop;
-    };
 
     const destinations: AssetRestorationDestinationDto[] = [];
     for (const row of rows) {
@@ -326,6 +316,7 @@ export class AssetRestorationService {
         row.kind === MlDestinationKind.FrameleafCloud && source.sourceType === AssetRestorationSourceType.Image
           ? MlWorkload.Upscale
           : workload;
+      let onDesktop = false;
       let verdict = storedAdmission({
         destination: row,
         workload: judged,
@@ -338,11 +329,15 @@ export class AssetRestorationService {
       });
       if (
         !verdict.admitted &&
-        row.kind === MlDestinationKind.Local &&
-        [MlAdmissionRefusal.WorkloadNotAllowed, MlAdmissionRefusal.DestinationUnhealthy].includes(verdict.refusal) &&
-        (await hasProGpuDesktop())
+        DESKTOP_MAY_RESTORE.has(verdict.refusal) &&
+        (await selectRestorationDesktop(this.selectionDeps, row, {
+          ...this.desktopWork(source),
+          mode,
+          operation: photoOperation,
+        }))
       ) {
         verdict = { admitted: true };
+        onDesktop = true;
       }
       if (verdict.admitted && cloudOnly && row.kind !== MlDestinationKind.FrameleafCloud) {
         // Set to Frameleaf Cloud under Where work runs, even when this computer could run it.
@@ -382,7 +377,7 @@ export class AssetRestorationService {
         ),
         gpu: row.lastProbeHardware?.gpus?.[0] ?? null,
         // The worker picks its one qualified model for a photo operation.
-        models: photoOperation ? [] : offeredModels(row, mode),
+        models: photoOperation || onDesktop ? [] : offeredModels(row, mode),
         ...(source.sourceType === AssetRestorationSourceType.Video &&
           !smooth &&
           cloudOutputSizes(row, workload, choices, source)),
@@ -547,7 +542,14 @@ export class AssetRestorationService {
     }
 
     // Consent, allow-list, budget, health and the worker's role are all decided here, before a row exists.
-    await this.admitRestoration(workload, dto.destinationId, MediaOperationKind.RestorationPreview, photoOperation);
+    await this.admitRestoration(
+      workload,
+      dto.destinationId,
+      MediaOperationKind.RestorationPreview,
+      source,
+      dto.mode,
+      photoOperation,
+    );
     const destination = await this.requireDestination(dto.destinationId);
     if (
       destination.kind !== MlDestinationKind.FrameleafCloud &&
@@ -724,6 +726,8 @@ export class AssetRestorationService {
       MlWorkload.RestorationFaithful,
       chosen.id,
       MediaOperationKind.Restoration,
+      eligible[0],
+      AssetRestorationMode.Faithful,
       photoOperation,
     );
     const destination = await this.requireDestination(chosen.id);
@@ -818,19 +822,6 @@ export class AssetRestorationService {
       this.mlDestinationRepository.getProcessingOrder(),
       this.routing(),
     ]);
-    let cachedHasProGpuDesktop: boolean | undefined;
-    const hasProGpuDesktop = async () => {
-      if (cachedHasProGpuDesktop !== undefined) return cachedHasProGpuDesktop;
-      try {
-        const desktopHelpers = (await this.mlDestinationRepository.getDesktopHelpers?.()) ?? [];
-        cachedHasProGpuDesktop = desktopHelpers.some(
-          (helper) => helper.ready && !helper.sleeping && helper.proGpuPack?.installed,
-        );
-      } catch {
-        cachedHasProGpuDesktop = false;
-      }
-      return cachedHasProGpuDesktop;
-    };
     const places: MlProcessingSource[] = sourcesFor(order, workload);
     const rank = (kind: MlDestinationKind) => {
       const index = places.indexOf(KIND_SOURCE[kind]);
@@ -856,9 +847,13 @@ export class AssetRestorationService {
       });
       if (
         !verdict.admitted &&
-        row.kind === MlDestinationKind.Local &&
-        [MlAdmissionRefusal.WorkloadNotAllowed, MlAdmissionRefusal.DestinationUnhealthy].includes(verdict.refusal) &&
-        (await hasProGpuDesktop())
+        DESKTOP_MAY_RESTORE.has(verdict.refusal) &&
+        sources[0] &&
+        (await selectRestorationDesktop(this.selectionDeps, row, {
+          ...this.desktopWork(sources[0]),
+          mode: AssetRestorationMode.Faithful,
+          operation: photoOperation,
+        }))
       ) {
         verdict = { admitted: true };
       }
@@ -1030,7 +1025,10 @@ export class AssetRestorationService {
       restoration.workload as MlWorkload,
       restoration.destinationId,
       MediaOperationKind.Restoration,
+      source,
+      restoration.mode as AssetRestorationMode,
       photoOperation,
+      restoration.modelName ? { name: restoration.modelName, version: restoration.modelVersion } : undefined,
     );
     const destination = await this.requireDestination(restoration.destinationId);
     // FL-955: a photo operation keeps the photo's own size, above 4K included.
@@ -1379,16 +1377,28 @@ export class AssetRestorationService {
    * pod, still allows library work or shares an endpoint a library route uses (FL-72), and then
    * by the ordinary admission (consent, allow-list, budget, live health). Nothing is moved.
    */
+  private get selectionDeps() {
+    return {
+      mlDestinationRepository: this.mlDestinationRepository,
+      machineLearningRepository: this.machineLearningRepository,
+    };
+  }
+
+  private desktopWork({ id, ownerId, sourceType }: RestorationSource) {
+    return { assetId: id, ownerId, sourceType };
+  }
+
   private async admitRestoration(
     workload: MlWorkload,
     destinationId: string,
     jobName: MediaOperationKind,
+    source: RestorationSource,
+    mode: AssetRestorationMode,
     photoOperation?: RestorationPhotoOperation,
+    /** The model that made the preview being accepted: the full result is made by the same one. */
+    model?: RestorationSnapshot['model'],
   ) {
-    const deps = {
-      mlDestinationRepository: this.mlDestinationRepository,
-      machineLearningRepository: this.machineLearningRepository,
-    };
+    const deps = this.selectionDeps;
     const row = await this.mlDestinationRepository.getById(destinationId);
     if (row) {
       const conflict = await restorationRoleConflict(deps, row, workload);
@@ -1396,35 +1406,37 @@ export class AssetRestorationService {
         throw new MlDestinationRefusedError(MlAdmissionRefusal.RoleConflict, workload, row.id, conflict);
       }
     }
+    const readyDesktop = (row: { id: string; kind: MlDestinationKind }) =>
+      selectRestorationDesktop(deps, row, {
+        ...this.desktopWork(source),
+        mode,
+        operation: photoOperation,
+        jobName,
+        model,
+      });
+    if (row && isDesktopRestoration(model?.version)) {
+      if (!(await readyDesktop(row))) {
+        throw new MlDestinationRefusedError(
+          MlAdmissionRefusal.DestinationUnhealthy,
+          workload,
+          row.id,
+          'The preview was made by Frameleaf Desktop, and no computer with the same model is ready. Request a new preview',
+        );
+      }
+      return;
+    }
     try {
       await selectMlDestination(deps, { workload, destinationId, jobName, ...(photoOperation && { photoOperation }) });
     } catch (error) {
-      if (
+      const desktop =
+        row &&
+        !model &&
         error instanceof MlDestinationRefusedError &&
-        row?.kind === MlDestinationKind.Local &&
-        [MlAdmissionRefusal.WorkloadNotAllowed, MlAdmissionRefusal.DestinationUnhealthy].includes(error.refusal)
-      ) {
-        let helpers: Awaited<ReturnType<MlDestinationRepository['getDesktopHelpers']>>;
-        try {
-          helpers = (await this.mlDestinationRepository.getDesktopHelpers?.()) ?? [];
-        } catch {
-          helpers = [];
-        }
-        const hasProGpuDesktop = helpers.some(
-          (helper) => helper.ready && !helper.sleeping && helper.proGpuPack?.installed,
-        );
-        if (hasProGpuDesktop) {
-          await selectMlDestination(deps, {
-            workload,
-            destinationId,
-            jobName,
-            desktopPool: 'only',
-            ...(photoOperation && { photoOperation }),
-          });
-          return;
-        }
+        DESKTOP_MAY_RESTORE.has(error.refusal) &&
+        (await readyDesktop(row));
+      if (!desktop) {
+        throw error;
       }
-      throw error;
     }
   }
 

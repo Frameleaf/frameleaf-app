@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import z from 'zod';
 import type { RestorationPhotoOperation } from 'src/dtos/restoration-inference.dto.js';
-import type { MlSelection } from 'src/repositories/machine-learning.repository.js';
+import type { MachineLearningRepository, MlSelection } from 'src/repositories/machine-learning.repository.js';
 import type { MlThroughputSample } from 'src/repositories/ml-destination.repository.js';
 import {
   AssetRestorationMode,
@@ -573,6 +573,26 @@ export const planRifeFrameChunks = (
 };
 
 /**
+ * A whole video in clips a Desktop makes smooth one at a time, each at least two frames. A clip starts a quarter
+ * frame early and ends half a frame short: FFmpeg counts its length from the first frame it keeps, and a time rounded
+ * to a millisecond then never gains or loses a frame.
+ */
+export const planDesktopMotionChunks = (
+  frameCount: number,
+  cadence: { num: number; den: number },
+  clipSeconds: number,
+): RestorationChunk[] => {
+  const frameSeconds = cadence.den / cadence.num;
+  return planRifeFrameChunks(frameCount, cadence, Math.max(2, Math.floor(clipSeconds / frameSeconds))).map(
+    ({ sequence, startFrame, endFrame, context }) => {
+      const start = startFrame === 0 ? 0 : startFrame - 0.25;
+      const end = context ? start + endFrame - startFrame - 0.5 : endFrame;
+      return { sequence, startSeconds: start * frameSeconds, endSeconds: end * frameSeconds };
+    },
+  );
+};
+
+/**
  * FL-1444: where a Smooth motion chunk starts decoding and exactly which frames it keeps, so a
  * chunk no longer decodes the source from its first frame. `framePts` is every decoded frame's
  * timestamp in presentation order and `keyframePts` every keyframe's, both in stream ticks.
@@ -726,6 +746,108 @@ export const selectRestorationDestination = async (
   });
   admissions.set(selection, { cloudUploadConfirmed: request.acknowledgeCloudUpload });
   return selection as RestorationSelection;
+};
+
+/**
+ * The model version recorded for a result a Frameleaf Desktop made: that a Desktop made it, so its full render
+ * goes to a Desktop again, and the catalogue key of its model, which covers every file's checksum, so an updated
+ * model never finishes it.
+ */
+export const desktopRestorationVersion = ({ desktopModelKey }: Pick<MlSelection, 'desktopModelKey'>) =>
+  `desktop+${desktopModelKey ?? 'unknown'}`;
+
+export const isDesktopRestoration = (version?: string | null) => version?.startsWith('desktop+') ?? false;
+
+export type DesktopRestorationWork = {
+  mode: AssetRestorationMode;
+  operation?: RestorationPhotoOperation | null;
+  sourceType: AssetRestorationSourceType;
+};
+
+/** What a Frameleaf Desktop runs of restoration with the pack every Desktop has: photos, and Smooth motion for video. */
+export const desktopRestorationModel = ({ mode, operation, sourceType }: DesktopRestorationWork) => {
+  if (sourceType === AssetRestorationSourceType.Video) {
+    return mode === AssetRestorationMode.SmoothMotion
+      ? { workloadKey: 'restoration-faithful', modelName: 'rife-4.25-onnx' }
+      : null;
+  }
+  if (mode !== AssetRestorationMode.Faithful) {
+    return null;
+  }
+  if (operation) {
+    return operation === 'repair'
+      ? { workloadKey: 'photo-repair', modelName: 'frameleaf-photo-repair' }
+      : { workloadKey: 'colourise', modelName: 'ddcolor-onnx' };
+  }
+  return { workloadKey: 'restoration-faithful', modelName: 'realesr-general-x4v3' };
+};
+
+/**
+ * How much of a video a Desktop makes smooth in one task, which has ten minutes at most: 5 seconds of 1080p at
+ * twice the frames takes a Mac about a minute and a half, and a processor about eight.
+ */
+export const desktopSmoothMotionSeconds = ({ width, height }: { width: number; height: number }, factor: number) =>
+  Math.max(1, Math.floor(5 / ((factor - 1) * Math.max(1, (width * height) / (1920 * 1080)))));
+
+/** Why this server cannot run a photo itself, when a Desktop may run it instead. */
+export const DESKTOP_MAY_RESTORE = new Set([
+  MlAdmissionRefusal.WorkloadNotAllowed,
+  MlAdmissionRefusal.DestinationUnhealthy,
+  MlAdmissionRefusal.WorkloadNotServed,
+]);
+
+/**
+ * A ready Frameleaf Desktop for one photo sent to this server, or null. The server's own restoration worker comes
+ * first: this is asked when that worker cannot take the photo, or when a Desktop made the preview.
+ */
+export const selectRestorationDesktop = async (
+  deps: MlSelectionDeps & { machineLearningRepository: Pick<MachineLearningRepository, 'selectV3DesktopPool'> },
+  destination: { id: string; kind: MlDestinationKind },
+  work: DesktopRestorationWork & {
+    ownerId: string;
+    assetId: string;
+    jobId?: string | null;
+    jobName?: string | null;
+    /** The model that made the approved preview. Only a Desktop with the same one may make the full result. */
+    model?: RestorationSnapshot['model'];
+  },
+): Promise<RestorationSelection | null> => {
+  const model = desktopRestorationModel(work);
+  if (!model || destination.kind !== MlDestinationKind.Local) {
+    return null;
+  }
+  const { mlDestinationRepository, machineLearningRepository } = deps;
+  let selection: MlSelection;
+  try {
+    selection = await selectMlDestination(
+      { mlDestinationRepository, machineLearningRepository },
+      {
+        workload: workloadForMode(work.mode),
+        destinationId: destination.id,
+        jobId: work.jobId ?? null,
+        jobName: work.jobName ?? null,
+        desktopPool: 'only',
+        ownerId: work.ownerId,
+      },
+    );
+  } catch (error) {
+    if (error instanceof MlDestinationRefusedError) {
+      return null;
+    }
+    throw error;
+  }
+  const pooled = await machineLearningRepository.selectV3DesktopPool(selection, {
+    ...model,
+    ownerId: work.ownerId,
+    sourceAssetId: work.assetId,
+    priority: 10,
+    requireReady: true,
+  });
+  if (!pooled?.desktopTask || (work.model && work.model.version !== desktopRestorationVersion(pooled))) {
+    return null;
+  }
+  admissions.set(pooled, { cloudUploadConfirmed: false });
+  return pooled as RestorationSelection;
 };
 
 /* ------------------------------------------------------------------ */

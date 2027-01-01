@@ -1,9 +1,9 @@
 import { Injectable, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { openAsBlob } from 'node:fs';
-import { open, readFile, rm, stat } from 'node:fs/promises';
+import { open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { isIPv4 } from 'node:net';
-import { basename, resolve } from 'node:path';
+import { basename, extname, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import sharp from 'sharp';
@@ -15,6 +15,7 @@ import type { DesktopModelProfile } from 'src/utils/desktop-model-catalogue.js';
 import type { CloudProbeFacts, FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
 import type { MlContainerReport } from 'src/utils/hardware-check.js';
 import { CUSTOM_CLIP_DIM_SIZE } from 'src/constants.js';
+import { AssetRestorationSourceType } from 'src/dtos/asset-restoration.dto.js';
 import { MachineLearningConfig } from 'src/dtos/config.dto.js';
 import {
   PHOTO_OPERATION_WORKLOADS,
@@ -87,6 +88,8 @@ import {
   RestorationInferenceOptions,
   RestorationInferenceResult,
   RestorationSelection,
+  desktopRestorationModel,
+  desktopRestorationVersion,
   restorationAdmissionOf,
   workloadForMode,
 } from 'src/utils/restoration.js';
@@ -331,6 +334,7 @@ export type DesktopTaskRunner = (params: {
   priority?: number;
   timeoutMs?: number;
   decodeResult?: (value: unknown) => unknown;
+  signal?: AbortSignal;
 }) => Promise<unknown>;
 
 export type MlSelection = {
@@ -343,6 +347,8 @@ export type MlSelection = {
   ) => Promise<unknown>;
   desktopClip?: (payload: ModelPayload, profile: DesktopModelProfile) => Promise<unknown>;
   desktopTask?: DesktopTaskRunner;
+  /** The catalogue key of the model `desktopTask` runs: its files' checksums and settings, the same on every computer. */
+  desktopModelKey?: string;
   destinationId: string;
   kind: MlDestinationKind;
   workload: MlWorkload;
@@ -461,6 +467,31 @@ export type AssistantPlanRequest = {
   catalog: { people: string[]; pets: string[]; albums: string[]; tags: string[]; places: string[] };
   toolSchema: Record<string, unknown>;
 };
+
+/** A desktop's sound: whole in the answer, or uploaded as a file, whose length is then in its `metadata`. */
+const desktopSoundSchema = z
+  .object({
+    base64: z.string().min(1),
+    seconds: z.number().positive().optional(),
+    metadata: z.object({ seconds: z.number().positive() }).optional(),
+  })
+  .transform(({ base64, seconds, metadata }, context) => {
+    const length = seconds ?? metadata?.seconds;
+    if (length === undefined) {
+      context.addIssue({ code: 'custom', message: 'The sound has no length' });
+      return z.NEVER;
+    }
+    return { base64, seconds: length };
+  });
+
+const photoSizeSchema = z.object({ width: z.number().int().positive(), height: z.number().int().positive() });
+/** A desktop's restored photo: whole in the answer, or uploaded as a file, whose size is then in its `metadata`. */
+const desktopPhotoSchema = z.union([
+  photoSizeSchema.extend({ base64: z.string().min(1) }),
+  z
+    .object({ base64: z.string().min(1), metadata: photoSizeSchema })
+    .transform(({ base64, metadata }) => ({ base64, ...metadata })),
+]);
 
 const nsfwAnswerSchema = z.object({
   score: z.number().min(0).max(1),
@@ -1609,7 +1640,11 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           onSegment(segment);
         }
         outcome = 'success';
-        return parsed;
+        // The task names one pinned model, so the answer carries the identity the index compares, not the worker's own.
+        return {
+          ...parsed,
+          info: { ...parsed.info, ...(await this.transcriptionIdentity(selection, desktopModel)) },
+        };
       } finally {
         selection.record({ bytesSent, bytesReceived: 0, durationMs: Date.now() - started, outcome });
       }
@@ -1722,7 +1757,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           priority: 10,
           timeoutMs: 600_000,
         });
-        const parsed = z.object({ base64: z.string().min(1), seconds: z.number().positive() }).parse(raw);
+        const parsed = desktopSoundSchema.parse(raw);
         const audioBytes = Buffer.from(parsed.base64, 'base64');
         bytesReceived = audioBytes.length;
         const handle = await open(wavPath, 'w');
@@ -2092,7 +2127,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           return parsed.seconds ?? 0;
         }
 
-        const parsed = z.object({ base64: z.string().min(1), seconds: z.number().positive() }).parse(raw);
+        const parsed = desktopSoundSchema.parse(raw);
         const audioBytes = Buffer.from(parsed.base64, 'base64');
         bytesReceived = audioBytes.length;
         const handle = await open(outPath, 'w');
@@ -4789,6 +4824,10 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       }),
     });
 
+    if (selection.desktopTask) {
+      return this.restoreOnDesktop(selection, selection.desktopTask, input, options, payload);
+    }
+
     const outputHandle = await open(outputPath, 'wx');
     const target = `${selection.kind} destination ${selection.destinationId}`;
     const serializedRequest = JSON.stringify(payload);
@@ -4903,6 +4942,68 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       if (!keepOutput) {
         await rm(outputPath, { force: true });
       }
+    }
+  }
+
+  private async restoreOnDesktop(
+    selection: RestorationSelection,
+    desktopTask: DesktopTaskRunner,
+    input: RestorationInferenceInput,
+    options: RestorationInferenceOptions,
+    {
+      scale,
+      maxWidth,
+      maxHeight,
+      allowHandTinted,
+      interpolationFactor,
+      trailingContextFrame,
+    }: RestorationWorkerRequest,
+  ): Promise<RestorationInferenceResult> {
+    const sourceType = input.kind === 'image' ? AssetRestorationSourceType.Image : AssetRestorationSourceType.Video;
+    const model = desktopRestorationModel({ mode: options.mode, operation: options.operation, sourceType });
+    if (!model) {
+      throw new RestorationWorkerError('unreachable', null, 'Frameleaf Desktop cannot run this restoration');
+    }
+    const started = Date.now();
+    const { size: bytesSent } = await stat(input.path);
+    let bytesReceived = 0;
+    let outcome: MlUsage['outcome'] = 'failure';
+    try {
+      const answer = desktopPhotoSchema.parse(
+        await desktopTask({
+          workload: model.workloadKey,
+          modelName: model.modelName,
+          input: {
+            filePath: input.path,
+            mimeType:
+              input.kind === 'video'
+                ? 'video/mp4'
+                : extname(input.path).toLowerCase() === '.png'
+                  ? 'image/png'
+                  : 'image/jpeg',
+          },
+          config: {
+            options: { scale, maxWidth, maxHeight, allowHandTinted, interpolationFactor, trailingContextFrame },
+          },
+          priority: 10,
+          timeoutMs: 600_000,
+          signal: options.signal,
+        }),
+      );
+      const photo = Buffer.from(answer.base64, 'base64');
+      bytesReceived = photo.length;
+      options.signal.throwIfAborted();
+      await writeFile(options.outputPath, photo, { flag: 'wx' });
+      outcome = 'success';
+      return {
+        outputPath: options.outputPath,
+        width: answer.width,
+        height: answer.height,
+        modelName: model.modelName,
+        modelVersion: desktopRestorationVersion(selection),
+      };
+    } finally {
+      selection.record({ bytesSent, bytesReceived, durationMs: Date.now() - started, outcome });
     }
   }
 
