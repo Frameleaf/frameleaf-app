@@ -133,7 +133,6 @@ export class VideoFaceTable {
   @Column({ type: 'text', nullable: true })
   clusterKey!: string | null;
 
-  /** When the face last got its person: every write of `personGroupId` sets it (`mayHaveHiddenSince`). */
   @Column({ type: 'timestamp with time zone', nullable: true })
   matchedAt!: Timestamp | null;
 }

@@ -56,6 +56,7 @@ export const mayHaveHiddenSince = async (
   if (rules && rules.personIds.length > 0) {
     checks.push(
       sql`select 1 from asset_face where "updateId" >= ${floor} and "personGroupId" = ${anyUuid(rules.personIds)}`,
+      // every write of a video face's person sets `matchedAt`
       sql`select 1 from video_face where "personGroupId" = ${anyUuid(rules.personIds)}
         and "matchedAt" >= ${from}`,
     );
