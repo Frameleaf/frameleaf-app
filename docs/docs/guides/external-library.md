@@ -39,5 +39,5 @@ External library creation and folder mapping require an administrator account.
 
 ## 3. Verify background processing
 
-1. Open **Settings → Computers & background work → Background work**.
+1. Open **Settings → Computers and Work → Every task**.
 2. Confirm that library scan, thumbnail generation, and metadata extraction jobs are running.

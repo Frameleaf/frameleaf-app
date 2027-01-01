@@ -61,7 +61,7 @@ Each ingested asset generates three derivatives: a blurred `thumbhash`, a small 
 
 ## Background Job Concurrency {#job-settings}
 
-Tune per-queue concurrency in **Settings → Computers & background work → Background work**. Increasing concurrency raises batch processing throughput on multi-core servers with fast storage, though it does not shorten single-query latency.
+Tune per-queue concurrency in **Settings → Computers and Work → Every task**. Increasing concurrency raises batch processing throughput on multi-core servers with fast storage, though it does not shorten single-query latency.
 
 Heavy queues—Smart Search, Face Detection, Facial Recognition, and Video Transcoding—consume substantial CPU and I/O; keep concurrency conservative to avoid starving web and mobile requests.
 
@@ -89,13 +89,13 @@ Adjust runtime verbosity under **Settings → Server & updates → Troubleshooti
 
 ## Machine Learning Settings {#machine-learning-settings}
 
-Individual ML capabilities live under **Settings → Search & intelligence** (**Visual search**, **Faces & identity**, **Descriptions & tags**, **Locked-content detection**), while ML server endpoints live under **Settings → Computers & background work → Computers**. Each feature can be toggled independently.
+Individual ML capabilities live under **Settings → Search & intelligence** (**Visual search**, **Faces & identity**, **Descriptions & tags**, **Locked-content detection**), while ML server endpoints live under **Settings → Computers and Work**. Each feature can be toggled independently.
 
 ### ML Endpoints {#url}
 
-The bundled container (`http://frameleaf-machine-learning:3003`) is registered automatically. Add remote GPU workers or customize tokens and concurrency limits under **Details → AI helpers: addresses, access tokens and limits** on the **Computers** page (see [Workers and endpoints](/administration/workers-and-endpoints)).
+The bundled container (`http://frameleaf-machine-learning:3003`) is registered automatically. Add remote GPU workers or customize tokens and concurrency limits by choosing the computer in **Computers and Work** (see [Workers and endpoints](/administration/workers-and-endpoints)).
 
-Each workload executes strictly on the server assigned to it in **Where work runs** without silently failing over to another host. Unassigned workloads default to the first configured URL.
+Each workload executes strictly on the server assigned to it in **Computers and Work** without silently failing over to another host. Unassigned workloads default to the first configured URL.
 
 ### Smart Search {#smart-search}
 

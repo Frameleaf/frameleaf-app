@@ -745,7 +745,7 @@
     >
       {#snippet action()}
         <a class="button" href={commandCenterUrl('processing', 'computers')}>
-          {$t('frameleaf_computers_page_routing')}
+          {$t('frameleaf_intel_where_open')}
         </a>
       {/snippet}
       {#if waiting}

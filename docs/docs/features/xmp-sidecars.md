@@ -66,7 +66,7 @@ Only you, signed in, can read or write a note. The API has `GET` and `PUT /asset
 
 ## Administrator sidecar jobs
 
-Manage sidecar indexing from **Settings → Computers & background work → Background work** under the **Photo detail files** queue:
+Manage sidecar indexing from **Settings → Computers and Work → Every task** under the **Photo detail files** queue:
 
 | Background job | UI action             | Purpose                                                                                |
 | -------------- | --------------------- | -------------------------------------------------------------------------------------- |

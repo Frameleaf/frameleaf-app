@@ -54,6 +54,15 @@ describe('buildPageCommands', () => {
     }
   });
 
+  it('lists Computers and Work once in 2.0, found by its old names too (FL-2543)', () => {
+    const ids = (look2: boolean) => buildPageCommands($t, { ...everything(), isAdmin: true, look2 });
+    expect(ids(false).map(({ id }) => id)).toEqual(expect.arrayContaining(['admin:queues', 'admin:workers']));
+    const work = ids(true).filter(({ id }) => ['admin:queues', 'admin:workers', 'admin:work'].includes(id));
+    expect(work).toHaveLength(1);
+    expect(work[0]).toMatchObject({ title: 'frameleaf_server2_title', href: Route.queues() });
+    expect(work[0].keywords).toContain('frameleaf_computers_page_queues');
+  });
+
   it('hides destinations the account has switched off, exactly as the rail does', () => {
     const withAll = buildPageCommands($t, everything()).map((page) => page.id);
     const withNone = buildPageCommands($t, context()).map((page) => page.id);

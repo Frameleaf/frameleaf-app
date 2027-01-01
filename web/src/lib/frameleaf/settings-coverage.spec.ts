@@ -278,13 +278,8 @@ describe('settings in Frameleaf 2.0', () => {
       'inside the 2.0 choices: how much runs at once and each task, which are in Advanced; the classic look has rows of its own',
     'BackgroundWorkList.svelte | !everyday': 'Advanced draws the same tasks closer together',
     'BackgroundWorkList.svelte | everyday || row.tasks.length === 0': 'Advanced lists the tasks of a feature instead',
-    'ComputersSection.svelte | !look.isAdvanced':
-      'Each computer stands before the finer choices; Advanced draws it after who does what (WhereWorkRuns `first`)',
-    'ComputersSection.svelte | look.isV2': "2.0 follows the app's view; the page's own switch is the classic one",
-    "ComputersSection.svelte | view === 'advanced' && !look.isAdvanced": 'the way back from ?view=advanced',
-    "ComputersSection.svelte | view === 'everyday' || look.isAdvanced": 'Advanced draws the everyday part as well',
     "ComputersSection.svelte | view === 'everyday'":
-      'the grid of who does what; Advanced draws it too, as part=both, with the rest under the same Save. In Everyday the rest opens with ?view=advanced (search, links to one setting), and "Show less" leads back',
+      "the classic page's own switch; 2.0 has Computers and Work (FL-2542)",
     'FeatureSettings.svelte | shell':
       'Tools and Sidebar places every page the classic switches hide (look-layout.spec)',
     'JobsAdvancedList.svelte | !simple': 'the 2.0 page has a search of its own above the list',
@@ -313,11 +308,7 @@ describe('settings in Frameleaf 2.0', () => {
     'SettingsHost.svelte | two && isHome && !isAdmin': "a member's list of pages; the classic Settings opens the first",
     'BackgroundWorkList.svelte | parts.query && !everyday ?':
       "Everyday's short list stays whole while Advanced's is searched",
-    'ComputersSection.svelte | look.isAdvanced ?': 'the attribute below',
-    'ComputersSection.svelte | look.isV2 ?': 'one draft for both views in 2.0, two in the classic look',
-    'ComputersSection.svelte | part=everyday': 'the grid of who does what; part=both holds it too',
-    "ComputersSection.svelte | part=look.isAdvanced ? 'both' : 'advanced'":
-      'Advanced has the grid and the finer choices; ?view=advanced in Everyday the finer choices, as the classic Advanced',
+    'ComputersSection.svelte | part=everyday': 'the grid of who does what',
     "ComputersSection.svelte | view === 'advanced' ?": "the classic switch's own hint",
     'FeatureSettings.svelte | shell ?': 'where the row leads',
     "JobsManager.svelte | look.isV2 && owner === 'all' ?": '2.0 reads the activity summary for its heading',
@@ -443,7 +434,6 @@ describe('settings in Frameleaf 2.0', () => {
     // A page that asks for the look in any other way (a variable, a class, a filter) is looked at here first.
     expect([...readsLook].sort()).toEqual([
       'Advanced.svelte',
-      'ComputersSection.svelte',
       'FeatureSettings.svelte',
       'JobsManager.svelte',
       'LibraryAnalytics.svelte',

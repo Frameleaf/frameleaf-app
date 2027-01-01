@@ -1,9 +1,13 @@
 # Workers and Endpoints
 
-Frameleaf sends machine-learning work to **destinations**: the machine-learning container that ships with the server and other machines on your network. They are managed in **Settings → Computers & background work**:
+Frameleaf sends machine-learning work to **destinations**: the machine-learning container that ships with the server and other machines on your network. They are managed in **Settings → Computers and Work**, which draws every computer with the work it does:
 
-- **Computers** lists every worker. Its **Details → AI helpers: addresses, access tokens and limits** holds the destinations (where you add workers) and the inventory of each worker with its current state.
-- **Where work runs** chooses where each kind of work runs.
+- **Move work** by dragging it to another computer, or by opening it and choosing under **Runs On**. While you drag, each computer says whether it can take the work, and if not, why. Every move can be undone.
+- **Choose a computer** to open its settings beside the picture: its address, access token and limits, and what it is allowed to do. **Add a computer** connects a new one.
+- **Every task** lists the queues themselves, with what is running, waiting and failed.
+- **For Every Computer** holds what is not tied to one of them: what happens when a computer stops answering, limits for each person, and **Checks and Model Downloads**, which has the inventory below.
+
+In the classic look, the same things are under **Computers & background work**, on the pages **Computers** and **Background work**.
 
 ## Two kinds of worker
 
@@ -65,7 +69,7 @@ Then add a home-network destination at `http://frameleaf-restoration:3004`, allo
 
 - **Separate GPUs.** Set `FRAMELEAF_RESTORATION_GPU` to a GPU the machine-learning container does not use, and pin that container to its own GPU with `device_ids` in `hwaccel.ml.yml`.
 - **One GPU for both.** Tick **This worker shares a GPU with library analysis** on the restoration destination. Full restorations bound to it then stay queued while face, search, text and description jobs have work, and start when that work is done. Previews still run, because someone is waiting for them and they are short. A paused library queue does not hold restoration back.
-- **On the server.** Restoration jobs are not in the library-analysis queues. Each server process runs at most one restoration at a time on its own loop, so a restoration never takes a queue's concurrency slot; queue concurrency is set under **Settings → Computers & background work → Background work**.
+- **On the server.** Restoration jobs are not in the library-analysis queues. Each server process runs at most one restoration at a time on its own loop, so a restoration never takes a queue's concurrency slot; queue concurrency is set under **Settings → Computers and Work → Every task**.
 
 ## Smart search and faces on Frameleaf Cloud
 
@@ -90,7 +94,7 @@ Any computer paired through Frameleaf Desktop can render Studio exports, with no
 
 ## Playback copies on a computer at home
 
-A computer running Frameleaf Desktop can make the versions of your videos that play smoothly on every device, so your server has less to do. It is off until an administrator turns on **Playback copies of videos** for that computer in **Settings → Computers & background work**. Turn it off and the computer stops at its next check-in, even partway through a video or an upload, and the server makes that copy instead.
+A computer running Frameleaf Desktop can make the versions of your videos that play smoothly on every device, so your server has less to do. It is off until an administrator turns on **Playback copies of videos** for that computer in **Settings → Computers and Work**. Turn it off and the computer stops at its next check-in, even partway through a video or an upload, and the server makes that copy instead.
 
 - **Whose videos.** A computer makes copies of the videos of the person signed in on it. If it also works on everyone's photos, **Include other people's videos** lets it take everyone's. That copies full original videos to the computer for a while, and anyone who can use the computer could reach them during that time. Each original is removed when the work ends.
 - **What can run on a computer.** Ordinary playback copies of videos.
