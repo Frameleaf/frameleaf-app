@@ -782,6 +782,8 @@ export class OvernightService {
     } catch {
       // an expression that never fires has no next start
     }
+    const due =
+      !state.run && (await this.jobRepository.hasDedupJob(QueueName.BackgroundTask, JobName.OvernightSequence));
     const steps = await Promise.all(
       OVERNIGHT_STEPS.map(async (id) => ({
         id,
@@ -792,6 +794,7 @@ export class OvernightService {
     return {
       timezone,
       nextRunAt,
+      due,
       steps,
       run: state.run
         ? {

@@ -118,6 +118,11 @@ export class DesktopQualificationService {
     const hasEnabledLocal = destinations.some(
       (destination) => destination.kind === MlDestinationKind.Local && destination.enabled,
     );
+    const lan = new Set<string | null>(
+      destinations
+        .filter((destination) => destination.kind === MlDestinationKind.Lan && destination.enabled)
+        .map(({ id }) => id),
+    );
     const cloudMl = config.frameleafCloud?.cloudMl;
     const routed = new Set<MlWorkload>();
     for (const workload of Object.values(MlWorkload)) {
@@ -125,6 +130,10 @@ export class DesktopQualificationService {
         continue;
       }
       const storedRoute = storedRoutes.find((route) => route.workload === workload);
+      if (storedRoute?.origin === 'pinned' && lan.has(storedRoute.destinationId)) {
+        // FL-2543: given to one computer added by address, so no Desktop needs its models
+        continue;
+      }
       const sources = sourcesFor(
         order,
         workload,

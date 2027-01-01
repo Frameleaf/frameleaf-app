@@ -1,5 +1,6 @@
 import {
   CloudMlConnection,
+  LookDesign,
   MlDestinationHealth,
   MlDestinationKind,
   MlWorkerRole,
@@ -11,6 +12,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { init, register, waitLocale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { look } from '$lib/frameleaf/look.svelte';
 import MlDestinationsPanel from './MlDestinationsPanel.svelte';
 
 vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
@@ -422,6 +424,21 @@ describe('MlDestinationsPanel (FL-110)', () => {
     );
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith({ destinations: [destination(), cloud, lan], routes }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add computer' })).not.toBeInTheDocument());
+  });
+
+  it('asks only for what a computer at home needs in 2.0 (FL-2543)', async () => {
+    await look.set({ design: LookDesign.V2 });
+    try {
+      const view = render(MlDestinationsPanel, { destinations: [destination()], routes, addRequest: 0 });
+      await view.rerender({ addRequest: 1 });
+      const dialog = await screen.findByRole('dialog', { name: 'Add computer' });
+      expect(within(dialog).getByLabelText('Address')).toBeVisible();
+      expect(within(dialog).queryByLabelText('Budget limit (USD)')).toBeNull();
+      expect(within(dialog).queryByText(/bearer/)).toBeNull();
+      expect(within(dialog).getByLabelText('Longest job').closest('details')).not.toBeNull();
+    } finally {
+      await look.set({ design: LookDesign.Classic });
+    }
   });
 
   it('shows an inline alert inside the dialog when creating a home-network computer fails', async () => {

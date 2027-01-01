@@ -57,7 +57,7 @@ import {
   desktopTranscodeEnabled,
   desktopTranscodesEveryone,
 } from 'src/utils/desktop-transcode.js';
-import { DESKTOP_PRESENCE_SECONDS } from 'src/utils/desktop-worker-timing.js';
+import { DESKTOP_PRESENCE_SECONDS, desktopChecksIn } from 'src/utils/desktop-worker-timing.js';
 import { type HiddenContentFilter, hasHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { ML_BUDGET_WINDOW_DAYS } from 'src/utils/ml-destination.js';
 import {
@@ -462,13 +462,21 @@ export class MlDestinationRepository {
     return candidate && { workload, destinationId: candidate.destinationId, modelId: null, updatedAt: new Date() };
   }
 
-  /** FL-456: `getRoute` for every workload that has somewhere to go. */
-  async getRoutes(): Promise<MlWorkloadRouteRow[]> {
+  /** FL-456: `getRoute` for every workload that has somewhere to go, and whether a Frameleaf Desktop does it. */
+  async getRoutes(): Promise<(MlWorkloadRouteRow & { desktopPool?: boolean })[]> {
     const plans = await this.resolveRoutes(Object.values(MlWorkload));
     return [...plans].flatMap(([workload, candidates]) => {
       const candidate = firstCandidate(candidates);
       return candidate
-        ? [{ workload, destinationId: candidate.destinationId, modelId: null, updatedAt: new Date() }]
+        ? [
+            {
+              workload,
+              destinationId: candidate.destinationId,
+              modelId: null,
+              updatedAt: new Date(),
+              desktopPool: candidate.desktopPool,
+            },
+          ]
         : [];
     });
   }
@@ -714,9 +722,11 @@ export class MlDestinationRepository {
           categoriesByDevice[id] ?? DEFAULT_DESKTOP_CATEGORY_SWITCHES,
         );
         const categorySwitches = parsedCategories.success ? parsedCategories.data : DEFAULT_DESKTOP_CATEGORY_SWITCHES;
+        // FL-2543: a computer that checks in without one AI model is awake: it still has to get them
+        const online = desktopChecksIn(lastSeenAt, !!qualifiedWorkloads?.length);
         const sleepState: DesktopSleepState =
-          telemetry?.sleepState ?? (ready ? 'awake' : lastSeenAt ? 'sleeping' : 'offline');
-        const sleeping = sleepState === 'sleeping' || sleepState === 'offline' || !ready;
+          telemetry?.sleepState ?? (ready || online ? 'awake' : lastSeenAt ? 'sleeping' : 'offline');
+        const sleeping = sleepState === 'sleeping' || sleepState === 'offline' || !(ready || online);
         const sleepingSince = sleeping && telemetry?.sleepingSince ? new Date(telemetry.sleepingSince) : null;
         const workloadRates = parseDesktopWorkloadRates(telemetry?.workloadRates);
         const perHour = desktopScanPerHour(workloadRates);

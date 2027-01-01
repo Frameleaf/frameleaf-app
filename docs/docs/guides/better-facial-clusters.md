@@ -14,7 +14,7 @@ Running face recognition from scratch clears all previously named people. Take a
 
 ## Step 2: rebuild clusters from scratch
 
-1. Open **Settings → Computers and Work → Every task**.
+1. Open **Settings → Computers and Work → Every Task**.
 2. Run **Face recognition → Start again from scratch** and wait for the queue to finish.
 
 ## Step 3: step the threshold down in passes

@@ -823,8 +823,14 @@
               ]
                 .filter(Boolean)
                 .join(' · ')}
-              tone={entry.sleeping ? 'warn' : 'good'}
-              status={$t(entry.sleeping ? 'frameleaf_computers_state_asleep' : 'frameleaf_gpucheck_other_ready')}
+              tone={entry.sleeping ? 'warn' : raw?.ready === false ? 'off' : 'good'}
+              status={$t(
+                entry.sleeping
+                  ? 'frameleaf_computers_state_asleep'
+                  : raw?.ready === false
+                    ? 'frameleaf_computers_state_needs_models'
+                    : 'frameleaf_gpucheck_other_ready',
+              )}
               note={[
                 packLabel,
                 raw?.installedEngines?.length ? raw.installedEngines.join(', ') : undefined,

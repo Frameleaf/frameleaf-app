@@ -614,7 +614,7 @@ Check, in order:
 
 ### The "Caption choices changed" notice won't go away
 
-The notice is gated on `pendingRequeueAt`. It clears when the re-queue job dispatches. If the job fails silently (check **Settings → Computers and Work → Every task**), the timestamp may still be set. Clicking **Update captions now** from the notice will re-dispatch and clear the timestamp on success.
+The notice is gated on `pendingRequeueAt`. It clears when the re-queue job dispatches. If the job fails silently (check **Settings → Computers and Work → Every Task**), the timestamp may still be set. Clicking **Update captions now** from the notice will re-dispatch and clear the timestamp on success.
 
 ### "Estimated re-queue time" is wildly off
 

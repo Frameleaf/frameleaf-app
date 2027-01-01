@@ -1239,7 +1239,7 @@ Memory and execution time estimates were obtained without acceleration on a 7800
 1. Copy the desired model identifier (for example, `ViT-B-16-SigLIP2__webli`).
 2. Open **Settings → Search & intelligence → Visual search → Advanced: search model**.
 3. Paste the model name into **Search model** and save.
-4. Open **Settings → Computers and Work → Every task** and run the **Visual search** job for **All** items to regenerate embeddings.
+4. Open **Settings → Computers and Work → Every Task** and run the **Visual search** job for **All** items to regenerate embeddings.
 5. Optionally check server and machine-learning logs to verify clean processing.
 
 If leftover embeddings from a prior model cause errors during re-indexing, revert to the previous model name, save, then repeat the steps above.
@@ -1252,7 +1252,7 @@ Search spoken dialogue inside your own videos using local transcription—speech
 
 Open **Your preferences → Tools & sidebar → Spoken words**, pick a local server or LAN transcription worker, and choose whether to index your entire library or specific albums you own. Indexing is off by default; once enabled, it backfills existing videos and automatically indexes newly added videos. Track progress and retry failed jobs in account controls or **Activity** after bringing a worker back online.
 
-Listening to videos is heavy work, so it waits for the overnight window like the server's other heavy work. To let it run at any time, choose **Any time** for **When heavy work runs** under **Settings → Computers and Work → Every task**. When an administrator pauses all background work, it stops too, for everybody on the server: a video that is being listened to is finished first, and the rest wait until the work is resumed.
+Listening to videos is heavy work, so it waits for the overnight window like the server's other heavy work. To let it run at any time, choose **Any time** for **When heavy work runs** under **Settings → Computers and Work → Every Task**. When an administrator pauses all background work, it stops too, for everybody on the server: a video that is being listened to is finished first, and the rest wait until the work is resumed.
 
 ### Speech model
 

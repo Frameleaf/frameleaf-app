@@ -19,6 +19,7 @@
    */
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import { formatDateTime } from '$lib/frameleaf/date-format';
+  import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Badge from '$lib/components/frameleaf/Badge.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Chip from '$lib/components/frameleaf/Chip.svelte';
@@ -67,7 +68,8 @@
     type MlWorkloadRouteDto,
   } from '@frameleaf/sdk';
   import { tick, untrack } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { locale, t, type Translations } from 'svelte-i18n';
+  import { look } from '$lib/frameleaf/look.svelte';
 
   type Props = {
     destinations: MlDestinationResponseDto[];
@@ -676,7 +678,7 @@
                   }}
                   disabled={busy !== null}
                 >
-                  {$t('delete')}
+                  {$t(look.isV2 ? 'remove' : 'delete')}
                 </Button>
               {/if}
             </div>
@@ -762,10 +764,29 @@
     <p>{$t('admin.frameleaf_ml_destinations_delete_dialog_body', { values: { name: deleteTarget?.name ?? '' } })}</p>
     <div class="dialog-actions">
       <Button onclick={() => (deleteOpen = false)} disabled={busy !== null}>{$t('cancel')}</Button>
-      <Button variant="primary" onclick={confirmDelete} disabled={busy !== null}>{$t('delete')}</Button>
+      <Button variant="primary" onclick={confirmDelete} disabled={busy !== null}>{$t('remove')}</Button>
     </div>
   </div>
 </Dialog>
+
+{#snippet accessToken(current: Draft, hint: Translations)}
+  <label>
+    {$t('admin.frameleaf_ml_destinations_auth_token')}
+    <input type="password" bind:value={current.authToken} autocomplete="off" />
+    <small class="muted">{$t(hint)}</small>
+  </label>
+{/snippet}
+
+{#snippet limits(current: Draft)}
+  <label>
+    {$t('admin.frameleaf_ml_destinations_max_runtime')}
+    <input type="number" min="1" max="10080" step="1" bind:value={current.maxRuntimeMinutes} inputmode="numeric" />
+  </label>
+  <label>
+    {$t('admin.frameleaf_ml_destinations_max_upload_mb')}
+    <input type="number" min="1" step="1" bind:value={current.maxUploadMb} inputmode="numeric" />
+  </label>
+{/snippet}
 
 <Dialog
   title={draft?.id ? $t('admin.frameleaf_ml_destinations_edit_title') : $t('admin.frameleaf_ml_destinations_add_title')}
@@ -773,8 +794,10 @@
   bind:open={draftOpen}
 >
   {#if draft}
+    {@const plain = look.isV2 && draft.kind !== MlDestinationKind.FrameleafCloud}
     <form
       class="dialog-body"
+      class:plain
       onsubmit={(event) => {
         event.preventDefault();
         void saveDraft();
@@ -787,19 +810,15 @@
       </label>
       {#if draft.kind !== MlDestinationKind.FrameleafCloud}
         <label>
-          {$t('url')}
+          {$t(plain ? 'frameleaf_intel_helper_address' : 'url')}
           <input
             type="url"
             bind:value={draft.url}
-            placeholder="http://machine-learning:3003"
+            placeholder={plain ? 'http://192.168.1.20:3003' : 'http://machine-learning:3003'}
             required={draft.kind === MlDestinationKind.Lan}
           />
         </label>
-        <label>
-          {$t('admin.frameleaf_ml_destinations_auth_token')}
-          <input type="password" bind:value={draft.authToken} autocomplete="off" />
-          <small class="muted">{$t('admin.frameleaf_ml_destinations_auth_token_hint')}</small>
-        </label>
+        {#if !plain}{@render accessToken(draft, 'admin.frameleaf_ml_destinations_auth_token_hint')}{/if}
       {:else}
         <p class="muted">{$t('admin.frameleaf_ml_destinations_cloud_hint')}</p>
       {/if}
@@ -827,22 +846,24 @@
         </label>
         <small class="muted">{$t('admin.frameleaf_ml_destinations_shares_hardware_hint')}</small>
       {/if}
-      <fieldset>
-        <legend>{$t('admin.frameleaf_ml_destinations_cost_controls')}</legend>
-        <label>
-          {$t('admin.frameleaf_ml_destinations_budget_limit')}
-          <input type="number" min="0" step="0.01" bind:value={draft.budgetLimitUsd} inputmode="decimal" />
-        </label>
-        <label>
-          {$t('admin.frameleaf_ml_destinations_max_runtime')}
-          <input type="number" min="1" max="10080" step="1" bind:value={draft.maxRuntimeMinutes} inputmode="numeric" />
-        </label>
-        <label>
-          {$t('admin.frameleaf_ml_destinations_max_upload_mb')}
-          <input type="number" min="1" step="1" bind:value={draft.maxUploadMb} inputmode="numeric" />
-        </label>
-        <small class="muted">{$t('admin.frameleaf_ml_destinations_limits_hint')}</small>
-      </fieldset>
+      {#if plain}
+        <!-- FL-2543: a computer at home costs nothing, and most need neither a token nor a limit -->
+        <Advanced>
+          {@render accessToken(draft, 'frameleaf_server2_address_token_hint')}
+          {@render limits(draft)}
+          <small class="muted">{$t('frameleaf_server2_address_limits_hint')}</small>
+        </Advanced>
+      {:else}
+        <fieldset>
+          <legend>{$t('admin.frameleaf_ml_destinations_cost_controls')}</legend>
+          <label>
+            {$t('admin.frameleaf_ml_destinations_budget_limit')}
+            <input type="number" min="0" step="0.01" bind:value={draft.budgetLimitUsd} inputmode="decimal" />
+          </label>
+          {@render limits(draft)}
+          <small class="muted">{$t('admin.frameleaf_ml_destinations_limits_hint')}</small>
+        </fieldset>
+      {/if}
       {#if draftError}
         <p bind:this={draftErrorElement} class="error" role="alert">{draftError}</p>
       {/if}
@@ -1008,6 +1029,15 @@
     display: flex;
     flex-direction: column;
     gap: 0.375rem;
+  }
+  .plain fieldset {
+    border: 0;
+    padding: 0;
+  }
+  .plain :global(.kit-advanced .body) {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
   }
   .dialog-body legend {
     font-size: var(--fl-font-small);

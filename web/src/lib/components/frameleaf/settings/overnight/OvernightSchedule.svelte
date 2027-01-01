@@ -106,7 +106,7 @@
     void load();
     // A run in progress moves on by itself; the page follows it while it is open.
     const timer = setInterval(() => {
-      if (status?.run) {
+      if (status?.run || status?.due) {
         void load();
       }
     }, 30_000);
@@ -202,53 +202,68 @@
       : time(startTime),
   );
 
-  const hero = $derived.by((): { tone: Exclude<KitTone, 'off'>; icon: string; title: string; body: string } => {
-    if (status?.run?.waitingForBackupSince) {
-      return {
-        tone: 'warn',
-        icon: mdiSync,
-        title: $t('frameleaf_overnight_hero_waiting_backup'),
-        body: $t('frameleaf_overnight_hero_waiting_backup_body', { values: { step: stepName(status.run.step) } }),
-      };
-    }
-    if (status?.run) {
-      const position = OVERNIGHT_STEP_IDS.indexOf(status.run.step) + 1;
-      return {
-        tone: 'good',
-        icon: mdiSync,
-        title: $t('frameleaf_overnight_hero_running'),
-        body: $t('frameleaf_overnight_hero_running_body', {
-          values: { step: stepName(status.run.step), position, total: OVERNIGHT_STEP_IDS.length },
-        }),
-      };
-    }
-    if (!lastNight || !outcome) {
+  const hero = $derived.by(
+    (): { tone: Exclude<KitTone, 'off'> | 'quiet'; icon: string; title: string; body: string } => {
+      if (status?.run?.waitingForBackupSince) {
+        return {
+          tone: 'warn',
+          icon: mdiSync,
+          title: $t('frameleaf_overnight_hero_waiting_backup'),
+          body: $t('frameleaf_overnight_hero_waiting_backup_body', { values: { step: stepName(status.run.step) } }),
+        };
+      }
+      if (status?.run) {
+        const { step } = status.run;
+        const inNight = nightSteps.some(({ id }) => id === step);
+        const steps = OVERNIGHT_STEP_IDS.filter((id) => (inNight ? nightSteps.some((one) => one.id === id) : true));
+        return {
+          tone: 'good',
+          icon: mdiSync,
+          title: $t('frameleaf_overnight_hero_running'),
+          body: $t('frameleaf_overnight_hero_running_body', {
+            values: { step: stepName(step), position: steps.indexOf(step) + 1, total: steps.length },
+          }),
+        };
+      }
+      if (status?.due) {
+        return {
+          tone: 'good',
+          icon: mdiProgressClock,
+          title: $t('frameleaf_overnight_hero_due'),
+          body: $t('frameleaf_overnight_hero_due_body'),
+        };
+      }
+      if (!status) {
+        return { tone: 'quiet', icon: mdiWeatherNight, title: $t('loading'), body: '' };
+      }
+      if (!lastNight || !outcome) {
+        return {
+          tone: 'good',
+          icon: mdiWeatherNight,
+          title: $t('frameleaf_overnight_hero_first'),
+          body: $t('frameleaf_overnight_hero_first_body', { values: { time: nextStart } }),
+        };
+      }
+      if (outcome.problem) {
+        return {
+          tone: 'warn',
+          icon: mdiAlertCircleOutline,
+          title: $t('frameleaf_overnight_hero_attention', { values: { count: outcome.notFinished.length } }),
+          body: $t('frameleaf_overnight_hero_attention_body', {
+            values: { steps: list(outcome.notFinished.map((id) => stepName(id))), time: nextStart },
+          }),
+        };
+      }
       return {
         tone: 'good',
         icon: mdiWeatherNight,
-        title: $t('frameleaf_overnight_hero_first'),
-        body: $t('frameleaf_overnight_hero_first_body', { values: { time: nextStart } }),
-      };
-    }
-    if (outcome.problem) {
-      return {
-        tone: 'warn',
-        icon: mdiAlertCircleOutline,
-        title: $t('frameleaf_overnight_hero_attention', { values: { count: outcome.notFinished.length } }),
-        body: $t('frameleaf_overnight_hero_attention_body', {
-          values: { steps: list(outcome.notFinished.map((id) => stepName(id))), time: nextStart },
+        title: $t('frameleaf_overnight_hero_ok', { values: { time: finishedAt(lastNight.finishedAt) } }),
+        body: $t('frameleaf_overnight_hero_ok_body', {
+          values: { count: outcome.ran.length, time: nextStart },
         }),
       };
-    }
-    return {
-      tone: 'good',
-      icon: mdiWeatherNight,
-      title: $t('frameleaf_overnight_hero_ok', { values: { time: finishedAt(lastNight.finishedAt) } }),
-      body: $t('frameleaf_overnight_hero_ok_body', {
-        values: { count: outcome.ran.length, time: nextStart },
-      }),
-    };
-  });
+    },
+  );
   const list = (names: string[]) => new Intl.ListFormat($locale, { style: 'long', type: 'conjunction' }).format(names);
 
   const coverage = $derived<CoverageRow[]>([
@@ -612,20 +627,28 @@
     <InlineError message={$t('frameleaf_overnight_failed')} onRetry={load} />
   {/if}
 
-  <Hero tone={hero.tone} icon={hero.icon} title={hero.title} body={hero.body} label={$t('frameleaf_overnight_status')}>
-    {#snippet actions()}
-      {#if status?.run}
-        <Button disabled={busy} onclick={stopNow}
-          ><Icon icon={mdiStop} size="1em" aria-hidden />{$t('frameleaf_overnight_stop_now')}</Button
-        >
-      {:else}
-        <Button disabled={busy || !status} onclick={runNow}
-          ><Icon icon={mdiPlayOutline} size="1em" aria-hidden />{$t('frameleaf_overnight_run_now')}</Button
-        >
-      {/if}
-    {/snippet}
-    <Coverage rows={coverage} />
-  </Hero>
+  {#if status || !failed}
+    <Hero
+      tone={hero.tone}
+      icon={hero.icon}
+      title={hero.title}
+      body={hero.body}
+      label={$t('frameleaf_overnight_status')}
+    >
+      {#snippet actions()}
+        {#if status?.run}
+          <Button disabled={busy} onclick={stopNow}
+            ><Icon icon={mdiStop} size="1em" aria-hidden />{$t('frameleaf_overnight_stop_now')}</Button
+          >
+        {:else}
+          <Button disabled={busy || !status} onclick={runNow}
+            ><Icon icon={mdiPlayOutline} size="1em" aria-hidden />{$t('frameleaf_overnight_run_now')}</Button
+          >
+        {/if}
+      {/snippet}
+      {#if status}<Coverage rows={coverage} />{/if}
+    </Hero>
+  {/if}
 
   {#if nightly && !tidyOn}
     <Notice tone="warn" icon={mdiTrashCanOutline} title={$t('frameleaf_overnight_trash_off_title')}>

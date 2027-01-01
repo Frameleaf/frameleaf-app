@@ -74,7 +74,7 @@ The only destructive file action Frameleaf performs on originals is deleting ite
 
 When the storage template is disabled (the default), Frameleaf names uploaded files using random UUIDs to prevent collisions.
 
-To organize files using readable directory paths and original names, review the [Storage Template](/administration/storage-template) guide, enable a template, and trigger the **Storage organization** job under **Settings → Computers and Work → Every task**.
+To organize files using readable directory paths and original names, review the [Storage Template](/administration/storage-template) guide, enable a template, and trigger the **Storage organization** job under **Settings → Computers and Work → Every Task**.
 
 ### Can Frameleaf index an existing folder of photos without copying them? {#can-i-add-my-existing-photo-library}
 
@@ -82,7 +82,7 @@ Yes. Mount that directory as an [External Library](/features/libraries.md).
 
 ### Do storage template changes rename files that were already uploaded? {#what-happens-to-existing-files-after-i-choose-a-new-storage-template}
 
-Changing the template affects only newly uploaded assets. To reorganize previously uploaded files under the updated pattern, run the **Storage organization** job (documented in [Jobs and Workers](/administration/jobs-workers/#jobs)) from **Settings → Computers and Work → Every task**.
+Changing the template affects only newly uploaded assets. To reorganize previously uploaded files under the updated pattern, run the **Storage organization** job (documented in [Jobs and Workers](/administration/jobs-workers/#jobs)) from **Settings → Computers and Work → Every Task**.
 
 ### Why do photos upload cleanly while larger videos fail? {#why-are-only-photos-and-not-videos-being-uploaded-to-frameleaf}
 
@@ -292,7 +292,7 @@ Video transcoding and ML inference require substantial CPU and RAM. On constrain
 
 Resource usage peaks during initial library ingest, driven primarily by video transcoding, Smart Search, facial detection, and thumbnail generation. To keep load manageable:
 
-- Set job **Concurrency** to `1` under **Settings → Computers and Work → Every task**.
+- Set job **Concurrency** to `1` under **Settings → Computers and Work → Every Task**.
 - Lower **Processor cores for video** to `1` or `2` under **Settings → Editing & playback → Video playback copies**.
 - Switch **Face model** from `buffalo_l` to the lighter `buffalo_s` under **Settings → Search & intelligence → Faces & identity → Advanced: face model and numbers**, then re-run Face Detection for existing photos.
 - Apply [container-level CPU/RAM limits](/FAQ#can-i-limit-cpu-and-ram-usage) only after tuning the in-app concurrency settings above.
@@ -323,7 +323,7 @@ Refer to the [Docker resource constraints reference](https://docs.docker.com/con
 Raising job concurrency increases batch processing throughput for indexing queues; it does not decrease single-query search latency.
 :::
 
-Increase **Concurrency** for Smart Search and Face Detection under **Settings → Computers and Work → Every task** so multiple assets are processed simultaneously.
+Increase **Concurrency** for Smart Search and Face Detection under **Settings → Computers and Work → Every Task** so multiple assets are processed simultaneously.
 
 :::danger
 On typical CPU-only servers, 2–3 concurrent ML jobs will already saturate the CPU, and spinning-disk I/O often bottlenecks first. GPU-accelerated servers can sustain higher concurrency, though values above `16` rarely improve throughput and can overload the host.

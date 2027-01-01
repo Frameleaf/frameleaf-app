@@ -99,6 +99,7 @@ const setup = (
         ),
       ),
       nightHasLiveWork: vi.fn(() => Promise.resolve(!!busy.cleanup)),
+      hasDedupJob: vi.fn().mockResolvedValue(false),
     },
     library: { getAll: vi.fn().mockResolvedValue([{ id: 'library-1' }]) },
     icloud: {
@@ -225,6 +226,13 @@ describe(OvernightService.name, () => {
     );
 
     await expect(sut.getStatus()).resolves.toMatchObject({ redo: [QueueName.VideoConversion] });
+  });
+
+  it('says a night is due while it waits for its turn (FL-2543)', async () => {
+    const { sut, mocks } = setup();
+    await expect(sut.getStatus()).resolves.toMatchObject({ due: false, run: null });
+    mocks.job.hasDedupJob.mockResolvedValue(true);
+    await expect(sut.getStatus()).resolves.toMatchObject({ due: true, run: null });
   });
 
   it('lists Best Photos\' "Recalculate tonight" and Duplicates\' "Save and start tonight" too (FL-2334)', async () => {

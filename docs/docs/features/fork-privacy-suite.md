@@ -139,11 +139,11 @@ Start slowly. Do not enable automatic hiding until you have reviewed classifier 
    - **Intel (OpenVINO)** for Intel integrated graphics;
    - **NVIDIA (CUDA)** for NVIDIA GPU hosts.
 5. On **Locked-content detection**, turn on **Suggest photos to lock**.
-6. Run the **Locked-content detection** queue for all items from **Settings → Computers and Work → Every task**.
+6. Run the **Locked-content detection** queue for all items from **Settings → Computers and Work → Every Task**.
 7. Review results in the asset detail panel and tune the threshold if needed.
 8. Turn on **Hide flagged photos until unlocked** only after results look acceptable.
 9. Confirm **Write captions for photos** is on (it is by default) if you want AI descriptions and searchable generated tags.
-10. Run the **Descriptions & tags** queue for all items from **Settings → Computers and Work → Every task**.
+10. Run the **Descriptions & tags** queue for all items from **Settings → Computers and Work → Every Task**.
 11. Create or confirm your PIN in **Settings → Access & security → Locked folder PIN**.
 12. Use **Settings → Access & security → Locked tags & people** to add tags or people you want hidden from normal browsing.
 13. Use `/suppressed` after PIN unlock to review and organize hidden/suppressed content.

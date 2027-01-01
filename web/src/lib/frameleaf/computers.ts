@@ -23,9 +23,10 @@ import { queueLeft } from '$lib/frameleaf/work-status';
 export type ComputerPlace = 'server' | 'home' | 'cloud';
 /**
  * Whether a computer can be given work. `unchecked` has not been asked yet (the server asks on a
- * timer and when work arrives), which is not the same as not answering.
+ * timer and when work arrives), which is not the same as not answering. `needs-models` is a Frameleaf Desktop that
+ * is connected and has no AI models yet: it is only given them for work that is meant for it.
  */
-export type ComputerState = 'ready' | 'not-answering' | 'unchecked' | 'off';
+export type ComputerState = 'ready' | 'not-answering' | 'needs-models' | 'unchecked' | 'off';
 
 export type Computer = {
   /** Stable for the list and for `?computer=`: `server`, `cloud`, or the helper's name in lower case. */
@@ -76,10 +77,13 @@ export const entryState = (entry: WorkerInventoryEntryDto): ComputerState => {
 
 /** A Frameleaf Desktop helper is ready while its app checks in, and not answering once it stops. */
 export const desktopState = (desktop: WorkerDesktopHelperDto): ComputerState =>
-  desktop.ready ? 'ready' : 'not-answering';
+  desktop.ready ? 'ready' : desktopTelemetry(desktop).sleeping === false ? 'needs-models' : 'not-answering';
 
-const WORST: readonly ComputerState[] = ['not-answering', 'unchecked', 'ready', 'off'];
-/** A computer with several records is as healthy as its least healthy one that is switched on. */
+const WORST: readonly ComputerState[] = ['not-answering', 'needs-models', 'ready', 'unchecked', 'off'];
+/**
+ * A computer with several records is as healthy as its least healthy one that is switched on. One that answered
+ * for any of them has been asked, whatever its other records still wait for.
+ */
 const combinedState = (
   entries: readonly WorkerInventoryEntryDto[],
   desktops: readonly WorkerDesktopHelperDto[] = [],
@@ -269,7 +273,7 @@ export const aiState = (inventory: WorkerInventoryResponseDto | null | undefined
 
 /** Helpers that are switched on and did not answer the last time they were asked. */
 export const notAnswering = (computers: readonly Computer[]) =>
-  computers.filter((computer) => computer.place !== 'server' && computer.state === 'not-answering');
+  computers.filter(({ place, state }) => place !== 'server' && state === 'not-answering');
 
 /**
  * The one rule for Studio and restoration: each needs a computer that is connected and has proved it

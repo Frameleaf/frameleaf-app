@@ -262,7 +262,6 @@ const SIMPLE_DEDUP_JOBS = new Set<JobName>([
   JobName.FrameleafLicenseRefresh,
   JobName.CloudMlLibraryBatch,
   JobName.BackupSequence,
-  JobName.OvernightSequence,
   JobName.CloudBackupSchedule,
   JobName.CloudBackupVerify,
   JobName.PushBackupStaleCheck,
@@ -404,6 +403,10 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
         },
         startedByHand: true,
       };
+    }
+    case JobName.OvernightSequence: {
+      // FL-2543: the night starts at its time, ahead of photos that keep coming in
+      return { deduplication: { id: item.name }, startedByHand: true };
     }
     case JobName.PersonReset: {
       return { deduplication: { id: `${JobName.PersonReset}:${item.data.id}:${item.data.undo ? 'undo' : 'run'}` } };
@@ -1519,7 +1522,9 @@ export class JobRepository {
     const prioritizeFront =
       item.name === JobName.MediaImport ||
       ((item.name === JobName.AssetGenerateThumbnails || item.name === JobName.PersonGenerateThumbnail) &&
-        item.data.onDemand);
+        item.data.onDemand) ||
+      // FL-2543: the night's own clean-up, which the rest of the night waits for
+      (!!activeNight && queue === QueueName.BackgroundTask);
 
     return {
       name: item.name,

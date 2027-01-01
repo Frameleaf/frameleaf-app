@@ -56,6 +56,15 @@ describe('the one answer about background work (FL-2491)', () => {
     expect(featureEtaSeconds(row, summary(), spoken())).toBe(7200);
   });
 
+  it('says no time left while part of the work stands still (FL-2543)', () => {
+    const startedAt = new Date(Date.now() - 60_000).toISOString();
+    const moving = queue(QueueName.ThumbnailGeneration, { active: 1, waiting: 1, processed: 60, startedAt });
+    const held = queue(QueueName.FaceDetection, { heldForNight: true, waiting: 1192 });
+    const body = (queues: DurableQueueRun[]) => answer({ summary: summary({ queues }) }).body;
+    expect(body([moving])).toContain('frameleaf_activity_work_working_eta');
+    expect(body([moving, held])).toBe('frameleaf_activity_work_working_body');
+  });
+
   it('is not all paused while videos are still listened to', () => {
     const paused = summary({ allPaused: true, queues: [queue(QueueName.Ocr, { isPaused: true, waiting: 3 })] });
     expect(answer({ summary: paused, spokenWords: spoken() }).work.state).not.toBe('all-paused');

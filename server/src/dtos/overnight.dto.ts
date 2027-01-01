@@ -29,6 +29,7 @@ const OvernightResponseSchema = z
   .object({
     timezone: z.string().describe('The server time zone the schedule runs in'),
     nextRunAt: z.string().meta({ format: 'date-time' }).nullable().describe('When the next run starts'),
+    due: z.boolean().describe('A run is asked for and waits for its turn'),
     steps: z
       .array(
         z

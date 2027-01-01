@@ -19,7 +19,7 @@ To enable or customize the template:
 3. Click **Save changes**.
 
 :::info
-Template edits apply immediately to future uploads. To move existing uploaded files into the updated folder structure, trigger the **Storage organization** job under **Settings → Computers and Work → Every task**.
+Template edits apply immediately to future uploads. To move existing uploaded files into the updated folder structure, trigger the **Storage organization** job under **Settings → Computers and Work → Every Task**.
 :::
 
 :::tip

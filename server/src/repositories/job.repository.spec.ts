@@ -19,6 +19,7 @@ import { DATABASE_QUEUE_FULL } from 'src/utils/execution-database.js';
 import { lockedKeys } from 'src/utils/locked-key-holder.js';
 import { LockedKeyUnavailableError, clearLockedDeferrals, deferForLockedKey } from 'src/utils/locked-read.js';
 import { queueLockedSealFor, queueLockedSealOf } from 'src/utils/locked-seal-queue.js';
+import { nightWork } from 'src/utils/night-work.js';
 import * as serverStrain from 'src/utils/server-strain.js';
 import { scriptedKysely } from 'test/scripted-kysely.js';
 
@@ -107,6 +108,21 @@ describe(JobRepository.name, () => {
     await sut.queue({ name: JobName.AssetGenerateThumbnails, data: { id: 'asset' } });
     expect(enqueue.mock.calls[1][0][0].front).toBeUndefined();
     expect(enqueue.mock.calls[1][0][0].options).toBeUndefined();
+  });
+
+  it('starts the night at its time, and its clean-up ahead of the backlog (FL-2543)', async () => {
+    await sut.queue({ name: JobName.OvernightSequence });
+    expect(enqueue.mock.calls[0][0][0].options).toEqual({
+      deduplication: { id: JobName.OvernightSequence },
+      startedByHand: true,
+    });
+    (sut['handlers'][JobName.TagCleanup] as { queueName: QueueName }).queueName = QueueName.BackgroundTask;
+    await nightWork.run({ startedAt: '2027-01-01T00:00:00.000Z', manual: false }, async () => {
+      await sut.queue({ name: JobName.TagCleanup });
+      await sut.queue({ name: JobName.LibraryScanQueueAll });
+    });
+    await sut.queue({ name: JobName.TagCleanup });
+    expect(enqueue.mock.calls.slice(1).map(([items]) => items[0].front)).toEqual([true, undefined, undefined]);
   });
 
   it('redraws a person photo the owner just chose ahead of the thumbnail backlog', async () => {

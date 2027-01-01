@@ -307,7 +307,8 @@
   };
   const workOn = (lane: LaneKey) => WORK.filter((id) => laneFor(id) === lane);
 
-  const silent = (computer: Computer | undefined) => !!computer && computer.state === 'not-answering';
+  const silent = (computer: Computer | undefined) =>
+    computer?.state === 'not-answering' || computer?.state === 'needs-models';
   const chipOf = (id: WorkId, lane: LaneKey): MapWork => {
     const row = rowOf(id);
     const stuck = !!row && row.left > 0 && silent(computers.find((one) => laneOfComputer(one) === lane));
@@ -384,7 +385,16 @@
       return { tone: 'good', words: $t('frameleaf_server2_working') };
     }
     return {
-      tone: computer.state === 'ready' ? 'good' : computer.state === 'not-answering' ? 'warn' : 'off',
+      // without models is only worth a warning once it has work
+      tone:
+        computer.state === 'ready'
+          ? 'good'
+          : computer.state === 'needs-models' &&
+              workOn(laneOfComputer(computer)).every((id) => !isKind(id) || id === 'render')
+            ? 'off'
+            : silent(computer)
+              ? 'warn'
+              : 'off',
       words: $t(`frameleaf_computers_state_${computer.state.replaceAll('-', '_')}` as Translations),
     };
   };
@@ -774,6 +784,7 @@
     <Pill tone={statusOf(computer).tone}>{statusOf(computer).words}</Pill>
     {aboutOf(computer)}
   </p>
+  {#if computer.state === 'needs-models'}<p>{$t('frameleaf_computers_state_needs_models_note')}</p>{/if}
   {#if computer.place === 'server'}
     <p>{$t('frameleaf_server2_server_help')}</p>
     <a class="fl2-sv-link" href={commandCenterUrl('processing', 'hardware')}
@@ -829,6 +840,7 @@
     {/if}
   {:else if lane === FOLLOW}
     <p>{$t('frameleaf_server2_order_help')}</p>
+    {#if computers.some(({ desktops }) => desktops.length > 0)}<p>{$t('frameleaf_server2_order_desktop')}</p>{/if}
     <ol class="order" aria-label={$t('frameleaf_order_title')}>
       {#each processing?.order ?? [] as source, index (source)}
         {@const name = $t(SOURCE_NAME_KEY[source])}

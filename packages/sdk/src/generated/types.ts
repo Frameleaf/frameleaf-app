@@ -5064,6 +5064,8 @@ export type OAuthAppCreateClientResponseDto = {
 };
 
 export type OvernightResponseDto = {
+  /** A run is asked for and waits for its turn */
+  due: boolean;
   /** When the next run starts */
   nextRunAt: string | null;
   /** The most recent runs, newest first */

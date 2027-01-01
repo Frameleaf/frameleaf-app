@@ -1335,11 +1335,15 @@ export class SqlQueueStore {
 
   /**
    * FL-1480: whether a job the overnight run queued on this queue is not finished: one carrying that night's mark,
-   * or one of a run the night opened. Held jobs wait for someone else and are left out.
+   * or one of a run the night opened. Held jobs wait for someone else and are left out, and so do jobs waiting for a
+   * computer to do AI work: new photos can keep those busy for days (FL-2543).
    */
   async nightHasLiveWork(queue: string, startedAt: string) {
     const { rows } = await sql`select 1 from job j where queue = ${queue} and state in ${LIVE}
-      and "availableAt" <> ${HELD} and (j.data->${NIGHT_DATA_KEY}::text->>'startedAt' = ${startedAt}
+      and "availableAt" <> ${HELD}
+      and (state = 'active' or "dependencyReason" is null
+        or "dependencyReason" not in ('destination-capacity', 'destination-unavailable'))
+      and (j.data->${NIGHT_DATA_KEY}::text->>'startedAt' = ${startedAt}
         or exists (select 1 from job_run r where r.id = j."runId"
           and r.selection->'night'->>'startedAt' = ${startedAt})) limit 1`.execute(this.db);
     return rows.length > 0;
