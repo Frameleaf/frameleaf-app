@@ -20,6 +20,8 @@ import {
   STUDIO_BUNDLE_DOCUMENT_RESERVATION,
   STUDIO_BUNDLE_MAX_EXPORTS,
   STUDIO_BUNDLE_MAX_UPLOADS,
+  STUDIO_BUNDLE_OWNER_BYTES,
+  STUDIO_RESUMABLE_MAX_UPLOADS,
   STUDIO_REVISION_MAX_BYTES,
   STUDIO_REVISION_MAX_COUNT,
 } from 'src/repositories/studio-storage-admission.js';
@@ -150,6 +152,34 @@ describe(StudioProjectRepository.name, () => {
           externalReferences: null,
         }),
       ).rejects.toThrow('storage quota');
+    });
+
+    it('counts resumable imports against quota, and admits only one of two that race for it', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      await ctx.database
+        .updateTable('user')
+        .set({ quotaSizeInBytes: 100, quotaUsageInBytes: 0 })
+        .where('id', '=', user.id)
+        .execute();
+      const raced = await Promise.allSettled([
+        sut.createUpload(upload(user.id, 60), 'resumable'),
+        sut.createUpload(upload(user.id, 60), 'resumable'),
+      ]);
+      expect(raced.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      await expect(sut.createUpload(upload(user.id, 60))).rejects.toThrow('storage quota');
+    });
+
+    it('bounds open resumable imports by number, apart from the bundle limits', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      await sut.createUpload(upload(user.id, STUDIO_BUNDLE_OWNER_BYTES * 4), 'resumable');
+      await expect(sut.createUpload(upload(user.id))).resolves.toBeDefined();
+      for (let open = 1; open < STUDIO_RESUMABLE_MAX_UPLOADS; open++) {
+        await sut.createUpload(upload(user.id), 'resumable');
+      }
+      await expect(sut.createUpload(upload(user.id), 'resumable')).rejects.toThrow('Too many unfinished');
+      await expect(sut.createUpload(upload(user.id))).resolves.toBeDefined();
     });
 
     it('transfers an extraction reservation into an import without double charging quota', async () => {

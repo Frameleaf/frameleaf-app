@@ -189,6 +189,8 @@ export const uploadStudioProjectImportResumable = async (
       }
     }
     if (!sent && lastError) {
+      // Nothing resumes this session, and until it is gone its full size counts against the quota.
+      await fetchImpl(sessionUrl, { method: 'DELETE', credentials: 'include', keepalive: true }).catch(() => null);
       throw lastError;
     }
   }

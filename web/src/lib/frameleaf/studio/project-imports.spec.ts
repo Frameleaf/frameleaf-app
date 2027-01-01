@@ -19,6 +19,7 @@ import {
   toStudioProjectImport,
   uploadStudioProjectFont,
   uploadStudioProjectImport,
+  uploadStudioProjectImportResumable,
 } from '$lib/frameleaf/studio/project-imports';
 
 vi.mock('@frameleaf/sdk', async (importOriginal) => ({
@@ -314,4 +315,30 @@ it('keeps an added font with the project and answers the face the server read (F
   expect(request.studioProjectFontCreateDto.id).toBe(font.id);
   expect((request.studioProjectFontCreateDto.file as File).name).toBe('Brandon-BoldItalic.otf');
   expect(options).toEqual({ signal: controller.signal });
+});
+
+it('discards a resumable upload it gives up on, so the server frees its storage', async () => {
+  const controller = new AbortController();
+  const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      return Response.json({ uploadId: 'session', receivedBytes: 0, chunkSizeBytes: 4 }, { status: 201 });
+    }
+    if (init?.method === 'PATCH') {
+      controller.abort();
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    return new Response(null, { status: 204 });
+  });
+  await expect(
+    uploadStudioProjectImportResumable(
+      'project',
+      { id: 'import', file: new Blob(['12345678']), fileName: 'clip.mov' },
+      controller.signal,
+      fetchImpl as unknown as typeof fetch,
+    ),
+  ).rejects.toThrow('Aborted');
+  const [url, init] = fetchImpl.mock.calls.at(-1)!;
+  expect(url).toBe('/api/studio/projects/project/imports/resumable/session');
+  expect(init).toMatchObject({ method: 'DELETE' });
+  expect(init?.signal).toBeUndefined();
 });

@@ -6,7 +6,7 @@ import {
   PayloadTooLargeException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { link, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +21,7 @@ import { StorageRepository } from 'src/repositories/storage.repository.js';
 import {
   StudioProjectImportService,
   mapStudioImportPublication,
+  studioImportIncomingFolder,
   studioImportProjectFolder,
 } from 'src/services/studio-project-import.service.js';
 import { makeStudioFont, makeStudioWoff2 } from 'test/fixtures/studio-font.stub.js';
@@ -45,7 +46,8 @@ describe(StudioProjectImportService.name, () => {
   let directory: string;
   let projects: {
     getById: ReturnType<typeof vi.fn>;
-    deleteUpload: ReturnType<typeof vi.fn>;
+    createUpload: ReturnType<typeof vi.fn<StudioProjectRepository['createUpload']>>;
+    deleteUpload: ReturnType<typeof vi.fn<StudioProjectRepository['deleteUpload']>>;
     listImports: ReturnType<typeof vi.fn>;
     getImport: ReturnType<typeof vi.fn>;
     getImportBytes: ReturnType<typeof vi.fn>;
@@ -75,7 +77,8 @@ describe(StudioProjectImportService.name, () => {
     StorageCore.setMediaLocation('/data');
     projects = {
       getById: vi.fn().mockResolvedValue({ id: PROJECT, ownerId: OWNER, deletedAt: null, archivedAt: null }),
-      deleteUpload: vi.fn().mockResolvedValue(undefined),
+      createUpload: vi.fn<StudioProjectRepository['createUpload']>(),
+      deleteUpload: vi.fn<StudioProjectRepository['deleteUpload']>().mockResolvedValue(undefined),
       listImports: vi.fn().mockResolvedValue([]),
       getImport: vi.fn(),
       getImportBytes: vi.fn().mockResolvedValue(0),
@@ -810,6 +813,103 @@ describe(StudioProjectImportService.name, () => {
       expect(inventory.fonts).toEqual([
         expect.objectContaining({ name: 'Gone Sans', allowed: false, detail: expect.stringMatching(/no longer kept/) }),
       ]);
+    });
+  });
+
+  describe('resumable imports reserve the owner’s storage', () => {
+    const OTHER = '4b0f4b2e-5d3a-4c55-9e0e-6b9f4c7d8e03';
+    const QUOTA = 2000;
+    let reserved: Map<string, number>;
+
+    const stages = async () =>
+      (await readdir(studioImportIncomingFolder(OWNER)).catch(() => [] as string[])).filter((name) =>
+        name.endsWith('.upload'),
+      );
+    const start = (importId: string, sizeBytes: number) =>
+      sut.createResumableUpload(auth(), PROJECT, { importId, fileName: 'take.wav', sizeBytes });
+
+    beforeEach(() => {
+      StorageCore.setMediaLocation(directory);
+      reserved = new Map();
+      // The rule of assertStudioStorageAdmission: every open reservation counts.
+      projects.createUpload.mockImplementation((upload) => {
+        const used = reserved.values().reduce((sum, bytes) => sum + bytes, 0);
+        if (used + upload.sizeBytes > QUOTA) {
+          return Promise.reject(new PayloadTooLargeException('This file would take you over your storage quota'));
+        }
+        const id = `reservation-${projects.createUpload.mock.calls.length}`;
+        reserved.set(id, upload.sizeBytes);
+        return Promise.resolve({ id, ...upload } as never);
+      });
+      projects.deleteUpload.mockImplementation((id) => {
+        reserved.delete(id);
+        return Promise.resolve(undefined);
+      });
+    });
+
+    it('refuses a second session that would take the open ones over the quota, and stages nothing for it', async () => {
+      await start(IMPORT, 1200);
+      await expect(start(OTHER, 1200)).rejects.toBeInstanceOf(PayloadTooLargeException);
+      expect(await stages()).toHaveLength(1);
+      expect(projects.createUpload).toHaveBeenCalledWith(
+        expect.objectContaining({ ownerId: OWNER, sizeBytes: 1200, digest: '' }),
+        'resumable',
+      );
+    });
+
+    it('charges a session that reuses the id of a file already kept', async () => {
+      projects.getImport.mockResolvedValue({ id: IMPORT });
+      await expect(start(IMPORT, QUOTA + 1)).rejects.toBeInstanceOf(PayloadTooLargeException);
+      expect(await stages()).toEqual([]);
+    });
+
+    it('replaces the open session for the same import, so a retry is not blocked by the failed try', async () => {
+      const first = await start(IMPORT, 1200);
+      await sut.appendResumableChunk(auth(), PROJECT, first.uploadId, 0, Buffer.alloc(600));
+      const second = await start(IMPORT, 1200);
+      expect(await stages()).toHaveLength(1);
+      expect(reserved.values().toArray()).toEqual([1200]);
+      await expect(sut.getResumableUpload(auth(), PROJECT, first.uploadId)).rejects.toBeInstanceOf(NotFoundException);
+      await expect(sut.getResumableUpload(auth(), PROJECT, second.uploadId)).resolves.toMatchObject({
+        receivedBytes: 0,
+      });
+    });
+
+    it('gives the storage back when the upload is aborted', async () => {
+      const session = await start(IMPORT, 1200);
+      expect(reserved.size).toBe(1);
+      await sut.abortResumableUpload(auth(), PROJECT, session.uploadId);
+      expect(reserved.size).toBe(0);
+      expect(await stages()).toEqual([]);
+    });
+
+    it('gives the storage back when the session expires', async () => {
+      await start(IMPORT, 1200);
+      expect(reserved.size).toBe(1);
+      await sut.sweep(new Date(Date.now() + 25 * 60 * 60 * 1000));
+      expect(reserved.size).toBe(0);
+      expect(await stages()).toEqual([]);
+    });
+
+    it('hands the reservation to publication, which turns it into the kept import', async () => {
+      const bytes = wav();
+      const session = await start(IMPORT, bytes.length);
+      await sut.appendResumableChunk(auth(), PROJECT, session.uploadId, 0, bytes);
+      await sut.completeResumableUpload(auth(), PROJECT, session.uploadId);
+      expect(publications.retain).toHaveBeenCalledWith(
+        auth(),
+        expect.objectContaining({ reservationId: 'reservation-1' }),
+      );
+    });
+
+    it('keeps bytes charged when publication fails and leaves them staged', async () => {
+      publications.retain.mockRejectedValueOnce(new ConflictException('studio_import_conflict'));
+      const bytes = wav();
+      const session = await start(IMPORT, bytes.length);
+      await sut.appendResumableChunk(auth(), PROJECT, session.uploadId, 0, bytes);
+      await expect(sut.completeResumableUpload(auth(), PROJECT, session.uploadId)).rejects.toThrow();
+      expect(await stages()).toHaveLength(1);
+      expect(reserved.values().toArray()).toEqual([bytes.length]);
     });
   });
 });
