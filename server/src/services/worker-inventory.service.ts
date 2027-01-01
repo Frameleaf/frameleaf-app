@@ -29,7 +29,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { RenderWorkerService } from 'src/services/render-worker.service.js';
 import { getConfig } from 'src/utils/config.js';
 import { computeDesktopMemoryBudget } from 'src/utils/desktop-gpu-policy.js';
-import { isPublicMediaOperationKind } from 'src/utils/media-operation.js';
+import { RENDER_WORKER_MEDIA_OPERATION_KINDS, isPublicMediaOperationKind } from 'src/utils/media-operation.js';
 import {
   CloudModelChoices,
   ML_BUDGET_WINDOW_DAYS,
@@ -48,6 +48,9 @@ import { RESTORATION_OPERATION_KINDS } from 'src/utils/restoration.js';
 import {
   ALL_LIBRARY_ANALYSIS_QUEUES,
   LIBRARY_ANALYSIS_QUEUES,
+  desktopCanTake,
+  desktopWorking,
+  destinationCanTake,
   libraryAnalysisBacklog,
   readQueueBacklogs,
 } from 'src/utils/worker-inventory.js';
@@ -105,14 +108,15 @@ export class WorkerInventoryService {
       { configRepo: this.configRepository, metadataRepo: this.systemMetadataRepository, logger: this.logger },
       { withCache: true },
     );
-    const [rows, routes, renderWorkers, restorationLoad, claimants, queues, desktops] = await Promise.all([
+    const [rows, routes, renderWorkers, restorationLoad, claimants, queues, desktops, desktopWork] = await Promise.all([
       this.mlDestinationRepository.getAll(),
       this.mlDestinationRepository.getRoutes(),
       this.renderWorkerService.list(),
       this.mediaOperationRepository.getDestinationLoad(RESTORATION_OPERATION_KINDS),
-      this.mediaOperationRepository.getClaimants(RESTORATION_OPERATION_KINDS),
+      this.mediaOperationRepository.getClaimants(RENDER_WORKER_MEDIA_OPERATION_KINDS),
       readQueueBacklogs(this.jobRepository, ALL_LIBRARY_ANALYSIS_QUEUES),
       this.mlDestinationRepository.getDesktopHelpers(viewerId, hiddenContent),
+      this.mlDestinationRepository.getDesktopWork(),
     ]);
 
     const backlog = libraryAnalysisBacklog(queues);
@@ -124,6 +128,7 @@ export class WorkerInventoryService {
     // FL-186: Frameleaf Cloud is judged with the models an administrator chose
     const choices = await readCloudModelChoices(this.mlDestinationRepository, rows);
 
+    const onDesktops = desktopWorking(desktopWork);
     const entries: WorkerInventoryEntryDto[] = [];
     for (const row of rows) {
       entries.push(
@@ -139,15 +144,31 @@ export class WorkerInventoryService {
             ),
             queueByName,
           ),
+          libraryWorking: LIBRARY_ML_WORKLOADS.filter((workload) => routedTo.get(workload) === row.id).map(
+            (workload) => ({
+              workload,
+              // a job a desktop is doing is still active on the queue: it is that desktop's work, not this computer's
+              active: Math.max(
+                0,
+                sumQueueLoad(LIBRARY_ANALYSIS_QUEUES[workload], queueByName).active -
+                  (onDesktops.find((entry) => entry.workload === workload)?.active ?? 0),
+              ),
+            }),
+          ),
         }),
       );
     }
     for (const worker of renderWorkers) {
-      entries.push(this.renderEntry(worker));
+      entries.push({
+        ...this.renderEntry(worker),
+        rendering: claimants.flatMap(({ workerId, kind, count }) =>
+          workerId === worker.id && isPublicMediaOperationKind(kind) ? [{ kind, active: count }] : [],
+        ),
+      });
     }
     return {
       entries,
-      runners: this.runners(claimants),
+      runners: this.runners(claimants.filter(({ kind }) => RESTORATION_OPERATION_KINDS.includes(kind))),
       desktopHelpers: desktops.map((desktop) => ({
         id: desktop.id,
         name: desktop.name,
@@ -196,6 +217,8 @@ export class WorkerInventoryService {
               }),
             }
           : {}),
+        working: desktopWorking(desktopWork.filter(({ deviceId }) => deviceId === desktop.id)),
+        canTake: desktopCanTake(desktop),
       })),
       libraryRoutes: Object.values(MlWorkload)
         .filter((workload) => LIBRARY_ML_WORKLOADS.includes(workload))
@@ -221,6 +244,7 @@ export class WorkerInventoryService {
       backlog: number;
       restorationLoad?: { queued: number; active: number };
       libraryLoad: { active: number; waiting: number };
+      libraryWorking: Array<{ workload: MlWorkload; active: number }>;
     },
   ): Promise<WorkerInventoryEntryDto> {
     const endpoint = resolveEndpoint(row);
@@ -258,6 +282,12 @@ export class WorkerInventoryService {
       (workload) => workload === MlWorkload.RestorationFaithful || workload === MlWorkload.RestorationCreative,
     );
     const restoration = context.restorationLoad ?? { queued: 0, active: 0 };
+    const readiness = readinessOf(row);
+    const working = [...context.libraryWorking];
+    if (restoration.active > 0) {
+      // the load is counted per destination, not per style, and both styles are one row on the page
+      working.push({ workload: MlWorkload.RestorationFaithful, active: restoration.active });
+    }
 
     return {
       id: row.id,
@@ -270,7 +300,7 @@ export class WorkerInventoryService {
         row.kind !== MlDestinationKind.Local ||
         (row.url !== null && context.configuredUrls.some((url) => sameEndpointUrl(url, row.url as string))),
       enabled: row.enabled,
-      readiness: readinessOf(row),
+      readiness,
       acceleration: accelerationOf(hardware),
       gpus,
       gpuMemoryBytes,
@@ -295,6 +325,8 @@ export class WorkerInventoryService {
       checkedAt: iso(row.lastProbeAt),
       latencyMs: row.lastProbeLatencyMs,
       summary: row.lastProbeSummary,
+      working: working.filter(({ active }) => active > 0),
+      canTake: destinationCanTake({ readiness, servedWorkloads: row.lastProbeWorkloads, admission }),
     };
   }
 

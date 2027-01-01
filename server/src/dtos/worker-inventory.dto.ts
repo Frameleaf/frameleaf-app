@@ -42,6 +42,39 @@ const WorkerWorkloadAdmissionSchema = z
   })
   .meta({ id: 'WorkerWorkloadAdmissionDto' });
 
+const WorkerWorkingSchema = z
+  .object({
+    workload: MlWorkloadSchema,
+    active: z.int().describe('Jobs of this kind running there now'),
+  })
+  .meta({ id: 'WorkerWorkingDto' });
+
+const WorkerRenderingSchema = z
+  .object({ kind: MediaOperationKindSchema, active: z.int() })
+  .meta({ id: 'WorkerRenderingDto' });
+
+/** Why a computer can't take a kind of work (FL-2537). The apps turn each reason into words. */
+export const WorkerWorkReasonSchema = z
+  .enum([
+    'not-supported',
+    'turned-off',
+    'not-answering',
+    'held-back',
+    'pro-gpu-pack-needed',
+    'no-model',
+    'own-photos-only',
+    'refused',
+  ])
+  .meta({ id: 'WorkerWorkReason' });
+export type WorkerWorkReason = z.infer<typeof WorkerWorkReasonSchema>;
+
+const WorkerCanTakeSchema = z
+  .object({
+    workload: MlWorkloadSchema,
+    reason: WorkerWorkReasonSchema.nullable().describe('Why it cannot take this work, or null when it can'),
+  })
+  .meta({ id: 'WorkerCanTakeDto' });
+
 const WorkerInventoryEntrySchema = z
   .object({
     id: z.string().describe('ML destination ID or render worker ID'),
@@ -79,6 +112,11 @@ const WorkerInventoryEntrySchema = z
       .describe('Full restorations bound here are waiting because library analysis has work'),
     activeOperations: z.int().describe('Jobs running here now'),
     queuedOperations: z.int().describe('Jobs waiting for this worker'),
+    // FL-2537: optional so clients built before it keep compiling; `working` and `canTake` for an ML
+    // destination, `rendering` for a render worker
+    working: z.array(WorkerWorkingSchema).optional().describe('What an ML destination is working on now'),
+    rendering: z.array(WorkerRenderingSchema).optional().describe('What a render worker is working on now'),
+    canTake: z.array(WorkerCanTakeSchema).optional().describe('Each kind of work, and why it cannot run here'),
     maxConcurrentOperations: z.int().nullable().describe('Render workers: the most they may hold at once'),
     checkedAt: z.string().meta({ format: 'date-time' }).nullable().describe('Last check or check-in'),
     latencyMs: z.int().nullable(),
@@ -179,6 +217,8 @@ const WorkerDesktopHelperSchema = z
       )
       .optional()
       .describe('Qualified workloads and their measured per-hour rates on this computer'),
+    working: z.array(WorkerWorkingSchema).optional().describe('What it is working on now, besides playback copies'),
+    canTake: z.array(WorkerCanTakeSchema).optional().describe('Each kind of work, and why it cannot run here'),
   })
   .meta({ id: 'WorkerDesktopHelperDto' });
 

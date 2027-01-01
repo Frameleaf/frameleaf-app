@@ -681,6 +681,10 @@ function suiteBlock_1() {
   }
 
   describe('searchJobs (FL-71 Account and Worker columns)', () => {
+    beforeEach(() => {
+      mocks.mlDestination.getDesktopJobNames.mockResolvedValue(new Map());
+    });
+
     const assetId = '6f1d7c6e-2b0f-4c55-9b0e-6b8f2c1c1a01';
     const personId = '0f1d7c6e-2b0f-4c55-9b0e-6b8f2c1c1a02';
     const ownerId = 'af1d7c6e-2b0f-4c55-9b0e-6b8f2c1c1a03';
@@ -746,6 +750,23 @@ function suiteBlock_1() {
       expect(result[1].worker).toEqual({ kind: QueueJobWorkerKind.FrameleafCloud, name: 'Frameleaf Cloud' });
       expect(result[0]).not.toHaveProperty('account');
       expect(result[0]).not.toHaveProperty('status');
+    });
+
+    it('names the Frameleaf Desktop running a job now (FL-2537)', async () => {
+      mocks.job.searchJobs.mockResolvedValue([
+        job({ id: '1', status: QueueJobStatus.Active }),
+        job({ id: '2', status: QueueJobStatus.Active }),
+        job({ id: '3', status: QueueJobStatus.Waiting }),
+      ]);
+      mocks.user.getJobSubjectOwners.mockResolvedValue([]);
+      mocks.mlDestination.getRoute.mockResolvedValue(undefined);
+      mocks.mlDestination.getLatestJobDestinations.mockResolvedValue([]);
+      mocks.mlDestination.getDesktopJobNames.mockResolvedValue(new Map([['1', 'Office PC']]));
+
+      const result = await sut.searchJobs(factory.auth(), QueueName.SmartSearch, {});
+
+      expect(mocks.mlDestination.getDesktopJobNames).toHaveBeenCalledWith(['1', '2']);
+      expect(result.map(({ worker }) => worker.desktopName)).toEqual(['Office PC', undefined, undefined]);
     });
 
     it('only looks up the uuids a job names, and falls back to the server without a route', async () => {

@@ -464,7 +464,14 @@ export class QueueService extends BaseService {
     const ownerRows = await this.userRepository.getJobSubjectOwners(uniqueSubjectIds);
     const ownerBySubject = new Map(ownerRows.map((entry) => [entry.subjectId, entry]));
 
-    const { defaultWorker, executedWorkers } = await this.resolveQueueWorkers(queueName, jobs, jobSubjects);
+    const activeIds = jobs.flatMap(({ id, status }) => (id && status === QueueJobStatus.Active ? [id] : []));
+    const [{ defaultWorker, executedWorkers }, desktopNames] = await Promise.all([
+      this.resolveQueueWorkers(queueName, jobs, jobSubjects),
+      // FL-2537: a desktop stands in for the routed destination, so the route alone would name the wrong computer
+      QUEUE_TO_ML_WORKLOAD[queueName] && activeIds.length > 0
+        ? this.mlDestinationRepository.getDesktopJobNames(activeIds)
+        : undefined,
+    ]);
 
     return jobs.map(({ status, ...publicJob }, idx) => {
       const subjectList = jobSubjects[idx];
@@ -475,11 +482,12 @@ export class QueueService extends BaseService {
           primarySubject &&
           executedWorkers.get(`${publicJob.name}:${primarySubject}`)) ||
         defaultWorker;
+      const desktopName = publicJob.id && desktopNames?.get(publicJob.id);
 
       return {
         ...publicJob,
         ...(matchedOwner && { account: { id: matchedOwner.ownerId, name: matchedOwner.ownerName } }),
-        worker,
+        worker: desktopName ? { ...worker, desktopName } : worker,
       };
     });
   }

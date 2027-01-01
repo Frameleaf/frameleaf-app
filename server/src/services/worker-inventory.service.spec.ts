@@ -94,6 +94,7 @@ describe(WorkerInventoryService.name, () => {
     mocks.mlDestination.getSpend.mockResolvedValue(0);
     mocks.mlDestination.getCloudModelChoices.mockResolvedValue([]);
     mocks.mlDestination.getDesktopHelpers.mockResolvedValue([]);
+    mocks.mlDestination.getDesktopWork.mockResolvedValue([]);
     mocks.job.getJobCounts.mockResolvedValue(counts(0, 0));
     mocks.job.isPaused.mockResolvedValue(false);
 
@@ -352,7 +353,7 @@ describe(WorkerInventoryService.name, () => {
     const { entries, desktopHelpers } = await sut.getInventory();
 
     // FL-1484: whose account is signed in on each, and whether it works on everyone's photos
-    expect(desktopHelpers).toEqual([
+    expect(desktopHelpers).toMatchObject([
       {
         id: 'mac',
         name: 'Studio Mac',
@@ -379,6 +380,134 @@ describe(WorkerInventoryService.name, () => {
     ]);
     // apps reading entries see no new kind of source
     expect(entries.some((entry) => entry.id === 'mac' || entry.id === 'pc')).toBe(false);
+  });
+
+  describe('what each computer does and can take (FL-2537)', () => {
+    const desktop = (overrides: Record<string, unknown> = {}) => ({
+      id: 'pc',
+      name: 'Office PC',
+      platform: 'windows' as const,
+      ready: true,
+      lastSeenAt: new Date(),
+      ownerName: 'Ada',
+      household: true,
+      withdrawn: [],
+      withdrawnWorkloads: [],
+      qualifiedWorkloads: ['clip', 'face', 'description'],
+      ...overrides,
+    });
+    const reasons = async (overrides?: Record<string, unknown>) => {
+      mocks.mlDestination.getDesktopHelpers.mockResolvedValue([desktop(overrides)]);
+      const { desktopHelpers } = await sut.getInventory();
+      return Object.fromEntries(desktopHelpers[0].canTake!.map(({ workload, reason }) => [workload, reason]));
+    };
+
+    it('counts the work a desktop holds per kind, and takes it off the server it is routed to', async () => {
+      mocks.job.getJobCounts.mockImplementation((queue) =>
+        Promise.resolve(queue === QueueName.FaceDetection ? counts(5, 9) : counts(0, 0)),
+      );
+      mocks.mlDestination.getDesktopHelpers.mockResolvedValue([desktop(), desktop({ id: 'idle' })]);
+      mocks.mlDestination.getDesktopWork.mockResolvedValue([
+        { deviceId: 'pc', workload: 'face', active: 2 },
+        { deviceId: 'pc', workload: 'face-eye-score', active: 1 },
+        { deviceId: 'pc', workload: 'made-up', active: 4 },
+      ]);
+
+      const { entries, desktopHelpers } = await sut.getInventory();
+
+      expect(desktopHelpers.map(({ working }) => working)).toEqual([[{ workload: MlWorkload.Face, active: 3 }], []]);
+      expect(entries.find(({ id }) => id === mlDestinationStub.local.id)!.working).toEqual([
+        { workload: MlWorkload.Face, active: 2 },
+      ]);
+    });
+
+    it('gives one reason for each kind of work a desktop cannot take', async () => {
+      await expect(reasons()).resolves.toEqual({
+        [MlWorkload.Clip]: null,
+        [MlWorkload.Face]: null,
+        [MlWorkload.Enrichment]: null,
+        [MlWorkload.Ocr]: 'no-model',
+        [MlWorkload.PetRecognition]: 'no-model',
+        [MlWorkload.StudioAi]: 'no-model',
+        [MlWorkload.RestorationFaithful]: 'no-model',
+        [MlWorkload.RestorationCreative]: 'pro-gpu-pack-needed',
+        [MlWorkload.Interpolation]: 'pro-gpu-pack-needed',
+        [MlWorkload.Upscale]: 'not-supported',
+      });
+    });
+
+    it('says when a desktop is turned off for the work, held back, not answering or only for its owner', async () => {
+      const switches = { ai: true, descriptions: false, speech: true, studio: true, restoration: true };
+      await expect(reasons({ categorySwitches: switches })).resolves.toMatchObject({
+        [MlWorkload.Enrichment]: 'turned-off',
+        [MlWorkload.Face]: null,
+      });
+      await expect(reasons({ withdrawnWorkloads: [{ workload: 'face', until: null }] })).resolves.toMatchObject({
+        [MlWorkload.Face]: 'held-back',
+        [MlWorkload.Clip]: null,
+      });
+      await expect(reasons({ ready: false, qualifiedWorkloads: [] })).resolves.toMatchObject({
+        [MlWorkload.Face]: 'not-answering',
+      });
+      await expect(reasons({ household: false })).resolves.toMatchObject({
+        [MlWorkload.Face]: 'own-photos-only',
+        [MlWorkload.Ocr]: 'no-model',
+      });
+    });
+
+    it('does the same for computers added by address, working, idle and not answering', async () => {
+      mocks.mlDestination.getAll.mockResolvedValue([
+        mlDestinationStub.lan,
+        {
+          ...mlDestinationStub.lan,
+          id: 'down',
+          lastProbeHealth: MlDestinationHealth.Unhealthy,
+          lastProbeWorkloads: null,
+        },
+        { ...mlDestinationStub.lan, id: 'off', enabled: false },
+        cloudUnlinked,
+      ]);
+      operations.getDestinationLoad.mockResolvedValue([
+        { destinationId: mlDestinationStub.lan.id, queued: 0, active: 1 },
+      ]);
+
+      const { entries } = await sut.getInventory();
+      const of = (id: string) => {
+        const entry = entries.find((item) => item.id === id)!;
+        const canTake = Object.fromEntries(entry.canTake!.map(({ workload, reason }) => [workload, reason]));
+        return {
+          working: entry.working,
+          faithful: canTake[MlWorkload.RestorationFaithful],
+          face: canTake[MlWorkload.Face],
+        };
+      };
+
+      expect(of(mlDestinationStub.lan.id)).toEqual({
+        working: [{ workload: MlWorkload.RestorationFaithful, active: 1 }],
+        faithful: null,
+        face: 'not-supported',
+      });
+      expect(of('down')).toEqual({ working: [], faithful: 'not-answering', face: 'not-answering' });
+      expect(of('off')).toMatchObject({ faithful: 'turned-off' });
+      const cloud = entries.find((entry) => entry.id === cloudUnlinked.id)!;
+      expect(cloud.canTake).toContainEqual({ workload: MlWorkload.Enrichment, reason: 'not-answering' });
+    });
+
+    it('says which renders a Studio helper is making, and keeps them out of the restoration runners', async () => {
+      renderWorkers.list.mockResolvedValue([renderWorker(), renderWorker({ id: 'idle', activeOperations: 0 })]);
+      operations.getClaimants.mockResolvedValue([
+        { workerId: renderWorker().id, kind: MediaOperationKind.StudioExport, count: 1, lastHeartbeatAt: null },
+      ]);
+
+      const { entries, runners } = await sut.getInventory();
+
+      const render = entries.filter((entry) => entry.source === WorkerInventorySource.RenderWorker);
+      expect(render.map(({ rendering }) => rendering)).toEqual([
+        [{ kind: MediaOperationKind.StudioExport, active: 1 }],
+        [],
+      ]);
+      expect(runners).toEqual([]);
+    });
   });
 
   it('names the server processes running restorations, merged per process', async () => {

@@ -1795,6 +1795,17 @@ export enum AssetVisibility {
   Locked = "locked",
 }
 
+export enum WorkerWorkReason {
+  NotSupported = "not-supported",
+  TurnedOff = "turned-off",
+  NotAnswering = "not-answering",
+  HeldBack = "held-back",
+  ProGpuPackNeeded = "pro-gpu-pack-needed",
+  NoModel = "no-model",
+  OwnPhotosOnly = "own-photos-only",
+  Refused = "refused",
+}
+
 export enum DesktopHardwareProfileArchitecture {
   Aarch64 = "aarch64",
   X8664 = "x86_64",
