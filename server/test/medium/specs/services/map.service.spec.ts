@@ -295,6 +295,30 @@ describe(MapService.name, () => {
       });
     });
 
+    it('does not count a lone item that left the area since the kept cells were counted (FL-2529)', async () => {
+      const { ctx } = setup();
+      const { user } = await ctx.newUser();
+      const map = ctx.get(MapRepository);
+      const assets = await located(ctx, user.id, [
+        [48.85, 2.35],
+        [48.851, 2.351],
+        [10, 10],
+      ]);
+      const area = { west: 0, south: 0, east: 20, north: 60 };
+      const kept = await map.getMapCells(user.id, { ownerIds: [user.id] }, 4, { area });
+      await ctx.database
+        .updateTable('asset_exif')
+        .set({ latitude: -33.86, longitude: 151.2 })
+        .where('assetId', '=', assets[2].id)
+        .execute();
+
+      await expect(map.getMapClusters(user.id, [user.id], [], 4, 0, { area }, kept)).resolves.toMatchObject({
+        total: 2,
+        clusters: [{ count: 2 }],
+        markers: [],
+      });
+    });
+
     it('keeps to the area asked for, across the date line too', async () => {
       const { ctx } = setup();
       const { user } = await ctx.newUser();

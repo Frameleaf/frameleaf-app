@@ -100,7 +100,7 @@ export class MapService extends BaseService {
       mergeMapCells(own.cells, shared?.cells ?? []),
     );
     await this.localizeMarkerPlaces(auth, [...clusterData.markers, ...clusterData.clusters]);
-    const isComplete = !area && clusterData.total <= MAP_COMPLETE_LIMIT;
+    const isComplete = !area && clusterData.clusters.length === 0 && clusterData.total <= MAP_COMPLETE_LIMIT;
     return { ...clusterData, complete: isComplete };
   }
 

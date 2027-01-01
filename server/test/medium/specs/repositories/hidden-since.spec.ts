@@ -2,6 +2,7 @@ import { Kysely, sql } from 'kysely';
 import { AssetStatus } from 'src/enum.js';
 import { mayHaveHiddenSince } from 'src/repositories/internal/hidden-since.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { PersonRepository } from 'src/repositories/person.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
 import { type HiddenContentQueryOptions, emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
@@ -76,5 +77,25 @@ describe('mayHaveHiddenSince', () => {
 
     await ctx.newTagAsset({ tagIds: [parent.id], assetIds: [asset.id] });
     await expect(hidden({ hiddenContent: { ...rules, personIds: [], tagIds: [parent.id] } })).resolves.toBe(true);
+  });
+
+  it('finds a video hidden since by merging its person into a Locked one', async () => {
+    const { ctx, user, asset } = await setup();
+    const { person: from } = await ctx.newPerson({ ownerId: user.id });
+    const { person: locked } = await ctx.newPerson({ ownerId: user.id });
+    await sql`insert into video_face ("assetId", "timestampMs", "boundingBoxX1", "boundingBoxY1", "boundingBoxX2",
+        "boundingBoxY2", "imageWidth", "imageHeight", embedding, "personGroupId", "matchedAt")
+      values (${asset.id}, 0, 0, 0, 1, 1, 10, 10, ${JSON.stringify(Array.from({ length: 512 }, () => 0.1))}::vector,
+        ${from.personGroupId}, now() - interval '1 day')`.execute(database);
+    const options = { hiddenContent: { ...emptyHiddenContentFilter(user.id), personIds: [locked.personGroupId] } };
+    await expect(mayHaveHiddenSince(database, [user.id], options, new Date())).resolves.toBe(false);
+
+    await new PersonRepository(database).reassignFaces({
+      oldPersonGroupId: from.personGroupId,
+      newPersonGroupId: locked.personGroupId,
+      ownerId: user.id,
+      corrected: true,
+    });
+    await expect(mayHaveHiddenSince(database, [user.id], options, new Date())).resolves.toBe(true);
   });
 });

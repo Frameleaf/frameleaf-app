@@ -24,7 +24,7 @@ it('keeps cluster mapping and both owner-scoped updates in PostgreSQL', async ()
     expect(queries[2].sql).toContain('"asset"."ownerId" = $5');
     expect(queries[2].parameters).toEqual([userId, userId, newClusterId, userId, userId]);
     // FL-1022: the faces in videos follow the moved people (only when a group moved, so not in the snapshot)
-    expect(queries[3].sql).toContain('update video_face set "personGroupId" = moved."newId"');
+    expect(queries[3].sql).toContain('update video_face set "personGroupId" = moved."newId", "matchedAt" = now()');
     const snapshot = readFileSync(new URL('../queries/person.repository.sql', import.meta.url), 'utf8')
       .split('-- PersonRepository.reassignCluster\n', 2)[1]
       .split('\n\n--', 1)[0];

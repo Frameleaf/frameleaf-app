@@ -370,7 +370,7 @@ export const executeReassignCluster = async (
 
     if (moved.length > 0) {
       const ids = (key: 'oldId' | 'newId') => `{${moved.map((row) => row[key]).join(',')}}`;
-      await sql`update video_face set "personGroupId" = moved."newId"
+      await sql`update video_face set "personGroupId" = moved."newId", "matchedAt" = now()
           from asset, unnest(${ids('oldId')}::uuid[], ${ids('newId')}::uuid[]) as moved("oldId", "newId")
           where asset.id = video_face."assetId"
             and asset."ownerId" = ${userId}::uuid

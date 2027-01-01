@@ -21,7 +21,8 @@ with
   )
 update video_face
 set
-  "personGroupId" = $1::uuid
+  "personGroupId" = $1::uuid,
+  "matchedAt" = now()
 from
   asset
 where

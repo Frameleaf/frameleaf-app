@@ -323,7 +323,7 @@ export class PersonResetRepository {
       `.execute(this.db);
     }
     await sql`
-      UPDATE video_face SET "personGroupId" = ${personId}::uuid
+      UPDATE video_face SET "personGroupId" = ${personId}::uuid, "matchedAt" = now()
       WHERE id = ANY(${details.videoFaceIds}::uuid[]) AND "personGroupId" = ${mergedInto}::uuid
     `.execute(this.db);
     if (profile) {

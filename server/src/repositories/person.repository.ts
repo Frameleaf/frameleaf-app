@@ -316,7 +316,7 @@ export class PersonRepository {
     let videoFaceIds: string[] = [];
     if (oldPersonGroupId && !faceIds && !onlyUndecided) {
       const { rows } = await sql<{ id: string }>`with noted as (${noteTimelineChange})
-        update video_face set "personGroupId" = ${newPersonGroupId}::uuid
+        update video_face set "personGroupId" = ${newPersonGroupId}::uuid, "matchedAt" = now()
         from asset
         where asset.id = video_face."assetId"
           and video_face."personGroupId" = ${oldPersonGroupId}::uuid

@@ -205,7 +205,7 @@ export const mergeMapCells = (cells: MapCell[], more: MapCell[]): MapCell[] => {
   return merged.values().toArray();
 };
 
-const itemsIn = (cells: MapCell[]) => cells.reduce((sum, { count }) => sum + count, 0);
+const itemsIn = (cells: { count: number }[]) => cells.reduce((sum, { count }) => sum + count, 0);
 
 const areaOf = ({ lat, lon }: { lat: number; lon: number }): MapArea => ({
   west: lon,
@@ -821,7 +821,7 @@ export class MapRepository {
         : await this.selectMarkers(scoped().where('asset.id', '=', sql<string>`any(${singleIds}::uuid[])`)).execute();
 
     const bounds = boundsAround([...clusters, ...markers.map(areaOf)]);
-    return { total: itemsIn(groupedCells), bounds, clusters, markers };
+    return { total: itemsIn(clusters) + markers.length, bounds, clusters, markers };
   }
 
   /** Counts archived located, partner located, and unlocated timeline assets for the map settings panel. */

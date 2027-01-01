@@ -118,6 +118,16 @@ describe('MapService', () => {
       await expect(env.sut.getMapClusters(viewer, { zoom: 2 })).resolves.toMatchObject({ complete: false });
     });
 
+    it('is never complete while it holds clusters, whatever the total (FL-2529)', async () => {
+      env.mocks.map.getMapClusters.mockResolvedValue({
+        total: MAP_COMPLETE_LIMIT,
+        bounds: sampleBounds,
+        clusters: [{ count: MAP_COMPLETE_LIMIT } as never],
+        markers: [],
+      });
+      await expect(env.sut.getMapClusters(Auth.create(), { zoom: 2 })).resolves.toMatchObject({ complete: false });
+    });
+
     it('clusters bounded viewport queries at requested zoom and never marks them complete', async () => {
       const viewer = Auth.create();
       const viewport = { west: 170, south: -5, east: -170, north: 5 };
