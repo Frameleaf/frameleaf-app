@@ -127,6 +127,7 @@ describe(MediaOperationService.name, () => {
       preservation as never,
       archiveOperations as never,
       develop as never,
+      mocks.accountEvent as never,
     );
   });
 
@@ -1635,6 +1636,23 @@ describe(MediaOperationService.name, () => {
 
       expect(repository.create).toHaveBeenCalledWith(
         expect.objectContaining({ snapshot: expect.objectContaining({ apiKeyId: apiKey.id }) }),
+      );
+    });
+
+    it('records the session and device that started the job (FL-2545)', async () => {
+      const device = { deviceType: 'Chrome', deviceOS: 'macOS', via: 'home', ipPrefix: '192.168.1.0/24' };
+      mocks.accountEvent.requestDetails.mockReturnValue(device);
+      const session = { id: newUuid(), hasElevatedPermission: true };
+
+      await sut.createBulk(
+        { ...authStub.user1, session },
+        { action: MediaOperationBulkAction.UnmarkSensitive, assetIds },
+      );
+
+      expect(repository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          snapshot: expect.objectContaining({ startedBy: { sessionId: session.id, ...device } }),
+        }),
       );
     });
 

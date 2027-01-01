@@ -197,7 +197,7 @@ describe('iCloud Live Photo lock records', () => {
     }
   });
 
-  it('does not block core stack reconciliation while edited-motion is still pending, pairs subsequent edits cleanly, and retires removed edited-motion links', async () => {
+  it('does not block core stack reconciliation while edited-motion is still pending, pairs subsequent edits cleanly, and keeps the clip of an edit removed from iCloud', async () => {
     // 1. Pending edited-motion must not hold back the stack for original + edited-image.
     let pending = true;
     let state: Record<string, unknown> | undefined;
@@ -381,7 +381,7 @@ describe('iCloud Live Photo lock records', () => {
       await db2.destroy();
     }
 
-    // 3. When iCloud retires edited-motion while keeping edited-still-b, our owned livePhotoVideoId link is cleared.
+    // 3. When iCloud retires edited-motion while keeping edited-still-b, the pair stays linked and nothing is trashed (FL-2545).
     pending = true;
     state = undefined;
     const originalRetired = {
@@ -456,33 +456,19 @@ describe('iCloud Live Photo lock records', () => {
       await expect(new ICloudRelationsRepository(db3).reconcile('connection', 'owner')).resolves.toBe(true);
       const retiredState = state as Record<string, unknown> | undefined;
       expect(retiredState).toMatchObject({ status: 'applied' });
-      expect(retiredState?.editedMotionAssetId).toBeUndefined();
-      expect(retiredState?.editedMotionStillAssetId).toBeUndefined();
-      expect(
-        queries3.some(
-          (query) =>
-            query.sql.startsWith('update "asset"') &&
-            query.parameters.includes(null) &&
-            query.parameters.includes('edited-still-b') &&
-            query.parameters.includes('edited-motion-b'),
-        ),
-      ).toBe(true);
-      expect(
-        queries3.some(
-          (query) =>
-            query.sql.startsWith('update "asset"') &&
-            query.sql.includes('"deletedAt"') &&
-            query.sql.includes('not exists') &&
-            query.parameters.includes('edited-motion-b') &&
-            query.parameters.includes(AssetVisibility.Hidden),
-        ),
-      ).toBe(true);
+      expect(retiredState).toMatchObject({
+        editedMotionAssetId: 'edited-motion-b',
+        editedMotionStillAssetId: 'edited-still-b',
+      });
+      expect(queries3.some((query) => /^update "asset" set .*(livePhotoVideoId|deletedAt)/.test(query.sql))).toBe(
+        false,
+      );
     } finally {
       await db3.destroy();
     }
   });
 
-  it('locks and unlinks editedMotionStillAssetId outside stack members during recognizePublishedPolicy and rejects cross-item edited-motion conflicts', async () => {
+  it('locks but never unlinks editedMotionStillAssetId outside stack members during recognizePublishedPolicy and rejects cross-item edited-motion conflicts', async () => {
     const ownerId = '00000000-0000-4000-8000-000000000001';
     const stillId = '00000000-0000-4000-8000-000000000011';
     const retiredStillId = '00000000-0000-4000-8000-000000000012';
@@ -696,17 +682,11 @@ describe('iCloud Live Photo lock records', () => {
       );
       const lockQuery = retireFixture.queries.find((q) => q.sql.includes('from "asset" where "id" in'));
       expect(lockQuery?.parameters).toContain(retiredStillId);
-      expect(
-        retireFixture.queries.some(
-          (q) =>
-            q.sql.startsWith('update "asset"') &&
-            q.parameters.includes(null) &&
-            q.parameters.includes(retiredStillId) &&
-            q.parameters.includes(oldEditedMotionId),
-        ),
-      ).toBe(true);
-      expect(retireFixture.getState()?.editedMotionAssetId).toBeUndefined();
-      expect(retireFixture.getState()?.editedMotionStillAssetId).toBeUndefined();
+      expect(retireFixture.queries.filter((q) => q.sql.startsWith('update "asset"'))).toEqual([]);
+      expect(retireFixture.getState()).toMatchObject({
+        editedMotionAssetId: oldEditedMotionId,
+        editedMotionStillAssetId: retiredStillId,
+      });
     } finally {
       await retireFixture.db.destroy();
     }

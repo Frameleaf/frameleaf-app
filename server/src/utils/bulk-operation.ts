@@ -121,6 +121,17 @@ export type BulkOperationSnapshot = {
    * skips anything locked since, whatever locked it.
    */
   elevated?: boolean;
+  /**
+   * The session and device that submitted the job (FL-2545), copied here because signing out deletes
+   * the session row. For the record only: nothing is authorized from it.
+   */
+  startedBy?: {
+    sessionId: string | null;
+    deviceType?: string | null;
+    deviceOS?: string | null;
+    via?: string | null;
+    ipPrefix?: string | null;
+  };
 };
 
 export type BulkOperationItem = {

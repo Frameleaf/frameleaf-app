@@ -123,6 +123,7 @@ describe(RunningJobService.name, () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     sut = new RunningJobService(
       mocks.logger as never,

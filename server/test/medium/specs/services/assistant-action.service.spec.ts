@@ -180,6 +180,7 @@ const setup = () => {
     unused,
     unused,
     unused,
+    new AccountEventRepository(database),
   );
   const bulkWorker = new BulkOperationService(
     logger,

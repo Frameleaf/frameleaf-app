@@ -84,7 +84,7 @@ A locked photo is never the cover of somebody else's album, a person's or pet's 
 
 Open **Locked** after unlocking. It lists every locked item, newest first, together with the items your Locked rules hide (the people, pets and tags you chose in the Locked rules of your security settings), with a filter: **All** (the default), **Moved from old Locked folder**, **Marked** and **Detected**. The three reasons narrow the view to locks, so rule matches are listed under **All** only. Each tile is badged **Locked** (moved from the old folder) or **Sensitive** (marked, detected or matched by a rule).
 
-Select items and choose **Unlock** to unlock them. A rule match has no lock to remove: it leaves Locked when you change your Locked rules. Unlocking also records your review as safe, so running detection again never locks the item again. You can still add locked items to albums, download them, change their date or location, or delete them permanently from Locked.
+Select items and choose **Remove lock** to take them out of Locked. For a large selection, or **Select all**, Frameleaf shows how many items will lose their lock and asks you to confirm, because that has no Undo. You never need this just to look at locked items: unlock with your PIN instead. A rule match has no lock to remove: it leaves Locked when you change your Locked rules. Unlocking also records your review as safe, so running detection again never locks the item again. You can still add locked items to albums, download them, change their date or location, or delete them permanently from Locked.
 
 ## For API clients
 

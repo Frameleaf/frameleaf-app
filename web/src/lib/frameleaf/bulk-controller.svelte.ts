@@ -33,6 +33,7 @@ import {
   type BulkResult,
   type BulkRunContext,
 } from '$lib/frameleaf/bulk-operations';
+import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import { durableBulkTracker, type DurableBulkTracker } from '$lib/frameleaf/durable-bulk-tracker.svelte';
 import type { BulkOperationRecord, LibrarySessionAction, LibraryViewState } from '$lib/frameleaf/library-session';
 import { ensureLockedPin, mayAddToAlbums, withUnlockedSession } from '$lib/frameleaf/locked-access';
@@ -274,6 +275,24 @@ export class BulkController {
   }
 
   /**
+   * FL-2545: a server job has no Undo, so one that takes the lock off photos names the exact count and asks
+   * first. Every other action starts as before.
+   */
+  #confirmJob(action: BulkActionId, count: number): Promise<boolean> | true {
+    return action === 'unmark-sensitive' ? this.#confirmRemoveLock(count) : true;
+  }
+
+  async #confirmRemoveLock(count: number): Promise<boolean> {
+    const translate = await getFormatter();
+    return confirmFrameleaf({
+      title: translate('frameleaf_bulk_remove_lock_confirm_title', { values: { count } }),
+      prompt: translate('frameleaf_bulk_remove_lock_confirm_prompt'),
+      confirmText: translate('frameleaf_bulk_unmark_sensitive'),
+      danger: true,
+    });
+  }
+
+  /**
    * Run an action over an explicit selection.
    *
    * Returns the result for an action run here, and null for one handed to the server: its outcome
@@ -288,6 +307,9 @@ export class BulkController {
       return null;
     }
     if (shouldRunDurably(action, ids.length, payload)) {
+      if (!(await this.#confirmJob(action, ids.length))) {
+        return null;
+      }
       await this.#queue(action, ids, payload);
       return null;
     }
@@ -482,6 +504,11 @@ export class BulkController {
       }
       if (resolved.ids.length === 0) {
         finishWith({ truncated: resolved.truncated });
+        return;
+      }
+
+      if (!(await this.#confirmJob(action, resolved.ids.length))) {
+        this.#dispatch({ type: 'operation-dismiss', requestId });
         return;
       }
 
