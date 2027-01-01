@@ -739,7 +739,9 @@ function referenceLetters(item, layout, transform, measurer, frame, left, top, p
   const ops = [];
   const shadow = pass.shadow ? { color: pass.shadow.color, blur: pass.shadow.blur, offsetX: pass.shadow.offsetX, offsetY: pass.shadow.offsetY } : null;
   const only = pass.shadowOnly ? { shadowOnly: true } : {};
-  const strokes = strokesOf(item);
+  // A further shadow is cast by the widest stroke alone (the first of equals), so the others do not darken it.
+  const all = strokesOf(item);
+  const strokes = pass.shadowOnly ? all.filter((stroke) => stroke.width === Math.max(...all.map(({ width }) => width))).slice(0, 1) : all;
   const gradient = referenceGradient(item, layout, left, top);
   const fillOf = (color) => (gradient && color === pick(item.color, '#ffffff') ? gradient : color);
   const still = { shadow, alpha: 1, blur: 0, motion: null, ...only };
@@ -828,6 +830,12 @@ const TEMPLATE_SPANS = {
   'name-and-place': (z) => [{ fontWeight: 'bold' }, { fontSize: Math.max(20, round(z * 0.55)), fontWeight: 'medium', color: '#e5e7eb' }],
   'date-and-place': (z) => [{ fontWeight: 'bold' }, { fontSize: Math.max(20, round(z * 0.55)), fontWeight: 'medium', color: '#e5e7eb' }],
   'chapter-card': (z) => [{}, { fontSize: Math.max(20, round(z * 0.45)), fontWeight: 'medium', color: '#e5e7eb' }],
+  'editorial-serif': (z) => [{ fontStyle: 'italic' },
+    { fontSize: Math.max(16, round(z * 0.34)), fontFamily: 'Inter Tight', fontStyle: 'normal', fontWeight: 'semibold', textCase: 'smallCaps', color: '#d6d3d1', letterSpacing: 3 }],
+  'documentary-lower-third': (z) => [{ fontWeight: 'bold', textCase: 'upper' },
+    { fontSize: Math.max(18, round(z * 0.48)), fontWeight: 'medium', textCase: 'none', color: '#cbd5e1', letterSpacing: 0 }],
+  'end-credits': (z) => [{ fontSize: Math.max(16, round(z * 0.56)), textCase: 'smallCaps', color: '#94a3b8', letterSpacing: 3 },
+    { fontWeight: 'semibold', textCase: 'none', color: '#f8fafc', letterSpacing: 1 }],
 };
 export const ANIMATED_STYLE_FIELDS = ['fontSize', 'fontFamily', 'fontWeight', 'fontStyle', 'underline', 'color', 'backgroundColor', 'backgroundRadius',
   'textAlign', 'verticalAlign', 'lineHeight', 'letterSpacing', 'textPadding', 'textShadow', 'stroke', 'textSpans', 'textStyleScale'];
