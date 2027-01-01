@@ -138,6 +138,18 @@
     },
     {
       "file": "features/export/utils/canvas-item-renderer/video.ts",
+      "code": "const workCtx = workCanvas.getContext('2d', { willReadFrequently: true })",
+      "class": "sdr-source-ingest",
+      "reason": "Optical-flow retiming of two browser-decoded frames (FL-1639). renderVideoItem refuses HDR sources (HdrVideoUnavailableError) before this runs, so only SDR frames reach it."
+    },
+    {
+      "file": "features/export/utils/canvas-item-renderer/video.ts",
+      "code": "const { canvas: blendCanvas, ctx: blendCtx } = rctx.canvasPool.acquire()",
+      "class": "sdr-source-ingest",
+      "reason": "Frame blending of two browser-decoded frames (FL-1639). renderVideoItem refuses HDR sources (HdrVideoUnavailableError) before this runs, so only SDR frames reach it."
+    },
+    {
+      "file": "features/export/utils/canvas-item-renderer/video.ts",
       "code": "const { canvas: scratchCanvas, ctx: scratchCtx } = rctx.canvasPool.acquire()",
       "class": "sdr-source-ingest",
       "reason": "Canvas2D scratch for browser-decoded video frames; HDR source decode is not yet in the browser graph."
@@ -382,14 +394,20 @@
       "file": "infrastructure/gpu-transitions/transition-pipeline.ts",
       "code": "format: 'rgba8unorm',",
       "class": "sdr-source-ingest",
-      "reason": "Upload of Canvas2D participants for the legacy canvas transition, and the 8-bit layer weights of the HDR mask route (coverage, no colour).",
-      "count": 2
+      "reason": "Upload of Canvas2D participants for the legacy canvas transition, which HDR projects refuse; the 8-bit layer weights of the HDR mask route (coverage, no colour); and the Gradient Wipe image with its 1x1 fallback (FL-1616), which HDR projects do reach but the shader reads only as a wipe threshold, never as output colour.",
+      "count": 4
     },
     {
       "file": "infrastructure/gpu-transitions/transition-pipeline.ts",
       "code": "outputFormat: GPUTextureFormat = 'rgba8unorm',",
       "class": "legacy-sdr-route",
       "reason": "Legacy canvas transition format; float output uses the float pipelines."
+    },
+    {
+      "file": "infrastructure/gpu-transitions/transition-pipeline.ts",
+      "code": "'rgba8unorm',",
+      "class": "legacy-sdr-route",
+      "reason": "Output format argument of render(), the legacy canvas transition; render() throws HdrRenderUnavailableError in HDR projects."
     },
     {
       "file": "infrastructure/gpu-transitions/transition-pipeline.ts",
@@ -1043,6 +1061,24 @@
       "code": "const scratchCtx = scratch.getContext('2d', { willReadFrequently: true })",
       "class": "canvas2d-context",
       "reason": "Direct Canvas2D context; declaration does not establish HDR caller exclusion."
+    },
+    {
+      "file": "shared/timeline/transitions/renderers/editor-import.ts",
+      "code": "const leftCtx = leftCanvas.getContext('2d')",
+      "class": "canvas2d-context",
+      "reason": "Gradient Wipe's Canvas 2D fallback (FL-1616), for SDR projects without the WebGPU transition and for picker thumbnails; an HDR frame refuses before the canvas fallback. Reads the outgoing clip."
+    },
+    {
+      "file": "shared/timeline/transitions/renderers/editor-import.ts",
+      "code": "const rightCtx = rightCanvas.getContext('2d')",
+      "class": "canvas2d-context",
+      "reason": "Gradient Wipe's Canvas 2D fallback (FL-1616), for SDR projects without the WebGPU transition and for picker thumbnails; an HDR frame refuses before the canvas fallback. Reads the incoming clip."
+    },
+    {
+      "file": "shared/timeline/transitions/renderers/editor-import.ts",
+      "code": "const gradCtx = gradCanvas.getContext('2d')",
+      "class": "canvas2d-context",
+      "reason": "Gradient Wipe's Canvas 2D fallback (FL-1616), for SDR projects without the WebGPU transition and for picker thumbnails; an HDR frame refuses before the canvas fallback. Reads the gradient image as a wipe threshold."
     },
     {
       "file": "shared/timeline/transitions/renderers/gpu.ts",
