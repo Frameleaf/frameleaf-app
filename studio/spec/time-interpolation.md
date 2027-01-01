@@ -13,6 +13,8 @@
 - Forward: `s = adjustedSourceStart + ((frame − span.from) / fps) · speed · sourceFps + r`
 - Reversed: `s = reverseSourceEnd − (frame − span.from) · speed · (sourceFps / fps) − 1`
 
+- With `timeRemap` keyframes: `s = curve(frame − span.from) · sourceFps`, where `curve` is the source time of [`time-remap.md`](time-remap.md) before its snap. The curve supersedes `speed` and `isReversed` (R2).
+
 `s` is clamped to `[0, sourceDuration − 1]` when `sourceDuration > 0`, and to `[0, ∞)` otherwise.
 
 **[T3] Bracketing frames and snap tolerance.** Let `floor = ⌊s⌋` and `frac = s − floor`, with snap tolerance `ε = 1e-4`:
@@ -45,11 +47,15 @@
 
 for each pixel `(x, y)` and channel `c`. In the canvas renderer, `A` is drawn first and `B` is composited over `A` with `source-over` and `globalAlpha = alpha`, which matches the linear formula identically for opaque video frames.
 
+On the GPU route (T6) the same weights apply in `rgba16float` and nothing is rounded to 8 bits. The blend runs on the project's working values: encoded values in an SDR project, as above, and linear light in an HDR project, where values below 0 and above 1 are kept. An SDR clip therefore blends in linear light when its project is HDR.
+
 **[T5] Optical flow (`"optical-flow"`).** Bracketing frames `A` and `B` are converted to planar float RGB `[3, H, W]` in `[0, 1]` (clamped to even dimensions within `1920×1088` when larger). If `max |A − B| ≤ 1e-4`, `A` is returned unchanged without model inference. Otherwise the RIFE timestep model (`RifeInterpolator`, shared with Smooth motion) synthesizes the frame at `timestep = alpha`, converted back to 8-bit RGBA with saturation to `[0, 255]`. If optical-flow inference is unavailable in preview, preview falls back to T4 frame blending rather than dropping the frame.
+
+**HDR limit.** The model takes and returns 8-bit SDR pictures, so it never sees an HDR clip. An HDR clip set to `"optical-flow"` is frame blended in float (T4), in preview and in export. An SDR clip in an HDR project still uses optical flow.
 
 ## Pipeline placement and export rules
 
-**[T6] Order of stages.** Time interpolation runs immediately after video frame decode, producing the single source picture that feeds transform, crop, crop feather, stabilisation, subject cutout, effects, masks, blend mode, and transitions.
+**[T6] Order of stages.** Time interpolation runs immediately after video frame decode, producing the single source picture that feeds transform, crop, crop feather, stabilisation, subject cutout, effects, masks, blend mode, and transitions. This holds on both render routes: the canvas renderer, and the GPU route that draws HDR projects, float captures, clips inside transitions or compounds, and clips with GPU effects. When the GPU route cannot blend, an SDR clip is drawn by the canvas renderer instead. An HDR clip never is.
 
 **[T7] Fast-path and packet-copy exclusion.** A video clip with `timeInterpolation ∈ {"frame-blend", "optical-flow"}` bypasses the single-frame DOM-video zero-copy fast path whenever `needsInterpolation` is true, bypasses the single-frame GPU DOM fast path, and is never packet-copied (smart-copied) during export.
 

@@ -262,6 +262,19 @@ export function compositionSourcesFor(sourceSha256) {
       'src/infrastructure/gpu-effects/effects/distort.ts':
         '577b7c2639e76047f9bac088ff1c8795994e1be5873863f040cb0868145686ea',
     }
+  // FL-1639: gpu.ts blends the two source frames of a retimed clip; other clips and the raster producer are unchanged.
+  if (sourceSha256 === '4923498a44fe56716cbe9d155401b27c7c1b04437688cb4aa0f87a5b4598495b')
+    return {
+      ...COMPOSITION_SOURCES,
+      'src/features/export/utils/canvas-item-renderer/gpu.ts':
+        '2c926b6d5f46d529471c342127aed15a99d18e429e6c3ebed913f83927e8aab3',
+      'src/features/export/utils/client-render-engine.ts':
+        '1ac05eb76ecd226cfef77672b7009554b6ab1471a989f084e3f1fc10aebb59e3',
+      'src/infrastructure/gpu-effects/effects-pipeline.ts':
+        '3a632862537a48f28f35b93ad9b1e0b107fdb39d141105a318bb0b8a5a5e3fee',
+      'src/infrastructure/gpu-effects/effects/distort.ts':
+        '577b7c2639e76047f9bac088ff1c8795994e1be5873863f040cb0868145686ea',
+    }
   // FL-639 Cut out the subject: client-render-engine.ts refuses cut-outs on the linear HDR route; raster unchanged.
   if (
     sourceSha256 === 'fbcf007e30b50cb076f5be5ed4b159b4da91a5e8fbedd092f663fb33268f71c2' ||
