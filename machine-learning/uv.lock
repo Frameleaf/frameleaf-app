@@ -1011,7 +1011,7 @@ wheels = [
 
 [[package]]
 name = "frameleaf-ml"
-version = "2.0.1"
+version = "2.0.2"
 source = { editable = "." }
 dependencies = [
     { name = "aiocache" },
