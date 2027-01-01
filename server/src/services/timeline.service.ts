@@ -223,7 +223,10 @@ export class TimelineService extends BaseService {
       baseFolderView && isAlbumViewNarrowed(dto) ? { ...baseFolderView, oneVersion: false } : baseFolderView;
     const userIds = userId ? [userId] : undefined;
     const needsOthersRules = Boolean(
-      dto.albumId || dto.personId || filterNamesPeople(dto.filter) || dto.isFavorite === true,
+      dto.albumId ||
+      dto.personId ||
+      filterNamesPeople(dto.filter) ||
+      (dto.isFavorite === true && dto.withSharedFavorites !== false),
     );
 
     const lockedVisibility = dto.albumId ? getLockedVisibilityOptions(auth) : {};

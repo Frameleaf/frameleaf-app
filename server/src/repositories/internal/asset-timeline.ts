@@ -13,6 +13,7 @@ import {
   ImageEnrichmentFilter,
   LibraryScope,
   LibraryViewScope,
+  PetObservationState,
   TimeBucketDateType,
 } from 'src/enum.js';
 import { albumFolderPredicate, albumVersionCount } from 'src/utils/album-folders.js';
@@ -216,6 +217,53 @@ const applyBoundingBoxFilter = <T>(qb: SelectQueryBuilder<DB, 'asset' | 'asset_e
   return withBoundingBox(withCircle, bbox);
 };
 
+const lockedCandidateAssetIds = (filter: HiddenContentFilter) => {
+  const branches: RawBuilder<unknown>[] = [sql`select asset_lock."assetId" as id from asset_lock`];
+
+  if (filter.includeNsfw) {
+    branches.push(sql`select nsfw_asset.id from asset as nsfw_asset where nsfw_asset.is_nsfw = true`);
+  }
+
+  if (filter.tagIds.length > 0) {
+    branches.push(sql`
+      select tag_asset."assetId" as id
+      from tag_asset
+      inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+      where tag_closure.id_ancestor = ${anyUuid(filter.tagIds)}
+    `);
+  }
+
+  if (filter.personIds.length > 0) {
+    branches.push(
+      sql`
+        select asset_face."assetId" as id
+        from asset_face
+        where asset_face."personGroupId" = ${anyUuid(filter.personIds)}
+          and asset_face."deletedAt" is null
+          and asset_face."isVisible" is true
+      `,
+      sql`
+        select video_face."assetId" as id
+        from video_face
+        where video_face."personGroupId" = ${anyUuid(filter.personIds)}
+      `,
+    );
+  }
+
+  if (filter.petIds.length > 0) {
+    branches.push(sql`
+      select pet_observation."assetId" as id
+      from pet_observation
+      inner join pet on pet.id = pet_observation."petId"
+      where pet_observation."petId" = ${anyUuid(filter.petIds)}
+        and pet_observation.state = ${PetObservationState.Confirmed}
+        and pet."ownerId" = ${asUuid(filter.userId)}
+    `);
+  }
+
+  return sql<boolean>`asset.id in (${sql.join(branches, sql` union `)})`;
+};
+
 const timelineVisibility = (options: AssetBuilderOptions) => {
   const visibility = visibilityIs(options.visibility!, 'asset', options.revealLockedOwnerId);
   if (options.visibility !== AssetVisibility.Locked || !options.lockedRuleMatches || options.lockReasons) {
@@ -223,7 +271,7 @@ const timelineVisibility = (options: AssetBuilderOptions) => {
   }
   const listed = sql<boolean>`${sql.ref('asset.visibility')} in (${sql.lit(AssetVisibility.Timeline)}, ${sql.lit(AssetVisibility.Archive)})`;
   const ruleMatch = hiddenContentAssetIdExists(sql.ref('asset.id'), options.lockedRuleMatches);
-  return sql<boolean>`(${visibility} or (${listed} and ${ruleMatch}))`;
+  return sql<boolean>`(${lockedCandidateAssetIds(options.lockedRuleMatches)} and (${visibility} or (${listed} and ${ruleMatch})))`;
 };
 
 const datesToCheckPredicate = (datesToCheck: TimelineDatesToCheck) =>
@@ -232,9 +280,14 @@ const datesToCheckPredicate = (datesToCheck: TimelineDatesToCheck) =>
 const isSharedFavoriteOf = (viewerId: string, alias = 'asset') =>
   sql<boolean>`${sql.ref(`${alias}.id`)} IN (SELECT af."assetId" FROM public.asset_favorite af WHERE af."userId" = ${viewerId}::uuid)`;
 
-const isFavoriteFilter = (auth: AuthDto | undefined, isFavorite: boolean) => {
+const isFavoriteFilter = (auth: AuthDto | undefined, options: TimeBucketOptions) => {
+  const isFavorite = options.isFavorite!;
   if (auth && !auth.sharedLink) {
     if (isFavorite) {
+      const ownTimelineOnly = !options.albumId && options.userIds?.length === 1 && options.userIds[0] === auth.user.id;
+      if (options.withSharedFavorites === false && ownTimelineOnly) {
+        return sql<boolean>`asset."isFavorite" = true`;
+      }
       return sql<boolean>`((asset."ownerId" = ${auth.user.id}::uuid AND asset."isFavorite" = true)
         OR ${isSharedFavoriteOf(auth.user.id)})`;
     }
@@ -270,10 +323,16 @@ const isBestPhotoOf = (eb: ExpressionBuilder<DB, 'asset'>, { ownerId, minScore }
     ),
   ]);
 
+export const isNonUtcAddedTimeZone = (options: TimeBucketOptions): boolean =>
+  Boolean(
+    options.timeZone &&
+    options.timeZone !== 'UTC' &&
+    !/^[+-]/.test(options.timeZone) &&
+    isValidIanaTimeZone(options.timeZone),
+  );
+
 export const addedTimeZoneExpr = (options: TimeBucketOptions) =>
-  options.timeZone && !/^[+-]/.test(options.timeZone) && isValidIanaTimeZone(options.timeZone)
-    ? sql`${options.timeZone}`
-    : sql`'UTC'`;
+  isNonUtcAddedTimeZone(options) ? sql`${options.timeZone}` : sql`'UTC'`;
 
 export const timelineBucketDateExpr = (options: TimeBucketOptions, size: 'MONTH' | 'YEAR' = 'MONTH') =>
   options.dateType === TimeBucketDateType.Added || options.orderBy === AssetOrderBy.CreatedAt
@@ -372,7 +431,7 @@ export const buildTimelineAssetsQuery = (
           : isOwner;
       }),
     )
-    .$if(options.isFavorite !== undefined, (qb) => qb.where(isFavoriteFilter(auth, options.isFavorite!)))
+    .$if(options.isFavorite !== undefined, (qb) => qb.where(isFavoriteFilter(auth, options)))
     .$if(Boolean(options.assetType), (qb) => qb.where('asset.type', '=', options.assetType!))
     .$if(options.isDuplicate !== undefined, (qb) =>
       qb.where('asset.duplicateId', options.isDuplicate ? 'is not' : 'is', null),
@@ -561,45 +620,10 @@ export const executeTimelineAssetColumns = (
             sql<string>`json_build_array(${sortKey}, asset."fileCreatedAt", asset.id)::text`.as('cursor'),
           ]),
         )
-        .$if(options.visibility === AssetVisibility.Locked || Boolean(options.revealLockedOwnerId), (qb) =>
-          qb.select(lockReasonOf('asset').as('lockReason')),
-        )
-        .$if(showsOwnRuleMatches(auth), (qb) =>
-          qb.select(
-            sql<boolean>`(asset."ownerId" = ${asUuid(auth.user.id)} and ${hiddenByOwnerRules()})`.as('hiddenByRules'),
-          ),
-        )
         .$if(withPlaces, (qb) => qb.select(['asset_exif.rating', 'asset.originalFileName']))
         .$if(withPlaces, (qb) => qb.select(['asset.width', 'asset.height', 'asset_exif.fileSizeInByte']))
-        .$if(Boolean(calendarPage?.membershipAlbumId), (qb) =>
-          qb.select((eb) =>
-            eb
-              .exists(
-                eb
-                  .selectFrom('album_asset')
-                  .select('album_asset.assetId')
-                  .whereRef('album_asset.assetId', '=', 'asset.id')
-                  .where('album_asset.albumId', '=', asUuid(calendarPage!.membershipAlbumId!)),
-              )
-              .as('inAlbum'),
-          ),
-        )
         .$if(withPlaces, (qb) => qb.select(['asset_exif.city', 'asset_exif.country']))
-        .$if(withPlaces, (qb) =>
-          qb.select(
-            sql<string | null>`(
-                SELECT CASE
-                  WHEN acc."isAiGenerated" AND acc."validationOk" THEN 'generated'
-                  WHEN acc."isAiGenerated" THEN 'generated-unconfirmed'
-                  WHEN acc."isAiEdited" AND acc."validationOk" THEN 'edited'
-                  WHEN acc."isAiEdited" THEN 'edited-unconfirmed'
-                  ELSE NULL
-                END
-                FROM asset_content_credential acc
-                WHERE acc."assetId" = asset.id
-              )`.as('aiContent'),
-          ),
-        )
+        .$if(Boolean(options.withStacked), (qb) => qb.select('asset.stackId'))
         .$if(Boolean(options.withCoordinates), (qb) => qb.select(['asset_exif.latitude', 'asset_exif.longitude']))
         .where('asset.deletedAt', options.isTrashed ? 'is not' : 'is', null)
         .$if(options.visibility === undefined, (qb) =>
@@ -618,7 +642,21 @@ export const executeTimelineAssetColumns = (
         )
         .$if(Boolean(options.imageEnrichment), (qb) => withImageEnrichmentFilter(qb, options.imageEnrichment!))
         .$if(Boolean(options.bbox), (qb) => applyBoundingBoxFilter(qb, options.bbox!))
-        .$if(timeBucket !== undefined, (qb) => qb.where(timeBucketDate, '=', timeBucket!.replace(/^[+-]/, '')))
+        .$if(timeBucket !== undefined && (!useAddedDate || !isNonUtcAddedTimeZone(options)), (qb) =>
+          qb.where(timeBucketDate, '=', timeBucket!.replace(/^[+-]/, '')),
+        )
+        .$if(timeBucket !== undefined && useAddedDate && isNonUtcAddedTimeZone(options), (qb) => {
+          const tz = addedTimeZoneExpr(options);
+          const bucket = timeBucket!.replace(/^[+-]/, '');
+          return qb
+            .where(
+              sql<boolean>`asset."createdAt" >= ((date_trunc('MONTH', ${bucket}::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE ${tz}) - interval '2 hours')`,
+            )
+            .where(
+              sql<boolean>`asset."createdAt" < (((date_trunc('MONTH', ${bucket}::timestamptz AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE ${tz}) + interval '2 hours')`,
+            )
+            .where(timeBucketDate, '=', bucket);
+        })
         .$if(Boolean(options.albumId) && !options.subAlbumsOf, (qb) =>
           qb.where((eb) =>
             eb.exists(
@@ -675,37 +713,21 @@ export const executeTimelineAssetColumns = (
               : isOwner;
           }),
         )
-        .$if(options.isFavorite !== undefined, (qb) => qb.where(isFavoriteFilter(auth, options.isFavorite!)))
+        .$if(options.isFavorite !== undefined, (qb) => qb.where(isFavoriteFilter(auth, options)))
         .$if(Boolean(options.withStacked), (qb) =>
-          qb
-            .where((eb) =>
-              eb.or([
-                eb('asset.stackId', 'is', null),
-                eb.not(
-                  eb.exists(
-                    eb
-                      .selectFrom('stack')
-                      .whereRef('stack.id', '=', 'asset.stackId')
-                      .whereRef('stack.primaryAssetId', '!=', 'asset.id'),
-                  ),
+          qb.where((eb) =>
+            eb.or([
+              eb('asset.stackId', 'is', null),
+              eb.not(
+                eb.exists(
+                  eb
+                    .selectFrom('stack')
+                    .whereRef('stack.id', '=', 'asset.stackId')
+                    .whereRef('stack.primaryAssetId', '!=', 'asset.id'),
                 ),
-              ]),
-            )
-            .leftJoinLateral(
-              (eb) =>
-                eb
-                  .selectFrom('asset as stacked')
-                  .select(sql`array[stacked."stackId"::text, count('stacked')::text]`.as('stack'))
-                  .whereRef('stacked.stackId', '=', 'asset.stackId')
-                  .where('stacked.deletedAt', 'is', null)
-                  .where('stacked.visibility', '=', AssetVisibility.Timeline)
-                  .where(sql<boolean>`${isLocked('stacked')} = ${isLocked('asset')}`)
-                  .$call((qb) => withHiddenContentFilter(qb, options, 'stacked'))
-                  .groupBy('stacked.stackId')
-                  .as('stacked_assets'),
-              (join) => join.onTrue(),
-            )
-            .select('stack'),
+              ),
+            ]),
+          ),
         )
         .$if(Boolean(options.assetType), (qb) => qb.where('asset.type', '=', options.assetType!))
         .$if(options.isDuplicate !== undefined, (qb) =>
@@ -756,23 +778,77 @@ export const executeTimelineAssetColumns = (
     )
     .with('cte', (qb) =>
       qb
-        .selectFrom('selection')
-        .selectAll()
+        .selectFrom('selection as asset')
+        .selectAll('asset')
+        .$if(options.visibility === AssetVisibility.Locked || Boolean(options.revealLockedOwnerId), (qb) =>
+          qb.select(lockReasonOf('asset').as('lockReason')),
+        )
+        .$if(showsOwnRuleMatches(auth), (qb) =>
+          qb.select(
+            sql<boolean>`(asset."ownerId" = ${asUuid(auth.user.id)} and ${hiddenByOwnerRules()})`.as('hiddenByRules'),
+          ),
+        )
+        .$if(Boolean(calendarPage?.membershipAlbumId), (qb) =>
+          qb.select((eb) =>
+            eb
+              .exists(
+                eb
+                  .selectFrom('album_asset')
+                  .select('album_asset.assetId')
+                  .whereRef('album_asset.assetId', '=', 'asset.id')
+                  .where('album_asset.albumId', '=', asUuid(calendarPage!.membershipAlbumId!)),
+              )
+              .as('inAlbum'),
+          ),
+        )
+        .$if(withPlaces, (qb) =>
+          qb.select(
+            sql<string | null>`(
+                SELECT CASE
+                  WHEN acc."isAiGenerated" AND acc."validationOk" THEN 'generated'
+                  WHEN acc."isAiGenerated" THEN 'generated-unconfirmed'
+                  WHEN acc."isAiEdited" AND acc."validationOk" THEN 'edited'
+                  WHEN acc."isAiEdited" THEN 'edited-unconfirmed'
+                  ELSE NULL
+                END
+                FROM asset_content_credential acc
+                WHERE acc."assetId" = asset.id
+              )`.as('aiContent'),
+          ),
+        )
+        .$if(Boolean(options.withStacked), (qb) =>
+          qb
+            .leftJoinLateral(
+              (eb) =>
+                eb
+                  .selectFrom('asset as stacked')
+                  .select(sql`array[stacked."stackId"::text, count('stacked')::text]`.as('stack'))
+                  .whereRef('stacked.stackId', '=', 'asset.stackId')
+                  .where('stacked.deletedAt', 'is', null)
+                  .where('stacked.visibility', '=', AssetVisibility.Timeline)
+                  .where(sql<boolean>`${isLocked('stacked')} = ${isLocked('asset')}`)
+                  .$call((qb) => withHiddenContentFilter(qb, options, 'stacked'))
+                  .groupBy('stacked.stackId')
+                  .as('stacked_assets'),
+              (join) => join.onTrue(),
+            )
+            .select('stack'),
+        )
         .$if(Boolean(calendarPage?.before), (qb) =>
           qb
-            .orderBy('calendarDay', order)
-            .orderBy('calendarTimestamp', order)
-            .orderBy('calendarName', order)
-            .orderBy('id', order),
+            .orderBy('asset.calendarDay', order)
+            .orderBy('asset.calendarTimestamp', order)
+            .orderBy('asset.calendarName', order)
+            .orderBy('asset.id', order),
         )
         .$if(reverse, (qb) =>
           qb
             .orderBy(
-              sql`"sortKey" ${page?.sort === 'filename' ? sql`collate "und-x-icu"` : sql``}`,
+              sql`"asset"."sortKey" ${page?.sort === 'filename' ? sql`collate "und-x-icu"` : sql``}`,
               keyAscending ? 'asc' : 'desc',
             )
-            .orderBy('sortDate', 'desc')
-            .orderBy('id', 'asc'),
+            .orderBy('asset.sortDate', 'desc')
+            .orderBy('asset.id', 'asc'),
         ),
     )
     .with('agg', (qb) =>
@@ -886,6 +962,16 @@ export const buildTimelineHighlightsQuery = (
           sortDate.as('sortDate'),
         ])}
       ),
+      assets_with_exif as materialized (
+        select
+          a.id,
+          a."timeBucket",
+          a."sortDate",
+          e.rating,
+          ${withPlaces ? place : sql`null::text`} as place
+        from asset a
+        left join asset_exif e on e."assetId" = a.id
+      ),
       ranked as (
         select
           a.id,
@@ -895,23 +981,21 @@ export const buildTimelineHighlightsQuery = (
             partition by a."timeBucket"
             order by
               s.score desc nulls last,
-              nullif(greatest(e.rating, 0), 0) desc nulls last,
+              nullif(greatest(a.rating, 0), 0) desc nulls last,
               a."sortDate" desc,
               a.id asc
           ) as rank
-        from asset a
-        left join asset_exif e on e."assetId" = a.id
+        from assets_with_exif a
         left join ${scoreTable} s on s."assetId" = a.id
       ),
       places as materialized (
         select
           a."timeBucket",
-          ${place} as place,
-          row_number() over (partition by a."timeBucket" order by count(*) desc, ${place} asc) as rank
-        from asset a
-        inner join asset_exif e on e."assetId" = a.id
-        where ${withPlaces ? sql`true` : sql`false`} and ${place} is not null
-        group by a."timeBucket", ${place}
+          a.place,
+          row_number() over (partition by a."timeBucket" order by count(*) desc, a.place asc) as rank
+        from assets_with_exif a
+        where ${withPlaces ? sql`true` : sql`false`} and a.place is not null
+        group by a."timeBucket", a.place
       )
       select
         (r."timeBucket" at time zone 'UTC')::date::text as "timeBucket",

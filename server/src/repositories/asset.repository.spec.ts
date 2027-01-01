@@ -526,7 +526,7 @@ describe('timeline highlights caching and privacy invalidation', () => {
     }
   });
 
-  it('expires cached highlights after TTL and skips caching when datesToCheck is set', async () => {
+  it('expires cached highlights after TTL and caches datesToCheck within bounded TTL', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
     let highlightQueries = 0;
@@ -555,12 +555,20 @@ describe('timeline highlights caching and privacy invalidation', () => {
       await repo.getTimelineHighlights({ userIds: [userId] }, auth, highlightOptions);
       expect(highlightQueries).toBe(2);
 
-      // `datesToCheck` compares against now() and is never cached.
+      // `datesToCheck` is cached within the bounded TTL and expires once the TTL elapses.
       await repo.getTimelineHighlights(
         { userIds: [userId], datesToCheck: TimelineDatesToCheck.Only },
         auth,
         highlightOptions,
       );
+      await repo.getTimelineHighlights(
+        { userIds: [userId], datesToCheck: TimelineDatesToCheck.Only },
+        auth,
+        highlightOptions,
+      );
+      expect(highlightQueries).toBe(3);
+
+      vi.advanceTimersByTime(61_000);
       await repo.getTimelineHighlights(
         { userIds: [userId], datesToCheck: TimelineDatesToCheck.Only },
         auth,

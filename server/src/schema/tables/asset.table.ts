@@ -185,10 +185,22 @@ const OWNER_ARCHIVE_INDEX: sql.IndexOptions = {
   where: `visibility = 'archive' AND "deletedAt" IS NULL`,
 };
 
-const OWNER_LOCKED_INDEX: sql.IndexOptions = {
-  name: 'asset_owner_locked_idx',
-  columns: ['ownerId', 'localDateTime'],
-  where: `visibility = 'locked' AND "deletedAt" IS NULL`,
+const OWNER_TIMELINE_LOCAL_DT_INDEX: sql.IndexOptions = {
+  name: 'asset_owner_timeline_local_dt_idx',
+  expression: '"ownerId", "localDateTime" DESC, id DESC',
+  where: `visibility = 'timeline' AND "deletedAt" IS NULL`,
+};
+
+const OWNER_ACTIVE_FILE_CREATED_INDEX: sql.IndexOptions = {
+  name: 'asset_owner_active_file_created_idx',
+  expression: '"ownerId", "fileCreatedAt" DESC, id DESC',
+  where: `"deletedAt" IS NULL AND visibility <> 'hidden'`,
+};
+
+const OWNER_CREATED_AT_INDEX: sql.IndexOptions = {
+  name: 'asset_owner_created_at_idx',
+  expression: '"ownerId", "createdAt" DESC, "originalFileName" DESC, id DESC',
+  where: '"deletedAt" IS NULL',
 };
 
 const STATUS_NON_ACTIVE_INDEX: sql.IndexOptions = {
@@ -251,7 +263,9 @@ const PHYSICAL_ORIGINAL_FILE_INDEX: sql.IndexOptions = {
 @sql.Index(OWNER_DELETED_AT_INDEX)
 @sql.Index(OWNER_FAVORITE_INDEX)
 @sql.Index(OWNER_ARCHIVE_INDEX)
-@sql.Index(OWNER_LOCKED_INDEX)
+@sql.Index(OWNER_TIMELINE_LOCAL_DT_INDEX)
+@sql.Index(OWNER_ACTIVE_FILE_CREATED_INDEX)
+@sql.Index(OWNER_CREATED_AT_INDEX)
 @sql.Index(STATUS_NON_ACTIVE_INDEX)
 @sql.Index(DUPLICATE_ID_INDEX)
 @sql.Index(STACK_ID_INDEX)

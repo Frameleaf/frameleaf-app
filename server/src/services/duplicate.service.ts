@@ -666,10 +666,7 @@ export class DuplicateService extends BaseService {
     }
 
     for (const memberId of memberIds) {
-      const inKeep = keepIds.includes(memberId);
-      const inTrash = trashIds.includes(memberId);
-
-      if (inKeep && inTrash) {
+      if (keepIds.includes(memberId) && trashIds.includes(memberId)) {
         return {
           id: duplicateId,
           success: false,
@@ -677,7 +674,10 @@ export class DuplicateService extends BaseService {
           errorMessage: 'An asset cannot be in both keepAssetIds and trashAssetIds',
         };
       }
-      if (!inKeep && !inTrash) {
+    }
+
+    for (const memberId of memberIds) {
+      if (!keepIds.includes(memberId) && !trashIds.includes(memberId)) {
         return {
           id: duplicateId,
           success: false,
