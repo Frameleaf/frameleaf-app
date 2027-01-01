@@ -124,6 +124,7 @@ const NON_PREFIXED_ADMIN_ROUTES = new Set([
   'PUT libraries/:id',
   'PUT ml-destinations/:id',
   'PUT ml-destinations/:id/consent',
+  'PUT ml-destinations/placements',
   'PUT ml-destinations/processing-order',
   'PUT ml-destinations/processing-order/:workload',
   'PUT ml-destinations/routes/:workload',

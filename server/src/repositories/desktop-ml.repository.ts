@@ -15,13 +15,22 @@ import {
   lockDesktopWorker,
   lockDesktopWorkerForAdoption,
 } from 'src/repositories/desktop-worker.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DB } from 'src/schema/index.js';
 
 export type { DesktopWorkerGrant } from 'src/repositories/desktop-worker.repository.js';
 import { DesktopMlAttemptTable, DesktopMlTaskTable } from 'src/schema/tables/desktop-ml-task.table.js';
 import { type DesktopQualificationTables } from 'src/schema/tables/desktop-worker-qualification.table.js';
 import { type AssetSourceAuthority, assertAssetSource, readAssetSource } from 'src/utils/asset-source-authority.js';
-import { DESKTOP_V3_WORKLOAD_KEYS, stripDesktopV3ConfigEnvelope } from 'src/utils/desktop-gpu-policy.js';
+import { chosenDesktop, readDesktopChoices } from 'src/utils/desktop-choice.js';
+import {
+  DESKTOP_CATEGORIES_METADATA_KEY,
+  DESKTOP_V3_WORKLOAD_KEYS,
+  DesktopCategorySwitchesSchema,
+  isDesktopWorkloadCategoryEnabled,
+  normalizeDesktopWorkloadKey,
+  stripDesktopV3ConfigEnvelope,
+} from 'src/utils/desktop-gpu-policy.js';
 import { type DesktopMlDisclosure, desktopMlDisclosureSchema } from 'src/utils/desktop-ml-disclosure.js';
 import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
 import {
@@ -57,6 +66,17 @@ const mayRun = (worker: { ownerId: string; household: boolean }) =>
         desktop_ml_task.disclosure -> 'source' ->> 'assetId' IS NOT NULL
         AND desktop_ml_task.disclosure ->> 'workload' IS DISTINCT FROM 'guest-face'))`
     : sql<boolean>`desktop_ml_task."ownerId" = ${worker.ownerId}::uuid`;
+/**
+ * FL-2538: photo work given to one chosen computer is offered to no other. Work that only its owner's own computers
+ * may read (a search, a gallery guest's selfie) names no photo and keeps going to those. `keys` are the model keys
+ * chosen for another computer.
+ */
+const notForAnother = (keys: readonly string[]) =>
+  keys.length === 0
+    ? sql<boolean>`true`
+    : sql<boolean>`NOT (desktop_ml_task."modelKey" = ANY(${keys}::text[])
+        AND desktop_ml_task.disclosure -> 'source' ->> 'assetId' IS NOT NULL
+        AND desktop_ml_task.disclosure ->> 'workload' IS DISTINCT FROM 'guest-face')`;
 type Attempt = Selectable<DesktopMlAttemptTable>;
 type TaskMetadata = Omit<Task, 'input'>;
 const taskColumns = [
@@ -466,7 +486,9 @@ export class DesktopMlRepository implements OnModuleDestroy {
         const qual = qualificationFor(key);
         return !qual || (qual.configSha256 === task.configSha256 && qual.inputKind === task.inputKind);
       };
-      let openKeys = readyKeys;
+      // a kind of work an administrator turned off for desktops is not given out; what is held may finish
+      const { switchedOn, chosenForAnother } = await this.placement(db, grant.deviceId);
+      let openKeys = readyKeys.filter((key) => switchedOn(key));
       let totalHeld = 0;
       let limits: Record<string, number> = {};
       const heldByWorkload = new Map<string, number>();
@@ -480,7 +502,7 @@ export class DesktopMlRepository implements OnModuleDestroy {
           const workload = workloadOf(key);
           heldByWorkload.set(workload, (heldByWorkload.get(workload) ?? 0) + 1);
         }
-        openKeys = readyKeys.filter((key) => {
+        openKeys = openKeys.filter((key) => {
           const workload = workloadOf(key);
           return (heldByWorkload.get(workload) ?? 0) < (limits[workload] ?? 1);
         });
@@ -549,6 +571,7 @@ export class DesktopMlRepository implements OnModuleDestroy {
           .selectFrom('desktop_ml_task')
           .select(taskColumns)
           .where(mayRun(worker))
+          .where(notForAnother(chosenForAnother(eligibleTaskModelKeys)))
           .where((eb) => {
             if (liveQualifications.length === 0) return eb('modelKey', 'in', eligibleTaskModelKeys);
             return eb.or(
@@ -691,15 +714,16 @@ export class DesktopMlRepository implements OnModuleDestroy {
     return this.db.transaction().execute(async (db) => {
       const worker = await lockDesktopWorker(db, grant);
       if (!worker) return {};
+      const { switchedOn, chosenForAnother } = await this.placement(db, grant.deviceId);
       const readyKeys = uniqueKeys.filter((key) => {
-        if (!worker.modelKeys.includes(key)) return false;
+        if (!worker.modelKeys.includes(key) || !switchedOn(key)) return false;
         if (!key.includes(':')) return true;
         const workload = workloadOf(key);
         return supportsV3 ? ALLOWED_V3_WORKLOADS.has(workload) : !V3_ONLY_WORKLOADS.has(workload);
       });
       const v3Keys = supportsV3
         ? uniqueKeys.filter((key) => {
-            if (holds.held.has(key)) return false;
+            if (holds.held.has(key) || !switchedOn(key) || chosenForAnother([key]).length > 0) return false;
             if (!key.includes(':')) return true;
             return ALLOWED_V3_WORKLOADS.has(workloadOf(key));
           })
@@ -727,6 +751,7 @@ export class DesktopMlRepository implements OnModuleDestroy {
           .select(db.fn.countAll<string>().as('count'))
           .where('modelKey', 'in', eligibleTaskModelKeys)
           .where(mayRun(worker))
+          .where(notForAnother(chosenForAnother(eligibleTaskModelKeys)))
           .where('deadlineAt', '>', sql<Date>`clock_timestamp()`)
           .where((eb) =>
             eb.or([
@@ -850,6 +875,27 @@ export class DesktopMlRepository implements OnModuleDestroy {
         }
       }
     });
+  }
+
+  /** FL-2538: what an administrator lets this computer be given: the kinds turned on, and the ones not another's. */
+  private async placement(transaction: unknown, deviceId: string) {
+    const db = transaction as Kysely<DB>;
+    const choices = await readDesktopChoices(db);
+    const stored = DesktopCategorySwitchesSchema.safeParse(
+      await new SystemMetadataRepository(db).get(DESKTOP_CATEGORIES_METADATA_KEY as SystemMetadataKey),
+    );
+    const switches = stored.success ? stored.data : undefined;
+    return {
+      switchedOn: (key: string) => {
+        const workload = normalizeDesktopWorkloadKey(workloadOf(key));
+        return !workload || isDesktopWorkloadCategoryEnabled(switches, workload);
+      },
+      chosenForAnother: (keys: readonly string[]) =>
+        keys.filter((key) => {
+          const chosen = chosenDesktop(choices, key);
+          return chosen !== undefined && chosen !== deviceId;
+        }),
+    };
   }
 
   /** The model key of each task this desktop holds a live lease for. */
@@ -1460,12 +1506,14 @@ export class DesktopMlRepository implements OnModuleDestroy {
   async hasReadyWorker(ownerId: string, modelKey: string, options: { household?: boolean } = {}): Promise<boolean> {
     const household = householdMatch(options.household === false ? [] : await desktopHouseholdDevices(this.db));
     const keys = [...equivalentDesktopModelKeys(modelKey)];
+    const chosen = options.household === false ? undefined : chosenDesktop(await readDesktopChoices(this.db), modelKey);
+    const only = chosen ? sql`AND d.id = ${chosen}::uuid` : sql``;
     const { rows } = await sql<{ userId: string }>`
       SELECT u.id AS "userId" FROM desktop_device d
       JOIN "user" u ON u.id=d."userId" AND u."deletedAt" IS NULL
       JOIN desktop_worker_session w ON w."deviceId"=d.id AND w."authorizationEpoch"=d."authorizationEpoch"
       JOIN session p ON p.id=w."photoSessionId" AND p."userId"=u.id
-      WHERE (d."userId"=${ownerId} ${household}) AND d.state='preparing' AND d.mode='client-worker'
+      WHERE (d."userId"=${ownerId} ${household}) ${only} AND d.state='preparing' AND d.mode='client-worker'
         AND d."revokedAt" IS NULL AND w."revokedAt" IS NULL AND w."expiresAt">clock_timestamp()
         AND w."lastSeenAt">${seenSince}
         AND w."modelKeys" ?| ${keys}::text[]
@@ -1485,12 +1533,14 @@ export class DesktopMlRepository implements OnModuleDestroy {
   async hasActiveWorker(ownerId: string, modelKey: string, options: { household?: boolean } = {}): Promise<boolean> {
     const household = householdMatch(options.household === false ? [] : await desktopHouseholdDevices(this.db));
     const keys = [...equivalentDesktopModelKeys(modelKey)];
+    const chosen = options.household === false ? undefined : chosenDesktop(await readDesktopChoices(this.db), modelKey);
+    const only = chosen ? sql`AND d.id = ${chosen}::uuid` : sql``;
     const { rows } = await sql<{ userId: string }>`
       SELECT u.id AS "userId" FROM desktop_device d
       JOIN "user" u ON u.id=d."userId" AND u."deletedAt" IS NULL
       JOIN desktop_worker_session w ON w."deviceId"=d.id AND w."authorizationEpoch"=d."authorizationEpoch"
       JOIN session p ON p.id=w."photoSessionId" AND p."userId"=u.id
-      WHERE (d."userId"=${ownerId} ${household}) AND d.state='preparing' AND d.mode='client-worker'
+      WHERE (d."userId"=${ownerId} ${household}) ${only} AND d.state='preparing' AND d.mode='client-worker'
         AND d."revokedAt" IS NULL AND w."revokedAt" IS NULL AND w."expiresAt">clock_timestamp()
         AND w."lastSeenAt">${seenSince}
         AND w."modelKeys" ?| ${keys}::text[]

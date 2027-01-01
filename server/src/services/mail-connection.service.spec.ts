@@ -112,10 +112,10 @@ describe(MailConnectionService.name, () => {
     mocks.systemMetadata.set.mockImplementation((name, value) => Promise.resolve(void metadata.set(name, value)));
     mocks.systemMetadata.delete.mockImplementation((name) => Promise.resolve(void metadata.delete(name)));
     key = mailSealKey(await mocks.crypto.serverKeyedHash(dir, 'mail-connection-seal', 'v1'));
-    useTransport = vi.spyOn(sut, 'updateConfigExclusively').mockImplementation((change) => {
+    useTransport = vi.spyOn(sut, 'updateConfigExclusively').mockImplementation(async (change) => {
       const newConfig = structuredClone(defaults);
-      change(newConfig);
-      return Promise.resolve({ oldConfig: defaults, newConfig });
+      await change(newConfig);
+      return { oldConfig: defaults, newConfig };
     });
     link();
   });

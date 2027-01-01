@@ -34,6 +34,12 @@ import {
   householdDevices,
 } from 'src/utils/desktop-assistance-policy.js';
 import {
+  DESKTOP_CHOICE_FIELD,
+  type DesktopChoice,
+  type DesktopChoices,
+  readDesktopChoices,
+} from 'src/utils/desktop-choice.js';
+import {
   DEFAULT_DESKTOP_CATEGORY_SWITCHES,
   DESKTOP_CATEGORIES_METADATA_KEY,
   DESKTOP_RENDER_LINK_METADATA_KEY,
@@ -473,11 +479,12 @@ export class MlDestinationRepository {
   }
 
   async resolveRoutes(workloads: MlWorkload[]): Promise<Map<MlWorkload, MlRouteCandidate[]>> {
-    const [order, destinations, stored, desktopsReady] = await Promise.all([
+    const [order, destinations, stored, helpers, choices] = await Promise.all([
       this.getProcessingOrder(),
       this.getAll(),
       this.getRouteStates(),
-      this.hasReadyDesktop(),
+      this.getDesktopHelpers(),
+      this.getDesktopChoices(),
     ]);
     const since = new Date(Date.now() - ML_BUDGET_WINDOW_DAYS * 24 * 60 * 60 * 1000);
     const spentUsd = new Map<string, number>();
@@ -489,6 +496,7 @@ export class MlDestinationRepository {
     const plans = new Map<MlWorkload, MlRouteCandidate[]>();
     for (const workload of workloads) {
       const storedRoute = stored.find((route) => route.workload === workload);
+      const chosen = choices[workload]?.deviceId;
       plans.set(
         workload,
         planMlRoute({
@@ -497,7 +505,8 @@ export class MlDestinationRepository {
           destinations,
           storedRoute: storedRoute && { destinationId: storedRoute.destinationId, origin: storedRoute.origin },
           cloudMl: this.cloudMlSettings,
-          desktopsReady,
+          desktopsReady: helpers.some((helper) => helper.ready && (!chosen || helper.id === chosen)),
+          desktopChosen: !!chosen,
           spentUsd,
         }),
       );
@@ -518,8 +527,68 @@ export class MlDestinationRepository {
     return processingOrderOf(await this.db.selectFrom('ml_processing_order').select(['scope', 'sources']).execute());
   }
 
-  /** FL-456: save the main list (scope `default`) or a workload's own list; null removes a workload's list. */
+  /** FL-2538: this repository inside a transaction, so several placements are saved together or not at all. */
+  withTransaction(tx: Transaction<DB>): MlDestinationRepository {
+    const scoped = new MlDestinationRepository(tx);
+    scoped.setCloudMlSettings(this.cloudMlSettings);
+    return scoped;
+  }
+
+  private inTransaction<T>(run: (db: Transaction<DB>) => Promise<T>): Promise<T> {
+    return this.db.isTransaction ? run(this.db as Transaction<DB>) : this.db.transaction().execute(run);
+  }
+
+  /** FL-2538: the kinds of work given to one Frameleaf Desktop. */
+  getDesktopChoices(): Promise<DesktopChoices> {
+    return readDesktopChoices(this.db);
+  }
+
+  /** FL-2538: give a kind of work whose list names the person's computers to one of them. */
+  async setDesktopChoice(workload: MlWorkload, choice: DesktopChoice): Promise<void> {
+    await new SystemMetadataRepository(this.db).setEntry(
+      SystemMetadataKey.DesktopWorkChoice,
+      DESKTOP_CHOICE_FIELD,
+      workload,
+      choice,
+    );
+  }
+
+  /**
+   * FL-2538: a chosen computer is gone, or may no longer see everyone's photos. Its work goes back to this
+   * server where that can run it, else it is off. The computer's name is kept so the page can say so.
+   */
+  async releaseDesktop(deviceId: string): Promise<void> {
+    const choices = await this.getDesktopChoices();
+    const workloads = Object.values(MlWorkload).filter((workload) => choices[workload]?.deviceId === deviceId);
+    if (workloads.length === 0) return;
+    const device = await this.db
+      .selectFrom('desktop_device')
+      .select('name')
+      .where('id', '=', deviceId)
+      .executeTakeFirst();
+    const local = (await this.getAll()).filter((row) => row.kind === MlDestinationKind.Local && row.enabled);
+    for (const workload of workloads) {
+      const to = local.some((row) => row.workloads.includes(workload)) ? 'server' : 'off';
+      await this.setProcessingOrder(workload, to === 'server' ? [MlProcessingSource.Local] : []);
+      await (to === 'server' ? this.restoreDefaultRoute(workload) : this.clearRoute(workload));
+      await this.setDesktopChoice(workload, {
+        returned: { name: device?.name ?? '', to, at: new Date().toISOString() },
+      });
+    }
+  }
+
+  /**
+   * FL-456: save the main list (scope `default`) or a workload's own list; null removes a workload's list.
+   * A workload's new list also ends its time on one chosen Frameleaf Desktop (FL-2538).
+   */
   async setProcessingOrder(scope: string, sources: MlProcessingSource[] | null): Promise<void> {
+    if (scope !== ML_PROCESSING_ORDER_DEFAULT_SCOPE) {
+      await new SystemMetadataRepository(this.db).deleteEntry(
+        SystemMetadataKey.DesktopWorkChoice,
+        DESKTOP_CHOICE_FIELD,
+        scope,
+      );
+    }
     if (sources === null) {
       if (scope === ML_PROCESSING_ORDER_DEFAULT_SCOPE) {
         throw new Error('The main processing order cannot be removed');
@@ -533,16 +602,6 @@ export class MlDestinationRepository {
       .values({ scope, sources: json, updatedAt: new Date() })
       .onConflict((oc) => oc.column('scope').doUpdateSet({ sources: json, updatedAt: new Date() }))
       .execute();
-  }
-
-  /**
-   * FL-456: an approved Frameleaf Desktop helper of an account with desktop assistance is online (seen in
-   * the presence window, `DESKTOP_PRESENCE_SECONDS`) and has at least one ready model registered on its
-   * active session. Whether it can take one particular job is decided when the job is admitted
-   * (`DesktopMlService.selectBackgroundPool`).
-   */
-  async hasReadyDesktop(): Promise<boolean> {
-    return (await this.getDesktopCounts()).ready > 0;
   }
 
   /** FL-456: approved Frameleaf Desktop helpers, and how many of them are ready now. */
@@ -765,7 +824,7 @@ export class MlDestinationRepository {
    * work again. A route an administrator pinned is replaced; one this server made is left alone.
    */
   async restoreDefaultRoute(workload: MlWorkload): Promise<void> {
-    await this.db.transaction().execute(async (db) => {
+    await this.inTransaction(async (db) => {
       await this.lockRoute(db, workload);
       const inTransaction = new MlDestinationRepository(db);
       const state = (await inTransaction.getRouteStates()).find((row) => row.workload === workload);
@@ -816,7 +875,7 @@ export class MlDestinationRepository {
    * (`ml_cloud_model_choice` does), so `modelId` is left untouched and is no longer read.
    */
   async setRoute(workload: MlWorkload, destinationId: string): Promise<void> {
-    await this.db.transaction().execute(async (db) => {
+    await this.inTransaction(async (db) => {
       await this.lockRoute(db, workload);
       await db
         .insertInto('ml_workload_route')
@@ -828,7 +887,7 @@ export class MlDestinationRepository {
   }
 
   async setDefaultRoute(workload: MlWorkload, destinationId: string): Promise<boolean> {
-    return this.db.transaction().execute(async (db) => {
+    return this.inTransaction(async (db) => {
       await this.lockRoute(db, workload);
       const route = await db
         .selectFrom('ml_workload_route')
@@ -863,7 +922,7 @@ export class MlDestinationRepository {
 
   @GenerateSql({ params: [DummyValue.STRING] })
   async clearRoute(workload: MlWorkload): Promise<void> {
-    await this.db.transaction().execute(async (db) => {
+    await this.inTransaction(async (db) => {
       await this.lockRoute(db, workload);
       await db.deleteFrom('ml_workload_route').where('workload', '=', workload).execute();
       await this.writeRouteOrigin(db, workload, null, 'pinned');

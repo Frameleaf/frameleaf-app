@@ -213,6 +213,7 @@ const DB_ONLY_REAL_REPOSITORIES = new Set<MediumRepositoryKey>([
   VideoMomentRepository,
   ViewRepository,
   WorkflowRepository,
+  MlDestinationRepository,
 ]);
 
 const CUSTOM_REAL_BUILDERS = new Map<MediumRepositoryKey, (db: Kysely<DB>) => unknown>([

@@ -56,7 +56,7 @@ import {
  */
 
 /** The routed kind of work (Where each job runs) each cloud workload belongs to. */
-const ROUTED_KIND: Partial<
+export const ROUTED_KIND: Partial<
   Record<MlWorkload, 'descriptions' | 'upscale' | 'restoration' | 'studio' | 'interpolation'>
 > = {
   [MlWorkload.Enrichment]: 'descriptions',
