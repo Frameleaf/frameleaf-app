@@ -327,6 +327,7 @@ export class AssetRepository {
     Promise<{ items: TimeBucketItem[]; snapshot?: { snapshot: string; takenAt: number } }>
   >();
   private readonly calendarSnapshots = new Map<string, { snapshot: string; takenAt: number }>();
+  private readonly calendarLoadedAt = new Map<string, number>();
   private timelineWatchedTables?: Promise<Set<string>>;
   private readonly timelinePlanWatchedCache = new Map<string, boolean>();
   private readonly timelineHighlightsCache = new Map<
@@ -2323,7 +2324,13 @@ export class AssetRepository {
         auth && !auth.sharedLink ? createHash('sha256').update(rank.toString()).update(key).digest('hex') : undefined;
       const trustMs = options.datesToCheck ? TIMELINE_DATES_CHECK_TRUST_MS : TIMELINE_SNAPSHOT_TRUST_MS;
       const inMemory = this.calendarPageCache.get(key);
-      const unchangedSince = inMemory && (await this.timelineUnchangedSince(this.calendarSnapshots.get(key), trustMs));
+      const loadedAt = this.calendarLoadedAt.get(key);
+      const withinDateCheckBound =
+        !options.datesToCheck || (loadedAt !== undefined && Date.now() - loadedAt < TIMELINE_DATES_CHECK_TRUST_MS);
+      const unchangedSince =
+        inMemory &&
+        withinDateCheckBound &&
+        (await this.timelineUnchangedSince(this.calendarSnapshots.get(key), trustMs));
 
       if (unchangedSince) {
         if (this.calendarPageCache.get(key) === inMemory) {
@@ -2406,11 +2413,14 @@ export class AssetRepository {
 
         setBoundedLru(this.calendarPageCache, key, next, CALENDAR_PAGE_CACHE_SIZE, (oldKey) => {
           this.calendarSnapshots.delete(oldKey);
+          this.calendarLoadedAt.delete(oldKey);
         });
         if (snapshot) {
           this.calendarSnapshots.set(key, snapshot);
+          this.calendarLoadedAt.set(key, Date.now());
         } else {
           this.calendarSnapshots.delete(key);
+          this.calendarLoadedAt.delete(key);
         }
 
         if (
@@ -2733,11 +2743,12 @@ export class AssetRepository {
           .$if(useAddedRange, (qb) =>
             qb
               .where(
-                sql<boolean>`asset."createdAt" >= (date_trunc('MONTH', ${bucket}::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE ${tz})`,
+                sql<boolean>`asset."createdAt" >= ((date_trunc('MONTH', ${bucket}::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE ${tz}) - interval '2 hours')`,
               )
               .where(
-                sql<boolean>`asset."createdAt" < ((date_trunc('MONTH', ${bucket}::timestamptz AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE ${tz})`,
-              ),
+                sql<boolean>`asset."createdAt" < (((date_trunc('MONTH', ${bucket}::timestamptz AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE ${tz}) + interval '2 hours')`,
+              )
+              .where(bucketDate, '=', sql<Date>`${bucket}::timestamptz`),
           )
           .where((eb) =>
             eb.exists(

@@ -280,10 +280,12 @@ const datesToCheckPredicate = (datesToCheck: TimelineDatesToCheck) =>
 const isSharedFavoriteOf = (viewerId: string, alias = 'asset') =>
   sql<boolean>`${sql.ref(`${alias}.id`)} IN (SELECT af."assetId" FROM public.asset_favorite af WHERE af."userId" = ${viewerId}::uuid)`;
 
-const isFavoriteFilter = (auth: AuthDto | undefined, isFavorite: boolean, withSharedFavorites?: boolean) => {
+const isFavoriteFilter = (auth: AuthDto | undefined, options: TimeBucketOptions) => {
+  const isFavorite = options.isFavorite!;
   if (auth && !auth.sharedLink) {
     if (isFavorite) {
-      if (withSharedFavorites === false) {
+      const ownTimelineOnly = !options.albumId && options.userIds?.length === 1 && options.userIds[0] === auth.user.id;
+      if (options.withSharedFavorites === false && ownTimelineOnly) {
         return sql<boolean>`asset."isFavorite" = true`;
       }
       return sql<boolean>`((asset."ownerId" = ${auth.user.id}::uuid AND asset."isFavorite" = true)
@@ -429,9 +431,7 @@ export const buildTimelineAssetsQuery = (
           : isOwner;
       }),
     )
-    .$if(options.isFavorite !== undefined, (qb) =>
-      qb.where(isFavoriteFilter(auth, options.isFavorite!, options.withSharedFavorites)),
-    )
+    .$if(options.isFavorite !== undefined, (qb) => qb.where(isFavoriteFilter(auth, options)))
     .$if(Boolean(options.assetType), (qb) => qb.where('asset.type', '=', options.assetType!))
     .$if(options.isDuplicate !== undefined, (qb) =>
       qb.where('asset.duplicateId', options.isDuplicate ? 'is not' : 'is', null),
@@ -650,11 +650,12 @@ export const executeTimelineAssetColumns = (
           const bucket = timeBucket!.replace(/^[+-]/, '');
           return qb
             .where(
-              sql<boolean>`asset."createdAt" >= (date_trunc('MONTH', ${bucket}::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE ${tz})`,
+              sql<boolean>`asset."createdAt" >= ((date_trunc('MONTH', ${bucket}::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE ${tz}) - interval '2 hours')`,
             )
             .where(
-              sql<boolean>`asset."createdAt" < ((date_trunc('MONTH', ${bucket}::timestamptz AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE ${tz})`,
-            );
+              sql<boolean>`asset."createdAt" < (((date_trunc('MONTH', ${bucket}::timestamptz AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE ${tz}) + interval '2 hours')`,
+            )
+            .where(timeBucketDate, '=', bucket);
         })
         .$if(Boolean(options.albumId) && !options.subAlbumsOf, (qb) =>
           qb.where((eb) =>
@@ -712,9 +713,7 @@ export const executeTimelineAssetColumns = (
               : isOwner;
           }),
         )
-        .$if(options.isFavorite !== undefined, (qb) =>
-          qb.where(isFavoriteFilter(auth, options.isFavorite!, options.withSharedFavorites)),
-        )
+        .$if(options.isFavorite !== undefined, (qb) => qb.where(isFavoriteFilter(auth, options)))
         .$if(Boolean(options.withStacked), (qb) =>
           qb.where((eb) =>
             eb.or([
