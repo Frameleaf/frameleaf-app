@@ -328,3 +328,31 @@ def test_a_model_coreml_cannot_compile_runs_on_the_processor(coreml, monkeypatch
         assert session.run(None, {"input": data})[0] is data
     opened = [made.providers for made in coreml.made]
     assert opened.count(["CPUExecutionProvider"]) == 1 and opened[-1] == ["CPUExecutionProvider"]
+
+
+def test_a_processor_that_cannot_open_a_model_once_is_tried_again(coreml, monkeypatch):
+    coreml.policy.observer = None
+    refusals = ["processor_busy"]
+
+    class Refusing(coreml.factory):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.inputs[0].shape = self.inputs[0].shape[1:]
+            if "CoreMLExecutionProvider" not in self.providers:
+                if refusals:
+                    raise RuntimeError(refusals.pop())
+            elif 6 in self.options.overrides.values():
+                raise RuntimeError("compile_failed")
+
+        def run(self, names, feed, options):
+            return [feed["input"]]
+
+    monkeypatch.setattr("onnxruntime.InferenceSession", Refusing)
+    session = OrtSession(coreml.model)
+    session.run(None, {"input": np.zeros((3, 2, 4), dtype=np.float32)})
+    data = np.zeros((3, 2, 6), dtype=np.float32)
+    with pytest.raises(RuntimeError, match="processor_busy"):
+        session.run(None, {"input": data})
+    assert "CoreMLExecutionProvider" in session.providers
+    assert session.run(None, {"input": data})[0] is data
+    assert session.providers == session.session.providers == ["CPUExecutionProvider"]
