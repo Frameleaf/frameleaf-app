@@ -336,16 +336,16 @@ A server that looks after itself, with settings written for people, not operator
 Back up your camera roll to your own server, check every photo arrived safely, free up space, and carry your whole library with you — at home, away or offline. Sign in with Frameleaf, find servers on your Wi-Fi automatically, or set up a brand-new server straight from your phone.
 
 <p align="center">
-  <img src="https://frameleaf.app/shots/ios-library-months.webp?v=2026-12-31-3" alt="Years and months on iPhone" width="24%">
-  <img src="https://frameleaf.app/shots/ios-search-results.webp?v=2026-12-31-3" alt="Search on iPhone" width="24%">
-  <img src="https://frameleaf.app/shots/ios-editor-masks.webp?v=2026-12-31-3" alt="Editor on iPhone" width="24%">
-  <img src="https://frameleaf.app/shots/ios-backup-center.webp?v=2026-12-31-3" alt="Backup on iPhone" width="24%">
+  <img src="https://frameleaf.app/shots/framed/ios-library-months.webp?v=2026-12-31-4" alt="Years and months on iPhone" width="24%">
+  <img src="https://frameleaf.app/shots/framed/ios-search-results.webp?v=2026-12-31-4" alt="Search on iPhone" width="24%">
+  <img src="https://frameleaf.app/shots/framed/ios-editor-masks.webp?v=2026-12-31-4" alt="Editor on iPhone" width="24%">
+  <img src="https://frameleaf.app/shots/framed/ios-backup-center.webp?v=2026-12-31-4" alt="Backup on iPhone" width="24%">
 </p>
 <p align="center">
-  <img src="https://frameleaf.app/shots/and-library-all.webp?v=2026-12-31-3" alt="Library on Android" width="24%">
-  <img src="https://frameleaf.app/shots/and-memories.webp?v=2026-12-31-3" alt="Memories on Android" width="24%">
-  <img src="https://frameleaf.app/shots/and-editor-adjust.webp?v=2026-12-31-3" alt="Editor on Android" width="24%">
-  <img src="https://frameleaf.app/shots/ios-memories.webp?v=2026-12-31-3" alt="Memories on iPhone" width="24%">
+  <img src="https://frameleaf.app/shots/framed/and-library-all.webp?v=2026-12-31-4" alt="Library on Android" width="24%">
+  <img src="https://frameleaf.app/shots/framed/and-memories.webp?v=2026-12-31-4" alt="Memories on Android" width="24%">
+  <img src="https://frameleaf.app/shots/framed/and-editor-adjust.webp?v=2026-12-31-4" alt="Editor on Android" width="24%">
+  <img src="https://frameleaf.app/shots/framed/ios-memories.webp?v=2026-12-31-4" alt="Memories on iPhone" width="24%">
 </p>
 
 [iPhone and iPad](https://frameleaf.app/docs/apps/iphone/) (iOS 26+) · [Android](https://frameleaf.app/docs/apps/android/) (Android 11+)
@@ -356,8 +356,8 @@ Frameleaf reads the fold and lays your library out around it: open it like a boo
 
 <table>
   <tr>
-    <td width="50%"><img src="https://frameleaf.app/duo/library-apple.webp?v=2026-12-31-3" alt="Library beside a photo on the open iPhone Duo"><br><sub><b>Library</b> — grid and photo side by side</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/duo/editor-apple.webp?v=2026-12-31-3" alt="Editor on iPhone Duo"><br><sub><b>Editor</b> — photo above the fold, controls below</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/duo/library-apple.webp?v=2026-12-31-4" alt="Library beside a photo on the open iPhone Duo"><br><sub><b>Library</b> — grid and photo side by side</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/duo/editor-apple.webp?v=2026-12-31-4" alt="Editor on iPhone Duo"><br><sub><b>Editor</b> — photo above the fold, controls below</sub></td>
   </tr>
 </table>
 
@@ -369,12 +369,12 @@ Your memories on the biggest screen in the house. Browse Home, Memories, Places,
 
 <table>
   <tr>
-    <td width="50%"><img src="https://frameleaf.app/tv/home.webp" alt="Frameleaf Home on Apple TV"><br><sub><b>Home</b> — favourites, best photos, memories and places</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/tv/memory-show.webp" alt="A memory playing as a show on Apple TV"><br><sub><b>Memories</b> — played as shows</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/tv/framed/home.webp?v=2026-12-31-4" alt="Frameleaf Home on Apple TV"><br><sub><b>Home</b> — favourites, best photos, memories and places</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/tv/framed/memory-show.webp?v=2026-12-31-4" alt="A memory playing as a show on Apple TV"><br><sub><b>Memories</b> — played as shows</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="https://frameleaf.app/tv/person.webp" alt="A person's page on Apple TV"><br><sub><b>People</b> — everyone, on the big screen</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/tv/slideshow.webp" alt="Slideshow on Apple TV"><br><sub><b>Slideshow</b> — your TV as a photo frame</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/tv/framed/person.webp?v=2026-12-31-4" alt="A person's page on Apple TV"><br><sub><b>People</b> — everyone, on the big screen</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/tv/framed/slideshow.webp?v=2026-12-31-4" alt="Slideshow on Apple TV"><br><sub><b>Slideshow</b> — your TV as a photo frame</sub></td>
   </tr>
 </table>
 
