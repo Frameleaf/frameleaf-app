@@ -3783,7 +3783,7 @@ function runOuterServiceSuite() {
 
       const dto = await sut.get(AuthFactory.create(owner), target.id);
 
-      expect(mocks.album.updateThumbnails).not.toHaveBeenCalled();
+      expect(mocks.album.updateThumbnails).toHaveBeenCalledWith([target.id]);
       expect(mocks.album.getById).toHaveBeenCalledWith(
         target.id,
         { withAssets: false, othersRulesViewerId: owner.id },

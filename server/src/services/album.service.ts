@@ -1005,7 +1005,7 @@ export class AlbumService extends BaseService {
     }
 
     const load = (async (): Promise<AlbumResponseDto> => {
-      const record = await this.findOrFail(id, auth, { withAssets: false });
+      let record = await this.findOrFail(id, auth, { withAssets: false });
       if ((auth.oauthApp || auth.desktopOfflineGrant) && record.isLocked) {
         throw new BadRequestException('Album not found');
       }
@@ -1043,6 +1043,13 @@ export class AlbumService extends BaseService {
         auth.sharedLink ? Promise.resolve(null) : this.albumRepository.getFolderAlbumLink(record.id),
         auth.sharedLink ? Promise.resolve(undefined) : this.spaceContents([record]),
       ]);
+
+      if (record.albumThumbnailAssetId === null && (stats?.assetCount ?? 0) > 0) {
+        const updated = await this.albumRepository.updateThumbnails([record.id]);
+        if (updated) {
+          record = await this.findOrFail(id, auth, { withAssets: false });
+        }
+      }
 
       const [safeRecord] = await this.hideNsfwAlbumThumbnails(auth, [record], readOpts, { [record.id]: stats });
       const [readableParentIds, [withSupporters]] = await Promise.all([
