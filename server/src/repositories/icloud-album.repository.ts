@@ -255,10 +255,12 @@ export class ICloudAlbumRepository {
               .execute(db)
               .then(({ rows }) => rows[0])
           : undefined;
-        const parentId = parent?.albumId && !parent.suppressed ? parent.albumId : container;
-        if (parentId !== container && !(await this.ownedAlbum(db, parentId, ownerId))) {
-          throw new Error('icloud_album_parent_not_owned');
-        }
+        // A folder whose album the owner merged, deleted or gave away is only marked suppressed once its own row is
+        // read, which can be after this one: refusing here rolled that back and stopped every later sync too.
+        const parentId =
+          parent?.albumId && !parent.suppressed && (await this.ownedAlbum(db, parent.albumId, ownerId))
+            ? parent.albumId
+            : container;
         if (!row.albumId) {
           row.albumId = await this.createAlbum(db, row.name, parentId, ownerId);
           await this.saveState(db, row, {

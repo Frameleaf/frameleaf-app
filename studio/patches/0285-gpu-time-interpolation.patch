@@ -1,0 +1,742 @@
+diff --git a/src/features/export/utils/canvas-item-renderer/gpu.time-interpolation.test.ts b/src/features/export/utils/canvas-item-renderer/gpu.time-interpolation.test.ts
+new file mode 100644
+index 0000000..0de5bd1
+--- /dev/null
++++ b/src/features/export/utils/canvas-item-renderer/gpu.time-interpolation.test.ts
+@@ -0,0 +1,239 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
++import type { ItemEffect } from '@/types/effects'
++import type { VideoItem } from '@/types/timeline'
++import { registerHdrSourceUrl } from '../hdr-video-sources'
++import { getItemRenderTimelineSpan } from '../render-span'
++import type { VideoFrameSource } from '../shared-video-extractor'
++import { createItemRenderContext, createItemTransform } from '../canvas-item-renderer-test-helpers'
++import { prepareGpuMediaParticipant, renderItemGpuEffectsToTexture } from './gpu'
++import type { ItemRenderContext } from './types'
++
++// FL-1639 (spec time-interpolation.md T6): the GPU participant path must feed effects,
++// transitions and HDR compositing the interpolated picture, not one source frame.
++
++const WIDTH = 640
++const HEIGHT = 360
++const T0 = 1e-4 / 30
++const T1 = (1 + 1e-4) / 30
++
++function clip(overrides: Partial<VideoItem> = {}): VideoItem {
++  return {
++    id: 'clip',
++    type: 'video',
++    trackId: 'track',
++    label: 'Clip',
++    src: 'clip.mp4',
++    from: 0,
++    durationInFrames: 60,
++    sourceStart: 0,
++    sourceFps: 30,
++    sourceDuration: 60,
++    speed: 0.5,
++    timeInterpolation: 'frame-blend',
++    ...overrides,
++  } as VideoItem
++}
++
++function harness(overrides: Partial<ItemRenderContext> = {}, workingRange: 'sdr' | 'hdr' = 'sdr') {
++  const created: GPUTexture[] = []
++  const pool = {
++    acquire: vi.fn((width: number, height: number, format: GPUTextureFormat = 'rgba8unorm') => {
++      const texture = { width, height, format, name: `scratch-${created.length}` }
++      created.push(texture as unknown as GPUTexture)
++      return texture as unknown as GPUTexture
++    }),
++    release: vi.fn(),
++  }
++  const media = {
++    renderSourceToTexture: vi.fn().mockReturnValue(true),
++    renderTextureToTexture: vi.fn().mockReturnValue(true),
++  }
++  const blend = { blend: vi.fn().mockReturnValue(true) }
++  const effects = {
++    getDevice: () => ({}),
++    getWorkingRange: () => workingRange,
++    applyTextureEffectsToTexture: vi.fn().mockReturnValue(true),
++  }
++  const frames: Array<VideoFrame & { close: ReturnType<typeof vi.fn> }> = []
++  const extractor = {
++    captureFrame: vi.fn(async (sourceTime: number) => {
++      const frame = { displayWidth: WIDTH, displayHeight: HEIGHT, close: vi.fn() }
++      frames.push(frame as never)
++      return { success: true, frame, sourceTime }
++    }),
++    getDimensions: () => ({ width: WIDTH, height: HEIGHT }),
++    getDuration: () => 2,
++  }
++  const rctx = createItemRenderContext({
++    gpuPipeline: effects as never,
++    gpuMediaPipeline: media as never,
++    gpuMediaBlendPipeline: blend as never,
++    gpuScratchTexturePool: pool as never,
++    videoExtractors: new Map([['clip', extractor as unknown as VideoFrameSource]]),
++    useMediabunny: new Set(['clip']),
++    ...overrides,
++  })
++  const prepare = (item: VideoItem, frame: number) =>
++    prepareGpuMediaParticipant(
++      {
++        item,
++        transform: createItemTransform({ width: WIDTH, height: HEIGHT }),
++        effects: [],
++        renderSpan: getItemRenderTimelineSpan(item),
++      },
++      frame,
++      rctx,
++    )
++  return { blend, created, effects, extractor, frames, media, pool, prepare, rctx }
++}
++
++describe('SDR clips on the GPU participant path', () => {
++  it('blends the two bracketing frames in a float texture before effects run', async () => {
++    const h = harness()
++    const output = { width: 1280, height: 720, format: 'rgba8unorm' } as GPUTexture
++    const effect = { id: 'e', enabled: true, effect: { type: 'gpu-effect' } } as ItemEffect
++    await expect(
++      renderItemGpuEffectsToTexture(
++        clip(),
++        createItemTransform({ width: WIDTH, height: HEIGHT }),
++        [effect],
++        1,
++        h.rctx,
++        output,
++        h.pool as never,
++      ),
++    ).resolves.toBe(true)
++
++    expect(h.extractor.captureFrame.mock.calls.map(([time]) => time)).toEqual([T0, T1])
++    expect(h.blend.blend).toHaveBeenCalledTimes(1)
++    const [base, layer, blended, mode, opacity] = h.blend.blend.mock.calls[0]!
++    expect([mode, opacity]).toEqual(['normal', 0.5])
++    for (const texture of [base, layer, blended])
++      expect(texture).toMatchObject({ width: WIDTH, height: HEIGHT, format: 'rgba16float' })
++    expect(h.media.renderSourceToTexture.mock.calls.map((call) => call.slice(0, 2))).toEqual([
++      [h.frames[0], base],
++      [h.frames[1], layer],
++    ])
++    // The picture the clip is drawn from, ahead of the effects, is the blend.
++    expect(h.media.renderTextureToTexture.mock.calls[0]![0]).toBe(blended)
++    for (const frame of h.frames) expect(frame.close).toHaveBeenCalledTimes(1)
++    expect(h.pool.release).toHaveBeenCalledTimes(h.created.length)
++  })
++
++  it('shows one source frame at exact positions and when the mode is off', async () => {
++    const h = harness()
++    await h.prepare(clip(), 2)
++    await h.prepare(clip({ timeInterpolation: undefined }), 1)
++    expect(h.extractor.captureFrame).toHaveBeenCalledTimes(2)
++    expect(h.blend.blend).not.toHaveBeenCalled()
++  })
++
++  it('leaves the clip to the canvas renderer, which interpolates, without a blend pipeline', async () => {
++    const h = harness({ gpuMediaBlendPipeline: null })
++    await expect(h.prepare(clip(), 1)).resolves.toBeNull()
++  })
++
++  it('takes the source position from a speed curve', async () => {
++    const h = harness({
++      keyframesMap: new Map([
++        [
++          'clip',
++          {
++            itemId: 'clip',
++            properties: [
++              {
++                property: 'timeRemap',
++                keyframes: [
++                  { id: 'a', frame: 0, value: 1, easing: 'linear' },
++                  { id: 'b', frame: 60, value: 1.5, easing: 'linear' },
++                ],
++              },
++            ],
++          } as never,
++        ],
++      ]),
++    })
++    await h.prepare(clip(), 1)
++    expect(h.extractor.captureFrame.mock.calls[0]![0]).toBeCloseTo((30 + 1e-4) / 30, 9)
++    expect(h.extractor.captureFrame.mock.calls[1]![0]).toBeCloseTo((31 + 1e-4) / 30, 9)
++    expect(h.blend.blend.mock.calls[0]![4]).toBeCloseTo(0.25, 9)
++  })
++
++  describe('optical flow', () => {
++    beforeEach(() => {
++      let draws = 0
++      vi.stubGlobal(
++        'OffscreenCanvas',
++        class {
++          constructor(
++            public width: number,
++            public height: number,
++          ) {}
++          getContext() {
++            return {
++              clearRect: vi.fn(),
++              drawImage: () => draws++,
++              getImageData: (_x: number, _y: number, width: number, height: number) => ({
++                data: new Uint8ClampedArray(width * height * 4).fill(draws * 100),
++              }),
++              putImageData: vi.fn(),
++            }
++          }
++        },
++      )
++      vi.stubGlobal('ImageData', class {})
++    })
++    afterEach(() => vi.unstubAllGlobals())
++
++    it('draws the synthesized frame', async () => {
++      const interpolate = vi.fn(async (left: Float32Array) => left)
++      const h = harness({ opticalFlowInterpolator: { ready: async () => {}, interpolate } })
++      const prepared = await h.prepare(clip({ timeInterpolation: 'optical-flow' }), 1)
++      expect(interpolate).toHaveBeenCalledTimes(1)
++      expect(interpolate.mock.calls[0]!.at(-1)).toBe(0.5)
++      expect((prepared!.media as { source: unknown }).source).toBeInstanceOf(OffscreenCanvas)
++      expect(h.blend.blend).not.toHaveBeenCalled()
++      for (const frame of h.frames) expect(frame.close).toHaveBeenCalledTimes(1)
++    })
++
++    it('falls back to a frame blend when inference fails', async () => {
++      const ready = vi.fn().mockRejectedValue(new Error('no model'))
++      const h = harness({ opticalFlowInterpolator: { ready, interpolate: vi.fn() } })
++      await expect(h.prepare(clip({ timeInterpolation: 'optical-flow' }), 1)).resolves.toBeTruthy()
++      expect(h.blend.blend).toHaveBeenCalledTimes(1)
++    })
++  })
++})
++
++describe('HDR clips', () => {
++  beforeEach(() => registerHdrSourceUrl('hdr-source', 'hdr.mp4'))
++  afterEach(() => registerHdrSourceUrl('hdr-source', null))
++
++  it.each(['frame-blend', 'optical-flow'] as const)(
++    'blends the HDR intermediates in float for %s and never decodes the SDR stream',
++    async (timeInterpolation) => {
++      // The HDR source reuses one texture per clip, so each frame is copied before the next decode.
++      const shared = { width: WIDTH, height: HEIGHT, format: 'rgba16float' } as GPUTexture
++      const order: string[] = []
++      const frameTexture = vi.fn(async (_item: VideoItem, time: number) => {
++        order.push(`decode ${time === T0 ? 0 : 1}`)
++        return { texture: shared, width: WIDTH, height: HEIGHT }
++      })
++      const h = harness({ hdrVideo: { frameTexture } }, 'hdr')
++      h.media.renderTextureToTexture.mockImplementation(() => order.push('copy') > 0)
++      const prepared = await h.prepare(clip({ mediaId: 'hdr-source', timeInterpolation }), 1)
++
++      expect(frameTexture.mock.calls.map(([, time]) => time)).toEqual([T0, T1])
++      expect(order).toEqual(['decode 0', 'copy', 'decode 1', 'copy'])
++      const [base, layer, blended, mode, opacity] = h.blend.blend.mock.calls[0]!
++      expect([mode, opacity]).toEqual(['normal', 0.5])
++      for (const texture of [base, layer, blended]) expect(texture.format).toBe('rgba16float')
++      expect(prepared!.media).toMatchObject({ kind: 'media', texture: blended })
++      expect(h.extractor.captureFrame).not.toHaveBeenCalled()
++      expect(h.pool.release).toHaveBeenCalledTimes(2)
++      prepared!.media.close!()
++      expect(h.pool.release).toHaveBeenLastCalledWith(blended)
++      expect(h.pool.release).toHaveBeenCalledTimes(3)
++    },
++  )
++})
+diff --git a/src/features/export/utils/canvas-item-renderer/gpu.ts b/src/features/export/utils/canvas-item-renderer/gpu.ts
+index c70a451..0835ee0 100644
+--- a/src/features/export/utils/canvas-item-renderer/gpu.ts
++++ b/src/features/export/utils/canvas-item-renderer/gpu.ts
+@@ -5,7 +5,11 @@
+  */
+ 
+ import { hasStabilisation } from '@/shared/utils/stabilisation'
+-import { hasActiveTimeInterpolation } from '@/shared/utils/time-interpolation'
++import {
++  hasActiveTimeInterpolation,
++  resolveTimeInterpolationSample,
++} from '@/shared/utils/time-interpolation'
++import { getTimeRemapKeyframes } from '@/shared/utils/time-remap'
+ import type {
+   CompositionItem,
+   ImageItem,
+@@ -83,7 +87,11 @@ import {
+   findSubCompOcclusionCutoffOrder,
+   getActiveSubCompMasks,
+ } from './composition'
+-import { resolveVideoParticipantSourceTime } from './video'
++import {
++  captureInterpolationFrames,
++  resolveVideoParticipantSourceTime,
++  synthesizeOpticalFlowCanvas,
++} from './video'
+ import { isHdrVideoSource } from '../hdr-video-sources'
+ import { getLottieItemSource } from './lottie'
+ import { getTextRasterCacheKey, renderTextItem } from './text'
+@@ -553,6 +561,15 @@ export async function prepareGpuMediaParticipant(
+     !(participant.item.type === 'video' && isHdrVideoSource(participant.item.mediaId))
+   )
+     return null
++  // FL-1639: effects-only renders have no blend pipeline. The canvas renderer then interpolates the
++  // clip, on exact frames too so its edges do not alternate between the two routes.
++  if (
++    participant.item.type === 'video' &&
++    hasActiveTimeInterpolation(participant.item) &&
++    !rctx.gpuMediaBlendPipeline &&
++    !isHdrVideoSource(participant.item.mediaId)
++  )
++    return null
+   if (rctx.gpuPipeline?.getWorkingRange?.() === 'hdr') {
+     if (
+       participant.effects.some(
+@@ -670,6 +687,123 @@ export async function prepareGpuMediaParticipant(
+   }
+ }
+ 
++type InterpolationFrame = { width: number; height: number } & (
++  | { source: ImageBitmap | VideoFrame; texture?: undefined }
++  | { texture: GPUTexture }
++)
++
++/**
++ * FL-1639 (T4, T6): blend the frames around a fractional source position into one float texture, so
++ * everything downstream sees the interpolated picture. `loadFrame` runs one frame at a time because
++ * the HDR source reuses a single texture per clip.
++ */
++async function blendInterpolationFrames(
++  item: VideoItem,
++  alpha: number,
++  rctx: ItemRenderContext,
++  loadFrame: (index: 0 | 1) => Promise<InterpolationFrame | null>,
++): Promise<ResolvedGpuMediaParticipantSource | null> {
++  const { gpuPipeline, gpuMediaPipeline, gpuMediaBlendPipeline } = rctx
++  if (!gpuPipeline || !gpuMediaPipeline || !gpuMediaBlendPipeline) return null
++  const device = gpuPipeline.getDevice()
++  const scratch: GPUTexture[] = []
++  let output: GPUTexture | null = null
++  try {
++    for (const index of [0, 1] as const) {
++      const frame = await loadFrame(index)
++      if (!frame) return null
++      const { width, height } = frame
++      const texture = acquireGpuScratchTexture(rctx, device, width, height, 'rgba16float')
++      scratch.push(texture)
++      const params: GpuMediaRenderParams = {
++        sourceWidth: width,
++        sourceHeight: height,
++        outputWidth: width,
++        outputHeight: height,
++        destRect: { x: 0, y: 0, width, height },
++      }
++      const copied = frame.texture
++        ? gpuMediaPipeline.renderTextureToTexture(frame.texture, texture, params)
++        : gpuMediaPipeline.renderSourceToTexture(frame.source, texture, params)
++      if (!copied) return null
++    }
++    const [base, layer] = scratch as [GPUTexture, GPUTexture]
++    const { width, height } = base
++    const blended = acquireGpuScratchTexture(rctx, device, width, height, 'rgba16float')
++    scratch.push(blended)
++    if (!gpuMediaBlendPipeline.blend(base, layer, blended, 'normal', alpha)) return null
++    output = blended
++    return {
++      kind: 'media',
++      item,
++      texture: blended,
++      sourceWidth: width,
++      sourceHeight: height,
++      close: () => releaseGpuScratchTexture(rctx, blended),
++    }
++  } finally {
++    for (const texture of scratch) if (texture !== output) releaseGpuScratchTexture(rctx, texture)
++  }
++}
++
++/** The interpolated picture of a video participant, or null to show one source frame. */
++async function resolveInterpolatedVideoSource(
++  participant: TransitionParticipantRenderState<VideoItem>,
++  frame: number,
++  rctx: ItemRenderContext,
++): Promise<ResolvedGpuMediaParticipantSource | null> {
++  const { item, renderSpan } = participant
++  if (!hasActiveTimeInterpolation(item)) return null
++  const sample = resolveTimeInterpolationSample(
++    item,
++    renderSpan,
++    frame,
++    rctx.fps,
++    0,
++    getTimeRemapKeyframes(rctx.getCurrentKeyframes?.(item.id) ?? rctx.keyframesMap?.get(item.id)),
++  )
++  if (!sample.needsInterpolation) return null
++
++  if (isHdrVideoSource(item.mediaId)) {
++    // Optical flow is an 8-bit SDR model, so HDR clips frame blend for both modes (T5).
++    const hdrVideo = rctx.hdrVideo
++    if (!hdrVideo) return null
++    return blendInterpolationFrames(item, sample.alpha, rctx, (index) =>
++      hdrVideo.frameTexture(item, index === 0 ? sample.time0 : sample.time1),
++    )
++  }
++
++  if (!rctx.useMediabunny.has(item.id)) await rctx.ensureVideoItemReady?.(item.id, item)
++  const extractor = rctx.videoExtractors.get(item.id)
++  if (!extractor || !rctx.useMediabunny.has(item.id) || rctx.mediabunnyDisabledItems.has(item.id)) {
++    return null
++  }
++  const frames = await captureInterpolationFrames(extractor, sample)
++  if (!frames) return null
++  try {
++    const dims = extractor.getDimensions()
++    if (sample.mode === 'optical-flow') {
++      const flow = await synthesizeOpticalFlowCanvas(frames, dims, sample.alpha, item.id, rctx)
++      if (flow) {
++        return {
++          kind: 'media',
++          item,
++          source: flow,
++          sourceWidth: flow.width,
++          sourceHeight: flow.height,
++        }
++      }
++    }
++    return await blendInterpolationFrames(item, sample.alpha, rctx, async (index) => ({
++      source: frames[index],
++      width: dims.width,
++      height: dims.height,
++    }))
++  } finally {
++    for (const captured of frames) captured.close()
++  }
++}
++
+ async function resolveGpuMediaParticipantSource(
+   participant: TransitionParticipantRenderState,
+   transform: ItemTransform,
+@@ -809,6 +943,12 @@ async function resolveGpuMediaParticipantSource(
+   }
+ 
+   if (participant.item.type !== 'video') return null
++  const interpolated = await resolveInterpolatedVideoSource(
++    participant as TransitionParticipantRenderState<VideoItem>,
++    frame,
++    rctx,
++  )
++  if (interpolated) return interpolated
+   const sourceTime = resolveVideoParticipantSourceTime(
+     participant.item,
+     participant.renderSpan,
+diff --git a/src/features/export/utils/canvas-item-renderer/types.ts b/src/features/export/utils/canvas-item-renderer/types.ts
+index 6d32f41..22c7901 100644
+--- a/src/features/export/utils/canvas-item-renderer/types.ts
++++ b/src/features/export/utils/canvas-item-renderer/types.ts
+@@ -346,7 +346,7 @@ export type ResolvedGpuMediaParticipantSource =
+   | {
+       kind: 'media'
+       item: ImageItem | VideoItem
+-      source: RenderImageSource | VideoFrame
++      source: RenderImageSource | VideoFrame | OffscreenCanvas
+       texture?: undefined
+       sourceWidth: number
+       sourceHeight: number
+diff --git a/src/features/export/utils/canvas-item-renderer/video.ts b/src/features/export/utils/canvas-item-renderer/video.ts
+index ac7af93..e25efee 100644
+--- a/src/features/export/utils/canvas-item-renderer/video.ts
++++ b/src/features/export/utils/canvas-item-renderer/video.ts
+@@ -20,6 +20,7 @@ import {
+   waitForPreviewDomVideoDrawDecision,
+ } from '../frame-source-policy'
+ import type { CanvasPool } from '../canvas-pool'
++import type { VideoFrameSource } from '../shared-video-extractor'
+ import { HdrVideoUnavailableError, isHdrVideoSource } from '../hdr-video-sources'
+ import type { CanvasSettings, ItemRenderContext, ItemTransform } from './types'
+ import {
+@@ -231,18 +232,12 @@ async function tryDrawWorkerPredecodedBitmap(
+ }
+ 
+ /**
+- * Frameleaf (FL-1639): render a frame-blended or optical-flow interpolated video frame
+- * from the two bracketing decoded source frames `(sample.f0, sample.f1)` at weight `sample.alpha`.
++ * Frameleaf (FL-1639): decode the two source frames around `sample`. The caller closes both.
+  */
+-async function tryRenderInterpolatedVideoFrame(
+-  ctx: OffscreenCanvasRenderingContext2D,
+-  item: VideoItem,
+-  transform: ItemTransform,
+-  canvasSettings: CanvasSettings,
+-  rctx: ItemRenderContext,
+-  extractor: NonNullable<ReturnType<ItemRenderContext['videoExtractors']['get']>>,
++export async function captureInterpolationFrames(
++  extractor: VideoFrameSource,
+   sample: TimeInterpolationSample,
+-): Promise<boolean> {
++): Promise<[ImageBitmap | VideoFrame, ImageBitmap | VideoFrame] | null> {
+   const duration = extractor.getDuration()
+   const maxTime = duration > 0 ? Math.max(0, duration - 0.01) : Number.POSITIVE_INFINITY
+   const t0 = Math.max(0, Math.min(sample.time0, maxTime))
+@@ -251,61 +246,97 @@ async function tryRenderInterpolatedVideoFrame(
+   const res0 = await extractor.captureFrame(t0)
+   if (!res0.success || !res0.frame) {
+     res0.frame?.close()
+-    return false
++    return null
+   }
+   const res1 = await extractor.captureFrame(t1)
+   if (!res1.success || !res1.frame) {
+     res0.frame.close()
+     res1.frame?.close()
+-    return false
++    return null
+   }
++  return [res0.frame, res1.frame]
++}
++
++/**
++ * Frameleaf (FL-1639): synthesize the optical-flow frame of an SDR pair (rule T5), or null when
++ * inference is unavailable and the caller should frame blend.
++ */
++export async function synthesizeOpticalFlowCanvas(
++  [frame0, frame1]: [ImageBitmap | VideoFrame, ImageBitmap | VideoFrame],
++  dims: { width: number; height: number },
++  alpha: number,
++  itemId: string,
++  rctx: ItemRenderContext,
++): Promise<OffscreenCanvas | null> {
++  if (typeof OffscreenCanvas === 'undefined') return null
++  try {
++    const work = clampRenderSize(dims.width, dims.height)
++    const workCanvas = new OffscreenCanvas(work.width, work.height)
++    const workCtx = workCanvas.getContext('2d', { willReadFrequently: true })
++    if (!workCtx) return null
++    workCtx.clearRect(0, 0, work.width, work.height)
++    workCtx.drawImage(frame0, 0, 0, work.width, work.height)
++    const aRgba = workCtx.getImageData(0, 0, work.width, work.height).data
++    workCtx.clearRect(0, 0, work.width, work.height)
++    workCtx.drawImage(frame1, 0, 0, work.width, work.height)
++    const bRgba = workCtx.getImageData(0, 0, work.width, work.height).data
++    const synthesizer = rctx.opticalFlowInterpolator ?? getSharedOpticalFlowSynthesizer()
++    const synthesized = await synthesizeOpticalFlowRgba(
++      aRgba,
++      bRgba,
++      work.width,
++      work.height,
++      alpha,
++      synthesizer,
++    )
++    const outImage = new ImageData(
++      new Uint8ClampedArray(synthesized.buffer, synthesized.byteOffset, synthesized.byteLength),
++      work.width,
++      work.height,
++    )
++    workCtx.putImageData(outImage, 0, 0)
++    return workCanvas
++  } catch (error) {
++    log.debug('Optical-flow synthesis unavailable for frame, falling back to frame blend', {
++      itemId,
++      error,
++    })
++    return null
++  }
++}
++
++/**
++ * Frameleaf (FL-1639): render a frame-blended or optical-flow interpolated video frame
++ * from the two bracketing decoded source frames `(sample.f0, sample.f1)` at weight `sample.alpha`.
++ */
++async function tryRenderInterpolatedVideoFrame(
++  ctx: OffscreenCanvasRenderingContext2D,
++  item: VideoItem,
++  transform: ItemTransform,
++  canvasSettings: CanvasSettings,
++  rctx: ItemRenderContext,
++  extractor: VideoFrameSource,
++  sample: TimeInterpolationSample,
++): Promise<boolean> {
++  const frames = await captureInterpolationFrames(extractor, sample)
++  if (!frames) return false
+ 
+   try {
+     const dims = extractor.getDimensions()
+-    if (sample.mode === 'optical-flow' && typeof OffscreenCanvas !== 'undefined') {
+-      try {
+-        const work = clampRenderSize(dims.width, dims.height)
+-        const workCanvas = new OffscreenCanvas(work.width, work.height)
+-        const workCtx = workCanvas.getContext('2d', { willReadFrequently: true })
+-        if (workCtx) {
+-          workCtx.clearRect(0, 0, work.width, work.height)
+-          workCtx.drawImage(res0.frame, 0, 0, work.width, work.height)
+-          const aRgba = workCtx.getImageData(0, 0, work.width, work.height).data
+-          workCtx.clearRect(0, 0, work.width, work.height)
+-          workCtx.drawImage(res1.frame, 0, 0, work.width, work.height)
+-          const bRgba = workCtx.getImageData(0, 0, work.width, work.height).data
+-          const synthesizer = rctx.opticalFlowInterpolator ?? getSharedOpticalFlowSynthesizer()
+-          const synthesized = await synthesizeOpticalFlowRgba(
+-            aRgba,
+-            bRgba,
+-            work.width,
+-            work.height,
+-            sample.alpha,
+-            synthesizer,
+-          )
+-          const outImage = new ImageData(
+-            new Uint8ClampedArray(synthesized.buffer, synthesized.byteOffset, synthesized.byteLength),
+-            work.width,
+-            work.height,
+-          )
+-          workCtx.putImageData(outImage, 0, 0)
+-          return drawContainedMediaSource(
+-            ctx,
+-            workCanvas,
+-            work.width,
+-            work.height,
+-            transform,
+-            canvasSettings,
+-            item.crop,
+-            undefined,
+-            rctx.canvasPool,
+-          )
+-        }
+-      } catch (error) {
+-        log.debug('Optical-flow synthesis unavailable for frame, falling back to frame blend', {
+-          itemId: item.id,
+-          error,
+-        })
++    if (sample.mode === 'optical-flow') {
++      const flow = await synthesizeOpticalFlowCanvas(frames, dims, sample.alpha, item.id, rctx)
++      if (flow) {
++        return drawContainedMediaSource(
++          ctx,
++          flow,
++          flow.width,
++          flow.height,
++          transform,
++          canvasSettings,
++          item.crop,
++          undefined,
++          rctx.canvasPool,
++        )
+       }
+     }
+ 
+@@ -314,7 +345,7 @@ async function tryRenderInterpolatedVideoFrame(
+       blendCtx.clearRect(0, 0, blendCanvas.width, blendCanvas.height)
+       const drew0 = drawTier2VideoFrame(
+         blendCtx,
+-        res0.frame,
++        frames[0],
+         dims.width,
+         dims.height,
+         transform,
+@@ -328,7 +359,7 @@ async function tryRenderInterpolatedVideoFrame(
+       blendCtx.globalAlpha = sample.alpha
+       const drew1 = drawTier2VideoFrame(
+         blendCtx,
+-        res1.frame,
++        frames[1],
+         dims.width,
+         dims.height,
+         transform,
+@@ -344,8 +375,8 @@ async function tryRenderInterpolatedVideoFrame(
+       rctx.canvasPool.release(blendCanvas)
+     }
+   } finally {
+-    res0.frame.close()
+-    res1.frame.close()
++    frames[0].close()
++    frames[1].close()
+   }
+ }
+ 
+@@ -395,7 +426,14 @@ export async function renderVideoItem(
+     timeRemapKeyframes,
+   )
+   const interpolationSample = hasActiveTimeInterpolation(item)
+-    ? resolveTimeInterpolationSample(item, effectiveRenderSpan, frame, fps, sourceFrameOffset)
++    ? resolveTimeInterpolationSample(
++        item,
++        effectiveRenderSpan,
++        frame,
++        fps,
++        sourceFrameOffset,
++        timeRemapKeyframes,
++      )
+     : null
+   if (interpolationSample?.needsInterpolation) {
+     if (!extractor && rctx.ensureVideoItemReady) {
+diff --git a/src/shared/utils/time-interpolation.test.ts b/src/shared/utils/time-interpolation.test.ts
+index a23c980..e15d554 100644
+--- a/src/shared/utils/time-interpolation.test.ts
++++ b/src/shared/utils/time-interpolation.test.ts
+@@ -63,6 +63,18 @@ describe('FL-1639: timeInterpolation helpers', () => {
+     expect(s2.f1).toBe(1)
+   })
+ 
++  it('reads the source position from a speed curve, which supersedes speed and reverse', () => {
++    const item = videoClip({ speed: 0.5, isReversed: true, sourceDuration: 60 })
++    const span = { from: 10, durationInFrames: 60, sourceStart: 0 }
++    const curve = [
++      { id: 'a', frame: 0, value: 1, easing: 'linear' as const },
++      { id: 'b', frame: 60, value: 1.5, easing: 'linear' as const },
++    ]
++    const sample = resolveTimeInterpolationSample(item, span, 11, 30, 0, curve)
++    expect([sample.f0, sample.f1]).toEqual([30, 31])
++    expect(sample.alpha).toBeCloseTo(0.25, 6)
++  })
++
+   it('computes fractional frames for rate conversion (24fps in 60fps at 1x)', () => {
+     const item = videoClip({
+       speed: 1,
+diff --git a/src/shared/utils/time-interpolation.ts b/src/shared/utils/time-interpolation.ts
+index 848a50d..92d3b57 100644
+--- a/src/shared/utils/time-interpolation.ts
++++ b/src/shared/utils/time-interpolation.ts
+@@ -6,6 +6,7 @@
+  */
+ 
+ import type { TimeInterpolationMode, VideoItem } from '@/types/timeline'
++import type { Keyframe } from '@/types/keyframe'
+ import type { RenderTimelineSpan } from '@/features/export/utils/render-span'
+ import {
+   getRenderTimelineSourceStart,
+@@ -17,6 +18,7 @@ import {
+   clampRenderSize,
+ } from '@/infrastructure/interpolation/rife-interpolator'
+ import { planarRgbToRgba, rgbaToPlanarRgb } from '@/shared/utils/planar-rgb'
++import { evaluateTimeRemapSourceTimeSeconds } from '@/shared/utils/time-remap'
+ 
+ export const TIME_INTERPOLATION_MODES = ['off', 'frame-blend', 'optical-flow'] as const
+ 
+@@ -61,7 +63,8 @@ export interface TimeInterpolationSample {
+ 
+ /**
+  * Compute the bracketing source frames and interpolation weight `alpha` for a
+- * video clip at a given timeline `frame` (rules T2–T3).
++ * video clip at a given timeline `frame` (rules T2–T3). A `timeRemap` curve
++ * supersedes `speed` and `isReversed` (spec time-remap.md, R2).
+  */
+ export function resolveTimeInterpolationSample(
+   item: Pick<
+@@ -82,6 +85,7 @@ export function resolveTimeInterpolationSample(
+   frame: number,
+   fps: number,
+   sourceFrameOffset = 0,
++  timeRemapKeyframes?: Keyframe[],
+ ): TimeInterpolationSample {
+   const mode = normalizeTimeInterpolation(item.timeInterpolation)
+   const localFrame = frame - renderSpan.from
+@@ -97,9 +101,12 @@ export function resolveTimeInterpolationSample(
+       ? getSourceFrameRampOffset(renderSpan.sourceTimeRamp, frame)
+       : 0
+ 
+-  const unclampedSourceFrame = item.isReversed
+-    ? reverseSourceEnd - localFrame * speed * (sourceFps / fps) - 1
+-    : adjustedSourceStart + localTime * speed * sourceFps + rampOffsetSourceFrames
++  const unclampedSourceFrame = timeRemapKeyframes?.length
++    ? evaluateTimeRemapSourceTimeSeconds(timeRemapKeyframes, localFrame) * sourceFps +
++      sourceFrameOffset
++    : item.isReversed
++      ? reverseSourceEnd - localFrame * speed * (sourceFps / fps) - 1
++      : adjustedSourceStart + localTime * speed * sourceFps + rampOffsetSourceFrames
+ 
+   const maxSourceFrame =
+     item.sourceDuration !== undefined &&

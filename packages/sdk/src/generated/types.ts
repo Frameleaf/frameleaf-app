@@ -485,8 +485,10 @@ import type {
   MemoryType,
   MirrorAxis,
   MlAdmissionRefusal,
+  MlDesktopReturnedTo,
   MlDestinationHealth,
   MlDestinationKind,
+  MlPlacementCloudMode,
   MlProcessingSource,
   MlProcessingSourceState,
   MlRouteOrigin,
@@ -19230,6 +19232,28 @@ export type MlCapabilityDestinationDto = {
   stale: boolean;
 };
 
+export type MlPlacementsUpdateDto = {
+  /** Where each workload runs. All are saved, or none is */
+  placements: MlPlacementDto[];
+};
+
+export type MlPlacementDto = {
+  /** Whether the kind of work stays home, asks each time or runs on Frameleaf Cloud; left out, unchanged */
+  cloud?: MlPlacementCloudMode;
+  /** The one Frameleaf Desktop it runs on; left out, any of your computers may take it */
+  desktopId?: string;
+  /** The one destination (a computer added by address, this server or Frameleaf Cloud) it runs on */
+  destinationId?: string;
+  /** The workload's own list, first to last; empty keeps it off; null makes it follow the main order */
+  sources: MlProcessingSource[] | null;
+  workload: MlWorkload;
+};
+
+export type MlPlacementsResponseDto = {
+  /** Where they ran before; send it back to undo */
+  previous: MlPlacementDto[];
+};
+
 export type MlProcessingOrderResponseDto = {
   /** Per-workload Desktop GPU affinity and asleep caption policies */
   affinity?: {
@@ -19239,6 +19263,8 @@ export type MlProcessingOrderResponseDto = {
       [key: string]: DesktopAffinityMode;
     };
   };
+  /** FL-2538: workloads given to one Frameleaf Desktop, and those that came back from a removed one */
+  desktops?: MlDesktopChoiceDto[];
   /** The places processing tries, first to last, for every workload without a list of its own */
   order: MlProcessingSource[];
   /** Whether each place can take work now */
@@ -19247,6 +19273,21 @@ export type MlProcessingOrderResponseDto = {
   whenUnavailable: MlWhenUnavailable;
   /** Workloads with a list of their own */
   workloads: MlWorkloadProcessingOrderDto[];
+};
+
+export type MlDesktopChoiceDto = {
+  /** The one Frameleaf Desktop the workload runs on */
+  desktopId: string | null;
+  /** The chosen computer was removed, or stopped working on everyone’s photos */
+  returned?: {
+    /** When it went */
+    at: string;
+    /** Name of the computer that is gone */
+    name: string;
+    /** Where its work went */
+    to: MlDesktopReturnedTo;
+  };
+  workload: MlWorkload;
 };
 
 export type MlProcessingSourceStatusDto = {

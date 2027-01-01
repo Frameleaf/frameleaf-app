@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { MediaOperationKind, MediaOperationStatus, SystemMetadataKey } from 'src/enum.js';
+import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
 import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-policy.service.js';
 import { CLAIMED_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
 
@@ -17,6 +18,8 @@ beforeEach(() => {
     return Promise.resolve();
   });
   metadata.withConfigTransaction.mockImplementation((write) => write(metadata));
+  // real in the database spec (ml-placement.service.spec.ts)
+  vi.spyOn(MlDestinationRepository.prototype, 'releaseDesktop').mockResolvedValue();
   service = new DesktopAssistancePolicyService(metadata as never);
 });
 it('persists one account choice and preserves its identity on repeated setup', async () => {

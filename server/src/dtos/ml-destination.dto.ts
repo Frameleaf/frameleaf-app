@@ -10,6 +10,7 @@ import {
   MlProcessingSourceStateSchema,
   MlWorkerAccelerationSchema,
   MlWorkerRoleSchema,
+  MlWorkload,
   MlWorkloadSchema,
 } from 'src/enum.js';
 import { DesktopAffinityConfigSchema } from 'src/utils/desktop-gpu-policy.js';
@@ -270,6 +271,21 @@ export const MlUnavailableModeSchema = z
   )
   .meta({ id: 'MlUnavailableMode' });
 
+const MlDesktopChoiceSchema = z
+  .object({
+    workload: MlWorkloadSchema,
+    desktopId: z.uuidv4().nullable().describe('The one Frameleaf Desktop the workload runs on'),
+    returned: z
+      .object({
+        name: z.string().describe('Name of the computer that is gone'),
+        to: z.enum(['server', 'off']).meta({ id: 'MlDesktopReturnedTo' }).describe('Where its work went'),
+        at: z.string().meta({ format: 'date-time' }).describe('When it went'),
+      })
+      .optional()
+      .describe('The chosen computer was removed, or stopped working on everyone’s photos'),
+  })
+  .meta({ id: 'MlDesktopChoiceDto' });
+
 const MlProcessingOrderResponseSchema = z
   .object({
     order: sourceList('The places processing tries, first to last, for every workload without a list of its own'),
@@ -280,6 +296,10 @@ const MlProcessingOrderResponseSchema = z
     affinity: DesktopAffinityConfigSchema.optional().describe(
       'Per-workload Desktop GPU affinity and asleep caption policies',
     ),
+    desktops: z
+      .array(MlDesktopChoiceSchema)
+      .optional()
+      .describe('FL-2538: workloads given to one Frameleaf Desktop, and those that came back from a removed one'),
   })
   .meta({ id: 'MlProcessingOrderResponseDto' });
 
@@ -301,6 +321,48 @@ const MlWorkloadProcessingOrderUpdateSchema = z
     ).nullable(),
   })
   .meta({ id: 'MlWorkloadProcessingOrderUpdateDto' });
+
+const MlPlacementSchema = z
+  .object({
+    workload: MlWorkloadSchema,
+    sources: sourceList(
+      "The workload's own list, first to last; empty keeps it off; null makes it follow the main order",
+    ).nullable(),
+    destinationId: z
+      .uuidv4()
+      .optional()
+      .describe('The one destination (a computer added by address, this server or Frameleaf Cloud) it runs on'),
+    desktopId: z
+      .uuidv4()
+      .optional()
+      .describe('The one Frameleaf Desktop it runs on; left out, any of your computers may take it'),
+    cloud: z
+      .enum(['local', 'both', 'cloud'])
+      .meta({ id: 'MlPlacementCloudMode' })
+      .optional()
+      .describe('Whether the kind of work stays home, asks each time or runs on Frameleaf Cloud; left out, unchanged'),
+  })
+  .meta({ id: 'MlPlacementDto' });
+
+const MlPlacementsSchema = z
+  .object({
+    placements: z
+      .array(MlPlacementSchema)
+      .min(1)
+      .max(Object.keys(MlWorkload).length)
+      .refine(
+        (items) => new Set(items.map(({ workload }) => workload)).size === items.length,
+        'Name each workload once',
+      )
+      .describe('Where each workload runs. All are saved, or none is'),
+  })
+  .meta({ id: 'MlPlacementsUpdateDto' });
+
+const MlPlacementsResponseSchema = z
+  .object({
+    previous: z.array(MlPlacementSchema).describe('Where they ran before; send it back to undo'),
+  })
+  .meta({ id: 'MlPlacementsResponseDto' });
 
 const MlStudioFeatureSchema = z
   .enum(STUDIO_AI_CLOUD_FEATURES)
@@ -501,6 +563,9 @@ export class MlWorkloadProcessingOrderDto extends createZodDto(MlWorkloadProcess
 export class MlProcessingOrderResponseDto extends createZodDto(MlProcessingOrderResponseSchema) {}
 export class MlProcessingOrderUpdateDto extends createZodDto(MlProcessingOrderUpdateSchema) {}
 export class MlWorkloadProcessingOrderUpdateDto extends createZodDto(MlWorkloadProcessingOrderUpdateSchema) {}
+export class MlPlacementDto extends createZodDto(MlPlacementSchema) {}
+export class MlPlacementsUpdateDto extends createZodDto(MlPlacementsSchema) {}
+export class MlPlacementsResponseDto extends createZodDto(MlPlacementsResponseSchema) {}
 export class MlAdmissionRequestDto extends createZodDto(MlAdmissionRequestSchema) {}
 export class MlAdmissionResponseDto extends createZodDto(MlAdmissionResponseSchema) {}
 export class MlAdmissionRefusalResponseDto extends createZodDto(MlAdmissionRefusalResponseSchema) {}

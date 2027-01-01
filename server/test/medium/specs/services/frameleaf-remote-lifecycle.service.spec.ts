@@ -122,7 +122,7 @@ it('publishes desired state with its configuration before another PostgreSQL hea
     entered = Promise.withResolvers<void>(),
     resume = Promise.withResolvers<void>();
   h.write.mockImplementationOnce(async (change) => {
-    const value = h.apply(change);
+    const value = await h.apply(change);
     entered.resolve();
     await resume.promise;
     return value;
@@ -210,12 +210,12 @@ const setup = async () => {
     token: { signer: { kid: 'fixture' } },
   });
   vi.spyOn(sut, 'getStatus').mockResolvedValue({} as never);
-  const apply = (change: Parameters<typeof sut.updateConfigExclusively>[0]) => {
+  const apply = async (change: Parameters<typeof sut.updateConfigExclusively>[0]) => {
     const oldConfig = structuredClone(config);
-    change(config as never);
+    await change(config as never);
     return { oldConfig, newConfig: structuredClone(config) } as never;
   };
-  const write = vi.spyOn(sut, 'updateConfigExclusively').mockImplementation((change) => Promise.resolve(apply(change)));
+  const write = vi.spyOn(sut, 'updateConfigExclusively').mockImplementation(apply);
   const metadata = ctx.get(SystemMetadataRepository),
     previous = await metadata.get(SystemMetadataKey.FrameleafCloudLink),
     previousLicense = await metadata.get(SystemMetadataKey.FrameleafLicense);

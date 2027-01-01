@@ -78,12 +78,12 @@ const setup = (stage: Stage = 'heartbeat') => {
     return Promise.resolve();
   });
   vi.spyOn(sut, 'getStatus').mockResolvedValue({} as never);
-  vi.spyOn(sut, 'updateConfigExclusively').mockImplementation((change) => {
+  vi.spyOn(sut, 'updateConfigExclusively').mockImplementation(async (change) => {
     const oldConfig = structuredClone(config);
-    change(config as never);
+    await change(config as never);
     if (!oldConfig.frameleafCloud.remoteAccess.enabled && config.frameleafCloud.remoteAccess.enabled)
       effects.push('beat:remote-on');
-    return Promise.resolve({ oldConfig, newConfig: structuredClone(config) } as never);
+    return { oldConfig, newConfig: structuredClone(config) } as never;
   });
   const internal = sut as unknown as {
     apiToken: () => Promise<unknown>;

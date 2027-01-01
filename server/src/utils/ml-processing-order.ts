@@ -61,6 +61,8 @@ export type MlRouteCandidate = {
   desktopPool: boolean;
   /** From what is stored: turned on, allowed, consented, within budget and not known to be down. */
   available: boolean;
+  /** FL-2538: the work was given to one Frameleaf Desktop, which the older "server only" setting doesn't undo. */
+  desktopChosen?: true;
 };
 
 /** The route this server recorded for a workload: the anchor the desktop assistance pool hangs off. */
@@ -79,6 +81,8 @@ export type MlRoutePlanInput = {
   cloudMl?: Pick<SystemConfig['frameleafCloud']['cloudMl'], 'enabled' | 'routing'>;
   /** Some approved Frameleaf Desktop helper is online and qualified now. */
   desktopsReady: boolean;
+  /** FL-2538: this work was given to one Frameleaf Desktop, and `desktopsReady` is about that one alone. */
+  desktopChosen?: boolean;
   /** Spend in the current budget window, for destinations with a budget limit. */
   spentUsd?: ReadonlyMap<string, number>;
 };
@@ -214,6 +218,7 @@ export const planMlRoute = (input: MlRoutePlanInput): MlRouteCandidate[] => {
         destinationId: effectiveAnchor.id,
         desktopPool: true,
         available: input.desktopsReady,
+        ...(input.desktopChosen && { desktopChosen: true as const }),
       });
     }
   };
@@ -232,7 +237,9 @@ export const planMlRoute = (input: MlRoutePlanInput): MlRouteCandidate[] => {
         break;
       }
       case MlProcessingSource.Desktops: {
-        candidates.push(...ofKind(MlDestinationKind.Lan).map((destination) => candidate(destination)));
+        if (!input.desktopChosen) {
+          candidates.push(...ofKind(MlDestinationKind.Lan).map((destination) => candidate(destination)));
+        }
         pool();
         break;
       }

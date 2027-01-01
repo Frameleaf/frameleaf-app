@@ -1319,7 +1319,12 @@
       "path": "patches/0284-main-sequence-fields.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "dffb2c34577a9c1c535227e29b34aaae688a606ccafe2c94451983859784b716"
+    },
+    {
+      "path": "patches/0285-gpu-time-interpolation.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "effdcd325ca227adfd4db8be1dd8b60829680d51ff0be2355537dc26abb8a678"
     }
   ],
-  "sourceSha256": "561320aec0ac6a15c70d8eec30899d7bff131ba07484a93a1aa7c086ac97222b"
+  "sourceSha256": "982e03ac95ec007c3233c35d25cb6cdf4c52a615a86c547401885dd815891bf6"
 }
