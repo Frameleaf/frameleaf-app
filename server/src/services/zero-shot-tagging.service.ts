@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Insertable } from 'kysely';
+import { DateTime } from 'luxon';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { DesktopClipReadGuard } from 'src/repositories/desktop-clip-index.repository.js';
 import type { MlSelection } from 'src/repositories/machine-learning.repository.js';
 import { SystemConfig } from 'src/config.js';
@@ -13,13 +15,15 @@ import {
 } from 'src/constants/clip-zero-shot-labels.js';
 import { ZERO_SHOT_TAG_NAMESPACE } from 'src/constants/zero-shot-tag.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
-import { FrameleafWorker, JobName, JobStatus, QueueName, SystemMetadataKey } from 'src/enum.js';
+import { FrameleafEnvironment, FrameleafWorker, JobName, JobStatus, QueueName, SystemMetadataKey } from 'src/enum.js';
 import { advanceJobProgress, afterJobCommit, jobSignal, publishJobResult, queueExecution } from 'src/queue/context.js';
 import { JobDependencyUnavailable, deferJobUntilDependency } from 'src/queue/dependency.js';
 import { TagAssetTable } from 'src/schema/tables/tag-asset.table.js';
 import { BaseService } from 'src/services/base.service.js';
 import { dot, l2Normalize, parseEmbedding } from 'src/utils/embedding.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
+import { isHeavyWorkWindow, nextOvernightStart } from 'src/utils/overnight.js';
+import { serverTimeZone } from 'src/utils/server-time-zone.js';
 import { upsertTags } from 'src/utils/tag.js';
 import { calibrateVisualThreshold } from 'src/utils/tidy-up-thresholds.js';
 
@@ -35,6 +39,8 @@ const ALL_TAG_VALUES = CLIP_ZERO_SHOT_LABELS.map((label) => tagValue(label));
 
 /** Photos read and rechecked per page. */
 const CLEANUP_PAGE_SIZE = 500;
+/** Pause between cleanup pages so interactive reads are not starved on large databases. */
+const CLEANUP_PAUSE_MS = 250;
 
 // One cache entry per CLIP model name. We memoize the promise so concurrent
 // callers share a single ML round-trip during cold start.
@@ -111,9 +117,40 @@ export class ZeroShotTaggingService extends BaseService {
 
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   async onBootstrap() {
+    await this.queueAutomaticTagCleanup();
+  }
+
+  @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
+  async onNightlyAutomaticTagCleanup() {
+    await this.queueAutomaticTagCleanup();
+  }
+
+  private async queueAutomaticTagCleanup(delay?: number) {
     if (!(await this.isCleanupComplete())) {
-      await this.jobRepository.queue({ name: JobName.AutomaticTagCleanup, data: {} });
+      await this.jobRepository.queue({
+        name: JobName.AutomaticTagCleanup,
+        ...(delay && delay > 0 ? { data: { delay } } : { data: {} }),
+      });
     }
+  }
+
+  private async quietHoursDelayMs(): Promise<number | null> {
+    const config = await this.getConfig({ withCache: true });
+    const quietHours =
+      config.nightlyTasks.quietHours && this.configRepository.getEnv().environment !== FrameleafEnvironment.Testing;
+    if (!quietHours) {
+      return null;
+    }
+    const zone = serverTimeZone(config.server);
+    const overnight = await this.systemMetadataRepository.get(SystemMetadataKey.OvernightSequence);
+    if (isHeavyWorkWindow(DateTime.now(), config.nightlyTasks, zone, overnight?.quiet?.caughtUpAt)) {
+      return null;
+    }
+    const nextStart = nextOvernightStart(config.nightlyTasks, zone);
+    if (!nextStart) {
+      return -1;
+    }
+    return Math.max(1000, nextStart.getTime() - Date.now());
   }
 
   /**
@@ -125,17 +162,34 @@ export class ZeroShotTaggingService extends BaseService {
   @OnJob({ name: JobName.AutomaticTagCleanup, queue: QueueName.BackgroundTask })
   async handleAutomaticTagCleanup(): Promise<JobStatus> {
     const { machineLearning } = await this.getConfig({ withCache: false });
+    const existingState = await this.systemMetadataRepository.get(SystemMetadataKey.AutomaticTagCleanup);
     // Without visual search there is nothing to judge a tag by; the next start tries again.
-    if ((await this.isCleanupComplete()) || !isSmartSearchEnabled(machineLearning)) {
+    if (existingState?.completedAt || !isSmartSearchEnabled(machineLearning)) {
+      return JobStatus.Skipped;
+    }
+
+    const initialDelay = await this.quietHoursDelayMs();
+    if (initialDelay !== null) {
+      if (initialDelay > 0) {
+        await this.queueAutomaticTagCleanup(initialDelay);
+      }
       return JobStatus.Skipped;
     }
 
     const read = await this.machineLearningRepository.captureClipRead();
     let vocabulary: Vocabulary | undefined;
-    let assets = 0;
-    let deletedTags = 0;
-    let afterAssetId: string | undefined;
+    let assets = existingState?.assets ?? 0;
+    let deletedTags = existingState?.deletedTags ?? 0;
+    let afterAssetId = existingState?.afterAssetId;
     for (;;) {
+      const delay = await this.quietHoursDelayMs();
+      if (delay !== null) {
+        if (delay > 0) {
+          await this.queueAutomaticTagCleanup(delay);
+        }
+        return JobStatus.Skipped;
+      }
+
       const page = await this.tagRepository.getTaggedEmbeddings(ALL_TAG_VALUES, afterAssetId, CLEANUP_PAGE_SIZE);
       if (page.length === 0) {
         break;
@@ -147,31 +201,57 @@ export class ZeroShotTaggingService extends BaseService {
         return JobStatus.Failed;
       }
 
-      const owners = new Set<string>();
+      const pending: { assetId: string; ownerId: string; tags: string[] }[] = [];
       for (const { assetId, ownerId, embedding } of page) {
         jobSignal()?.throwIfAborted();
         const vector = parseEmbedding(embedding);
         if (!vector) {
           continue;
         }
-        const tags = chooseTags(vector, vocabulary, machineLearning.clip);
-        const removed = await read.publish(async () => {
-          if (!(await this.removeOtherTags(assetId, ownerId, tags))) return false;
-          await this.assetRepository.updateTagsForAssets([assetId]);
-          return true;
-        });
-        if (removed) {
-          // The removal is already committed and a retry will not find it again, so neither this event nor the work it
-          // queues may wait for the whole job to succeed.
-          await queueExecution.exit(() => this.eventRepository.emit('AssetUntag', { assetId }));
-          owners.add(ownerId);
-          assets++;
+        pending.push({ assetId, ownerId, tags: chooseTags(vector, vocabulary, machineLearning.clip) });
+      }
+
+      const owners = new Set<string>();
+      const changedAssetIds = await read.publish(async () => {
+        const changed: string[] = [];
+        for (const { assetId, ownerId, tags } of pending) {
+          jobSignal()?.throwIfAborted();
+          if (await this.removeOtherTags(assetId, ownerId, tags)) {
+            changed.push(assetId);
+            owners.add(ownerId);
+          }
         }
+        if (changed.length > 0) {
+          await this.assetRepository.updateTagsForAssets(changed);
+        }
+        return changed;
+      });
+
+      if (changedAssetIds.length > 0) {
+        assets += changedAssetIds.length;
+        // The removal is already committed and a retry will not find it again, so neither this event nor the work it
+        // queues may wait for the whole job to succeed.
+        await queueExecution.exit(async () => {
+          for (const assetId of changedAssetIds) {
+            await this.eventRepository.emit('AssetUntag', { assetId });
+          }
+        });
       }
       for (const ownerId of owners) {
         deletedTags += await this.tagRepository.deleteUnusedTagValues(ownerId, ALL_TAG_VALUES);
       }
+      await this.systemMetadataRepository.set(SystemMetadataKey.AutomaticTagCleanup, {
+        afterAssetId,
+        assets,
+        deletedTags,
+      });
       advanceJobProgress(page.length);
+      if (page.length < CLEANUP_PAGE_SIZE) {
+        break;
+      }
+      if (this.configRepository.getEnv().environment !== FrameleafEnvironment.Testing) {
+        await sleep(CLEANUP_PAUSE_MS);
+      }
     }
 
     jobSignal()?.throwIfAborted();

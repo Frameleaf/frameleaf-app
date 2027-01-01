@@ -215,20 +215,43 @@ export class NotificationRepository {
         select coalesce("albumId", "ownerId") as key, "albumId", "ownerId", min(since) as since, max(until) as until,
           array_agg(distinct until order by until) as times
         from n group by "albumId", "ownerId"
-      ), ranked as (
-        select p.key, p."assetId", p."createdAt",
-          row_number() over (partition by p.key, p.stretch order by p."createdAt" desc, p."assetId") as place
-        from (
-          select s.key, aa."assetId", aa."createdAt", width_bucket(aa."createdAt", s.times) as stretch
-          from source s join album_asset aa on aa."albumId" = s."albumId" and aa."createdAt" between s.since and s.until
-          union all
-          select s.key, u."assetId", u."createdAt", width_bucket(u."createdAt", s.times)
-          from source s join asset_user_share u on u."ownerId" = s."ownerId" and u."sharedWithId" = ${userId}::uuid
-            and u."createdAt" between s.since and s.until
-        ) p
+      ), stretches as (
+        select s.key, s."albumId", s."ownerId",
+          greatest(s.since, coalesce(lag(t.until) over (partition by s.key order by t.until), s.since)) as lo,
+          t.until as hi
+        from source s
+        cross join lateral unnest(s.times) as t(until)
+      ), picked as (
+        select st.key, picked."assetId", picked."createdAt"
+        from stretches st
+        cross join lateral (
+          select aa."assetId", aa."createdAt"
+          from album_asset aa
+          where st."albumId" is not null
+            and aa."albumId" = st."albumId"
+            and aa."createdAt" >= st.lo
+            and aa."createdAt" <= st.hi
+          order by aa."createdAt" desc, aa."assetId"
+          limit ${PHOTOS_PER_STRETCH}
+        ) picked
+        union all
+        select st.key, picked."assetId", picked."createdAt"
+        from stretches st
+        cross join lateral (
+          select u."assetId", u."createdAt"
+          from asset_user_share u
+          where st."ownerId" is not null
+            and u."ownerId" = st."ownerId"
+            and u."sharedWithId" = ${userId}::uuid
+            and u."createdAt" >= st.lo
+            and u."createdAt" <= st.hi
+          order by u."createdAt" desc, u."assetId"
+          limit ${PHOTOS_PER_STRETCH}
+        ) picked
       ), photo as materialized (
-        select r.key, r."assetId", r."createdAt" from ranked r join asset a on a.id = r."assetId"
-        where r.place <= ${PHOTOS_PER_STRETCH} and a."ownerId" <> ${userId}::uuid and a."deletedAt" is null
+        select distinct p.key, p."assetId", p."createdAt"
+        from picked p join asset a on a.id = p."assetId"
+        where a."ownerId" <> ${userId}::uuid and a."deletedAt" is null
       )
       select n.id, array(
         select p."assetId" from photo p

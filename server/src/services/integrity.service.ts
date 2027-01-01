@@ -165,6 +165,7 @@ export class IntegrityService extends BaseService {
   private foundFileRepository!: FoundFileRepository;
 
   private cronsRegistered = false;
+  private overviewInFlight?: Promise<IntegrityOverviewResponseDto>;
 
   /**
    * Registers stopped cron entries so configured schedules remain readable while overnight
@@ -244,7 +245,14 @@ export class IntegrityService extends BaseService {
     };
   }
 
-  async getIntegrityOverview(): Promise<IntegrityOverviewResponseDto> {
+  getIntegrityOverview(): Promise<IntegrityOverviewResponseDto> {
+    this.overviewInFlight ??= this.loadIntegrityOverview().finally(() => {
+      this.overviewInFlight = undefined;
+    });
+    return this.overviewInFlight;
+  }
+
+  private async loadIntegrityOverview(): Promise<IntegrityOverviewResponseDto> {
     const [counts, unreachable, runs, history] = await Promise.all([
       this.integrityRepository.getFindingsOverview(Object.keys(mimeTypes.raw)),
       this.loadUnreachableFolders(),

@@ -399,8 +399,8 @@ export class MapRepository {
 
   /**
    * FL-2487: matches one page of located photos against the communities, for the photos taken before this place data
-   * arrived; triggers keep every later change. The page is locked while it is matched, so a location someone changes
-   * meanwhile is matched by its own trigger afterwards. Only rows that differ are written.
+   * arrived; triggers keep every later change. Only rows that differ are written; avoiding FOR SHARE keeps
+   * concurrent EXIF updates and interactive reads unblocked during large post-upgrade backfills.
    */
   async matchCommunities(after: string, limit: number): Promise<{ count: number; changed: number; last?: string }> {
     const { rows } = await sql<{ count: number; changed: number; last: string | null }>`
@@ -410,7 +410,6 @@ export class MapRepository {
           and latitude is not null and longitude is not null and city is not null
         order by "assetId"
         limit ${limit}
-        for share
       ), found as materialized (
         select "assetId", community_at(latitude, longitude, city) as id from page
       ), matched as materialized (

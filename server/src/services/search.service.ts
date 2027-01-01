@@ -1210,9 +1210,11 @@ export class SearchService extends BaseService {
     };
   }
 
+  private readonly cameraNameReads = costReusedRead(() => this.searchRepository.getCameraNames());
+
   /** Cameras, lenses and credits, with the words in any of them: "canon r5" as well as "sarah studio". */
   private async findCameras(terms: string[]) {
-    const written = await this.searchRepository.getCameraNames(terms);
+    const written = await this.cameraNameReads('all');
     const found = written.filter((names) => namesMatch(terms, ...CAMERA_NAME_COLUMNS.map((column) => names[column])));
     return { status: SearchMatchStatus.Ready, found };
   }

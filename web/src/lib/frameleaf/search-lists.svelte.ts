@@ -14,9 +14,11 @@ import {
   type PaletteFacets,
 } from '$lib/frameleaf/search-palette';
 
+const SEARCH_LISTS_FRESH_MS = 5 * 60_000;
+
 /**
  * Who, what and where can be searched for, for 2.0's search box, its labels and the filters over the
- * results (FL-2484). Read once, again each time the box opens, and dropped at once when access changes, so
+ * results (FL-2484). Read once per freshness window and dropped at once when access changes, so
  * a name from the Locked area never outlives a lock.
  */
 class SearchLists {
@@ -27,12 +29,14 @@ class SearchLists {
   months = $state.raw<SearchHistogramBucketDto[]>([]);
   readonly catalog = $derived(buildPaletteCatalog(this.options, this.facets, bucketsByYear(this.months)));
   #request?: AbortController;
+  #loadedAt = 0;
   #wanted = false;
 
   constructor() {
     onLibraryAccessChange((change) => {
       this.#request?.abort();
       this.#request = undefined;
+      this.#loadedAt = 0;
       this.options = emptyFilterPanelOptions();
       this.facets = {};
       this.months = [];
@@ -44,13 +48,14 @@ class SearchLists {
   }
 
   ensure() {
-    if (!this.#request) {
+    if (!this.#request || Date.now() - this.#loadedAt >= SEARCH_LISTS_FRESH_MS) {
       this.refresh();
     }
   }
 
   refresh() {
     this.#wanted = true;
+    this.#loadedAt = Date.now();
     this.#request?.abort();
     const request = new AbortController();
     this.#request = request;

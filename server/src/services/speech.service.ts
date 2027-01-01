@@ -57,6 +57,7 @@ import {
 const LEASE_MS = 120_000;
 const SPEECH_DUE_INTERVAL_MS = 30_000;
 const SPEECH_CLEANUP_INTERVAL_MS = 5 * 60_000;
+const SPEECH_IDENTITY_CACHE_MS = 60_000;
 /** At most one index wake and change notice per owner in this long (see `ownerChanged`). */
 export const SPEECH_WAKE_INTERVAL_MS = 1000;
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
@@ -75,6 +76,14 @@ export class SpeechService {
   private lastCleanupAt = 0;
   private dueWakeGeneration = 0;
   private wakes = new Map<string, { last: number; timer?: ReturnType<typeof setTimeout> }>();
+  private identityCache = new Map<
+    string,
+    { at: number; identity: Awaited<ReturnType<MachineLearningRepository['transcriptionIdentity']>> | null }
+  >();
+  private identityInFlight = new Map<
+    string,
+    Promise<Awaited<ReturnType<MachineLearningRepository['transcriptionIdentity']>> | null>
+  >();
   constructor(
     private repository: SpeechRepository,
     private operations: MediaOperationRepository,
@@ -301,19 +310,60 @@ export class SpeechService {
     return selection;
   }
 
+  private async cachedIndexIdentity(destinationId: string, modelName: string) {
+    const key = `${destinationId}/${modelName}`;
+    const cached = this.identityCache.get(key);
+    if (cached && Date.now() - cached.at < SPEECH_IDENTITY_CACHE_MS) {
+      return cached.identity;
+    }
+    const existing = this.identityInFlight.get(key);
+    if (existing) {
+      return existing;
+    }
+    const pending = this.indexIdentity(destinationId, modelName)
+      .then((identity) => {
+        this.identityCache.set(key, { at: Date.now(), identity });
+        return identity;
+      })
+      .catch(() => {
+        this.identityCache.set(key, { at: Date.now(), identity: null });
+        return null;
+      })
+      .finally(() => {
+        if (this.identityInFlight.get(key) === pending) {
+          this.identityInFlight.delete(key);
+        }
+      });
+    this.identityInFlight.set(key, pending);
+    return pending;
+  }
+
   /**
    * Follows the worker's current model and re-reads the settings it left, or null when the worker did not answer.
    * Search needs only this, not the library-wide counts.
    */
-  private async refreshModel(ownerId: string, settings: Awaited<ReturnType<SpeechRepository['settings']>>) {
+  private async refreshModel(
+    ownerId: string,
+    settings: Awaited<ReturnType<SpeechRepository['settings']>>,
+    options: { cached?: boolean } = {},
+  ) {
     if (!settings?.destinationId) {
       return null;
     }
-    let identity: Awaited<ReturnType<MachineLearningRepository['transcriptionIdentity']>>;
-    try {
-      identity = await this.indexIdentity(settings.destinationId, await this.speechModelName());
-    } catch {
-      /* A missing worker is an explicit state; existing transcripts remain private and readable. */
+    const modelName = await this.speechModelName();
+    let identity: Awaited<ReturnType<MachineLearningRepository['transcriptionIdentity']>> | null;
+    if (options.cached) {
+      identity = await this.cachedIndexIdentity(settings.destinationId, modelName);
+    } else {
+      try {
+        identity = await this.indexIdentity(settings.destinationId, modelName);
+        this.identityCache.set(`${settings.destinationId}/${modelName}`, { at: Date.now(), identity });
+      } catch {
+        /* A missing worker is an explicit state; existing transcripts remain private and readable. */
+        return null;
+      }
+    }
+    if (!identity) {
       return null;
     }
     if (settings.enabled && settings.modelFingerprint !== identity.fingerprint) {
@@ -327,7 +377,21 @@ export class SpeechService {
   async status(auth: AuthDto): Promise<SpeechStatusDto> {
     const ownerId = this.owner(auth);
     const current = await this.repository.settings(ownerId);
-    const refreshed = await this.refreshModel(ownerId, current);
+    if (!current) {
+      return {
+        enabled: speechDefaults.enabled,
+        scope: speechDefaults.scope,
+        albumIds: speechDefaults.albumIds,
+        destinationId: speechDefaults.destinationId,
+        generation: null,
+        indexed: 0,
+        pending: 0,
+        failed: 0,
+        workerAvailable: false,
+        error: null,
+      };
+    }
+    const refreshed = current.enabled ? await this.refreshModel(ownerId, current, { cached: true }) : null;
     const workerAvailable = refreshed !== null;
     const settings = refreshed ?? current;
     const counts = await this.repository.status(ownerId);

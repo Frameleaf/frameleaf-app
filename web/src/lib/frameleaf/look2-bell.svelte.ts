@@ -55,11 +55,18 @@ class Look2Bell {
     this.incomplete = false;
   }
 
-  /** Reads again whenever the unread list does: at sign-in, after a reconnect and on each notification. */
+  /**
+   * Reads again whenever the unread list changes once the bell has been opened. Before first open, `count` already
+   * uses `notificationManager.notifications.length`, avoiding a duplicate full-notification storm on cold boot.
+   */
   watch() {
     $effect(() => {
       void notificationManager.notifications;
-      untrack(() => void this.load());
+      untrack(() => {
+        if (this.loaded) {
+          void this.load();
+        }
+      });
     });
   }
 

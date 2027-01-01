@@ -1439,7 +1439,7 @@ describe('approvals and waiting photos (FL-1976)', () => {
     });
     const [shown, locked] = [row(newUuid()), row(newUuid())];
     mocks.workflow.getApprovals.mockResolvedValue([shown, locked]);
-    mocks.workflow.isWorkflowEligible.mockImplementation((assetId) => Promise.resolve(assetId === shown.assetId));
+    mocks.workflow.filterWorkflowEligibleAssetIds.mockResolvedValue(new Set([shown.assetId]));
 
     await expect(sut.getApprovals(auth)).resolves.toEqual([
       {
@@ -1452,6 +1452,9 @@ describe('approvals and waiting photos (FL-1976)', () => {
       },
     ]);
     expect(mocks.workflow.getApprovals).toHaveBeenCalledWith(auth.user.id);
+    expect(mocks.workflow.filterWorkflowEligibleAssetIds).toHaveBeenCalledWith([shown.assetId, locked.assetId], {
+      requireEnrichment: false,
+    });
   });
 
   it('answers a request once, as its owner', async () => {

@@ -31,7 +31,7 @@ export const createPostgres = (options = {}) => {
     const { connection = {
         connectionType: 'url',
         url: 'postgres://postgres:postgres@localhost:5432/postgres',
-    }, maxConnections = 10, timeZone = 'UTC', dateStyle = 'ISO', convertToJsDate = true, convertBigIntToNumber = true, connectTimeoutSeconds = 10, lockTimeoutMs = 5_000, statementTimeoutMs = 600_000, idleTransactionTimeoutMs = 60_000, onNotice, onClose, } = options;
+    }, maxConnections = 10, timeZone = 'UTC', dateStyle = 'ISO', convertToJsDate = true, convertBigIntToNumber = true, connectTimeoutSeconds = 10, idleTimeoutSeconds = 30, lockTimeoutMs = 5_000, statementTimeoutMs = 600_000, idleTransactionTimeoutMs = 60_000, onNotice, onClose, } = options;
     const config = asPostgresConfig(connection);
     const types = {};
     if (convertToJsDate) {
@@ -58,6 +58,7 @@ export const createPostgres = (options = {}) => {
         database: config.database,
         ssl: config.ssl,
         max: maxConnections,
+        idle_timeout: idleTimeoutSeconds,
         connect_timeout: connectTimeoutSeconds,
         connection: {
             TimeZone: timeZone,
