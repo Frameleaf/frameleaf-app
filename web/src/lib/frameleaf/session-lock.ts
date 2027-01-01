@@ -23,6 +23,27 @@ import {
 let lockFlight: Promise<void> | undefined;
 
 /**
+ * Upper bound on post-lock view cleanup before the full-document reload (`revokeSessionView`),
+ * so a stalled mounted view refresh can never freeze the user on "Locking this session...".
+ */
+export const POST_LOCK_CLEANUP_TIMEOUT_MS = 3000;
+
+const settleWithin = (work: Promise<unknown>, timeoutMs: number): Promise<void> =>
+  new Promise<void>((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    void work.then(done).catch(done);
+  });
+
+/**
  * The server's explicit Wrong PIN rejection (HTTP 400), which precedes any session change: the only
  * unlock failure that needs no compensating lock.
  */
@@ -53,21 +74,29 @@ export const requestSessionLock = (): Promise<void> => {
       markSessionLockSucceeded();
       await closeSessionModals();
       const pathname = page.url.pathname;
-      if (isSensitiveRoute(pathname)) {
-        await goto(Route.photos(), { replaceState: true, invalidateAll: true });
-      } else if (isAssetViewerRoute(page)) {
-        await navigate({ targetRoute: 'current', assetId: null }, { replaceState: true, invalidateAll: true });
+      const willReloadDocument = pathname !== Route.pinPrompt();
+      const postLockCleanup = (async () => {
+        if (isSensitiveRoute(pathname)) {
+          await goto(Route.photos(), { replaceState: true, invalidateAll: true });
+        } else if (isAssetViewerRoute(page)) {
+          await navigate({ targetRoute: 'current', assetId: null }, { replaceState: true, invalidateAll: true });
+        } else {
+          await invalidateAll();
+        }
+        eventManager.emit('SessionLocked');
+        eventManager.emit('SessionAccessChanged', { isElevated: false });
+        await waitForSessionLockRefreshes();
+        await mediaCleared;
+      })();
+      if (willReloadDocument) {
+        await settleWithin(postLockCleanup, POST_LOCK_CLEANUP_TIMEOUT_MS);
       } else {
-        await invalidateAll();
+        await postLockCleanup;
       }
-      eventManager.emit('SessionLocked');
-      eventManager.emit('SessionAccessChanged', { isElevated: false });
-      await waitForSessionLockRefreshes();
-      await mediaCleared;
       await releaseSessionLock();
       clearPrivateBrowserState();
       sessionAccess.lockStatus = 'idle';
-      if (pathname !== Route.pinPrompt()) {
+      if (willReloadDocument) {
         // Mounted views have independent caches and requests; retain PR131's whole-document boundary.
         revokeSessionView(Route.photos());
       }

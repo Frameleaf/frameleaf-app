@@ -2136,6 +2136,42 @@ export class AlbumRepository {
     return rows.map(({ linkedAlbumId }) => linkedAlbumId);
   }
 
+  /**
+   * Resolves all non-deleted descendant album IDs (including each root itself) that `userId` can read.
+   * Pre-expanding `albumSubtreeIds` avoids a correlated 6-table EXISTS join per asset row in search.
+   */
+  async getReadableSubtreeAlbumIds(userId: string, rootIds: string[]): Promise<Map<string, string[]>> {
+    const result = new Map<string, string[]>();
+    if (rootIds.length === 0) {
+      return result;
+    }
+
+    const rows = await this.db
+      .selectFrom('album_closure')
+      .innerJoin('album', 'album.id', 'album_closure.id_descendant')
+      .innerJoin('album_user', 'album_user.albumId', 'album.id')
+      .innerJoin('album as subtree_root', 'subtree_root.id', 'album_closure.id_ancestor')
+      .innerJoin('album_user as subtree_root_member', 'subtree_root_member.albumId', 'subtree_root.id')
+      .select(['album_closure.id_ancestor as rootId', 'album_closure.id_descendant as albumId'])
+      .where('album_closure.id_ancestor', '=', anyUuid(rootIds))
+      .where('subtree_root.deletedAt', 'is', null)
+      .where('subtree_root_member.userId', '=', asUuid(userId))
+      .where('album.deletedAt', 'is', null)
+      .where('album_user.userId', '=', asUuid(userId))
+      .execute();
+
+    for (const { rootId, albumId } of rows) {
+      const list = result.get(rootId);
+      if (list) {
+        list.push(albumId);
+      } else {
+        result.set(rootId, [albumId]);
+      }
+    }
+
+    return result;
+  }
+
   private async clearSourceProvenance(removed: { albumId: string; assetId: string }[]): Promise<void> {
     if (removed.length === 0) {
       return;

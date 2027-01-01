@@ -1,7 +1,8 @@
 import { lockAuthSession } from '@frameleaf/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { invalidateAll } from '$app/navigation';
 import { sessionAccess, setSessionLockPending } from '$lib/frameleaf/session-access.svelte';
-import { requestSessionLock, watchSessionLockOwner } from '$lib/frameleaf/session-lock';
+import { POST_LOCK_CLEANUP_TIMEOUT_MS, requestSessionLock, watchSessionLockOwner } from '$lib/frameleaf/session-lock';
 import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { handleError } from '$lib/utils/handle-error';
@@ -76,5 +77,23 @@ describe('requestSessionLock', () => {
     // an access boundary: fetches still in flight must be rejected, not just uncached
     expect(assetCacheManager.revoke).toHaveBeenCalled();
     expect(assetCacheManager.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('completes locking and reloads even if post-lock view invalidation hangs', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(lockAuthSession).mockResolvedValueOnce(undefined as never);
+      vi.mocked(invalidateAll).mockImplementationOnce(() => new Promise(() => {}));
+
+      const locking = requestSessionLock();
+      await vi.advanceTimersByTimeAsync(POST_LOCK_CLEANUP_TIMEOUT_MS + 10);
+      await locking;
+
+      expect(sessionAccess.lockPending).toBe(false);
+      expect(sessionAccess.lockStatus).toBe('idle');
+      expect(revokeSessionView).toHaveBeenCalledWith('/photos');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

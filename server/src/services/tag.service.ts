@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { Insertable } from 'kysely';
 import { isEqual } from 'lodash-es';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import type { TagMergeResult } from 'src/repositories/tag.repository.js';
+import type { TagMergeResult, TagSearchOptions } from 'src/repositories/tag.repository.js';
 import type { SavedSearch } from 'src/types.js';
 import { OnJob } from 'src/decorators.js';
 import { BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
@@ -19,6 +19,7 @@ import {
   mapTag,
 } from 'src/dtos/tag.dto.js';
 import { AssetVisibility, JobName, JobStatus, Permission, QueueName, UserMetadataKey } from 'src/enum.js';
+import { costReusedRead } from 'src/queue/coalesced-task.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { TagAssetTable } from 'src/schema/tables/tag-asset.table.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -88,14 +89,28 @@ export const followMergedTags = (
 
 @Injectable()
 export class TagService extends BaseService {
+  private readonly allTagReads = costReusedRead(
+    async ({ userId, queryOptions }: { userId: string; queryOptions: TagSearchOptions }) => {
+      const snapshot = await this.assetRepository.currentSnapshot?.().catch(() => {});
+      const records = await this.tagRepository.getAll(userId, queryOptions);
+      return { snapshot, records };
+    },
+    {
+      factor: 2,
+      minCostMs: 100,
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince?.(snapshot)) !== undefined,
+    },
+  );
+
   async getAll(auth: AuthDto, { search, take }: Partial<TagSearchDto> = {}): Promise<TagResponseDto[]> {
-    const queryOptions = {
+    const queryOptions: TagSearchOptions = {
       ...getHiddenContentQueryOptions(auth),
       hideLocked: !getLockedOwnerId(auth),
       ...(search ? { search } : {}),
       ...(take ? { take } : {}),
     };
-    const records = await this.tagRepository.getAll(auth.user.id, queryOptions);
+    const { records } = await this.allTagReads({ userId: auth.user.id, queryOptions });
     return records.map((record) => mapTag(record));
   }
 

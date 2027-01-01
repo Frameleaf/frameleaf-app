@@ -245,6 +245,9 @@ export class AlbumService extends BaseService {
     }>
   >();
 
+  /** In-flight `get` calls keyed by viewer, album, and privacy variant so duplicate concurrent navigation reads share one query set. */
+  private readonly getInFlight = new Map<string, Promise<AlbumResponseDto>>();
+
   /**
    * FL-1297: the numbers an album list shows, read from the stored summaries of this viewer variant
    * (`albumViewerKey`), so listing never aggregates. An album with no row yet is reported as pending
@@ -983,67 +986,110 @@ export class AlbumService extends BaseService {
     return origin ? { origin } : {};
   }
 
-  async get(auth: AuthDto, id: string, dto: GetAlbumInfoDto = {}): Promise<AlbumResponseDto> {
+  async get(
+    auth: AuthDto,
+    id: string,
+    dto: GetAlbumInfoDto = {},
+    { fresh = false }: { fresh?: boolean } = {},
+  ): Promise<AlbumResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AlbumRead, ids: [id] });
-    await this.albumRepository.updateThumbnails([id]);
-
     const readOpts = this.nsfwOptions(auth, dto.suppressedOnly);
-    const record = await this.findOrFail(id, auth, { withAssets: false });
-    if ((auth.oauthApp || auth.desktopOfflineGrant) && record.isLocked) {
-      throw new BadRequestException('Album not found');
-    }
-    if (auth.desktopOfflineGrant && record.kind !== AlbumKind.Album) {
-      throw new BadRequestException('Album not found');
+    const key = `${auth.user.id}:${auth.sharedLink?.id ?? ''}:${id}:${albumViewerKey(readOpts)}:${Boolean(dto.suppressedOnly)}:${Boolean(auth.oauthApp)}:${Boolean(auth.desktopOfflineGrant)}`;
+    const existing = fresh ? undefined : this.getInFlight.get(key);
+    if (existing) {
+      return existing;
     }
 
-    const [stats] = await this.albumRepository.getMetadataForIds([record.id], readOpts);
-    const shared =
-      (record.albumUsers && record.albumUsers.length > 1) || (record.sharedLinks && record.sharedLinks.length > 0);
-    const [safeRecord] = await this.hideNsfwAlbumThumbnails(auth, [record], readOpts, { [record.id]: stats });
+    const load = (async (): Promise<AlbumResponseDto> => {
+      await this.albumRepository.updateThumbnails([id]);
 
-    const readableParentIds = await this.readableParents(auth, [safeRecord]);
-    const [withSupporters] = await this.withSupporters(auth, [mapAlbum(safeRecord)]);
+      const record = await this.findOrFail(id, auth, { withAssets: false });
+      if ((auth.oauthApp || auth.desktopOfflineGrant) && record.isLocked) {
+        throw new BadRequestException('Album not found');
+      }
+      if (auth.desktopOfflineGrant && record.kind !== AlbumKind.Album) {
+        throw new BadRequestException('Album not found');
+      }
 
-    const memberPayload = auth.sharedLink
-      ? {
-          ...withSupporters,
-          albumUsers: withSupporters.albumUsers.map((entry) => ({
-            ...entry,
-            user: { ...entry.user, email: '' },
-          })),
-        }
-      : await this.withSubtreeMembers(withSupporters);
+      const shared =
+        (record.albumUsers && record.albumUsers.length > 1) || (record.sharedLinks && record.sharedLinks.length > 0);
 
-    const contributorCounts = shared ? await this.albumRepository.getContributorCounts(record.id, readOpts) : undefined;
-    const coverFollowsNewest = (await this.albumRepository.isCoverFollowingNewest(record.id)) === true;
-    const groups = auth.sharedLink ? undefined : await this.albumUserRepository.getAlbumGroups(record.id);
-    const textCards = record.isCustomOrder
-      ? (await this.albumRepository.order.getTextCards(record.id)).map((card) => mapTextCard(card))
-      : undefined;
-    const smartState = await this.smartStateOf(auth, record.id);
-    const originField = await this.originOf(auth, record.id);
-    const isRecovered = (await this.recoveredAlbumIds()).has(record.id);
-    const folderSourceField = await this.folderSourceOf(auth, record.id);
-    const hasFolderLink = !auth.sharedLink && Boolean(await this.albumRepository.getFolderAlbumLink(record.id));
-    const space = auth.sharedLink ? undefined : (await this.spaceContents([record])).get(record.id);
+      const [
+        [stats],
+        contributorCounts,
+        coverFollowsNewestRaw,
+        groups,
+        textCards,
+        smartState,
+        originField,
+        recoveredIds,
+        folderSourceField,
+        folderLink,
+        spaceMap,
+      ] = await Promise.all([
+        this.albumRepository.getMetadataForIds([record.id], readOpts),
+        shared ? this.albumRepository.getContributorCounts(record.id, readOpts) : Promise.resolve(undefined),
+        this.albumRepository.isCoverFollowingNewest(record.id),
+        auth.sharedLink ? Promise.resolve(undefined) : this.albumUserRepository.getAlbumGroups(record.id),
+        record.isCustomOrder
+          ? this.albumRepository.order.getTextCards(record.id).then((cards) => cards.map((card) => mapTextCard(card)))
+          : Promise.resolve(undefined),
+        this.smartStateOf(auth, record.id),
+        this.originOf(auth, record.id),
+        this.recoveredAlbumIds(),
+        this.folderSourceOf(auth, record.id),
+        auth.sharedLink ? Promise.resolve(null) : this.albumRepository.getFolderAlbumLink(record.id),
+        auth.sharedLink ? Promise.resolve(undefined) : this.spaceContents([record]),
+      ]);
 
-    return {
-      ...this.withReadableParent(memberPayload, readableParentIds),
-      startDate: asDateTimeString(stats?.startDate ?? undefined),
-      endDate: asDateTimeString(stats?.endDate ?? undefined),
-      assetCount: stats?.assetCount ?? 0,
-      lastModifiedAssetTimestamp: asDateTimeString(stats?.lastModifiedAssetTimestamp ?? undefined),
-      contributorCounts,
-      coverFollowsNewest,
-      ...(groups !== undefined ? { groups } : {}),
-      ...(textCards !== undefined ? { textCards } : {}),
-      ...smartState,
-      ...originField,
-      ...(isRecovered ? { recovered: true } : {}),
-      ...folderSourceField,
-      ...(hasFolderLink ? { fromFolder: true } : {}),
-      ...space?.fields,
-    };
+      const [safeRecord] = await this.hideNsfwAlbumThumbnails(auth, [record], readOpts, { [record.id]: stats });
+      const [readableParentIds, [withSupporters]] = await Promise.all([
+        this.readableParents(auth, [safeRecord]),
+        this.withSupporters(auth, [mapAlbum(safeRecord)]),
+      ]);
+
+      const memberPayload = auth.sharedLink
+        ? {
+            ...withSupporters,
+            albumUsers: withSupporters.albumUsers.map((entry) => ({
+              ...entry,
+              user: { ...entry.user, email: '' },
+            })),
+          }
+        : await this.withSubtreeMembers(withSupporters);
+
+      const coverFollowsNewest = coverFollowsNewestRaw === true;
+      const isRecovered = recoveredIds.has(record.id);
+      const hasFolderLink = Boolean(folderLink);
+      const space = spaceMap?.get(record.id);
+
+      return {
+        ...this.withReadableParent(memberPayload, readableParentIds),
+        startDate: asDateTimeString(stats?.startDate ?? undefined),
+        endDate: asDateTimeString(stats?.endDate ?? undefined),
+        assetCount: stats?.assetCount ?? 0,
+        lastModifiedAssetTimestamp: asDateTimeString(stats?.lastModifiedAssetTimestamp ?? undefined),
+        contributorCounts,
+        coverFollowsNewest,
+        ...(groups !== undefined ? { groups } : {}),
+        ...(textCards !== undefined ? { textCards } : {}),
+        ...smartState,
+        ...originField,
+        ...(isRecovered ? { recovered: true } : {}),
+        ...folderSourceField,
+        ...(hasFolderLink ? { fromFolder: true } : {}),
+        ...space?.fields,
+      };
+    })();
+
+    this.getInFlight.set(key, load);
+    try {
+      return await load;
+    } finally {
+      if (this.getInFlight.get(key) === load) {
+        this.getInFlight.delete(key);
+      }
+    }
   }
 
   /**
@@ -1706,7 +1752,7 @@ export class AlbumService extends BaseService {
     if (album.parentId !== dto.collectionId) {
       await this.validateAndReparent(auth, album, dto.collectionId, dto.expectedParentId);
     }
-    return this.get(auth, id);
+    return this.get(auth, id, {}, { fresh: true });
   }
 
   /**
