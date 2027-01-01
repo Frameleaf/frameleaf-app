@@ -149,11 +149,17 @@ describe('cost-reused reads', () => {
     let cost = 1000;
     let version = 0;
     const read = costReusedRead(
-      async () => {
+      () => {
         time += cost;
-        return ++version;
+        return Promise.resolve(++version);
       },
-      { minCostMs: 100, factor: 0, now: () => time, current: async () => false, presentable: async () => true },
+      {
+        minCostMs: 100,
+        factor: 0,
+        now: () => time,
+        current: () => Promise.resolve(false),
+        presentable: () => Promise.resolve(true),
+      },
     );
     await expect(read('all')).resolves.toBe(1);
     cost = 1;
@@ -165,10 +171,10 @@ describe('cost-reused reads', () => {
   it('starts no reread for a result that was replaced while it was being checked', async () => {
     const checks: PromiseWithResolvers<void>[] = [];
     let loads = 0;
-    const read = costReusedRead(async () => ++loads, {
+    const read = costReusedRead(() => Promise.resolve(++loads), {
       minCostMs: 0,
       factor: 0,
-      current: async () => false,
+      current: () => Promise.resolve(false),
       presentable: async () => {
         const check = Promise.withResolvers<void>();
         checks.push(check);
