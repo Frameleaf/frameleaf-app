@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | no |
 | Pass | single full-frame pass, output size = input size (W × H) |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Sobel edge magnitude of BT.709 luma, shown as grey-scale (white edges on black, or inverted).
@@ -36,7 +36,7 @@ Neighbours outside the frame read the nearest edge texel (clamp-to-edge [C2]), s
 **Output alpha is always 1**, regardless of input alpha: transparent regions of a clip become opaque black (or white when inverted). Luma is computed from the stored straight RGB with no alpha weighting, so hidden RGB under alpha = 0 produces edges.
 
 ## SDR and HDR
-SDR: luma of sRGB-encoded values [C3]; output is in [0, 1]. HDR: refused [C4].
+SDR: luma of sRGB-encoded values [C3]; output is in [0, 1]. HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - Maximum raw magnitude for inputs in [0, 1] is 4·√2 ≈ 5.657, so strength = 1 saturates only on very hard edges.

@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | yes |
 | Pass | single full-frame pass, output size = input size |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Multiplies the picture by a horizontal sinusoidal line pattern; the pattern can scroll vertically over time.
@@ -38,7 +38,7 @@ Only the pixel's own texel is read.
 Alpha unchanged. RGB at alpha = 0 is multiplied like any other pixel.
 
 ## SDR and HDR
-SDR: multiplicative on sRGB-encoded values [C3], unclamped (cannot raise values). HDR: refused [C4].
+SDR: multiplicative on sRGB-encoded values [C3], unclamped (cannot raise values). HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - **Required precision.** o, ω and (v + o)·ω are binary32, one rounding per operation, and the sine is reduced as [C6] says (turns = argument × R in binary32, fraction only). The sine is used at face value, so an error δ in it changes m by at most opacity·δ/2: the canonical sine's error of 1.9 × 10⁻⁴ and any sine accurate to 10⁻³ are far inside the `pixel` floor, and both pass every golden. Unlike the HASH effects, these cases are `pixel` cases.

@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | no |
 | Pass | single full-frame fragment pass, output size = input size (W × H) |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 "Pixel Sort (Streak)": a fast approximation of pixel sorting. It is **not** a sort. Each pixel whose luma lies in the threshold band looks ahead along the chosen direction, within its own contiguous in-band run and up to `length` pixels, and takes the colour of the brightest (or darkest) pixel it finds. The result is bright (or dark) streaks dragged against the direction of travel. Pixels outside the band are unchanged. For a true sort see gpu-pixel-sort-hq.
@@ -43,7 +43,7 @@ The look-ahead stops at the frame edge (no clamping or wrap).
 Output alpha is the pixel's own alpha; RGB is taken from the carried pixel regardless of that pixel's alpha (straight RGB of a transparent pixel can be carried into a visible one). Band tests use straight RGB without alpha weighting.
 
 ## SDR and HDR
-SDR: luma of sRGB-encoded values; outputs are copies of input values (no new colours) [C3]. HDR: refused [C4].
+SDR: luma of sRGB-encoded values; outputs are copies of input values (no new colours) [C3]. HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - Sampling is bilinear at computed texel centres; on all conforming GPUs the weights round to exactly the one texel, but a reimplementation should use exact fetches F (same result).

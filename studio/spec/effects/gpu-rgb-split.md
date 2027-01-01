@@ -5,7 +5,7 @@
 | Category | distort |
 | Temporal | no |
 | Pass | 1 fragment pass |
-| HDR | refused (engine throws HdrRenderUnavailableError for the whole chain; a native client must refuse) [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Chromatic-aberration look: the red channel is taken from a point shifted along a direction, the blue channel from the point shifted the opposite way, green and alpha from the pixel itself.
@@ -38,7 +38,7 @@ Shifted samples beyond the frame read the nearest edge texel (clamp-to-edge [C2]
 Alpha comes only from the unshifted sample. RGB channels are read as straight values from their own sample points regardless of those points' alpha, so colour from transparent regions can appear in R or B where the pixel is opaque, and vice versa (pinned). Nothing is cleared where alpha = 0.
 
 ## SDR and HDR
-SDR only (sRGB-encoded straight values, hardware bilinear, no clamp). HDR: refused.
+SDR: sRGB-encoded straight values, hardware bilinear, no clamp. HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - With amount = 0 the effect is the identity.

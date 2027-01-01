@@ -5,7 +5,7 @@
 | Category | color |
 | Temporal | no |
 | Pass | single fragment pass + data texture 256×1 (8-bit RGBA, CPU-baked) |
-| HDR | refused |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Maps each pixel's Rec.601 luma through a colour ramp (a preset palette or custom hex stops), then blends the result with the original.
@@ -67,7 +67,7 @@ Passed through unchanged. The table's alpha (always 1) is ignored.
 
 ## SDR and HDR
 - SDR: no clamp. M is in [0, 1], and c is the input. The result is stored per [C3].
-- HDR: refused [C4].
+- HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - Implementation-defined (the half-texel offset): unlike gpu-curves, the lookup uses u = L directly rather than mapping L to texel centres. The table is therefore read at position 256·L − 0.5 instead of 255·L. Consequences:

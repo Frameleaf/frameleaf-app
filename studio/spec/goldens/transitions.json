@@ -6,10 +6,10 @@
   "engine": {
     "name": "freecut",
     "revision": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
-    "patches": 251,
+    "patches": 262,
     "sourceDigest": {
-      "files": 68,
-      "sha256": "2543d18a0c2a86550b2322b2d8dfcff4b71f77267a360b95ebc30e4c0ab0b97a"
+      "files": 70,
+      "sha256": "265d944b76b289c6aec934b589a75d9db31143125d5727464986e14ef2dccc01"
     }
   },
   "generatedBy": "studio/tools/render-goldens.browser.mjs --write",

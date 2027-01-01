@@ -123,6 +123,28 @@ index 83455ce58cc7ff0e41189479cdbc2dfafd0b428d..1915d523bddeb6497a4570ed9eb1ab26
          })),
        )
        useCompositionsStore.getState().setCompositions(hydratedCompositions)
+diff --git a/src/infrastructure/gpu-effects/effects-pipeline.ts b/src/infrastructure/gpu-effects/effects-pipeline.ts
+index b4ac391f1f086f49135bfb113a3ef00e433e5446..5ba70bb5f22553b967428dad9b3ce462c478b79b 100644
+--- a/src/infrastructure/gpu-effects/effects-pipeline.ts
++++ b/src/infrastructure/gpu-effects/effects-pipeline.ts
+@@ -1222,7 +1222,7 @@ export class EffectsPipeline {
+     outputTexture: GPUTexture,
+   ): boolean {
+     const enabled = effects.filter((e) => e.enabled)
+-    if (this.workingRange === 'hdr' && enabled.some((e) => !isLinearHdrEffectType(e.type)))
++    if (this.workingRange === 'hdr' && !areGpuEffectsLinearHdrSupported(enabled))
+       throw new HdrRenderUnavailableError('Effects are not migrated to linear HDR working colour')
+ 
+     const { width: w, height: h } = getExternalImageSourceDimensions(source)
+@@ -1394,7 +1394,7 @@ export class EffectsPipeline {
+     height: number,
+   ): boolean {
+     const enabled = effects.filter((e) => e.enabled)
+-    if (this.workingRange === 'hdr' && enabled.some((e) => !isLinearHdrEffectType(e.type)))
++    if (this.workingRange === 'hdr' && !areGpuEffectsLinearHdrSupported(enabled))
+       throw new HdrRenderUnavailableError('Effects are not migrated to linear HDR working colour')
+     if (this.workingRange === 'hdr' && outputTexture.format !== 'rgba16float')
+       throw new HdrRenderUnavailableError('Linear HDR requires a float texture output')
 diff --git a/src/infrastructure/gpu-effects/grade-nodes.test.ts b/src/infrastructure/gpu-effects/grade-nodes.test.ts
 index 3d16daf1e1d723c49a4e4396f6de139c186fad2c..48779043a2dc69f925186cd2194250961d79656b 100644
 --- a/src/infrastructure/gpu-effects/grade-nodes.test.ts

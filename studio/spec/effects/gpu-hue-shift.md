@@ -5,7 +5,7 @@
 | Category | color |
 | Temporal | yes (only when flow > 0) |
 | Pass | single fragment pass |
-| HDR | refused |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Rotates, compresses or expands hue in HSV space. It can also cycle the hue over time.
@@ -37,7 +37,7 @@ Passed through unchanged; RGB processed regardless of alpha.
 
 ## SDR and HDR
 - SDR: no explicit clamp. For inputs in [0, 1] the HSV round trip stays in [0, 1]. Storage follows [C3]: the binary16 route keeps whatever comes out, the 8-bit route clamps on store.
-- HDR: refused [C4].
+- HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - Grey pixels (s = 0) are unaffected by any hue change. The [C7] RGB→HSV of an achromatic input gives h = 0, so it simply stays grey.

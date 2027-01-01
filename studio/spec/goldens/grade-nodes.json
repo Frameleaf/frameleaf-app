@@ -2099,14 +2099,12 @@
                   "enabled": true,
                   "effects": [
                     {
-                      "id": "grain",
+                      "id": "key",
                       "enabled": true,
                       "effect": {
                         "type": "gpu-effect",
-                        "gpuEffectType": "gpu-grain",
-                        "params": {
-                          "amount": 0.3
-                        }
+                        "gpuEffectType": "gpu-luma-key",
+                        "params": {}
                       }
                     }
                   ]

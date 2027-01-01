@@ -5,7 +5,7 @@
 | Category | color |
 | Temporal | no |
 | Pass | single fragment pass |
-| HDR | refused |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Builds a soft HSL-style key from hue, saturation and luma ranges. It then applies exposure, temperature, tint and saturation only inside that key, or shows the key itself.
@@ -68,7 +68,7 @@ Passed through unchanged, including in show-mask mode, where RGB is replaced by 
 
 ## SDR and HDR
 - SDR: the corrected colour is unclamped until the final `clamp01` of the blend. The show-mask output is already in [0, 1].
-- HDR: refused [C4].
+- HDR: ENCODED [C4]. Where this page clamps the picture's RGB to [0, 1], HDR limits it to ±65504 instead; every other clamp stays.
 
 ## Notes
 - Implementation-defined: the mask is inverted *before* strength is applied. With invert on and strength < 1, unkeyed areas get `strength` and keyed areas get 0. Keyed areas do not get `1 − strength`.

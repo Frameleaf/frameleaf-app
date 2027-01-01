@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | no |
 | Pass | single full-frame fragment pass, output size = input size (W × H), plus one auxiliary rgba8 data texture (glyph atlas) |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Renders the frame as a grid of text characters. Each cell's brightness (or edge strength) picks a character from a ramp; the character is drawn in the cell's source colour or a fixed text colour over a background colour (or over transparency). Two glyph families exist:
@@ -137,7 +137,7 @@ Primitives in cell space (lu, lv), v down; P = (lu, lv):
 - Colours are straight; no premultiplication. Cell colour sampling ignores the alpha of the sampled texel.
 
 ## SDR and HDR
-SDR: all arithmetic on sRGB-encoded values, values clamped to [0, 1] [C3]. HDR: refused [C4].
+SDR: all arithmetic on sRGB-encoded values, values clamped to [0, 1] [C3]. HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - **Not pixel-specifiable for atlas sets.** Glyph coverage comes from the platform's 2-D text rasteriser (font resolution, fallback font choice, hinting, anti-aliasing, sub-pixel positioning, exact meaning of the "middle" baseline). Everything else — cell grid, character choice, colours, opacity mixing — is exact. A native implementation should rasterise each ramp character white on transparent at 20 px into a 24 × 24 cell, centred horizontally at 12 and vertically with the font's middle baseline at 13, and use the coverage as alpha; results will match visually, not bit-exactly. The named fonts may be unavailable on iOS/Android; the fallback is the platform monospace face.

@@ -83,7 +83,7 @@ An absent or unrecognised `blendMode` is treated as `normal`.
 - In a **linear HDR** project (`hdr.md`), `RANGE(c)` clamps each RGB channel to [−65504, 65504].
   - Key mixes (G2), parallel averages (G3), and `normal` and `add` layer blends operate directly in linear light.
   - The other eight layer blend modes (`multiply`, `screen`, `overlay`, `soft-light`, `hard-light`, `darken`, `lighten`, `difference`) follow the `GRADE` rule of `README.md` [C4]: encode both inputs with the odd extended sRGB curve `SRGB` (`hdr.md`, H5), evaluate the channel formula of G5, and decode with `SRGB⁻¹`.
-  - If any enabled leaf effect anywhere inside an enabled grade node or enabled branch is not among the linear-HDR effects of [C4], the renderer refuses the frame (`HdrRenderUnavailableError`) and a native client must refuse too without substituting an SDR render.
+  - If any enabled leaf effect anywhere inside an enabled grade node or enabled branch has no HDR route under [C4], the renderer refuses the frame (`HdrRenderUnavailableError`) and a native client must refuse too without substituting an SDR render.
 
 **[G8] Disabled nodes, empty branches and depth bounds.** A disabled node (`enabled: false`) or disabled branch is skipped completely (and its effects are not checked for HDR refusal). A branch with an empty `nodes` list (or only disabled nodes) evaluates to the mixer's input frame I. A mixer nested beyond depth 4 passes its input through unchanged.
 

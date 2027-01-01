@@ -1,5 +1,5 @@
 // Independent CPU reference for the pinned spatial kernels. No production shader/helpers.
-export const HDR_BLURS = ['gpu-box-blur', 'gpu-gaussian-blur', 'gpu-motion-blur'];
+export const HDR_BLURS = ['gpu-box-blur', 'gpu-gaussian-blur', 'gpu-motion-blur', 'gpu-radial-blur', 'gpu-zoom-blur'];
 
 export function blurReference(values, width, height, type, params) {
   const load = (x, y) => {
@@ -14,7 +14,15 @@ export function blurReference(values, width, height, type, params) {
       (corners[2][c] * (1 - fx) + corners[3][c] * fx) * fy);
   };
   const taps = [];
-  if (type === 'gpu-motion-blur') {
+  // FL-1648: taps on the line through the centre, in uv units (spec pages gpu-radial-blur and gpu-zoom-blur).
+  const ray = type === 'gpu-radial-blur' || type === 'gpu-zoom-blur';
+  if (ray) {
+    const count = type === 'gpu-radial-blur' && params.amount < 0.01 ? 1 : Math.trunc(Math.max(4, Math.min(256, params.samples)));
+    for (let m = 0; m < count; ++m) {
+      const t = count === 1 ? 0 : m / (count - 1);
+      taps.push(type === 'gpu-radial-blur' ? [-params.amount * 0.2 * t, 0, 1 - 0.5 * t] : [params.amount * 0.5 * t, 0, 1]);
+    }
+  } else if (type === 'gpu-motion-blur') {
     const radius = Math.min(Math.max(params.amount, 0) * (params.shutterAngle ?? 360) / 360, 0.2);
     if (radius < 0.001) return [...values];
     const count = Math.trunc(Math.max(4, Math.min(32, params.samples)));
@@ -33,8 +41,11 @@ export function blurReference(values, width, height, type, params) {
   const weight = taps.reduce((total, tap) => total + tap[2], 0);
   return Array.from({ length: width * height }, (_, i) => {
     const accumulated = [0, 0, 0, 0];
+    const px = i % width, py = Math.floor(i / width);
+    const du = (px + 0.5) / width - params.centerX, dv = (py + 0.5) / height - params.centerY;
+    const reach = type === 'gpu-radial-blur' ? Math.hypot(du, dv) : 1;
     for (const [dx, dy, w] of taps) {
-      const pixel = sample(i % width + dx, Math.floor(i / width) + dy);
+      const pixel = ray ? sample(px + du * dx * reach * width, py + dv * dx * reach * height) : sample(px + dx, py + dy);
       pixel.forEach((v, c) => { accumulated[c] += v * w; });
     }
     const alpha = accumulated[3] / weight;

@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | no |
 | Pass | single full-frame pass, output size = input size |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Quantises each colour channel independently into a small number of levels.
@@ -31,7 +31,7 @@ Only the pixel's own texel is read.
 Alpha passes through. RGB at alpha = 0 is quantised from the stored straight RGB like any other pixel.
 
 ## SDR and HDR
-SDR: quantises sRGB-encoded values [C3]. HDR: refused [C4].
+SDR: quantises sRGB-encoded values [C3]. HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - **Overshoot (implementation-defined, observed):** the mapping is floor(x·L)/(L−1), not the symmetric round-to-level form. For integer L and 0 ≤ x < 1 the outputs are k/(L−1), k = 0 … L−1, i.e. 0 … 1. But an input of exactly x = 1 gives L/(L−1) > 1 (e.g. 1.2 at the default L = 6). For fractional L, the largest bucket for x < 1 is (ceil(L) − 1)/(L − 1), which also exceeds 1 (e.g. L = 2.5 → 1.333). These values are not clamped by this pass; they are carried to the next effect in binary16 [C3] and clamped only by whatever later step bounds the range. A conforming native implementation must reproduce the overshoot, not clamp it. The canonical goldens hold it (1.2 at white for L = 6). One hardware backend (Metal) was observed to floor exact integer products x·L one level lower, which gives 1.0 at white; a native client follows the canonical result, and the golden tolerance counts those channels as outliers.

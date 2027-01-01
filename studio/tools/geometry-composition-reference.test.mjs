@@ -323,8 +323,10 @@ source === '6b47d714de6bd4a01aa40d351584fd9ec1607ff26c02165341904d1704cc2e9b' ||
         // changed gpu.ts after them.
         // FL-639 has its own client-render-engine.ts, shared by FL-685, FL-722 and FL-686 (current); the FL-638, FL-641, FL-636 and FL-637 heads share theirs.
         compositionSourcesFor(
-          source === current || source === 'b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5'
+          source === current
             ? current
+            : source === 'b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5'
+            ? 'b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5'
             : source === '4712e6406d7d5d872eb035480b2b642b296e376c5435c0746a3e04f3e1960ed5' || source === '63390246ef0dd316c37cd37585546062c07e9f93da1e1769e3d777055de505d4' || source === '09fdc29e5abc32e124cf2c4fb2b2d6e3b4104e77f02f42cbd95c4d92e28a8679'
               ? '4712e6406d7d5d872eb035480b2b642b296e376c5435c0746a3e04f3e1960ed5'
               : source === '88d7f96606689cc11a0cb6a28440aaceb10f8e50a51c16aab526614bfc80110b'

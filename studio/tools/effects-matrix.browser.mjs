@@ -9,8 +9,9 @@ import { createHash } from 'node:crypto';
 import { photometricCases, photometricInput, linearColorCases, photometricTolerance, validatePhotometricResults } from './photometric-goldens.mjs';
 import { blurReference, HDR_BLURS } from './blur-reference.mjs';
 import { pixelateReference } from './pixelate-reference.mjs';
-import { geometryReference, HDR_GEOMETRY } from './geometry-reference.mjs';
+import { geometryReference, HDR_GEOMETRY, polarNudges } from './geometry-reference.mjs';
 import { HDR_GRADES, FILE_LUT_FIXTURES, cdlReference, chromaKeyReference, clampedEncoding, colorWheelsReference, fileLutCube, fileLutReference, liftGammaGainReference, lutFixture, sharpenReference, srgbDecode, srgbEncode, tableReference } from './grade-reference.mjs';
+import { ENCODED_HDR_EFFECTS } from './render-goldens.mjs';
 import { testedSource, domainObservations } from './lib/working-domain-report.mjs';
 import { createHarness } from './lib/cross-browser-harness.mjs';
 import { createChromiumDriver, createWebDriverClassicDriver } from './lib/browser-driver.mjs';
@@ -77,11 +78,13 @@ for (const [file, expected] of Object.entries({
   // FL-1556: curves and colour wheels gain an HDR-only encode/decode around unchanged SDR arithmetic.
   'effects/color.ts': 'd371087282f69f6dcf7dd0a38acb58d339118dbfd7e9b3f3ce2ac20708910de0',
   'common.ts': 'aa331c3e74e465b567a2e319d8227001e33ed9be927970e89014edb621fa6410',
-  'effects/blur.ts': 'd74a29218cc2a0d77ff0a150b81865bb127ab753e6d129d4b20fd6d626c0d416',
+  // FL-1648/FL-1619: radial and zoom blur use the shared samplers, which are plain samples in SDR; denoise is added.
+  'effects/blur.ts': '10b496d677897cea305bfebce68fe36c459f90fb086d585472d5ab14fb5341c5',
   // The shared HDR gate admits reviewed operators and decodes SDR ingress first.
   // Pinned SDR colour and spatial branches remain unchanged; HDR sampling is independently measured.
   // Execution-only file tables propagate validation failures; photometric math is retained.
-  'effects-pipeline.ts': '25a213b66f9d64da566de1d0a50cd860947bf6a36e260733b4b85381bf8dee1d',
+  // FL-1648/FL-1620: the encoded HDR bridge and grade mixers are new passes; an SDR effect's own pass is unchanged.
+  'effects-pipeline.ts': '3a632862537a48f28f35b93ad9b1e0b107fdb39d141105a318bb0b8a5a5e3fee',
 })) {
   const observed = createHash('sha256').update(await readFile(new URL(`../engine/src/infrastructure/gpu-effects/${file}`, import.meta.url))).digest('hex');
   assert.equal(observed, expected, `photometric source contract changed: ${file}; numerical qualification requires source review`);
@@ -110,6 +113,7 @@ const hdrRow = [[1.5, 1.5, 1.5, 1], [4, 2, 1, 1], [8, 8, 8, 1], [-0.25, 0.5, 1.2
 const alphaRow = [[1, 0, 0, q(0.5)], [0, 1, 0, q(0.25)], [0, 0, 1, q(0.75)], [1, 1, 1, 0],
   [q(0.5), q(0.5), q(0.5), q(0.5)], [q(0.2), q(0.4), q(0.6), 1], [1, q(0.5), 0, q(0.1)], [0, 0, 0, 1]];
 const floatInput = [...sdrRows, hdrRow, alphaRow].flat(2);
+const floatInput16 = Array.from(new Float16Array(floatInput));
 const sdrInput = [...sdrRows, sdrRows[0], alphaRow].flat(2);
 // Grades (FL-1556): SDR rows as SDR media in an HDR project (decoded with H5), the HDR row as it is.
 const gradeInput = [...sdrRows, hdrRow, alphaRow].flatMap((row, y) => row.map((texel) =>
@@ -117,13 +121,20 @@ const gradeInput = [...sdrRows, hdrRow, alphaRow].flatMap((row, y) => row.map((t
 const gradeInput16 = Array.from(new Float16Array(gradeInput));
 // The SDR-route probe of the tables: the clamped encoding of the stored grade input.
 const gradeProbeInput = clampedEncoding(gradeInput16);
+// FL-1648: an SDR picture as it arrives in an HDR project (decoded with H5, hidden RGB cleared as the bridge clears it),
+// and the encoding the bridge hands the effect.
+const encodedInput = Array.from(new Float16Array(sdrInput.map((v, i) => {
+  const alpha = sdrInput[i - i % 4 + 3];
+  return i % 4 === 3 ? v : alpha === 0 ? 0 : srgbDecode(v);
+})));
+const encodedProbeInput = clampedEncoding(encodedInput);
 const affineInput = [0,.25,.5,1].flatMap(alpha => [
   [-.25,.5,1.25],[-4,-2,-1],[4,2,1],[8,8,8],
   [65504,65504,65504],[-65504,-65504,-65504],[65504,-65504,.5],[.1,-.1,0],
 ].flatMap(rgb => [...rgb,alpha]));
 
 const report = await withEffectsMatrixPage({ origin, browser, endpoint: process.env.WEBDRIVER_ENDPOINT }, async (page) =>
-  page.evaluate(async ({ W, H, floatInput, sdrInput, photometricCases, photometricInput, linearColorCases, affineInput, HDR_GEOMETRY, HDR_GRADES, gradeInput, gradeProbeInput, gradeLut, fileLutCases }) => {
+  page.evaluate(async ({ W, H, floatInput, sdrInput, photometricCases, photometricInput, linearColorCases, affineInput, HDR_BLURS, HDR_GEOMETRY, HDR_GRADES, ENCODED_HDR_EFFECTS, encodedInput, encodedProbeInput, gradeInput, gradeProbeInput, gradeLut, fileLutCases }) => {
     const { HdrRenderUnavailableError } = await import('/src/shared/graphics/color/managed-color.ts');
     const { EffectsPipeline, GPU_EFFECT_REGISTRY, EFFECT_CLOCK_PARAM, getGpuEffectDefaultParams } =
       await import('/src/infrastructure/gpu-effects/index.ts');
@@ -155,6 +166,10 @@ const report = await withEffectsMatrixPage({ origin, browser, endpoint: process.
     device.queue.writeTexture({texture:gradeTexture},new Float16Array(gradeInput),{bytesPerRow:W*8},[W,H]);
     const gradeProbeTexture = device.createTexture({size:[W,H],format:'rgba16float',usage});
     device.queue.writeTexture({texture:gradeProbeTexture},new Float16Array(gradeProbeInput),{bytesPerRow:W*8},[W,H]);
+    const encodedTexture = device.createTexture({size:[W,H],format:'rgba16float',usage});
+    device.queue.writeTexture({texture:encodedTexture},new Float16Array(encodedInput),{bytesPerRow:W*8},[W,H]);
+    const encodedProbeTexture = device.createTexture({size:[W,H],format:'rgba16float',usage});
+    device.queue.writeTexture({texture:encodedProbeTexture},new Float16Array(encodedProbeInput),{bytesPerRow:W*8},[W,H]);
     const render = async (source, effects) => {
       const output = device.createTexture({ size: [W, H], format: source.format, usage });
       const buffer = device.createBuffer({ size: 256 * H, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
@@ -233,7 +248,7 @@ const report = await withEffectsMatrixPage({ origin, browser, endpoint: process.
     const effects = [];
     for (const definition of GPU_EFFECT_REGISTRY.values()) {
       const entry = { id: definition.id, category: definition.category, cases: [] };
-      if (['gpu-box-blur','gpu-gaussian-blur','gpu-motion-blur','gpu-pixelate',...HDR_GEOMETRY].includes(definition.id)) entry.hdrSpatial = { cases: [], invalid: [], defaults: getGpuEffectDefaultParams(definition.id) };
+      if ([...HDR_BLURS,'gpu-pixelate',...HDR_GEOMETRY].includes(definition.id)) entry.hdrSpatial = { cases: [], invalid: [], defaults: getGpuEffectDefaultParams(definition.id) };
       if (['gpu-brightness','gpu-contrast','gpu-exposure','gpu-saturation','gpu-temperature','gpu-vibrance'].includes(definition.id)) entry.hdr = { cases: [], invalid: [] };
       if (['gpu-grayscale','gpu-sepia','gpu-invert'].includes(definition.id)) {
         const packedDefault = definition.packUniforms(getGpuEffectDefaultParams(definition.id));
@@ -241,14 +256,15 @@ const report = await withEffectsMatrixPage({ origin, browser, endpoint: process.
         entry.hdrAffine = {cases:[],invalid:[],uniformSize:definition.uniformSize,packedDefault:packedDefault===null?null:Array.from(packedDefault)};
       }
       if (HDR_GRADES.includes(definition.id)) entry.hdrGrade = { cases: [], invalid: [] };
-      const hdr = entry.hdr ?? entry.hdrSpatial ?? entry.hdrAffine ?? entry.hdrGrade;
-      const hdrInput = entry.hdrAffine ? affineTexture : entry.hdrGrade ? gradeTexture : inputs.rgba16float;
+      if (ENCODED_HDR_EFFECTS.includes(definition.id)) entry.hdrEncoded = { cases: [], invalid: [] };
+      const hdr = entry.hdr ?? entry.hdrSpatial ?? entry.hdrAffine ?? entry.hdrGrade ?? entry.hdrEncoded;
+      const hdrInput = entry.hdrAffine ? affineTexture : entry.hdrGrade ? gradeTexture : entry.hdrEncoded ? encodedTexture : inputs.rgba16float;
       // A grade's table oracle needs the SDR route on the clamped encoding of the same input.
       const probe = async (effects) => {
-        if (!entry.hdrGrade) return {};
+        if (!entry.hdrGrade && !entry.hdrEncoded) return {};
         const range = pipeline.getWorkingRange();
         pipeline.setWorkingRange('sdr');
-        try { return { probe: await render(gradeProbeTexture, effects) }; } finally { pipeline.setWorkingRange(range); }
+        try { return { probe: await render(entry.hdrGrade ? gradeProbeTexture : encodedProbeTexture, effects) }; } finally { pipeline.setWorkingRange(range); }
       };
       for (const { name, params } of cases(definition)) {
         const effect = [instance(definition.id, params)];
@@ -301,7 +317,9 @@ const report = await withEffectsMatrixPage({ origin, browser, endpoint: process.
           frames[frame] = { value, ...rendered };
           if (hdr) {
             pipeline.setWorkingRange('hdr');
-            hdrFrames[frame] = { value, ...await render(hdrInput, resolved), ...await probe(resolved) };
+            // The encoded effects include temporal ones, which need the clock to be the same picture twice.
+            const chain = entry.hdrEncoded ? resolved.map((e) => ({ ...e, params: { ...e.params, [EFFECT_CLOCK_PARAM]: 0.75 } })) : resolved;
+            hdrFrames[frame] = { value, ...await render(hdrInput, chain), ...await probe(chain) };
             pipeline.setWorkingRange('sdr');
           }
         }
@@ -404,6 +422,15 @@ const report = await withEffectsMatrixPage({ origin, browser, endpoint: process.
         entry.hdrGrade.stack = { single: await render(gradeTexture, [grade]), chained: await render(gradeTexture, [grade, exposure]) };
         pipeline.setWorkingRange('sdr');
       }
+      if (entry.hdrEncoded) {
+        pipeline.setWorkingRange('hdr');
+        const encoded = instance(definition.id, getGpuEffectDefaultParams(definition.id));
+        const exposure = instance('gpu-exposure', { exposure: 1, offset: 0, gamma: 1 }, 'exposure');
+        entry.hdrEncoded.stack = { single: await render(encodedTexture, [encoded]), chained: await render(encodedTexture, [encoded, exposure]) };
+        // Light above reference white, negative components and partial coverage.
+        entry.hdrEncoded.extended = await render(inputs.rgba16float, [encoded]);
+        pipeline.setWorkingRange('sdr');
+      }
       if (entry.hdrSpatial) {
         pipeline.setWorkingRange('hdr');
         const blur = instance(definition.id, getGpuEffectDefaultParams(definition.id));
@@ -449,10 +476,10 @@ const report = await withEffectsMatrixPage({ origin, browser, endpoint: process.
     }
     pipeline.setWorkingRange('sdr');
     pipeline.destroy();
-    for (const texture of [...Object.values(inputs), sdrFloatInput, affineTexture, gradeTexture, gradeProbeTexture]) texture.destroy();
+    for (const texture of [...Object.values(inputs), sdrFloatInput, affineTexture, gradeTexture, gradeProbeTexture, encodedTexture, encodedProbeTexture]) texture.destroy();
     device.destroy();
     return { adapter: { vendor: adapter.vendor, architecture: adapter.architecture }, effects, unknownEffect, photometric, linearColor, fileLuts };
-  }, { W, H, floatInput, sdrInput, photometricCases, photometricInput, linearColorCases, affineInput, HDR_GEOMETRY, HDR_GRADES, gradeInput, gradeProbeInput, gradeLut: lutFixture(),
+  }, { W, H, floatInput, sdrInput, photometricCases, photometricInput, linearColorCases, affineInput, HDR_BLURS, HDR_GEOMETRY, HDR_GRADES, ENCODED_HDR_EFFECTS, encodedInput, encodedProbeInput, gradeInput, gradeProbeInput, gradeLut: lutFixture(),
     fileLutCases: Object.keys(FILE_LUT_FIXTURES).flatMap((id) => [
       { id, domainMin: [0, 0, 0], domainMax: [1, 1, 1], intensity: 1 },
       { id, domainMin: [-0.5, 0, -0.25], domainMax: [1.5, 1, 2], intensity: 1 },
@@ -599,24 +626,33 @@ for (const effect of report.effects) {
     check(rule.hdr === 'linear-display-bt709-v1', `${effect.id}: linear domain required`);
     const input = Array.from(new Float16Array(floatInput));
     const expected = params => effect.id === 'gpu-pixelate' ? pixelateReference(input,W,H,params) : HDR_GEOMETRY.includes(effect.id) ? geometryReference(input,W,H,effect.id,params) : blurReference(input,W,H,effect.id,params);
-    const pixels = (result, want, label) => {
+    // The distance of a polar remap from its reference, less what the platform's permitted atan2 error explains.
+    const excess = (got, v, i, params, gain) => {
+      const spread = polarNudges(effect.id);
+      if (spread.length === 1) return Math.abs(got-v);
+      const at = spread.map((nudge) => geometryReference(input,W,H,effect.id,params,undefined,nudge)[i]*(i%4===3?1:gain));
+      return Math.max(Math.min(...at)-got,got-Math.max(...at),0);
+    };
+    const pixels = (result, want, label, params, gain = 1) => {
       check(!result.error && !result.errorType && result.pixels?.length === want.length, `${label}: linear render failed`);
-      if (result.pixels) want.forEach((v,i) => check(Number.isFinite(result.pixels[i]) && Math.abs(result.pixels[i]-v) <= Math.max(.004,Math.abs(v)*.003), `${label}: independent channel ${i}`));
+      if (result.pixels) want.forEach((v,i) => check(Number.isFinite(result.pixels[i]) && excess(result.pixels[i],v,i,params,gain) <= Math.max(.004,Math.abs(v)*.003), `${label}: independent channel ${i} ${result.pixels[i]} != ${v}`));
     };
     check(effect.hdrSpatial.cases.length === effect.cases.length, `${effect.id}: every parameter bound requires HDR measurement`);
-    for (const entry of effect.hdrSpatial.cases) pixels(entry, expected(entry.params), `HDR ${effect.id} ${entry.name}`);
-    const { key, min, max, frames } = effect.hdrSpatial.animation;
-    for (const frame of [0,5,10]) {
+    for (const entry of effect.hdrSpatial.cases) pixels(entry, expected(entry.params), `HDR ${effect.id} ${entry.name}`, entry.params);
+    // Mirror has only switches, so nothing to keyframe.
+    check(Boolean(effect.hdrSpatial.animation) === (effect.id !== 'gpu-mirror'), `${effect.id}: HDR animation measured`);
+    const { key, min, max, frames } = effect.hdrSpatial.animation ?? {};
+    for (const frame of frames ? [0,5,10] : []) {
       check(frames[frame].value === min+(max-min)*frame/10, `${effect.id}: HDR animation resolver`);
-      pixels(frames[frame],expected({...effect.hdrSpatial.defaults,[key]:frames[frame].value}), `HDR ${effect.id} animation ${frame}`);
+      pixels(frames[frame],expected({...effect.hdrSpatial.defaults,[key]:frames[frame].value}), `HDR ${effect.id} animation ${frame}`, {...effect.hdrSpatial.defaults,[key]:frames[frame].value});
     }
     for (const entry of effect.hdrSpatial.invalid) {
       const want = expected(entry.params);
-      pixels(entry.got,want,`HDR ${effect.id} invalid ${entry.name}`);
-      pixels(entry.want,want,`HDR ${effect.id} invalid meaning ${entry.name}`);
+      pixels(entry.got,want,`HDR ${effect.id} invalid ${entry.name}`,entry.params);
+      pixels(entry.want,want,`HDR ${effect.id} invalid meaning ${entry.name}`,entry.params);
     }
     const filtered = Array.from(new Float16Array(expected(effect.hdrSpatial.defaults)));
-    pixels(effect.hdrSpatial.stack,filtered.map((v,i)=>i%4===3?v:v*2),`HDR ${effect.id} exposure stack`);
+    pixels(effect.hdrSpatial.stack,filtered.map((v,i)=>i%4===3?v:v*2),`HDR ${effect.id} exposure stack`,effect.hdrSpatial.defaults,2);
   } else if (effect.hdrGrade) {
     // FL-1556 grades: tables, wheels and key on the extended sRGB encoding; sharpen on premultiplied light.
     check(rule.hdr === 'linear-display-bt709-v1', `${effect.id}: linear domain required`);
@@ -660,6 +696,41 @@ for (const effect of report.effects) {
     const { single, chained } = grade.stack;
     check(single.pixels && chained.pixels && single.pixels.every((v, i) => i % 4 === 3 ? Object.is(chained.pixels[i], v)
       : Math.abs(chained.pixels[i] - 2 * v) <= Math.max(2 ** -23, Math.abs(v) * 2 ** -9)), `HDR ${effect.id} then exposure +1 is not twice the grade`);
+  } else if (effect.hdrEncoded) {
+    // FL-1648: the page runs on the extended sRGB encoding, so an SDR picture in an HDR project draws as its SDR
+    // render, decoded (README C4). Where the SDR page clamps, the HDR result may go past the clamp.
+    check(rule.hdr === 'encoded-srgb-on-linear-bt709-v1', `${effect.id}: encoded domain required`);
+    const clamp = (v) => Math.min(1, Math.max(0, v));
+    const pixels = (result, label) => {
+      const want = result.probe?.pixels;
+      check(!result.error && !result.errorType && want && result.pixels?.length === want.length, `${label}: encoded render failed ${result.error ?? result.message ?? ''}`);
+      if (!result.pixels || !want) return;
+      const missed = [];
+      want.forEach((v, i) => {
+        if (i % 4 !== 3 && !(want[i - i % 4 + 3] > 0)) { if (result.pixels[i] !== 0) missed.push(i); return; }
+        const got = i % 4 === 3 ? result.pixels[i] : srgbEncode(result.pixels[i]);
+        if (!(Math.abs((rule.sdrClamped ? clamp(got) : got) - (rule.sdrClamped ? clamp(v) : v)) <= .004)) missed.push(i);
+      });
+      check(missed.length === 0, `${label}: ${missed.length} channels differ from the decoded SDR render, first ${missed[0]}: ${result.pixels[missed[0]]} for encoded ${want[missed[0]]}`);
+    };
+    const encoded = effect.hdrEncoded;
+    check(encoded.cases.length === effect.cases.length, `${effect.id}: every parameter bound requires HDR measurement`);
+    for (const entry of encoded.cases) pixels(entry, `HDR ${effect.id} ${entry.name}`);
+    check(encoded.cases.some((entry) => entry.pixels?.some((v, i) => Math.abs(v - encodedInput[i]) > .01)), `${effect.id}: the effect did not reach the picture`);
+    check(Boolean(encoded.animation), `${effect.id}: HDR animation measured`);
+    for (const frame of encoded.animation ? [0, 5, 10] : []) {
+      const { min, max, frames } = encoded.animation;
+      check(Math.abs(frames[frame].value - (min + (max - min) * frame / 10)) < 1e-9, `${effect.id}: HDR animation resolver`);
+      pixels(frames[frame], `HDR ${effect.id} animation ${frame}`);
+    }
+    for (const entry of encoded.invalid) {
+      check(entry.got.pixels?.every((v, i) => Object.is(v, entry.want.pixels?.[i])), `HDR ${effect.id} invalid ${entry.name}: not its declared meaning`);
+      pixels({ ...entry.want, probe: entry.probe }, `HDR ${effect.id} invalid meaning ${entry.name}`);
+    }
+    const { single, chained } = encoded.stack;
+    check(single.pixels && chained.pixels && single.pixels.every((v, i) => i % 4 === 3 ? Object.is(chained.pixels[i], v)
+      : Math.abs(chained.pixels[i] - 2 * v) <= Math.max(2 ** -23, Math.abs(v) * 2 ** -9)), `HDR ${effect.id} then exposure +1 is not twice the effect`);
+    check(encoded.extended.pixels?.every((v, i) => Number.isFinite(v) && (i % 4 !== 3 || (v >= 0 && v <= 1))), `HDR ${effect.id}: extended input must stay finite with coverage in [0, 1]`);
   } else {
     check(rule.hdr === 'refused', `${effect.id}: undeclared HDR admission`);
     check(effect.hdrRefusal.errorType === 'HdrRenderUnavailableError', `${effect.id}: missing typed HDR refusal`);
@@ -676,7 +747,10 @@ for (const effect of report.effects) {
     for (const route of routes) check(!entry[route].error, `${label} ${route}: ${entry[route].error}`);
     if (routes.some((route) => entry[route].error)) continue;
     // SDR projects keep upstream clamps for the effects declared so.
-    if (rule.sdrClamped) {
+    // At strength 0 noise reduction is an exact passthrough, so it does not clamp either (gpu-denoise, Notes).
+    const passthrough = effect.id === 'gpu-denoise' && entry.params.strength === 0;
+    if (passthrough) check(entry.floatSdr.pixels.every((v, i) => Object.is(v, floatInput16[i])), `${label}: not a passthrough`);
+    if (rule.sdrClamped && !passthrough) {
       const sdrHdrRow = rows(entry.floatSdr.pixels, [2]).filter((_, i) => i % 4 !== 3);
       check(sdrHdrRow.every((v) => v >= -1e-3 && v <= 1 + 1e-3), `${label}: SDR project left [0, 1]`);
     }
@@ -738,7 +812,7 @@ assert.deepEqual(await testedSource(new URL(import.meta.url)), source, 'tested i
 Object.assign(report, { schemaVersion: 1, kind: 'studio-domain-regression', result: 'passed', source });
 report.observations = domainObservations(report);
 if (process.env.EFFECTS_MATRIX_REPORT) await writeFile(process.env.EFFECTS_MATRIX_REPORT, JSON.stringify(report));
-console.log(JSON.stringify({ check: 'every GPU effect: SDR parameter extremes, independent math, determinism, parity, animation, stack order, invalid parameters; linear HDR tone, alpha-aware spatial blur, extended-sRGB grades and remaining typed refusals',
+console.log(JSON.stringify({ check: 'every GPU effect: SDR parameter extremes, independent math, determinism, parity, animation, stack order, invalid parameters; linear HDR tone, alpha-aware spatial blur, extended-sRGB grades, encoded stylised effects and remaining typed refusals',
   browser: report.browser, adapter: report.adapter, effects: report.effects.length, cases: caseCount,
   photometric, linearColor, photometricSource,
   invalid: report.effects.reduce((sum, effect) => sum + effect.invalid.length, 0) }));

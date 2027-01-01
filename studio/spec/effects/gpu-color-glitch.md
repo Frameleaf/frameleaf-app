@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | yes (stepped) |
 | Pass | single full-frame pass, output size = input size |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Splits the frame into 28 horizontal bands. On each time step a random subset of bands (larger with intensity) is shifted sideways, gets an RGB channel split, and the strongest of those also get a random hue rotation.
@@ -48,7 +48,7 @@ Displaced samples beyond the left/right edge read clamp-to-edge [C2]. Vertical p
 Alpha is sampled at the shifted position P (it moves with the green channel). Channels are sampled from straight RGB without alpha weighting; at matte edges R and B may come from pixels whose alpha differs from A. RGB at alpha = 0 is processed identically.
 
 ## SDR and HDR
-SDR: sRGB-encoded values [C3], unclamped; the hue rotation can produce values only within the input's [min, max] range per pixel. HDR: refused [C4].
+SDR: sRGB-encoded values [C3], unclamped; the hue rotation can produce values only within the input's [min, max] range per pixel. HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - **Strong GPU-precision dependence.** HASH arguments here are large: for b ≤ 27 and T ≤ 70 the inner pre-transform gives values up to ≈ 2.5 × 10⁴, and the sine argument reaches ≈ 2 × 10⁶ radians. Binary32 sin at that magnitude differs between GPUs, so which bands glitch, their shift and hue offsets are **not reproducible bit-for-bit across devices**; only the structure (28 bands, per-step re-roll, proportions governed by a) is specified exactly.

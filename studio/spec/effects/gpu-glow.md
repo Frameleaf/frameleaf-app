@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | no |
 | Pass | single full-frame pass, output size = input size (W × H) |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Bloom: gathers bright (above-threshold) colour from concentric rings of samples around each pixel, weights rings with a Gaussian, and adds the result to the pixel.
@@ -48,7 +48,7 @@ Samples outside the frame read clamp-to-edge [C2]. With large radius and many ri
 Output alpha = centre alpha. Samples are straight RGB with no alpha weighting; hidden RGB under alpha = 0 can glow. RGB at alpha = 0 follows the same formula.
 
 ## SDR and HDR
-SDR: sRGB-encoded values [C3], clamped to [0, 1]. Glow is additive on encoded values. HDR: refused [C4].
+SDR: sRGB-encoded values [C3], clamped to [0, 1]. Glow is additive on encoded values. HDR: ENCODED [C4]. Where this page clamps the picture's RGB to [0, 1], HDR limits it to ±65504 instead; every other clamp stays.
 
 ## Notes
 - **Anisotropy (implementation-defined, observed):** ring radii are expressed in uv units scaled by 1/W on both axes. In pixels the ring is k·radius·10 px wide horizontally but k·radius·10·H/W px tall vertically, so on landscape frames the ring is an ellipse flattened vertically (on 16:9, vertical reach is 56.25 % of horizontal). Reproduce as specified.

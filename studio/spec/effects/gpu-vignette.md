@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | no |
 | Pass | single full-frame pass, output size = input size (W × H) |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Darkens the frame towards black with an elliptical falloff centred on the frame. The ellipse follows the frame's shape (it is defined in normalised coordinates, not pixels); `roundness` squashes or stretches it vertically.
@@ -40,7 +40,7 @@ Only the pixel's own texel is read; no edge handling needed.
 Alpha passes through unchanged. RGB at alpha = 0 is computed by the same formula from the stored (straight) RGB; there is no special case.
 
 ## SDR and HDR
-SDR: operates on the sRGB-encoded values [C3]; the darkening is multiplicative on encoded values, not on linear light. Not clamped (the HDR semantics file marks it `sdrClamped: false`), but the operation cannot raise a value. HDR: refused [C4].
+SDR: operates on the sRGB-encoded values [C3]; the darkening is multiplicative on encoded values, not on linear light. Not clamped (the HDR semantics file marks it `sdrClamped: false`), but the operation cannot raise a value. HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - **softness = 0 (implementation-defined):** smoothstep with equal edges is undefined in the source shading language. On the reference GPUs it behaves as a hard step (vig = 1 where d < size, vig = 0 where d > size); exactly at d = size the result is a division 0/0 and is undefined (NaN may be produced). A native implementation should use a hard step (vig = 1 for d < size, 0 otherwise) and accept that pixels exactly on the boundary may differ.

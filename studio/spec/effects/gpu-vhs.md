@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | yes |
 | Pass | single full-frame fragment pass, output size = input size (W × H) |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Video-tape look: horizontal tracking wobble, occasional horizontal band jumps, red/blue chroma bleed (opposite horizontal offsets), alternate-row scanline darkening and per-pixel tape noise, all animated with time.
@@ -46,7 +46,7 @@ Displaced sample positions outside [0, 1] read the edge texel (clamp-to-edge [C2
 Alpha is A = S((u2, v)).a — taken from the displaced (wobbled/jumped) position, so the alpha mask moves with the picture. R and B come from positions offset by ±off and are straight values sampled independently of alpha; at mask edges colour from transparent texels (hidden RGB) can bleed into visible pixels. Noise and scanlines are applied to RGB everywhere, including where alpha = 0.
 
 ## SDR and HDR
-SDR: arithmetic on sRGB-encoded values, RGB clamped to [0, 1] [C3]. HDR: refused [C4].
+SDR: arithmetic on sRGB-encoded values, RGB clamped to [0, 1] [C3]. HDR: ENCODED [C4]. Where this page clamps the picture's RGB to [0, 1], HDR limits it to ±65504 instead; every other clamp stays.
 
 ## Notes
 - **Strongly GPU-precision dependent.** Tape noise evaluates HASH at arguments up to ≈ W/2 + 512, which after HASH's pre-transform give sin arguments of order 10⁶–10⁸ radians; band-jump hashes reach ≈ 10⁵–10⁶ radians. Binary32 sin there is implementation-specific, so noise values and which bands jump differ across GPUs. Only the statistics are portable: n roughly uniform in [−0.5, 0.5); each band (one sixth of the frame height, about 6–7 visible) jumps with probability ≈ 8 % per jump step; each jump shifts the band horizontally by up to ±3 % of width.

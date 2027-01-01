@@ -5,7 +5,7 @@
 | Category | color |
 | Temporal | no |
 | Pass | single fragment pass |
-| HDR | refused |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 A soft-edged ellipse or rectangle mask, which can be rotated and inverted. Exposure, temperature, tint and saturation are applied inside it, or the mask itself is shown.
@@ -71,7 +71,7 @@ Passed through unchanged, also in show-mask mode.
 
 ## SDR and HDR
 - SDR: the corrected colour is unclamped until the final `clamp01` of the blend.
-- HDR: refused [C4].
+- HDR: ENCODED [C4]. Where this page clamps the picture's RGB to [0, 1], HDR limits it to ±65504 instead; every other clamp stays.
 
 ## Notes
 - The default exposure is 0.3 EV, so adding the effect brightens the window centre without any edits.

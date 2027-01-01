@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | no |
 | Pass | single full-frame pass, output size = input size |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Simulates a CRT tube: barrel distortion with a soft black border, radial chromatic aberration, fixed-count scanlines and a corner vignette.
@@ -45,7 +45,7 @@ q leaves [0, 1] near the borders when κ > 0; those samples read clamp-to-edge [
 **Alpha is not masked**: A is the source alpha at the warped position q (clamp-to-edge outside), so the area outside the "tube" is opaque black when the source edge is opaque. Channels are not alpha-weighted. RGB at alpha = 0 is processed the same way.
 
 ## SDR and HDR
-SDR: sRGB-encoded values [C3]; all operations are multiplications by factors in [0, 1], unclamped. HDR: refused [C4].
+SDR: sRGB-encoded values [C3]; all operations are multiplications by factors in [0, 1], unclamped. HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - **Border at curvature = 0 (observed):** ε = 0.004 even with no curvature, so the outermost ≈ 0.4 % of width/height on each side (≈ 8 px at 1920 wide) is faded to black by the mask. Reproduce it.

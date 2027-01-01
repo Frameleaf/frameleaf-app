@@ -1313,8 +1313,8 @@
     {
       "path": "patches/0283-sequence-captions.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
-      "sha256": "5a3acd5a56584097418f574f389fe2724a3a4b569c52bbd8c74fbf6b8bee93c2"
+      "sha256": "3904aa173de855df3de6041814b28a5b335cc61e619791019efa05cea074923e"
     }
   ],
-  "sourceSha256": "728bb32d3970dc633c5a4fc33d41d6af5b7ae4615e0ac5b6fd407b35ec141994"
+  "sourceSha256": "5f42610e9dad25c3155a2abf3fa82e801e494b6069c1ba8731ba195a2f9cc2d6"
 }

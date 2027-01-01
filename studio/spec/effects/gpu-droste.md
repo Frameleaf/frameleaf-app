@@ -5,7 +5,7 @@
 | Category | distort |
 | Temporal | no |
 | Pass | one full-frame pass, one input; 1 bilinear sample per pixel |
-| HDR | refused ([C4]) |
+| HDR | linear-display-bt709-v1 |
 
 ## What it does
 
@@ -54,7 +54,7 @@ Output alpha = sampled alpha; RGB = sampled straight RGB. Nothing is computed se
 
 ## SDR and HDR
 
-SDR: no clamp is applied (the output is a bilinear blend of input texels, so it stays within the input's range). HDR projects: refused ([C4]).
+SDR: no clamp is applied (the output is a bilinear blend of input texels, so it stays within the input's range). HDR: the same coordinates on linear light [C4]: output HDR-OUT(PB(fract(q))).
 
 ## Notes
 

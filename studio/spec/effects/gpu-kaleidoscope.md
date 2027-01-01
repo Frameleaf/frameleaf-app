@@ -5,7 +5,7 @@
 | Category | distort |
 | Temporal | no |
 | Pass | 1 fragment pass |
-| HDR | refused (engine throws HdrRenderUnavailableError for the whole chain; a native client must refuse) [C4] |
+| HDR | linear-display-bt709-v1 |
 
 ## What it does
 Folds the polar angle around the frame centre into a single wedge and mirrors it, producing `segments` repeated wedges (each wedge is a mirrored pair of half-wedges) around the centre.
@@ -42,7 +42,7 @@ q is at radius ρ ≤ ≈0.707 from the centre; for ρ > 0.5 it can leave [0,1]�
 Straight RGBA sample, alpha carried through unchanged from the sampled point; nothing cleared.
 
 ## SDR and HDR
-SDR only (encoded values, hardware bilinear, no clamp). HDR: refused.
+SDR: encoded values, hardware bilinear, no clamp. HDR: the same coordinates on linear light [C4]: output HDR-OUT(PB(q)).
 
 ## Notes
 - Polar coordinates are in uv space, not aspect-corrected: on a 16:9 frame the wedges are stretched horizontally and the "circle" is an ellipse (implementation-defined, pinned).

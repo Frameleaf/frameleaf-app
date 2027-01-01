@@ -60,15 +60,15 @@
       "category": "color",
       "temporal": true,
       "spec": "effects/gpu-hue-shift.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 4,
-        "edge": 1,
+        "cases": 10,
+        "pixel": 8,
+        "edge": 2,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -92,15 +92,15 @@
       "category": "color",
       "temporal": false,
       "spec": "effects/gpu-levels.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 7,
-        "pixel": 6,
-        "edge": 0,
-        "statistical": 0,
-        "refused": 1
+        "cases": 12,
+        "pixel": 9,
+        "edge": 1,
+        "statistical": 2,
+        "refused": 0
       }
     },
     {
@@ -204,15 +204,15 @@
       "category": "color",
       "temporal": false,
       "spec": "effects/gpu-secondary-qualifier.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 18,
-        "pixel": 14,
-        "edge": 3,
+        "cases": 34,
+        "pixel": 30,
+        "edge": 4,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -220,15 +220,15 @@
       "category": "color",
       "temporal": false,
       "spec": "effects/gpu-power-window.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 16,
-        "pixel": 15,
-        "edge": 0,
+        "cases": 30,
+        "pixel": 20,
+        "edge": 10,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -252,15 +252,15 @@
       "category": "color",
       "temporal": false,
       "spec": "effects/gpu-gradient-map.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 13,
-        "pixel": 12,
+        "cases": 24,
+        "pixel": 24,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -332,15 +332,15 @@
       "category": "blur",
       "temporal": false,
       "spec": "effects/gpu-radial-blur.md",
-      "hdr": "refused",
+      "hdr": "linear-display-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 5,
+        "cases": 10,
+        "pixel": 10,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -348,15 +348,15 @@
       "category": "blur",
       "temporal": false,
       "spec": "effects/gpu-zoom-blur.md",
-      "hdr": "refused",
+      "hdr": "linear-display-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 5,
+        "cases": 10,
+        "pixel": 10,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -396,15 +396,15 @@
       "category": "distort",
       "temporal": false,
       "spec": "effects/gpu-rgb-split.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 4,
-        "pixel": 3,
-        "edge": 0,
+        "cases": 6,
+        "pixel": 5,
+        "edge": 1,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -444,15 +444,15 @@
       "category": "distort",
       "temporal": true,
       "spec": "effects/gpu-trigger-wave.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 14,
-        "pixel": 13,
-        "edge": 0,
+        "cases": 26,
+        "pixel": 15,
+        "edge": 11,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -476,15 +476,15 @@
       "category": "distort",
       "temporal": false,
       "spec": "effects/gpu-kaleidoscope.md",
-      "hdr": "refused",
+      "hdr": "linear-display-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 4,
-        "pixel": 3,
+        "cases": 6,
+        "pixel": 6,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -492,15 +492,15 @@
       "category": "distort",
       "temporal": false,
       "spec": "effects/gpu-mirror.md",
-      "hdr": "refused",
+      "hdr": "linear-display-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 4,
-        "pixel": 3,
+        "cases": 6,
+        "pixel": 6,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -508,7 +508,7 @@
       "category": "distort",
       "temporal": false,
       "spec": "effects/gpu-fluted-glass.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "partial",
       "notSpecifiable": [
         "The contour distortion raises a negative base to the power 6 on the left half of each flute, which is undefined on GPUs (NaN or the even power); the page gives the even power as the native rule.",
@@ -516,11 +516,11 @@
         "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
       ],
       "goldens": {
-        "cases": 29,
+        "cases": 56,
         "pixel": 0,
         "edge": 0,
-        "statistical": 28,
-        "refused": 1
+        "statistical": 56,
+        "refused": 0
       }
     },
     {
@@ -528,17 +528,17 @@
       "category": "distort",
       "temporal": false,
       "spec": "effects/gpu-ripple-glass.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [
         "GPUs with fine screen-space derivatives differ slightly from the coarse quads of C10 in the seam highlight width."
       ],
       "goldens": {
-        "cases": 13,
+        "cases": 24,
         "pixel": 12,
-        "edge": 0,
+        "edge": 12,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -546,17 +546,17 @@
       "category": "distort",
       "temporal": false,
       "spec": "effects/gpu-glass-mosaic.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [
         "GPUs with fine screen-space derivatives differ from the coarse quads of C10 in seam quads."
       ],
       "goldens": {
-        "cases": 9,
+        "cases": 16,
         "pixel": 0,
         "edge": 4,
-        "statistical": 4,
-        "refused": 1
+        "statistical": 12,
+        "refused": 0
       }
     },
     {
@@ -564,15 +564,15 @@
       "category": "distort",
       "temporal": false,
       "spec": "effects/gpu-blocks.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 5,
+        "cases": 10,
+        "pixel": 10,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -580,17 +580,17 @@
       "category": "distort",
       "temporal": false,
       "spec": "effects/gpu-droste.md",
-      "hdr": "refused",
+      "hdr": "linear-display-bt709-v1",
       "status": "full",
       "notSpecifiable": [
         "Pixels near the fold boundary and the wrap seams flip with small differences in GPU log/atan precision."
       ],
       "goldens": {
-        "cases": 7,
-        "pixel": 6,
-        "edge": 0,
+        "cases": 12,
+        "pixel": 11,
+        "edge": 1,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -598,15 +598,15 @@
       "category": "stylize",
       "temporal": false,
       "spec": "effects/gpu-vignette.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 5,
+        "cases": 10,
+        "pixel": 10,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -614,17 +614,17 @@
       "category": "stylize",
       "temporal": true,
       "spec": "effects/gpu-grain.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [
         "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
       ],
       "goldens": {
-        "cases": 6,
+        "cases": 10,
         "pixel": 0,
         "edge": 0,
-        "statistical": 5,
-        "refused": 1
+        "statistical": 10,
+        "refused": 0
       }
     },
     {
@@ -648,15 +648,15 @@
       "category": "stylize",
       "temporal": false,
       "spec": "effects/gpu-posterize.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 3,
+        "cases": 4,
         "pixel": 0,
         "edge": 2,
-        "statistical": 0,
-        "refused": 1
+        "statistical": 2,
+        "refused": 0
       }
     },
     {
@@ -664,15 +664,15 @@
       "category": "stylize",
       "temporal": false,
       "spec": "effects/gpu-glow.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 8,
+        "cases": 14,
         "pixel": 7,
-        "edge": 0,
-        "statistical": 0,
-        "refused": 1
+        "edge": 6,
+        "statistical": 1,
+        "refused": 0
       }
     },
     {
@@ -680,15 +680,15 @@
       "category": "stylize",
       "temporal": false,
       "spec": "effects/gpu-edge-detect.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 4,
-        "pixel": 3,
+        "cases": 6,
+        "pixel": 6,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -696,15 +696,15 @@
       "category": "stylize",
       "temporal": true,
       "spec": "effects/gpu-scanlines.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 5,
-        "edge": 0,
+        "cases": 10,
+        "pixel": 9,
+        "edge": 1,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -712,127 +712,7 @@
       "category": "stylize",
       "temporal": true,
       "spec": "effects/gpu-color-glitch.md",
-      "hdr": "refused",
-      "status": "full",
-      "notSpecifiable": [
-        "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
-      ],
-      "goldens": {
-        "cases": 5,
-        "pixel": 0,
-        "edge": 0,
-        "statistical": 4,
-        "refused": 1
-      }
-    },
-    {
-      "id": "gpu-block-glitch",
-      "category": "stylize",
-      "temporal": true,
-      "spec": "effects/gpu-block-glitch.md",
-      "hdr": "refused",
-      "status": "full",
-      "notSpecifiable": [
-        "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
-      ],
-      "goldens": {
-        "cases": 13,
-        "pixel": 0,
-        "edge": 0,
-        "statistical": 12,
-        "refused": 1
-      }
-    },
-    {
-      "id": "gpu-crt",
-      "category": "stylize",
-      "temporal": false,
-      "spec": "effects/gpu-crt.md",
-      "hdr": "refused",
-      "status": "full",
-      "notSpecifiable": [],
-      "goldens": {
-        "cases": 6,
-        "pixel": 5,
-        "edge": 0,
-        "statistical": 0,
-        "refused": 1
-      }
-    },
-    {
-      "id": "gpu-halftone",
-      "category": "stylize",
-      "temporal": false,
-      "spec": "effects/gpu-halftone.md",
-      "hdr": "refused",
-      "status": "full",
-      "notSpecifiable": [
-        "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
-      ],
-      "goldens": {
-        "cases": 16,
-        "pixel": 0,
-        "edge": 0,
-        "statistical": 15,
-        "refused": 1
-      }
-    },
-    {
-      "id": "gpu-dither",
-      "category": "stylize",
-      "temporal": false,
-      "spec": "effects/gpu-dither.md",
-      "hdr": "refused",
-      "status": "full",
-      "notSpecifiable": [],
-      "goldens": {
-        "cases": 23,
-        "pixel": 22,
-        "edge": 0,
-        "statistical": 0,
-        "refused": 1
-      }
-    },
-    {
-      "id": "gpu-ascii",
-      "category": "stylize",
-      "temporal": false,
-      "spec": "effects/gpu-ascii.md",
-      "hdr": "refused",
-      "status": "partial",
-      "notSpecifiable": [
-        "Glyph coverage of the font-atlas character sets (ascii, dense, binary, symbols, custom) comes from the platform font rasteriser; the cell grid, character choice, colours and opacity mixing are exact."
-      ],
-      "goldens": {
-        "cases": 29,
-        "pixel": 28,
-        "edge": 0,
-        "statistical": 0,
-        "refused": 1
-      }
-    },
-    {
-      "id": "gpu-threshold",
-      "category": "stylize",
-      "temporal": false,
-      "spec": "effects/gpu-threshold.md",
-      "hdr": "refused",
-      "status": "full",
-      "notSpecifiable": [],
-      "goldens": {
-        "cases": 3,
-        "pixel": 2,
-        "edge": 0,
-        "statistical": 0,
-        "refused": 1
-      }
-    },
-    {
-      "id": "gpu-vhs",
-      "category": "stylize",
-      "temporal": true,
-      "spec": "effects/gpu-vhs.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [
         "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
@@ -841,8 +721,128 @@
         "cases": 8,
         "pixel": 0,
         "edge": 0,
-        "statistical": 7,
-        "refused": 1
+        "statistical": 8,
+        "refused": 0
+      }
+    },
+    {
+      "id": "gpu-block-glitch",
+      "category": "stylize",
+      "temporal": true,
+      "spec": "effects/gpu-block-glitch.md",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "status": "full",
+      "notSpecifiable": [
+        "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
+      ],
+      "goldens": {
+        "cases": 24,
+        "pixel": 0,
+        "edge": 0,
+        "statistical": 24,
+        "refused": 0
+      }
+    },
+    {
+      "id": "gpu-crt",
+      "category": "stylize",
+      "temporal": false,
+      "spec": "effects/gpu-crt.md",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "status": "full",
+      "notSpecifiable": [],
+      "goldens": {
+        "cases": 10,
+        "pixel": 7,
+        "edge": 3,
+        "statistical": 0,
+        "refused": 0
+      }
+    },
+    {
+      "id": "gpu-halftone",
+      "category": "stylize",
+      "temporal": false,
+      "spec": "effects/gpu-halftone.md",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "status": "full",
+      "notSpecifiable": [
+        "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
+      ],
+      "goldens": {
+        "cases": 30,
+        "pixel": 0,
+        "edge": 0,
+        "statistical": 30,
+        "refused": 0
+      }
+    },
+    {
+      "id": "gpu-dither",
+      "category": "stylize",
+      "temporal": false,
+      "spec": "effects/gpu-dither.md",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "status": "full",
+      "notSpecifiable": [],
+      "goldens": {
+        "cases": 44,
+        "pixel": 44,
+        "edge": 0,
+        "statistical": 0,
+        "refused": 0
+      }
+    },
+    {
+      "id": "gpu-ascii",
+      "category": "stylize",
+      "temporal": false,
+      "spec": "effects/gpu-ascii.md",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "status": "partial",
+      "notSpecifiable": [
+        "Glyph coverage of the font-atlas character sets (ascii, dense, binary, symbols, custom) comes from the platform font rasteriser; the cell grid, character choice, colours and opacity mixing are exact."
+      ],
+      "goldens": {
+        "cases": 33,
+        "pixel": 33,
+        "edge": 0,
+        "statistical": 0,
+        "refused": 0
+      }
+    },
+    {
+      "id": "gpu-threshold",
+      "category": "stylize",
+      "temporal": false,
+      "spec": "effects/gpu-threshold.md",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "status": "full",
+      "notSpecifiable": [],
+      "goldens": {
+        "cases": 4,
+        "pixel": 4,
+        "edge": 0,
+        "statistical": 0,
+        "refused": 0
+      }
+    },
+    {
+      "id": "gpu-vhs",
+      "category": "stylize",
+      "temporal": true,
+      "spec": "effects/gpu-vhs.md",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
+      "status": "full",
+      "notSpecifiable": [
+        "Per-pixel noise values come from HASH at large arguments (C6). The range reduction of C6 reproduces the canonical goldens, but other GPUs differ, so only structure, timing and magnitude are pinned across GPUs."
+      ],
+      "goldens": {
+        "cases": 14,
+        "pixel": 0,
+        "edge": 0,
+        "statistical": 14,
+        "refused": 0
       }
     },
     {
@@ -850,15 +850,15 @@
       "category": "stylize",
       "temporal": false,
       "spec": "effects/gpu-ink.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 9,
-        "pixel": 8,
+        "cases": 16,
+        "pixel": 16,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -866,15 +866,15 @@
       "category": "stylize",
       "temporal": false,
       "spec": "effects/gpu-pixel-sort.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 9,
-        "pixel": 8,
+        "cases": 16,
+        "pixel": 16,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {
@@ -882,15 +882,15 @@
       "category": "stylize",
       "temporal": false,
       "spec": "effects/gpu-pixel-sort-hq.md",
-      "hdr": "refused",
+      "hdr": "encoded-srgb-on-linear-bt709-v1",
       "status": "full",
       "notSpecifiable": [],
       "goldens": {
-        "cases": 6,
-        "pixel": 5,
+        "cases": 10,
+        "pixel": 10,
         "edge": 0,
         "statistical": 0,
-        "refused": 1
+        "refused": 0
       }
     },
     {

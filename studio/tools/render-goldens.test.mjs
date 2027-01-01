@@ -12,7 +12,7 @@ import {
   CLIP_TRANSITIONS, CURVED_CLIPS, STROKE_TRANSITIONS, renderClipTransition, renderStrokeTransition, outgoingCoverage,
 } from './clip-reference.mjs';
 import {
-  validateGoldens, compareCase, decodeBuffer, effectCases, transitionCases, GPU_TRANSITIONS, LINEAR_HDR_EFFECTS, LINEAR_HDR_TRANSITIONS,
+  validateGoldens, compareCase, decodeBuffer, effectCases, transitionCases, GPU_TRANSITIONS, effectHdrDomain, LINEAR_HDR_TRANSITIONS,
   ENCODED_HDR_TRANSITIONS, TRANSITION_HDR_INDEX, transitionHdrRoute,
   toHalfBits, fromHalfBits, encodeBuffer, buildIndex, renderIndexMarkdown, replaceIndexMarkdown,
   effectSdrInput, transitionInputs, EFFECT_SIZE, TRANSITION_SIZE, EFFECT_EXTRA_CASES, TRANSITION_EXTRA_CASES,
@@ -35,9 +35,12 @@ test('goldens cover every catalogue case with the documented inputs', () => {
   assert.deepEqual(new Set(transitions.cases.map((c) => c.id)), new Set(catalogue.transitions.map((x) => x.id)));
 });
 
-test('HDR goldens: the linear effects render, every other effect is refused', () => {
+test('HDR goldens: every effect with an HDR route renders, every other effect is refused', async () => {
+  const { effects: declared } = await readJson('effect-hdr-semantics.json');
+  for (const { id } of catalogue.effects) assert.equal(effectHdrDomain(id), declared[id].hdr, id);
+  for (const entry of index.effects) assert.equal(entry.hdr, effectHdrDomain(entry.id), entry.id);
   for (const c of effects.cases.filter((x) => x.domain === 'hdr')) {
-    assert.equal(c.outcome, LINEAR_HDR_EFFECTS.includes(c.id) ? 'rendered' : 'refused', c.name);
+    assert.equal(c.outcome, effectHdrDomain(c.id) === 'refused' ? 'refused' : 'rendered', c.name);
   }
   assert.equal(effects.cases.filter((c) => c.domain === 'hdr' && c.outcome === 'rendered').length > 0, true);
 });
@@ -176,12 +179,13 @@ test('case lists are deterministic', () => {
   assert.deepEqual(transitionCases(catalogue), transitionCases(catalogue));
 });
 
-test('ASCII coverage keeps 23 platform-atlas cases, five shape goldens and the HDR refusal', () => {
+test('ASCII coverage keeps 23 platform-atlas cases, five shape goldens and the same five in HDR', () => {
   const cases = effectCases(catalogue).filter((c) => c.id === 'gpu-ascii');
   const atlas = cases.filter((c) => c.domain === 'sdr' && asciiAtlasSpec(c.params));
   assert.equal(atlas.length, 23);
   assert.equal(cases.filter((c) => c.domain === 'sdr' && !asciiAtlasSpec(c.params)).length, 5);
-  assert.equal(cases.filter((c) => c.refused).length, 1);
+  assert.equal(cases.filter((c) => c.domain === 'hdr').length, 5);
+  assert.equal(cases.filter((c) => c.refused).length, 0);
   const custom = atlas.filter((c) => c.name === 'gpu-ascii/sdr/charSet=custom');
   assert.equal(custom.length, 2);
   assert.notEqual(asciiAtlasSpec(custom[0].params).key, asciiAtlasSpec(custom[1].params).key);
@@ -296,7 +300,7 @@ test('extra cases: absent and non-finite keys, the block glitch that glitches, t
   }
   // Block glitch: the extra cases change the picture, and the wrapped step repeats the pattern.
   const input = eightBit(effectSdrInput());
-  const glitched = effects.cases.filter((c) => c.id === 'gpu-block-glitch' && c.params.blockSize === 8);
+  const glitched = effects.cases.filter((c) => c.id === 'gpu-block-glitch' && c.domain === 'sdr' && c.params.blockSize === 8);
   assert.equal(glitched.length, EFFECT_EXTRA_CASES['gpu-block-glitch'].length - 1);
   for (const c of glitched) assert(differingPixels(input, pixels(c)) >= 24, `${c.name}: the glitch must be visible`);
   // Step 70 wraps to step 6: the frame at 8.75 s is the frame of the same block at 0.75 s.

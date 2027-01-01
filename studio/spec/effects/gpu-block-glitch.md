@@ -5,7 +5,7 @@
 | Category | stylize |
 | Temporal | yes (stepped) |
 | Pass | single full-frame pass, output size = input size (W × H) |
-| HDR | refused [C4] |
+| HDR | encoded-srgb-on-linear-bt709-v1 |
 
 ## What it does
 Divides the frame into square pixel blocks. On each time step a random subset of blocks is displaced (horizontal slab shift per block row, occasional vertical jump), gets an RGB split, and some are digitally corrupted (channel rotation, inversion or 4-level posterisation).
@@ -51,7 +51,7 @@ Displaced samples outside the frame read clamp-to-edge [C2]. Displacement is per
 Alpha is sampled at P (moves with the block). Channels are not alpha-weighted; RGB at alpha = 0 is processed the same way. Corruption modes never touch alpha.
 
 ## SDR and HDR
-SDR: sRGB-encoded values [C3], unclamped (inversion of an out-of-range upstream value can go negative). HDR: refused [C4].
+SDR: sRGB-encoded values [C3], unclamped (inversion of an out-of-range upstream value can go negative). HDR: ENCODED [C4], with every step of this page unchanged.
 
 ## Notes
 - **Strong GPU-precision dependence:** HASH arguments reach about 1 300 (e.g. bx + 3·by with bx ≤ 480, by ≤ 270 for 8 px blocks at 3840 × 2160), giving sine arguments up to ≈ 3 × 10⁷ radians; which blocks glitch and by how much is not reproducible across GPUs. Structure (grid, step timing, thresholds 0.6/0.7/0.34/0.67, magnitudes) is exact. The arguments of every HASH here are whole numbers or exact binary32 products of them, so with the canonical sine and the rounding rules of [C6] a clean-room implementation reproduces the canonical choice of blocks, shifts and corruption modes: a reference written from this page meets the goldens below in all but 0 to 29 of 768 channels. That holds for the arm64 build that wrote the goldens; the x86-64 build of the same backend rounds differently and picks other blocks [C6]. With an accurate sine the choices are different ones, equally likely. Either is conformant; the cases are `statistical`.
