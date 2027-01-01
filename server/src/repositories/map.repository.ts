@@ -48,7 +48,7 @@ import { LandmarkAreaTable, LandmarkTable } from 'src/schema/tables/landmark.tab
 import { NaturalEarthCountriesTable } from 'src/schema/tables/natural-earth-countries.table.js';
 import { UserPlaceTable } from 'src/schema/tables/user-place.table.js';
 import { albumContentIds, assetInAlbums } from 'src/utils/album-subtree.js';
-import { asUuid, withAlbumVisibility, withHiddenContentFilter } from 'src/utils/database.js';
+import { anyUuid, asUuid, withAlbumVisibility, withHiddenContentFilter } from 'src/utils/database.js';
 import { favoriteFor } from 'src/utils/favorite.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isTimelineVisible, visibilityIs } from 'src/utils/locked.js';
@@ -161,6 +161,48 @@ const filterByArea = (qb: LocatedAssetsQuery, area?: MapArea): LocatedAssetsQuer
         ? eb.and([eb('asset_exif.longitude', '>=', west), eb('asset_exif.longitude', '<=', east)])
         : eb.or([eb('asset_exif.longitude', '>=', west), eb('asset_exif.longitude', '<=', east)]),
     );
+};
+
+export type MapCell = {
+  key: number;
+  id: string;
+  lat: number;
+  lon: number;
+  count: number;
+  videos: number;
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+  city: string | null;
+  state: string | null;
+  country: string | null;
+};
+
+/** One cell for each place on the grid; where both have items, the first names it. Neither list is changed. */
+export const mergeMapCells = (cells: MapCell[], more: MapCell[]): MapCell[] => {
+  const merged = new Map(cells.map((cell) => [cell.key, cell]));
+  for (const cell of more) {
+    const into = merged.get(cell.key);
+    const count = (into?.count ?? 0) + cell.count;
+    merged.set(
+      cell.key,
+      into
+        ? {
+            ...into,
+            count,
+            videos: into.videos + cell.videos,
+            lat: (into.lat * into.count + cell.lat * cell.count) / count,
+            lon: (into.lon * into.count + cell.lon * cell.count) / count,
+            west: Math.min(into.west, cell.west),
+            south: Math.min(into.south, cell.south),
+            east: Math.max(into.east, cell.east),
+            north: Math.max(into.north, cell.north),
+          }
+        : cell,
+    );
+  }
+  return merged.values().toArray();
 };
 
 @Injectable()
@@ -646,26 +688,40 @@ export class MapRepository {
       .execute();
   }
 
-  /** Groups located items into Web Mercator screen-pixel cells at `zoom`, returning individual markers below `allBelow`. */
-  @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID], [DummyValue.UUID], 2, 2000] })
-  async getMapClusters(
+  /**
+   * The located items of `ownerIds` in Web Mercator screen-pixel cells at `zoom`. With `albumIds` instead, what other
+   * people have in those albums: apart from the viewer's own, which can be a million and are kept (FL-2529).
+   */
+  @GenerateSql(
+    { name: 'owned', params: [DummyValue.UUID, { ownerIds: [DummyValue.UUID] }, 2] },
+    { name: 'shared', params: [DummyValue.UUID, { albumIds: [DummyValue.UUID] }, 2] },
+  )
+  async getMapCells(
     authUserId: string,
-    ownerIds: string[],
-    albumIds: string[],
+    { ownerIds = [], albumIds = [] }: { ownerIds?: string[]; albumIds?: string[] },
     zoom: number,
-    allBelow: number,
     options: MapMarkerPageOptions = {},
-  ) {
-    const scoped = () =>
-      filterByArea(this.buildLibraryLocatedQuery(authUserId, ownerIds, albumIds, options), options.area);
-    const gridSize = 2 ** Math.min(zoom, MAX_CLUSTER_ZOOM) * (512 / MAP_CELL_PX);
+  ): Promise<MapCell[]> {
+    const cellsAcross = 2 ** Math.min(zoom, MAX_CLUSTER_ZOOM) * (512 / MAP_CELL_PX);
+    const gridSize = sql.lit(cellsAcross); // as parameters, the grouped and the selected key would differ
     const clampedLat = sql<number>`greatest(-85, least(85, asset_exif.latitude))`;
-    const cellKey = sql<number>`floor((1 - ln(tan(radians(${clampedLat})) + 1 / cos(radians(${clampedLat}))) / pi()) / 2 * ${gridSize}) * ${gridSize} + least(${gridSize - 1}, floor((asset_exif.longitude + 180) / 360 * ${gridSize}))`;
+    const cellKey = sql<number>`floor((1 - ln(tan(radians(${clampedLat})) + 1 / cos(radians(${clampedLat}))) / pi()) / 2 * ${gridSize}) * ${gridSize} + least(${sql.lit(cellsAcross - 1)}, floor((asset_exif.longitude + 180) / 360 * ${gridSize}))`;
 
-    const groupedCells = await this.db
+    // named one by one: told only 'not mine', PostgreSQL starts from everything in the albums, 5 s for a million photos
+    const others =
+      albumIds.length > 0
+        ? (await this.db.selectFrom('user').select('id').where('id', '!=', authUserId).execute()).map(({ id }) => id)
+        : undefined;
+    if (others?.length === 0) {
+      return [];
+    }
+
+    return this.db
       .selectFrom(
-        scoped()
+        filterByArea(this.buildLibraryLocatedQuery(authUserId, ownerIds, albumIds, options), options.area)
+          .$if(others !== undefined, (qb) => qb.where('asset.ownerId', '=', anyUuid(others!)))
           .select([
+            cellKey.as('key'),
             sql<string>`any_value(asset.id)`.as('id'),
             sql<number>`avg(asset_exif.latitude)`.as('lat'),
             sql<number>`avg(asset_exif.longitude)`.as('lon'),
@@ -683,6 +739,27 @@ export class MapRepository {
       .selectAll('cell')
       .select(['asset_exif.city', 'asset_exif.state', 'asset_exif.country'])
       .execute();
+  }
+
+  /** Map clusters at `zoom` from `getMapCells`, returning individual markers below `allBelow`. */
+  @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID], [DummyValue.UUID], 2, 2000] })
+  async getMapClusters(
+    authUserId: string,
+    ownerIds: string[],
+    albumIds: string[],
+    zoom: number,
+    allBelow: number,
+    options: MapMarkerPageOptions = {},
+    cells?: MapCell[],
+  ) {
+    const scoped = () =>
+      filterByArea(this.buildLibraryLocatedQuery(authUserId, ownerIds, albumIds, options), options.area);
+    const groupedCells =
+      cells ??
+      mergeMapCells(
+        await this.getMapCells(authUserId, { ownerIds }, zoom, options),
+        albumIds.length > 0 ? await this.getMapCells(authUserId, { albumIds }, zoom, options) : [],
+      );
 
     let total = 0;
     const bounds = { west: 180, south: 90, east: -180, north: -90 };

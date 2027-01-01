@@ -6,6 +6,7 @@ import { PersonRepository } from 'src/repositories/person.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
+import { noteOwnChange } from 'src/utils/own-changes.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
@@ -46,7 +47,13 @@ describe('people list from stored summaries (FL-1789)', () => {
     return { person, faces };
   };
 
-  const counts = async (sut: PersonRepository, ownerId: string) => {
+  /** What the person sees after changing something themselves, which is always exact (`noteOwnChange`, FL-2529). */
+  const counts = (sut: PersonRepository, ownerId: string) => {
+    noteOwnChange(ownerId);
+    return shown(sut, ownerId);
+  };
+
+  const shown = async (sut: PersonRepository, ownerId: string) => {
     const { items } = await sut.getAllForUser(page, ownerId, { withHidden: false });
     return Object.fromEntries(items.map((item) => [item.name, Number(item.assetCount)]));
   };
@@ -145,6 +152,23 @@ describe('people list from stored summaries (FL-1789)', () => {
     await expect(counts(sut, user.id)).resolves.toEqual({ Bea: 2 });
     await expect(sut.getListedTotals(user.id)).resolves.toMatchObject({ total: 1 });
     expect(ada.personGroupId).not.toEqual(bea.personGroupId);
+  });
+
+  it('shows stored numbers while work behind the page changes faces, but never counts a photo just locked', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { person: ada, faces } = await personIn(ctx, user.id, 'Ada', 2);
+    await expect(shown(sut, user.id)).resolves.toEqual({ Ada: 2 });
+
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    await ctx.newAssetFace({ assetId: asset.id, personGroupId: ada.personGroupId });
+    await expect(shown(sut, user.id)).resolves.toEqual({ Ada: 2 });
+    await expect.poll(() => shown(sut, user.id)).toEqual({ Ada: 3 });
+
+    await sql`insert into asset_lock ("assetId", reason) values (${faces[0].asset.id}, 'detected')`.execute(database);
+    // as every lock does (`executeLockInTx`)
+    await database.updateTable('asset').set({ updatedAt: new Date() }).where('id', '=', faces[0].asset.id).execute();
+    await expect(shown(sut, user.id)).resolves.toEqual({ Ada: 2 });
   });
 
   it('keeps counts right after a merge', async () => {

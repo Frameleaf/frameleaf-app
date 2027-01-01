@@ -7,7 +7,7 @@ import { LANDMARK_WIDE_RADIUS_M } from 'src/constants.js';
 import { AssetType, LibraryScope } from 'src/enum.js';
 import { escapeLike } from 'src/repositories/internal/person-helpers.js';
 import { mostSpecificLandmark } from 'src/repositories/internal/search-queries.js';
-import { validLandmarkMatch, withHiddenContentFilter } from 'src/utils/database.js';
+import { overWholeLibrary, validLandmarkMatch, withHiddenContentFilter } from 'src/utils/database.js';
 import { hasGoodDate } from 'src/utils/date-sanity.js';
 import { clipSpaceOf } from 'src/utils/desktop-model-equivalents.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
@@ -281,7 +281,8 @@ export const getCloseByAttractions = async (
             select from spot where spot."cellLat" = cell."cellLat" and spot."cellLon" = cell."cellLon"
               and ${metersToEdge('shaped', 'spot')} <= ${sql.lit(CLOSE_BY_METERS)} offset 0)))`
       : sql`true`;
-  const { rows } = await sql<AttractionRow>`
+  const { rows } = await overWholeLibrary(db, (tx) =>
+    sql<AttractionRow>`
     with spot as materialized (
       select *, round(latitude::numeric, 1) as "cellLat", round(longitude::numeric, 1) as "cellLon" from (${points}) p
     ), cell as materialized (
@@ -327,7 +328,8 @@ export const getCloseByAttractions = async (
     select l.id, l.name, l.kind, l.latitude, l.longitude, nearest.distance
     from shaped inner join landmark l on l.id = shaped.id left join nearest on nearest.id = shaped.id
     order by l.rank desc, l.id
-  `.execute(db);
+  `.execute(tx),
+  );
   return rows;
 };
 
@@ -372,7 +374,8 @@ export const getPlaceHighlights = async (
   const cellLat = sql`round(latitude::numeric, 1)::float8`;
   const cellLon = sql`round(longitude::numeric, 1)::float8`;
   const columns = sql`id, city, state, country, "localDateTime"`;
-  const { rows } = await sql<HighlightRow>`
+  const { rows } = await overWholeLibrary(db, (tx) =>
+    sql<HighlightRow>`
     with photo as materialized (${photos}),
     origin as materialized (${
       home
@@ -407,7 +410,8 @@ export const getPlaceHighlights = async (
     union all
     (select 'newest', ${columns}, latitude, longitude, null from visited
       where (select count(*) from visited) > 1 order by "localDateTime" desc, id limit 1)
-  `.execute(db);
+  `.execute(tx),
+  );
   return rows;
 };
 
@@ -592,7 +596,8 @@ export const getTowns = async (
     || set_byte(timestamptz_send(matched."localDateTime"), 0, get_byte(timestamptz_send(matched."localDateTime"), 0) # 128)
     || uuid_send(matched."assetId")
   )`;
-  const { rows } = await sql<TownRow>`
+  const { rows } = await overWholeLibrary(db, (tx) =>
+    sql<TownRow>`
     with matched as materialized (${photos}),
     town as (
       select city, state, country, asset_community.name as community, count(*)::int as "assetCount",
@@ -609,7 +614,8 @@ export const getTowns = async (
       to_char(town.last at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "lastTakenAt"
     from town inner join asset_exif on asset_exif."assetId" = town."coverAssetId"
     order by town."assetCount" desc, town.city, town.state, town.country, town.community nulls first
-  `.execute(db);
+  `.execute(tx),
+  );
   return rows;
 };
 
@@ -651,7 +657,7 @@ export const getThenAndNow = async (
     .where(located)
     .where('asset.type', '=', AssetType.Image)
     .where(sql<SqlBool>`asset."dateAccuracy" is distinct from 'decade'`)
-    .where(hasGoodDate('asset'))
+    .select(hasGoodDate('asset').as('dated'))
     .select(['asset.id', 'asset.localDateTime', 'asset_exif.latitude', 'asset_exif.longitude'])
     .select(sql<number>`extract(year from asset."localDateTime" at time zone 'UTC')::int`.as('year'));
   const years = sql.lit(THEN_AND_NOW_YEARS);
@@ -659,7 +665,8 @@ export const getThenAndNow = async (
   // there can be missed. Wrap the columns, and give the polar rows one column, if that ever matters.
   const step = sql.lit(SPOT_STEP);
   const day = sql`("localDateTime" at time zone 'UTC')::date`;
-  const { rows } = await sql<ThenAndNowRow & Point>`
+  const { rows } = await overWholeLibrary(db, (tx) =>
+    sql<ThenAndNowRow & Point>`
     with photo as materialized (${photos}),
     placed as materialized (
       select photo.*, "row", floor(longitude / wide)::int - east as "column"
@@ -670,6 +677,8 @@ export const getThenAndNow = async (
         select ${step} / cos(radians(least(89, greatest(abs("row"), abs("row" + 2)) * ${step}))) as wide
       ) width
       cross join (values (0), (1)) columns(east)
+      -- not among the photos' own conditions: PostgreSQL then expects few of them and reads them one at a time
+      where dated
     ),
     spot as materialized (
       select "row", "column", min(year) as first, max(year) as last from placed
@@ -715,7 +724,8 @@ export const getThenAndNow = async (
       asset_exif.city, asset_exif.state, asset_exif.country
     from best inner join asset_exif on asset_exif."assetId" = best.id
     order by best.looks nulls last, best.years desc, best.id
-  `.execute(db);
+  `.execute(tx),
+  );
   // squares overlap, so a spot can have a pair in several: only its best stays
   const kept: (ThenAndNowRow & Point)[] = [];
   for (const row of rows) {

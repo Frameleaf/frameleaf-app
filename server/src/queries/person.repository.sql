@@ -458,15 +458,9 @@ delete from "person_summary"
 where
   "ownerId" = $1
   and "viewerKey" = $2
-insert into
-  "person_summary" (
-    "ownerId",
-    "viewerKey",
-    "personGroupId",
-    "assetCount",
-    "faceCount",
-    "lastSeenAt"
-  )
+select
+  set_config('parallel_tuple_cost', '0.001', true),
+  set_config('work_mem', '64MB', true)
 select
   "person"."ownerId",
   $1 as "viewerKey",
@@ -528,15 +522,6 @@ where
 group by
   "person"."ownerId",
   "person"."personGroupId"
-insert into
-  "person_summary" (
-    "ownerId",
-    "viewerKey",
-    "personGroupId",
-    "assetCount",
-    "faceCount",
-    "lastSeenAt"
-  )
 select
   "person"."ownerId",
   $1 as "viewerKey",
@@ -975,15 +960,9 @@ delete from "person_summary"
 where
   "ownerId" = $1
   and "viewerKey" = $2
-insert into
-  "person_summary" (
-    "ownerId",
-    "viewerKey",
-    "personGroupId",
-    "assetCount",
-    "faceCount",
-    "lastSeenAt"
-  )
+select
+  set_config('parallel_tuple_cost', '0.001', true),
+  set_config('work_mem', '64MB', true)
 select
   "person"."ownerId",
   $1 as "viewerKey",
@@ -1045,15 +1024,6 @@ where
 group by
   "person"."ownerId",
   "person"."personGroupId"
-insert into
-  "person_summary" (
-    "ownerId",
-    "viewerKey",
-    "personGroupId",
-    "assetCount",
-    "faceCount",
-    "lastSeenAt"
-  )
 select
   "person"."ownerId",
   $1 as "viewerKey",
@@ -1467,15 +1437,9 @@ delete from "person_summary"
 where
   "ownerId" = $1
   and "viewerKey" = $2
-insert into
-  "person_summary" (
-    "ownerId",
-    "viewerKey",
-    "personGroupId",
-    "assetCount",
-    "faceCount",
-    "lastSeenAt"
-  )
+select
+  set_config('parallel_tuple_cost', '0.001', true),
+  set_config('work_mem', '64MB', true)
 select
   "person"."ownerId",
   $1 as "viewerKey",
@@ -1537,15 +1501,6 @@ where
 group by
   "person"."ownerId",
   "person"."personGroupId"
-insert into
-  "person_summary" (
-    "ownerId",
-    "viewerKey",
-    "personGroupId",
-    "assetCount",
-    "faceCount",
-    "lastSeenAt"
-  )
 select
   "person"."ownerId",
   $1 as "viewerKey",
@@ -2529,15 +2484,9 @@ delete from "person_summary"
 where
   "ownerId" = $1
   and "viewerKey" = $2
-insert into
-  "person_summary" (
-    "ownerId",
-    "viewerKey",
-    "personGroupId",
-    "assetCount",
-    "faceCount",
-    "lastSeenAt"
-  )
+select
+  set_config('parallel_tuple_cost', '0.001', true),
+  set_config('work_mem', '64MB', true)
 select
   "person"."ownerId",
   $1 as "viewerKey",
@@ -2599,15 +2548,6 @@ where
 group by
   "person"."ownerId",
   "person"."personGroupId"
-insert into
-  "person_summary" (
-    "ownerId",
-    "viewerKey",
-    "personGroupId",
-    "assetCount",
-    "faceCount",
-    "lastSeenAt"
-  )
 select
   "person"."ownerId",
   $1 as "viewerKey",

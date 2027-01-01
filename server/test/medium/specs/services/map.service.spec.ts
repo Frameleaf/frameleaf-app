@@ -1,5 +1,5 @@
 import { Kysely } from 'kysely';
-import { AssetMetadataKey, AssetType, AssetVisibility } from 'src/enum.js';
+import { AssetLockReason, AssetMetadataKey, AssetType, AssetVisibility } from 'src/enum.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -209,6 +209,44 @@ describe(MapService.name, () => {
       ]);
       expect(assets.slice(0, 3).map(({ id }) => id)).toContain(result.clusters[0].id);
       expect(result.markers).toEqual([expect.objectContaining({ id: assets[3].id, city: 'city-3', country: 'C' })]);
+    });
+
+    it('adds what others share in albums to the kept cells, and drops what they lock at once (FL-2529)', async () => {
+      const { sut, ctx } = setup();
+      const { user } = await ctx.newUser();
+      const { user: friend } = await ctx.newUser();
+      const mine = await located(ctx, user.id, [
+        [48.85, 2.35],
+        [48.852, 2.352],
+      ]);
+      const theirs = await located(ctx, friend.id, [
+        [48.854, 2.354],
+        [-33.86, 151.2],
+        [10, 10],
+      ]);
+      const { album } = await ctx.newAlbum({ ownerId: friend.id });
+      await ctx.newAlbumUser({ albumId: album.id, userId: user.id });
+      // my own photo in the album counts once, and the third of theirs is not shared
+      for (const { id: assetId } of [mine[0], theirs[0], theirs[1]]) {
+        await ctx.newAlbumAsset({ albumId: album.id, assetId });
+      }
+      const map = ctx.get(MapRepository);
+      const auth = factory.auth({ user });
+
+      const shared = await map.getMapClusters(user.id, [user.id], [album.id], 4, 0);
+      expect(shared).toMatchObject({
+        total: 4,
+        bounds: { west: 2.35, south: -33.86, east: 151.2, north: 48.854 },
+        clusters: [{ count: 3, videos: 2, lat: expect.closeTo(48.852, 3), lon: expect.closeTo(2.352, 3) }],
+        markers: [{ id: theirs[1].id }],
+      });
+      await expect(sut.getMapClusters(auth, { zoom: 4 })).resolves.toMatchObject({ total: 2 });
+      await expect(sut.getMapClusters(auth, { zoom: 4, withSharedAlbums: true })).resolves.toMatchObject({ total: 4 });
+      await ctx.database
+        .insertInto('asset_lock')
+        .values({ assetId: theirs[0].id, reason: AssetLockReason.Marked })
+        .execute();
+      await expect(sut.getMapClusters(auth, { zoom: 4, withSharedAlbums: true })).resolves.toMatchObject({ total: 3 });
     });
 
     it('keeps to the area asked for, across the date line too', async () => {

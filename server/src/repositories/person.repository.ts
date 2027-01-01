@@ -16,6 +16,7 @@ import { AssetFileType, AssetType, AssetVisibility, LibraryScope, SourceType, Us
 import { isLockContention, retryLockContention } from 'src/queue/catalogue.js';
 import { publicationDatabase, publicationTransaction } from 'src/queue/transaction.js';
 import { uuidV7Floor } from 'src/repositories/album-summary.repository.js';
+import { mayHaveHiddenSince } from 'src/repositories/internal/hidden-since.js';
 import {
   FACE_CORRECTION_COLUMNS,
   MERGE_CENTRE_FACES,
@@ -61,6 +62,7 @@ import {
 import { faceFolderExcluded, inFaceFolder } from 'src/utils/face-folder-exclusion.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { effectiveVisibility, revealedLockScope } from 'src/utils/locked.js';
+import { changedOwnSince } from 'src/utils/own-changes.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
 import { archivedAllowedInPeople, isPeopleVisible, peopleIncludeArchived } from 'src/utils/people-visibility.js';
 import { personViewerKey } from 'src/utils/person-summary.js';
@@ -252,10 +254,14 @@ const privacyOf = (options: Partial<PersonSearchOptions> = {}): HiddenContentQue
 // Person Repository
 // ============================================================================
 
+const SUMMARY_REST_FACTOR = 10;
+
 @Injectable()
 export class PersonRepository {
   private readonly summaryLock = new AsyncLock();
   private readonly summaryInFlight = new Map<string, Promise<void>>();
+  /** When each summary may be counted again behind a page: a count rests ten times as long as it took. */
+  private readonly summaryNotBefore = new Map<string, number>();
   private readonly summaryCheckInFlight = new Map<string, Promise<string>>();
 
   constructor(
@@ -587,6 +593,42 @@ export class PersonRepository {
       }
     }
 
+    // Numbers that are only out of date are shown, and counted again behind the page: while photos are processed the
+    // faces change all day, and a million photos took 6 s to count on every visit (FL-2529).
+    if (
+      state &&
+      !changedOwnSince([userId], new Date(state.computedAt).getTime(), startedAt.getTime(), 0) &&
+      !(await mayHaveHiddenSince(this.db, [userId], options, new Date(state.computedAt)))
+    ) {
+      this.rebuildBehind(userId, viewerKey, options);
+      return viewerKey;
+    }
+
+    await this.rebuildSummaries(userId, viewerKey, options, startedAt);
+    return viewerKey;
+  }
+
+  private rebuildBehind(userId: string, viewerKey: string, options: HiddenContentQueryOptions) {
+    const lockKey = `${userId}:${viewerKey}`;
+    const startedAt = Date.now();
+    if (this.summaryInFlight.has(lockKey) || startedAt < (this.summaryNotBefore.get(lockKey) ?? 0)) {
+      return;
+    }
+    void this.rebuildSummaries(userId, viewerKey, options, new Date(startedAt))
+      // the numbers stay as they are, and the next visit tries again
+      .catch(() => {})
+      .finally(() => {
+        const now = Date.now();
+        this.summaryNotBefore.set(lockKey, now + SUMMARY_REST_FACTOR * (now - startedAt));
+      });
+  }
+
+  private async rebuildSummaries(
+    userId: string,
+    viewerKey: string,
+    options: HiddenContentQueryOptions,
+    startedAt: Date,
+  ): Promise<void> {
     // Coalesce concurrent rebuilds for the same viewer variant, then re-verify the stored change token
     // so a face change committed after the joined rebuild started is never missed.
     const lockKey = `${userId}:${viewerKey}`;
@@ -597,7 +639,7 @@ export class PersonRepository {
       if (updated) {
         const currentToken = await computePeopleChangeToken(this.db, userId, new Date(updated.checkedFrom));
         if (currentToken !== null && currentToken === updated.changeToken) {
-          return viewerKey;
+          return;
         }
       }
     }
@@ -619,7 +661,6 @@ export class PersonRepository {
         this.summaryInFlight.delete(lockKey);
       }
     }
-    return viewerKey;
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })

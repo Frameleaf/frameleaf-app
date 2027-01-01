@@ -6,16 +6,15 @@ import { POST_LOCK_CLEANUP_TIMEOUT_MS, requestSessionLock, watchSessionLockOwner
 import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { handleError } from '$lib/utils/handle-error';
-import { revokeSessionView } from '$lib/utils/session-privacy';
+import { clearSessionMedia, revokeSessionView } from '$lib/utils/session-privacy';
 
 vi.mock('@frameleaf/sdk', async (original) => ({ ...(await original<object>()), lockAuthSession: vi.fn() }));
-vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('$app/navigation', () => ({ invalidateAll: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/photos'), params: {} } }));
 vi.mock('$lib/managers/AssetCacheManager.svelte', () => ({
   assetCacheManager: { invalidate: vi.fn(), revoke: vi.fn() },
 }));
 vi.mock('$lib/utils/session-privacy', () => ({ clearSessionMedia: vi.fn(), revokeSessionView: vi.fn() }));
-vi.mock('$lib/utils/navigation', () => ({ isAssetViewerRoute: () => false, navigate: vi.fn() }));
 vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
 
 const sdkStatus = async (status: number) => {
@@ -28,6 +27,7 @@ describe('requestSessionLock', () => {
     vi.clearAllMocks();
     setSessionLockPending(false);
     sessionAccess.lockStatus = 'idle';
+    document.documentElement.removeAttribute('style');
   });
 
   it('keeps the barrier and reports the failure in the shield when the lock fails', async () => {
@@ -79,17 +79,36 @@ describe('requestSessionLock', () => {
     expect(assetCacheManager.invalidate).not.toHaveBeenCalled();
   });
 
-  it('completes locking and reloads even if post-lock view invalidation hangs', async () => {
+  it('reads nothing for the document it is about to replace, and hides it before the shield lifts', async () => {
+    const heard = vi.fn();
+    const stop = eventManager.on({ SessionLocked: heard, SessionAccessChanged: heard });
+    let shownWithoutShield = false;
+    const watching = setInterval(() => {
+      shownWithoutShield ||= !sessionAccess.lockPending && document.documentElement.style.display !== 'none';
+    }, 0);
+    vi.mocked(lockAuthSession).mockResolvedValueOnce(undefined as never);
+
+    await requestSessionLock();
+
+    clearInterval(watching);
+    stop();
+    expect(invalidateAll).not.toHaveBeenCalled();
+    expect(heard).not.toHaveBeenCalled();
+    expect(document.documentElement.style.display).toBe('none');
+    expect(shownWithoutShield).toBe(false);
+    expect(revokeSessionView).toHaveBeenCalledExactlyOnceWith('/photos');
+  });
+
+  it('still reloads when playing media never stops', async () => {
     vi.useFakeTimers();
     try {
       vi.mocked(lockAuthSession).mockResolvedValueOnce(undefined as never);
-      vi.mocked(invalidateAll).mockImplementationOnce(() => new Promise(() => {}));
+      vi.mocked(clearSessionMedia).mockReturnValueOnce(new Promise(() => {}));
 
       const locking = requestSessionLock();
       await vi.advanceTimersByTimeAsync(POST_LOCK_CLEANUP_TIMEOUT_MS + 10);
       await locking;
 
-      expect(sessionAccess.lockPending).toBe(false);
       expect(sessionAccess.lockStatus).toBe('idle');
       expect(revokeSessionView).toHaveBeenCalledWith('/photos');
     } finally {

@@ -143,4 +143,80 @@ describe('cost-reused reads', () => {
     await expect(read({})).resolves.toBe(40);
     expect(load).toHaveBeenCalledTimes(2);
   });
+
+  it('never answers with a reread begun before the caller asked, when what it asks about was hidden since', async () => {
+    let shown = ['private', 'holiday'];
+    const gates: PromiseWithResolvers<void>[] = [];
+    const checks: PromiseWithResolvers<void>[] = [];
+    let holdChecks = false;
+    const read = costReusedRead(
+      async () => {
+        const rows = [...shown];
+        const gate = Promise.withResolvers<void>();
+        gates.push(gate);
+        await gate.promise;
+        return { rows };
+      },
+      {
+        minCostMs: 0,
+        factor: 0,
+        current: () => Promise.resolve(false),
+        presentable: async ({ rows }) => {
+          if (holdChecks) {
+            const check = Promise.withResolvers<void>();
+            checks.push(check);
+            await check.promise;
+          }
+          return rows.every((row) => shown.includes(row));
+        },
+      },
+    );
+    const first = read('all');
+    gates[0].resolve();
+    await first;
+    await read('all'); // shown, and read again behind it
+    await vi.waitFor(() => expect(gates).toHaveLength(2));
+
+    shown = ['holiday'];
+    holdChecks = true;
+    const asked = read('all');
+    await vi.waitFor(() => expect(checks).toHaveLength(1));
+    gates[1].resolve(); // the reread from before the change lands while this caller is being checked
+    await new Promise((resolve) => setImmediate(resolve));
+    holdChecks = false;
+    checks[0].resolve();
+    await vi.waitFor(() => expect(gates).toHaveLength(3));
+    gates[2].resolve();
+
+    await expect(asked).resolves.toEqual({ rows: ['holiday'] });
+  });
+
+  it('shows a result that is out of date but presentable, and reads it again behind it', async () => {
+    let clock = 0;
+    let state = 'before';
+    let hidden = false;
+    const load = vi.fn(() => {
+      clock += 5000;
+      return Promise.resolve(state);
+    });
+    const read = costReusedRead(load, {
+      now: () => clock,
+      current: (value) => Promise.resolve(value === state),
+      presentable: () => Promise.resolve(!hidden),
+    });
+    await read({});
+    state = 'after';
+    await expect(read({})).resolves.toBe('before');
+    expect(load).toHaveBeenCalledTimes(1); // just counted: not again within ten times its cost
+
+    clock += 50_000;
+    await expect(read({})).resolves.toBe('before');
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await expect(read({})).resolves.toBe('after');
+
+    state = 'without the locked photo';
+    hidden = true;
+    await expect(read({})).resolves.toBe('without the locked photo');
+    expect(load).toHaveBeenCalledTimes(3);
+  });
 });

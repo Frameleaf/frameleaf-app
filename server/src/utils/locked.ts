@@ -118,9 +118,14 @@ export const revealedLockScope = (revealOwnerId: string | undefined, assetAlias 
     return isNotLocked(assetAlias);
   }
 
-  const owned = sql<boolean>`${assetRef(assetAlias, 'ownerId')} = ${revealOwnerId}::uuid`;
-  const revealed = lockedForReason([...REVEALED_LOCK_REASONS], assetAlias);
-  return sql<boolean>`(${isNotLocked(assetAlias)} or (${owned} and ${revealed}))`;
+  // One NOT EXISTS, which PostgreSQL joins once; `not locked or (owned and locked for …)` is looked up twice for
+  // every photo (FL-2529). An item has at most one lock.
+  return sql<boolean>`not exists (
+        select 1 from asset_lock
+        where asset_lock."assetId" = ${assetRef(assetAlias, 'id')}
+          and not (${assetRef(assetAlias, 'ownerId')} = ${revealOwnerId}::uuid
+            and asset_lock.reason in (${sql.join(REVEALED_LOCK_REASONS.map((reason) => sql.lit(reason)))}))
+      )`;
 };
 
 /**

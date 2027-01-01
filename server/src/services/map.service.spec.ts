@@ -83,6 +83,8 @@ describe('MapService', () => {
   describe('map clustering (FL-1214)', () => {
     const sampleBounds = { west: -10, south: -5, east: 10, north: 5 };
 
+    beforeEach(() => env.mocks.map.getMapCells.mockResolvedValue([]));
+
     it('marks small whole-world queries complete and caps zoom at world limit', async () => {
       const viewer = Auth.create();
       env.mocks.map.getMapClusters.mockResolvedValue({ total: 3, bounds: sampleBounds, clusters: [], markers: [] });
@@ -101,6 +103,7 @@ describe('MapService', () => {
         MAP_WORLD_MAX_ZOOM,
         MAP_COMPLETE_LIMIT,
         expect.objectContaining({ area: undefined }),
+        [],
       );
     });
 
@@ -129,6 +132,7 @@ describe('MapService', () => {
         12,
         MAP_SINGLES_LIMIT,
         expect.objectContaining({ area: viewport }),
+        [],
       );
     });
 
@@ -143,6 +147,7 @@ describe('MapService', () => {
         1,
         MAP_COMPLETE_LIMIT,
         expect.objectContaining({ area: undefined }),
+        [],
       );
     });
   });

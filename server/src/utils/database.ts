@@ -1715,16 +1715,26 @@ export const getHiddenContentFilter = (options?: HiddenContentQueryOptions): Hid
 const ownerScopeClause = (filter: HiddenContentFilter, alias: string) =>
   filter.scope === 'owned' ? sql<boolean>`${sql.ref(`${alias}.ownerId`)} = ${asUuid(filter.userId)}` : sql`true`;
 
-const wrapOwnerScope = (
+/**
+ * Limits one lookup to the filter's owner. `excluded`: the caller writes `not (…)` around the lookup, and then the
+ * owner must be tested inside it. PostgreSQL turns `not exists (…)` into one anti-join, but runs
+ * `not (owner = … and exists (…))` once for every photo: 11 s instead of 1 s over a million (FL-2529).
+ */
+const scopedLookup = (
   filter: HiddenContentFilter,
   alias: string,
-  predicate: RawBuilder<boolean>,
-): RawBuilder<boolean> =>
-  filter.scope === 'owned'
-    ? sql<boolean>`(${sql.ref(`${alias}.ownerId`)} = ${asUuid(filter.userId)} and ${predicate})`
-    : predicate;
+  excluded: boolean,
+  lookup: RawBuilder<unknown>,
+): RawBuilder<boolean> => {
+  const owned = ownerScopeClause(filter, alias);
+  return excluded ? sql<boolean>`exists (${lookup} and ${owned})` : sql<boolean>`(${owned} and exists (${lookup}))`;
+};
 
-const collectHiddenContentPredicates = (filter: HiddenContentFilter, alias = 'asset'): RawBuilder<boolean>[] => {
+const collectHiddenContentPredicates = (
+  filter: HiddenContentFilter,
+  alias = 'asset',
+  excluded = false,
+): RawBuilder<boolean>[] => {
   const predicates: RawBuilder<boolean>[] = [];
 
   if (filter.includeNsfw) {
@@ -1733,61 +1743,61 @@ const collectHiddenContentPredicates = (filter: HiddenContentFilter, alias = 'as
 
   if (filter.tagIds.length > 0) {
     predicates.push(
-      wrapOwnerScope(
+      scopedLookup(
         filter,
         alias,
-        sql<boolean>`exists (
+        excluded,
+        sql`
       select 1
       from tag_asset
       inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
       where tag_asset."assetId" = ${sql.ref(`${alias}.id`)}
-        and tag_closure.id_ancestor = ${anyUuid(filter.tagIds)}
-    )`,
+        and tag_closure.id_ancestor = ${anyUuid(filter.tagIds)}`,
       ),
     );
   }
 
   if (filter.personIds.length > 0) {
     predicates.push(
-      wrapOwnerScope(
+      scopedLookup(
         filter,
         alias,
-        sql<boolean>`exists (
+        excluded,
+        sql`
       select 1
       from asset_face
       where asset_face."assetId" = ${sql.ref(`${alias}.id`)}
         and asset_face."personGroupId" = ${anyUuid(filter.personIds)}
         and asset_face."deletedAt" is null
-        and asset_face."isVisible" is true
-    )`,
+        and asset_face."isVisible" is true`,
       ),
-      wrapOwnerScope(
+      scopedLookup(
         filter,
         alias,
-        sql<boolean>`exists (
+        excluded,
+        sql`
       select 1
       from video_face
       where video_face."personGroupId" = ${anyUuid(filter.personIds)}
-        and video_face."assetId" = ${sql.ref(`${alias}.id`)}
-    )`,
+        and video_face."assetId" = ${sql.ref(`${alias}.id`)}`,
       ),
     );
   }
 
   if (filter.petIds.length > 0) {
     predicates.push(
-      wrapOwnerScope(
+      scopedLookup(
         filter,
         alias,
-        sql<boolean>`exists (
+        excluded,
+        sql`
       select 1
       from pet_observation
       inner join pet on pet.id = pet_observation."petId"
       where pet_observation."assetId" = ${sql.ref(`${alias}.id`)}
         and pet_observation."petId" = ${anyUuid(filter.petIds)}
         and pet_observation.state = ${PetObservationState.Confirmed}
-        and pet."ownerId" = ${asUuid(filter.userId)}
-    )`,
+        and pet."ownerId" = ${asUuid(filter.userId)}`,
       ),
     );
   }
@@ -2033,7 +2043,7 @@ export function withoutHiddenContent<QDB, TB extends keyof QDB, O>(
 ) {
   // Emit separate top-level NOT EXISTS conjuncts so PostgreSQL can plan hash/merge anti-joins.
   let query = qb;
-  for (const predicate of collectHiddenContentPredicates(filter, assetAlias)) {
+  for (const predicate of collectHiddenContentPredicates(filter, assetAlias, true)) {
     query = query.where(sql<boolean>`not (${predicate})`);
   }
   return query;
@@ -2061,6 +2071,20 @@ export function withHiddenContentFilter<QDB, TB extends keyof QDB, O>(
     ? withHiddenContentOnly(scoped, filter, assetAlias)
     : withoutHiddenContent(scoped, filter, assetAlias);
 }
+
+/**
+ * Runs a count over every photo a person has. PostgreSQL counts 0.1 of cost for each row one process hands another,
+ * so it read a million photos on one core however many were free: 4.6 s for the towns, 1.5 s with these (FL-2529).
+ */
+export const overWholeLibrary = <T>(db: Kysely<DB>, count: (tx: Kysely<DB>) => Promise<T>): Promise<T> =>
+  db.transaction().execute(async (tx) => {
+    await preferSeveralCores(tx);
+    return count(tx);
+  });
+
+/** The same for the rest of a transaction that is already open. */
+export const preferSeveralCores = (tx: Kysely<DB>) =>
+  sql`select set_config('parallel_tuple_cost', '0.001', true), set_config('work_mem', '64MB', true)`.execute(tx);
 
 // ---------------------------------------------------------------------------
 // Tag visibility & ML enrichment filters
