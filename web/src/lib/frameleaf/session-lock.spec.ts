@@ -1,7 +1,7 @@
 import { lockAuthSession } from '@frameleaf/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invalidateAll } from '$app/navigation';
-import { sessionAccess, setSessionLockPending } from '$lib/frameleaf/session-access.svelte';
+import { releaseSessionLock, sessionAccess, setSessionLockPending } from '$lib/frameleaf/session-access.svelte';
 import { POST_LOCK_CLEANUP_TIMEOUT_MS, requestSessionLock, watchSessionLockOwner } from '$lib/frameleaf/session-lock';
 import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -9,6 +9,10 @@ import { handleError } from '$lib/utils/handle-error';
 import { clearSessionMedia, revokeSessionView } from '$lib/utils/session-privacy';
 
 vi.mock('@frameleaf/sdk', async (original) => ({ ...(await original<object>()), lockAuthSession: vi.fn() }));
+vi.mock('$lib/frameleaf/session-access.svelte', async (original) => {
+  const actual = await original<typeof import('$lib/frameleaf/session-access.svelte')>();
+  return { ...actual, releaseSessionLock: vi.fn(actual.releaseSessionLock) };
+});
 vi.mock('$app/navigation', () => ({ invalidateAll: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/photos'), params: {} } }));
 vi.mock('$lib/managers/AssetCacheManager.svelte', () => ({
@@ -82,20 +86,21 @@ describe('requestSessionLock', () => {
   it('reads nothing for the document it is about to replace, and hides it before the shield lifts', async () => {
     const heard = vi.fn();
     const stop = eventManager.on({ SessionLocked: heard, SessionAccessChanged: heard });
-    let shownWithoutShield = false;
-    const watching = setInterval(() => {
-      shownWithoutShield ||= !sessionAccess.lockPending && document.documentElement.style.display !== 'none';
-    }, 0);
+    let displayAtRelease: string | undefined;
+    const release = vi.mocked(releaseSessionLock).getMockImplementation()!;
+    vi.mocked(releaseSessionLock).mockImplementationOnce(() => {
+      displayAtRelease = document.documentElement.style.display;
+      return release();
+    });
     vi.mocked(lockAuthSession).mockResolvedValueOnce(undefined as never);
 
     await requestSessionLock();
 
-    clearInterval(watching);
     stop();
     expect(invalidateAll).not.toHaveBeenCalled();
     expect(heard).not.toHaveBeenCalled();
     expect(document.documentElement.style.display).toBe('none');
-    expect(shownWithoutShield).toBe(false);
+    expect(displayAtRelease).toBe('none');
     expect(revokeSessionView).toHaveBeenCalledExactlyOnceWith('/photos');
   });
 

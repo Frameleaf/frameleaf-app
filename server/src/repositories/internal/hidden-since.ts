@@ -7,6 +7,9 @@ import { anyUuid, getHiddenContentFilter } from 'src/utils/database.js';
 /** As long as a transaction that hides something can take. */
 const HIDDEN_SINCE_MARGIN_MS = 10 * 60_000;
 
+/** Nothing older is vouched for: the record of a deletion is pruned after 31 days (`SyncService`). */
+const HIDDEN_SINCE_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+
 /**
  * Whether an answer counted at `since` may hold something its viewer must not see any more: an item of `ownerIds`
  * trashed, deleted or locked since, or one their Locked rules hide. It may say so without need, never the other way
@@ -19,6 +22,9 @@ export const mayHaveHiddenSince = async (
   options: HiddenContentQueryOptions,
   since: Date,
 ): Promise<boolean> => {
+  if (Date.now() - since.getTime() > HIDDEN_SINCE_MAX_AGE_MS) {
+    return true;
+  }
   const rules = getHiddenContentFilter(options);
   if (rules?.includeNsfw || options.onlyHiddenContent || options.othersRulesViewerId !== undefined) {
     return true;

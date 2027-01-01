@@ -144,6 +144,51 @@ describe('cost-reused reads', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it('does not keep a reread that was cheap', async () => {
+    let time = 0;
+    let cost = 1000;
+    let version = 0;
+    const read = costReusedRead(
+      async () => {
+        time += cost;
+        return ++version;
+      },
+      { minCostMs: 100, factor: 0, now: () => time, current: async () => false, presentable: async () => true },
+    );
+    await expect(read('all')).resolves.toBe(1);
+    cost = 1;
+    await expect(read('all')).resolves.toBe(1); // shown, and read again behind it
+    await new Promise((resolve) => setImmediate(resolve));
+    await expect(read('all')).resolves.toBe(3);
+  });
+
+  it('starts no reread for a result that was replaced while it was being checked', async () => {
+    const checks: PromiseWithResolvers<void>[] = [];
+    let loads = 0;
+    const read = costReusedRead(async () => ++loads, {
+      minCostMs: 0,
+      factor: 0,
+      current: async () => false,
+      presentable: async () => {
+        const check = Promise.withResolvers<void>();
+        checks.push(check);
+        await check.promise;
+        return true;
+      },
+    });
+    await read('all');
+    const early = read('all');
+    const late = read('all');
+    await vi.waitFor(() => expect(checks).toHaveLength(2));
+    checks[0].resolve();
+    await early;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(loads).toBe(2);
+    checks[1].resolve();
+    await late;
+    expect(loads).toBe(2);
+  });
+
   it('never answers with a reread begun before the caller asked, when what it asks about was hidden since', async () => {
     let shown = ['private', 'holiday'];
     const gates: PromiseWithResolvers<void>[] = [];

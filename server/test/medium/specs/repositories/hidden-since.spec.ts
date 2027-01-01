@@ -34,6 +34,13 @@ describe('mayHaveHiddenSince', () => {
     await expect(hidden()).resolves.toBe(false);
   });
 
+  it('vouches for nothing so old that the record of a deletion may be gone', async () => {
+    const { user } = await setup();
+    const since = (days: number) => new Date(Date.now() - days * 24 * 60 * 60_000);
+    await expect(mayHaveHiddenSince(database, [user.id], {}, since(6))).resolves.toBe(false);
+    await expect(mayHaveHiddenSince(database, [user.id], {}, since(8))).resolves.toBe(true);
+  });
+
   it('finds a photo locked since, unless the viewer sees their own locks', async () => {
     const { user, asset, hidden } = await setup();
     await sql`insert into asset_lock ("assetId", reason) values (${asset.id}, 'marked')`.execute(database);

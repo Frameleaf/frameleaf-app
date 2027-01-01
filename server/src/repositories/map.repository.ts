@@ -205,6 +205,22 @@ export const mergeMapCells = (cells: MapCell[], more: MapCell[]): MapCell[] => {
   return merged.values().toArray();
 };
 
+const itemsIn = (cells: MapCell[]) => cells.reduce((sum, { count }) => sum + count, 0);
+
+const boundsAround = (areas: MapArea[]): MapArea | null => {
+  if (areas.length === 0) {
+    return null;
+  }
+  const bounds = { west: 180, south: 90, east: -180, north: -90 };
+  for (const area of areas) {
+    bounds.west = Math.min(bounds.west, area.west);
+    bounds.south = Math.min(bounds.south, area.south);
+    bounds.east = Math.max(bounds.east, area.east);
+    bounds.north = Math.max(bounds.north, area.north);
+  }
+  return bounds;
+};
+
 @Injectable()
 export class MapRepository {
   private iconCache?: { file: string; mtimeMs: number; icons: Map<string, LandmarkIconMeta> };
@@ -754,30 +770,25 @@ export class MapRepository {
   ) {
     const scoped = () =>
       filterByArea(this.buildLibraryLocatedQuery(authUserId, ownerIds, albumIds, options), options.area);
-    const groupedCells =
-      cells ??
+    const count = async () =>
       mergeMapCells(
         await this.getMapCells(authUserId, { ownerIds }, zoom, options),
         albumIds.length > 0 ? await this.getMapCells(authUserId, { albumIds }, zoom, options) : [],
       );
-
-    let total = 0;
-    const bounds = { west: 180, south: 90, east: -180, north: -90 };
-    for (const cell of groupedCells) {
-      total += cell.count;
-      bounds.west = Math.min(bounds.west, cell.west);
-      bounds.south = Math.min(bounds.south, cell.south);
-      bounds.east = Math.max(bounds.east, cell.east);
-      bounds.north = Math.max(bounds.north, cell.north);
-    }
-
-    const summary = { total, bounds: total > 0 ? bounds : null };
-    if (total <= allBelow) {
-      return {
-        ...summary,
-        clusters: [],
-        markers: total === 0 ? [] : await this.selectMarkers(scoped()).execute(),
-      };
+    let groupedCells = cells ?? (await count());
+    if (itemsIn(groupedCells) <= allBelow) {
+      // kept cells may be older than these markers, so the markers are what is described
+      const markers =
+        groupedCells.length === 0
+          ? []
+          : await this.selectMarkers(scoped())
+              .$if(cells !== undefined, (qb) => qb.limit(allBelow + 1))
+              .execute();
+      if (!cells || markers.length <= allBelow) {
+        const points = markers.map(({ lat, lon }) => ({ west: lon, south: lat, east: lon, north: lat }));
+        return { total: markers.length, bounds: boundsAround(points), clusters: [], markers };
+      }
+      groupedCells = await count();
     }
 
     const singleIds = groupedCells.filter((cell) => cell.count === 1).map(({ id }) => id);
@@ -803,7 +814,7 @@ export class MapRepository {
         ? []
         : await this.selectMarkers(scoped().where('asset.id', '=', sql<string>`any(${singleIds}::uuid[])`)).execute();
 
-    return { ...summary, clusters, markers };
+    return { total: itemsIn(groupedCells), bounds: boundsAround(groupedCells), clusters, markers };
   }
 
   /** Counts archived located, partner located, and unlocated timeline assets for the map settings panel. */

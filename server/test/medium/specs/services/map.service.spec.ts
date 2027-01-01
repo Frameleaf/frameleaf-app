@@ -249,6 +249,28 @@ describe(MapService.name, () => {
       await expect(sut.getMapClusters(auth, { zoom: 4, withSharedAlbums: true })).resolves.toMatchObject({ total: 3 });
     });
 
+    it('describes the items it returns, also when the kept cells are older (FL-2529)', async () => {
+      const { ctx } = setup();
+      const { user } = await ctx.newUser();
+      const map = ctx.get(MapRepository);
+      await located(ctx, user.id, [[48.85, 2.35]]);
+      const kept = await map.getMapCells(user.id, { ownerIds: [user.id] }, 4);
+      await located(ctx, user.id, [
+        [-33.86, 151.2],
+        [10, 10],
+      ]);
+
+      const few = await map.getMapClusters(user.id, [user.id], [], 4, 5, {}, kept);
+      expect(few.markers).toHaveLength(3);
+      expect(few).toMatchObject({ total: 3, bounds: { west: 2.35, south: -33.86, east: 151.2, north: 48.85 } });
+
+      // more than fit by now: counted again instead of sent one by one
+      const many = await map.getMapClusters(user.id, [user.id], [], 0, 2, {}, kept);
+      expect(many.total).toBe(3);
+      expect(many.clusters.length + many.markers.length).toBeLessThanOrEqual(3);
+      expect(many).toEqual(await map.getMapClusters(user.id, [user.id], [], 0, 2));
+    });
+
     it('keeps to the area asked for, across the date line too', async () => {
       const { ctx } = setup();
       const { user } = await ctx.newUser();

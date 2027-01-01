@@ -83,14 +83,15 @@ export function costReusedRead<K, T>(
   };
   /** Reads `shown` again behind the answer it just gave. A failure leaves it: the next visit tries again. */
   const refresh = (key: K, id: string, shown: Entry) => {
-    if (shown.refreshing || shown.reusableUntil > now()) return;
+    if (shown.refreshing || shown.reusableUntil > now() || reads.get(id) !== shown) return;
     shown.refreshing = true;
     const started = now();
     const value = load(key);
     value
       .then((fresh) => {
         if (reads.get(id) !== shown) return;
-        if (reusable(fresh)) keep(id, { value, reusableUntil: 0, reread: true }, now() - started);
+        const cost = now() - started;
+        if (cost >= minCostMs && reusable(fresh)) keep(id, { value, reusableUntil: 0, reread: true }, cost);
         else reads.delete(id);
       })
       .catch(() => {})
