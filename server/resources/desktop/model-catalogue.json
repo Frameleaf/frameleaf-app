@@ -428605,7 +428605,7 @@
       "modelKey": "clip:259eed7548ee46299c3c7478bac38c9df3481f5b1ff3b292f73dc4e1e2d9c1fa",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
       "spec": {
         "protocolVersion": 1,
@@ -428666,7 +428666,7 @@
       "modelKey": "clip:705ebef2091be271716b9ee6b891c225c4d34bf2004b2800ddbe9b439b42773b",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
       "spec": {
         "protocolVersion": 1,
@@ -428729,7 +428729,7 @@
       "modelKey": "clip:ded1669325e3b8e6cad72f58aec26251be02b117b647569e1dae954ef760f6f0",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
       "spec": {
         "protocolVersion": 1,
@@ -428791,7 +428791,7 @@
       "modelKey": "clip:259eed7548ee46299c3c7478bac38c9df3481f5b1ff3b292f73dc4e1e2d9c1fa",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
       "spec": {
         "protocolVersion": 1,
@@ -428852,7 +428852,7 @@
       "modelKey": "clip:705ebef2091be271716b9ee6b891c225c4d34bf2004b2800ddbe9b439b42773b",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
       "spec": {
         "protocolVersion": 1,
@@ -428915,7 +428915,7 @@
       "modelKey": "clip:ded1669325e3b8e6cad72f58aec26251be02b117b647569e1dae954ef760f6f0",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
       "spec": {
         "protocolVersion": 1,
@@ -428977,7 +428977,7 @@
       "modelKey": "clip:259eed7548ee46299c3c7478bac38c9df3481f5b1ff3b292f73dc4e1e2d9c1fa",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
       "spec": {
         "protocolVersion": 1,
@@ -429038,7 +429038,7 @@
       "modelKey": "clip:705ebef2091be271716b9ee6b891c225c4d34bf2004b2800ddbe9b439b42773b",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
       "spec": {
         "protocolVersion": 1,
@@ -429101,7 +429101,7 @@
       "modelKey": "clip:ded1669325e3b8e6cad72f58aec26251be02b117b647569e1dae954ef760f6f0",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
       "spec": {
         "protocolVersion": 1,
@@ -429163,7 +429163,7 @@
       "modelKey": "clip:259eed7548ee46299c3c7478bac38c9df3481f5b1ff3b292f73dc4e1e2d9c1fa",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
       "spec": {
         "protocolVersion": 1,
@@ -429224,7 +429224,7 @@
       "modelKey": "clip:705ebef2091be271716b9ee6b891c225c4d34bf2004b2800ddbe9b439b42773b",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
       "spec": {
         "protocolVersion": 1,
@@ -429287,7 +429287,7 @@
       "modelKey": "clip:ded1669325e3b8e6cad72f58aec26251be02b117b647569e1dae954ef760f6f0",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
       "spec": {
         "protocolVersion": 1,
@@ -429349,7 +429349,7 @@
       "modelKey": "clip:a91bcc51322800dbb5c9b05af95a94dce5fb28af7a5d9050955467a879385afe",
       "modelName": "ViT-B-32__openai",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
       "spec": {
         "protocolVersion": 1,
@@ -429414,7 +429414,7 @@
       "modelKey": "clip:e6b29362a63f85580f5a1c5e3b98b2cc0db053b54136a7305fff05153c1deac6",
       "modelName": "ViT-B-32__openai",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
       "spec": {
         "protocolVersion": 1,
@@ -429481,7 +429481,7 @@
       "modelKey": "clip:6c7d28d111cb9da691d5f7a7e4a01276b898b01af5f4807bdcd2f43e5f941a51",
       "modelName": "ViT-B-32__openai",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
       "spec": {
         "protocolVersion": 1,
@@ -429547,7 +429547,7 @@
       "modelKey": "clip:b981c0c837919703cb9026e7be907dbb93dbbbbac50bc308740a049a2ee85068",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
       "spec": {
         "protocolVersion": 1,
@@ -430268,7 +430268,7 @@
       "modelKey": "clip:b26c865bb68d27747efb833d38e8996ba75926a85eecb8670e4958c7a433a3db",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
       "spec": {
         "protocolVersion": 1,
@@ -430991,7 +430991,7 @@
       "modelKey": "clip:d32d270d657eb8200e504711e2f1f77e5b7f0a8b73288c1b3b61f3dde8bc762e",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
       "spec": {
         "protocolVersion": 1,
@@ -431713,7 +431713,7 @@
       "modelKey": "clip:a91bcc51322800dbb5c9b05af95a94dce5fb28af7a5d9050955467a879385afe",
       "modelName": "ViT-B-32__openai",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
       "spec": {
         "protocolVersion": 1,
@@ -431778,7 +431778,7 @@
       "modelKey": "clip:e6b29362a63f85580f5a1c5e3b98b2cc0db053b54136a7305fff05153c1deac6",
       "modelName": "ViT-B-32__openai",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
       "spec": {
         "protocolVersion": 1,
@@ -431845,7 +431845,7 @@
       "modelKey": "clip:6c7d28d111cb9da691d5f7a7e4a01276b898b01af5f4807bdcd2f43e5f941a51",
       "modelName": "ViT-B-32__openai",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
       "spec": {
         "protocolVersion": 1,
@@ -431911,7 +431911,7 @@
       "modelKey": "clip:b981c0c837919703cb9026e7be907dbb93dbbbbac50bc308740a049a2ee85068",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
       "spec": {
         "protocolVersion": 1,
@@ -432632,7 +432632,7 @@
       "modelKey": "clip:b26c865bb68d27747efb833d38e8996ba75926a85eecb8670e4958c7a433a3db",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
       "spec": {
         "protocolVersion": 1,
@@ -433355,7 +433355,7 @@
       "modelKey": "clip:d32d270d657eb8200e504711e2f1f77e5b7f0a8b73288c1b3b61f3dde8bc762e",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
       "spec": {
         "protocolVersion": 1,
@@ -434077,7 +434077,7 @@
       "modelKey": "clip:a91bcc51322800dbb5c9b05af95a94dce5fb28af7a5d9050955467a879385afe",
       "modelName": "ViT-B-32__openai",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
       "spec": {
         "protocolVersion": 1,
@@ -434142,7 +434142,7 @@
       "modelKey": "clip:e6b29362a63f85580f5a1c5e3b98b2cc0db053b54136a7305fff05153c1deac6",
       "modelName": "ViT-B-32__openai",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
       "spec": {
         "protocolVersion": 1,
@@ -434209,7 +434209,7 @@
       "modelKey": "clip:6c7d28d111cb9da691d5f7a7e4a01276b898b01af5f4807bdcd2f43e5f941a51",
       "modelName": "ViT-B-32__openai",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
       "spec": {
         "protocolVersion": 1,
@@ -434275,7 +434275,7 @@
       "modelKey": "clip:b981c0c837919703cb9026e7be907dbb93dbbbbac50bc308740a049a2ee85068",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
       "spec": {
         "protocolVersion": 1,
@@ -434996,7 +434996,7 @@
       "modelKey": "clip:b26c865bb68d27747efb833d38e8996ba75926a85eecb8670e4958c7a433a3db",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
       "spec": {
         "protocolVersion": 1,
@@ -435719,7 +435719,7 @@
       "modelKey": "clip:d32d270d657eb8200e504711e2f1f77e5b7f0a8b73288c1b3b61f3dde8bc762e",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
       "spec": {
         "protocolVersion": 1,
@@ -436441,7 +436441,7 @@
       "modelKey": "clip:a91bcc51322800dbb5c9b05af95a94dce5fb28af7a5d9050955467a879385afe",
       "modelName": "ViT-B-32__openai",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
       "spec": {
         "protocolVersion": 1,
@@ -436506,7 +436506,7 @@
       "modelKey": "clip:e6b29362a63f85580f5a1c5e3b98b2cc0db053b54136a7305fff05153c1deac6",
       "modelName": "ViT-B-32__openai",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
       "spec": {
         "protocolVersion": 1,
@@ -436573,7 +436573,7 @@
       "modelKey": "clip:6c7d28d111cb9da691d5f7a7e4a01276b898b01af5f4807bdcd2f43e5f941a51",
       "modelName": "ViT-B-32__openai",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
       "spec": {
         "protocolVersion": 1,
@@ -436639,7 +436639,7 @@
       "modelKey": "clip:b981c0c837919703cb9026e7be907dbb93dbbbbac50bc308740a049a2ee85068",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
       "spec": {
         "protocolVersion": 1,
@@ -437360,7 +437360,7 @@
       "modelKey": "clip:b26c865bb68d27747efb833d38e8996ba75926a85eecb8670e4958c7a433a3db",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
       "spec": {
         "protocolVersion": 1,
@@ -438083,7 +438083,7 @@
       "modelKey": "clip:d32d270d657eb8200e504711e2f1f77e5b7f0a8b73288c1b3b61f3dde8bc762e",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
       "spec": {
         "protocolVersion": 1,
@@ -438805,7 +438805,7 @@
       "modelKey": "clip:0b3bfa0fd78630a4e2611b28fb65fdc1cdc0bb035c50c0aa6d1eeb0120a0db5d",
       "modelName": "ViT-L-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "20c4d1191a49d0e0dc4a57e271a6a68fc3e55a1d",
       "spec": {
         "protocolVersion": 3,
@@ -439178,7 +439178,7 @@
       "modelKey": "clip:90bb5195273e761856482892c8147710bd65ecfaff5950c449e5bfb94dd1c276",
       "modelName": "ViT-L-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "20c4d1191a49d0e0dc4a57e271a6a68fc3e55a1d",
       "spec": {
         "protocolVersion": 3,
@@ -439550,7 +439550,7 @@
       "modelKey": "clip:0b3bfa0fd78630a4e2611b28fb65fdc1cdc0bb035c50c0aa6d1eeb0120a0db5d",
       "modelName": "ViT-L-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "20c4d1191a49d0e0dc4a57e271a6a68fc3e55a1d",
       "spec": {
         "protocolVersion": 3,
@@ -439923,7 +439923,7 @@
       "modelKey": "clip:90bb5195273e761856482892c8147710bd65ecfaff5950c449e5bfb94dd1c276",
       "modelName": "ViT-L-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "20c4d1191a49d0e0dc4a57e271a6a68fc3e55a1d",
       "spec": {
         "protocolVersion": 3,
@@ -440295,7 +440295,7 @@
       "modelKey": "clip:0b3bfa0fd78630a4e2611b28fb65fdc1cdc0bb035c50c0aa6d1eeb0120a0db5d",
       "modelName": "ViT-L-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "20c4d1191a49d0e0dc4a57e271a6a68fc3e55a1d",
       "spec": {
         "protocolVersion": 3,
@@ -440668,7 +440668,7 @@
       "modelKey": "clip:90bb5195273e761856482892c8147710bd65ecfaff5950c449e5bfb94dd1c276",
       "modelName": "ViT-L-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "20c4d1191a49d0e0dc4a57e271a6a68fc3e55a1d",
       "spec": {
         "protocolVersion": 3,
@@ -441040,7 +441040,7 @@
       "modelKey": "clip:0b3bfa0fd78630a4e2611b28fb65fdc1cdc0bb035c50c0aa6d1eeb0120a0db5d",
       "modelName": "ViT-L-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "20c4d1191a49d0e0dc4a57e271a6a68fc3e55a1d",
       "spec": {
         "protocolVersion": 3,
@@ -441413,7 +441413,7 @@
       "modelKey": "clip:90bb5195273e761856482892c8147710bd65ecfaff5950c449e5bfb94dd1c276",
       "modelName": "ViT-L-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "20c4d1191a49d0e0dc4a57e271a6a68fc3e55a1d",
       "spec": {
         "protocolVersion": 3,
@@ -441785,7 +441785,7 @@
       "modelKey": "clip:0b3bfa0fd78630a4e2611b28fb65fdc1cdc0bb035c50c0aa6d1eeb0120a0db5d",
       "modelName": "ViT-L-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "20c4d1191a49d0e0dc4a57e271a6a68fc3e55a1d",
       "spec": {
         "protocolVersion": 3,
@@ -442158,7 +442158,7 @@
       "modelKey": "clip:90bb5195273e761856482892c8147710bd65ecfaff5950c449e5bfb94dd1c276",
       "modelName": "ViT-L-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "20c4d1191a49d0e0dc4a57e271a6a68fc3e55a1d",
       "spec": {
         "protocolVersion": 3,
@@ -442530,7 +442530,7 @@
       "modelKey": "clip:0b3bfa0fd78630a4e2611b28fb65fdc1cdc0bb035c50c0aa6d1eeb0120a0db5d",
       "modelName": "ViT-L-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "20c4d1191a49d0e0dc4a57e271a6a68fc3e55a1d",
       "spec": {
         "protocolVersion": 3,
@@ -442903,7 +442903,7 @@
       "modelKey": "clip:90bb5195273e761856482892c8147710bd65ecfaff5950c449e5bfb94dd1c276",
       "modelName": "ViT-L-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "20c4d1191a49d0e0dc4a57e271a6a68fc3e55a1d",
       "spec": {
         "protocolVersion": 3,
@@ -443275,7 +443275,7 @@
       "modelKey": "clip:a732a21f8ce4b5b6ca1f5ace4d34ce71e19f0acb737e2708179c82102883ea5f",
       "modelName": "ViT-SO400M-16-SigLIP2-512__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "29a961533f3462936f1da96d6b3dcd9bd9cb8b0a",
       "spec": {
         "protocolVersion": 3,
@@ -444014,7 +444014,7 @@
       "modelKey": "clip:da3512879e8cee0573174308db299c521e48835aebdf30351102ce42b3cdec77",
       "modelName": "ViT-SO400M-16-SigLIP2-512__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "29a961533f3462936f1da96d6b3dcd9bd9cb8b0a",
       "spec": {
         "protocolVersion": 3,
@@ -444752,7 +444752,7 @@
       "modelKey": "clip:a732a21f8ce4b5b6ca1f5ace4d34ce71e19f0acb737e2708179c82102883ea5f",
       "modelName": "ViT-SO400M-16-SigLIP2-512__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "29a961533f3462936f1da96d6b3dcd9bd9cb8b0a",
       "spec": {
         "protocolVersion": 3,
@@ -445491,7 +445491,7 @@
       "modelKey": "clip:da3512879e8cee0573174308db299c521e48835aebdf30351102ce42b3cdec77",
       "modelName": "ViT-SO400M-16-SigLIP2-512__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "29a961533f3462936f1da96d6b3dcd9bd9cb8b0a",
       "spec": {
         "protocolVersion": 3,
@@ -446229,7 +446229,7 @@
       "modelKey": "clip:a732a21f8ce4b5b6ca1f5ace4d34ce71e19f0acb737e2708179c82102883ea5f",
       "modelName": "ViT-SO400M-16-SigLIP2-512__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "29a961533f3462936f1da96d6b3dcd9bd9cb8b0a",
       "spec": {
         "protocolVersion": 3,
@@ -446968,7 +446968,7 @@
       "modelKey": "clip:da3512879e8cee0573174308db299c521e48835aebdf30351102ce42b3cdec77",
       "modelName": "ViT-SO400M-16-SigLIP2-512__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "29a961533f3462936f1da96d6b3dcd9bd9cb8b0a",
       "spec": {
         "protocolVersion": 3,
@@ -447706,7 +447706,7 @@
       "modelKey": "clip:a732a21f8ce4b5b6ca1f5ace4d34ce71e19f0acb737e2708179c82102883ea5f",
       "modelName": "ViT-SO400M-16-SigLIP2-512__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "29a961533f3462936f1da96d6b3dcd9bd9cb8b0a",
       "spec": {
         "protocolVersion": 3,
@@ -448445,7 +448445,7 @@
       "modelKey": "clip:da3512879e8cee0573174308db299c521e48835aebdf30351102ce42b3cdec77",
       "modelName": "ViT-SO400M-16-SigLIP2-512__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "29a961533f3462936f1da96d6b3dcd9bd9cb8b0a",
       "spec": {
         "protocolVersion": 3,
@@ -449183,7 +449183,7 @@
       "modelKey": "clip:a732a21f8ce4b5b6ca1f5ace4d34ce71e19f0acb737e2708179c82102883ea5f",
       "modelName": "ViT-SO400M-16-SigLIP2-512__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "29a961533f3462936f1da96d6b3dcd9bd9cb8b0a",
       "spec": {
         "protocolVersion": 3,
@@ -449922,7 +449922,7 @@
       "modelKey": "clip:da3512879e8cee0573174308db299c521e48835aebdf30351102ce42b3cdec77",
       "modelName": "ViT-SO400M-16-SigLIP2-512__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "29a961533f3462936f1da96d6b3dcd9bd9cb8b0a",
       "spec": {
         "protocolVersion": 3,
@@ -450660,7 +450660,7 @@
       "modelKey": "clip:a732a21f8ce4b5b6ca1f5ace4d34ce71e19f0acb737e2708179c82102883ea5f",
       "modelName": "ViT-SO400M-16-SigLIP2-512__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "29a961533f3462936f1da96d6b3dcd9bd9cb8b0a",
       "spec": {
         "protocolVersion": 3,
@@ -451399,7 +451399,7 @@
       "modelKey": "clip:da3512879e8cee0573174308db299c521e48835aebdf30351102ce42b3cdec77",
       "modelName": "ViT-SO400M-16-SigLIP2-512__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "29a961533f3462936f1da96d6b3dcd9bd9cb8b0a",
       "spec": {
         "protocolVersion": 3,
@@ -452137,7 +452137,7 @@
       "modelKey": "clip:861354ee18ba58529b6e9ef405571389aa0de121fc0ae1de8fcf98088049d762",
       "modelName": "ViT-gopt-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "22d4d61a1e2267c574237064bc443b7fb93c608c",
       "spec": {
         "protocolVersion": 3,
@@ -453872,7 +453872,7 @@
       "modelKey": "clip:4a127e8551f8ba18d84ff4933422c21879edfeb293c6e377fdc4a32badc5ab85",
       "modelName": "ViT-gopt-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "22d4d61a1e2267c574237064bc443b7fb93c608c",
       "spec": {
         "protocolVersion": 3,
@@ -455606,7 +455606,7 @@
       "modelKey": "clip:861354ee18ba58529b6e9ef405571389aa0de121fc0ae1de8fcf98088049d762",
       "modelName": "ViT-gopt-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "22d4d61a1e2267c574237064bc443b7fb93c608c",
       "spec": {
         "protocolVersion": 3,
@@ -457341,7 +457341,7 @@
       "modelKey": "clip:4a127e8551f8ba18d84ff4933422c21879edfeb293c6e377fdc4a32badc5ab85",
       "modelName": "ViT-gopt-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "22d4d61a1e2267c574237064bc443b7fb93c608c",
       "spec": {
         "protocolVersion": 3,
@@ -459075,7 +459075,7 @@
       "modelKey": "clip:861354ee18ba58529b6e9ef405571389aa0de121fc0ae1de8fcf98088049d762",
       "modelName": "ViT-gopt-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "22d4d61a1e2267c574237064bc443b7fb93c608c",
       "spec": {
         "protocolVersion": 3,
@@ -460810,7 +460810,7 @@
       "modelKey": "clip:4a127e8551f8ba18d84ff4933422c21879edfeb293c6e377fdc4a32badc5ab85",
       "modelName": "ViT-gopt-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "22d4d61a1e2267c574237064bc443b7fb93c608c",
       "spec": {
         "protocolVersion": 3,
@@ -462544,7 +462544,7 @@
       "modelKey": "clip:861354ee18ba58529b6e9ef405571389aa0de121fc0ae1de8fcf98088049d762",
       "modelName": "ViT-gopt-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "22d4d61a1e2267c574237064bc443b7fb93c608c",
       "spec": {
         "protocolVersion": 3,
@@ -464279,7 +464279,7 @@
       "modelKey": "clip:4a127e8551f8ba18d84ff4933422c21879edfeb293c6e377fdc4a32badc5ab85",
       "modelName": "ViT-gopt-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "22d4d61a1e2267c574237064bc443b7fb93c608c",
       "spec": {
         "protocolVersion": 3,
@@ -466013,7 +466013,7 @@
       "modelKey": "clip:861354ee18ba58529b6e9ef405571389aa0de121fc0ae1de8fcf98088049d762",
       "modelName": "ViT-gopt-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "22d4d61a1e2267c574237064bc443b7fb93c608c",
       "spec": {
         "protocolVersion": 3,
@@ -467748,7 +467748,7 @@
       "modelKey": "clip:4a127e8551f8ba18d84ff4933422c21879edfeb293c6e377fdc4a32badc5ab85",
       "modelName": "ViT-gopt-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "22d4d61a1e2267c574237064bc443b7fb93c608c",
       "spec": {
         "protocolVersion": 3,
@@ -469482,7 +469482,7 @@
       "modelKey": "clip:861354ee18ba58529b6e9ef405571389aa0de121fc0ae1de8fcf98088049d762",
       "modelName": "ViT-gopt-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "22d4d61a1e2267c574237064bc443b7fb93c608c",
       "spec": {
         "protocolVersion": 3,
@@ -471217,7 +471217,7 @@
       "modelKey": "clip:4a127e8551f8ba18d84ff4933422c21879edfeb293c6e377fdc4a32badc5ab85",
       "modelName": "ViT-gopt-16-SigLIP2-384__webli",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "22d4d61a1e2267c574237064bc443b7fb93c608c",
       "spec": {
         "protocolVersion": 3,
@@ -472951,7 +472951,7 @@
       "modelKey": "clip:675fae87035895562c4b774a6d0fc34932f05ac6ccc58a4f357a148831c8b468",
       "modelName": "nllb-clip-large-siglip__v1",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "979780916661ff9b29d09ba6314c776c661e89cc",
       "spec": {
         "protocolVersion": 3,
@@ -473374,7 +473374,7 @@
       "modelKey": "clip:74ca92a08cf88a4846c2ed77729bfb4f785c1c917f04f2825c61f4d6fad57fd2",
       "modelName": "nllb-clip-large-siglip__v1",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "979780916661ff9b29d09ba6314c776c661e89cc",
       "spec": {
         "protocolVersion": 3,
@@ -473796,7 +473796,7 @@
       "modelKey": "clip:675fae87035895562c4b774a6d0fc34932f05ac6ccc58a4f357a148831c8b468",
       "modelName": "nllb-clip-large-siglip__v1",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "979780916661ff9b29d09ba6314c776c661e89cc",
       "spec": {
         "protocolVersion": 3,
@@ -474219,7 +474219,7 @@
       "modelKey": "clip:74ca92a08cf88a4846c2ed77729bfb4f785c1c917f04f2825c61f4d6fad57fd2",
       "modelName": "nllb-clip-large-siglip__v1",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "979780916661ff9b29d09ba6314c776c661e89cc",
       "spec": {
         "protocolVersion": 3,
@@ -474641,7 +474641,7 @@
       "modelKey": "clip:675fae87035895562c4b774a6d0fc34932f05ac6ccc58a4f357a148831c8b468",
       "modelName": "nllb-clip-large-siglip__v1",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "979780916661ff9b29d09ba6314c776c661e89cc",
       "spec": {
         "protocolVersion": 3,
@@ -475064,7 +475064,7 @@
       "modelKey": "clip:74ca92a08cf88a4846c2ed77729bfb4f785c1c917f04f2825c61f4d6fad57fd2",
       "modelName": "nllb-clip-large-siglip__v1",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "979780916661ff9b29d09ba6314c776c661e89cc",
       "spec": {
         "protocolVersion": 3,
@@ -475486,7 +475486,7 @@
       "modelKey": "clip:675fae87035895562c4b774a6d0fc34932f05ac6ccc58a4f357a148831c8b468",
       "modelName": "nllb-clip-large-siglip__v1",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "979780916661ff9b29d09ba6314c776c661e89cc",
       "spec": {
         "protocolVersion": 3,
@@ -475909,7 +475909,7 @@
       "modelKey": "clip:74ca92a08cf88a4846c2ed77729bfb4f785c1c917f04f2825c61f4d6fad57fd2",
       "modelName": "nllb-clip-large-siglip__v1",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "979780916661ff9b29d09ba6314c776c661e89cc",
       "spec": {
         "protocolVersion": 3,
@@ -476331,7 +476331,7 @@
       "modelKey": "clip:675fae87035895562c4b774a6d0fc34932f05ac6ccc58a4f357a148831c8b468",
       "modelName": "nllb-clip-large-siglip__v1",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "979780916661ff9b29d09ba6314c776c661e89cc",
       "spec": {
         "protocolVersion": 3,
@@ -476754,7 +476754,7 @@
       "modelKey": "clip:74ca92a08cf88a4846c2ed77729bfb4f785c1c917f04f2825c61f4d6fad57fd2",
       "modelName": "nllb-clip-large-siglip__v1",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "979780916661ff9b29d09ba6314c776c661e89cc",
       "spec": {
         "protocolVersion": 3,
@@ -477176,7 +477176,7 @@
       "modelKey": "clip:675fae87035895562c4b774a6d0fc34932f05ac6ccc58a4f357a148831c8b468",
       "modelName": "nllb-clip-large-siglip__v1",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "979780916661ff9b29d09ba6314c776c661e89cc",
       "spec": {
         "protocolVersion": 3,
@@ -477599,7 +477599,7 @@
       "modelKey": "clip:74ca92a08cf88a4846c2ed77729bfb4f785c1c917f04f2825c61f4d6fad57fd2",
       "modelName": "nllb-clip-large-siglip__v1",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "979780916661ff9b29d09ba6314c776c661e89cc",
       "spec": {
         "protocolVersion": 3,
@@ -478021,7 +478021,7 @@
       "modelKey": "clip:7a7f0c117af7b304151b7e10087297457bd35cda5e26af9f63af12c31dba3116",
       "modelName": "XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "2e0aad11b2cb3ebe2a4475a393d57793cd7e85ac",
       "spec": {
         "protocolVersion": 3,
@@ -479230,7 +479230,7 @@
       "modelKey": "clip:82aebc7faf9fd36988cab57cfad415a1a94d2176c9be0bd9236f13aa904f9071",
       "modelName": "XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "2e0aad11b2cb3ebe2a4475a393d57793cd7e85ac",
       "spec": {
         "protocolVersion": 3,
@@ -480438,7 +480438,7 @@
       "modelKey": "clip:7a7f0c117af7b304151b7e10087297457bd35cda5e26af9f63af12c31dba3116",
       "modelName": "XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "2e0aad11b2cb3ebe2a4475a393d57793cd7e85ac",
       "spec": {
         "protocolVersion": 3,
@@ -481647,7 +481647,7 @@
       "modelKey": "clip:82aebc7faf9fd36988cab57cfad415a1a94d2176c9be0bd9236f13aa904f9071",
       "modelName": "XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "2e0aad11b2cb3ebe2a4475a393d57793cd7e85ac",
       "spec": {
         "protocolVersion": 3,
@@ -482855,7 +482855,7 @@
       "modelKey": "clip:7a7f0c117af7b304151b7e10087297457bd35cda5e26af9f63af12c31dba3116",
       "modelName": "XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "2e0aad11b2cb3ebe2a4475a393d57793cd7e85ac",
       "spec": {
         "protocolVersion": 3,
@@ -484064,7 +484064,7 @@
       "modelKey": "clip:82aebc7faf9fd36988cab57cfad415a1a94d2176c9be0bd9236f13aa904f9071",
       "modelName": "XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "2e0aad11b2cb3ebe2a4475a393d57793cd7e85ac",
       "spec": {
         "protocolVersion": 3,
@@ -485272,7 +485272,7 @@
       "modelKey": "clip:7a7f0c117af7b304151b7e10087297457bd35cda5e26af9f63af12c31dba3116",
       "modelName": "XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "2e0aad11b2cb3ebe2a4475a393d57793cd7e85ac",
       "spec": {
         "protocolVersion": 3,
@@ -486481,7 +486481,7 @@
       "modelKey": "clip:82aebc7faf9fd36988cab57cfad415a1a94d2176c9be0bd9236f13aa904f9071",
       "modelName": "XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "2e0aad11b2cb3ebe2a4475a393d57793cd7e85ac",
       "spec": {
         "protocolVersion": 3,
@@ -487689,7 +487689,7 @@
       "modelKey": "clip:7a7f0c117af7b304151b7e10087297457bd35cda5e26af9f63af12c31dba3116",
       "modelName": "XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "2e0aad11b2cb3ebe2a4475a393d57793cd7e85ac",
       "spec": {
         "protocolVersion": 3,
@@ -488898,7 +488898,7 @@
       "modelKey": "clip:82aebc7faf9fd36988cab57cfad415a1a94d2176c9be0bd9236f13aa904f9071",
       "modelName": "XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "2e0aad11b2cb3ebe2a4475a393d57793cd7e85ac",
       "spec": {
         "protocolVersion": 3,
@@ -490106,7 +490106,7 @@
       "modelKey": "clip:7a7f0c117af7b304151b7e10087297457bd35cda5e26af9f63af12c31dba3116",
       "modelName": "XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "2e0aad11b2cb3ebe2a4475a393d57793cd7e85ac",
       "spec": {
         "protocolVersion": 3,
@@ -491315,7 +491315,7 @@
       "modelKey": "clip:82aebc7faf9fd36988cab57cfad415a1a94d2176c9be0bd9236f13aa904f9071",
       "modelName": "XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k",
       "workload": "clip",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "2e0aad11b2cb3ebe2a4475a393d57793cd7e85ac",
       "spec": {
         "protocolVersion": 3,
@@ -492523,7 +492523,7 @@
       "modelKey": "ocr:928c9e7d228c9f8a554295ff233e5961aa123712a76a2eace091231f7d4b7996",
       "modelName": "PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "644109087ddbc4ce09614dffb5a46952eb912423",
       "spec": {
         "protocolVersion": 3,
@@ -492633,7 +492633,7 @@
       "modelKey": "ocr:928c9e7d228c9f8a554295ff233e5961aa123712a76a2eace091231f7d4b7996",
       "modelName": "PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "644109087ddbc4ce09614dffb5a46952eb912423",
       "spec": {
         "protocolVersion": 3,
@@ -492743,7 +492743,7 @@
       "modelKey": "ocr:928c9e7d228c9f8a554295ff233e5961aa123712a76a2eace091231f7d4b7996",
       "modelName": "PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "644109087ddbc4ce09614dffb5a46952eb912423",
       "spec": {
         "protocolVersion": 3,
@@ -492853,7 +492853,7 @@
       "modelKey": "ocr:928c9e7d228c9f8a554295ff233e5961aa123712a76a2eace091231f7d4b7996",
       "modelName": "PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "644109087ddbc4ce09614dffb5a46952eb912423",
       "spec": {
         "protocolVersion": 3,
@@ -492963,7 +492963,7 @@
       "modelKey": "ocr:928c9e7d228c9f8a554295ff233e5961aa123712a76a2eace091231f7d4b7996",
       "modelName": "PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "644109087ddbc4ce09614dffb5a46952eb912423",
       "spec": {
         "protocolVersion": 3,
@@ -493073,7 +493073,7 @@
       "modelKey": "ocr:928c9e7d228c9f8a554295ff233e5961aa123712a76a2eace091231f7d4b7996",
       "modelName": "PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "644109087ddbc4ce09614dffb5a46952eb912423",
       "spec": {
         "protocolVersion": 3,
@@ -493183,7 +493183,7 @@
       "modelKey": "ocr:60971a25ea0102f54096fae97420f105d30fcb1d4c523946ac4a4c54006ce72a",
       "modelName": "PP-OCRv5_server",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "842d5090ca9656d355f74800c6deac548fffafed",
       "spec": {
         "protocolVersion": 3,
@@ -493293,7 +493293,7 @@
       "modelKey": "ocr:60971a25ea0102f54096fae97420f105d30fcb1d4c523946ac4a4c54006ce72a",
       "modelName": "PP-OCRv5_server",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "842d5090ca9656d355f74800c6deac548fffafed",
       "spec": {
         "protocolVersion": 3,
@@ -493403,7 +493403,7 @@
       "modelKey": "ocr:60971a25ea0102f54096fae97420f105d30fcb1d4c523946ac4a4c54006ce72a",
       "modelName": "PP-OCRv5_server",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "842d5090ca9656d355f74800c6deac548fffafed",
       "spec": {
         "protocolVersion": 3,
@@ -493513,7 +493513,7 @@
       "modelKey": "ocr:60971a25ea0102f54096fae97420f105d30fcb1d4c523946ac4a4c54006ce72a",
       "modelName": "PP-OCRv5_server",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "842d5090ca9656d355f74800c6deac548fffafed",
       "spec": {
         "protocolVersion": 3,
@@ -493623,7 +493623,7 @@
       "modelKey": "ocr:60971a25ea0102f54096fae97420f105d30fcb1d4c523946ac4a4c54006ce72a",
       "modelName": "PP-OCRv5_server",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "842d5090ca9656d355f74800c6deac548fffafed",
       "spec": {
         "protocolVersion": 3,
@@ -493733,7 +493733,7 @@
       "modelKey": "ocr:60971a25ea0102f54096fae97420f105d30fcb1d4c523946ac4a4c54006ce72a",
       "modelName": "PP-OCRv5_server",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "842d5090ca9656d355f74800c6deac548fffafed",
       "spec": {
         "protocolVersion": 3,
@@ -493843,7 +493843,7 @@
       "modelKey": "ocr:bf149fdd92878b8ce00c5eb4410d69af951f74c7229668aef3d1866a10a591e2",
       "modelName": "PP-OCRv6_tiny",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "b9498309b41f0fc4aae3774082e89ca285722c49",
       "spec": {
         "protocolVersion": 3,
@@ -493953,7 +493953,7 @@
       "modelKey": "ocr:bf149fdd92878b8ce00c5eb4410d69af951f74c7229668aef3d1866a10a591e2",
       "modelName": "PP-OCRv6_tiny",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "b9498309b41f0fc4aae3774082e89ca285722c49",
       "spec": {
         "protocolVersion": 3,
@@ -494063,7 +494063,7 @@
       "modelKey": "ocr:bf149fdd92878b8ce00c5eb4410d69af951f74c7229668aef3d1866a10a591e2",
       "modelName": "PP-OCRv6_tiny",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "b9498309b41f0fc4aae3774082e89ca285722c49",
       "spec": {
         "protocolVersion": 3,
@@ -494173,7 +494173,7 @@
       "modelKey": "ocr:bf149fdd92878b8ce00c5eb4410d69af951f74c7229668aef3d1866a10a591e2",
       "modelName": "PP-OCRv6_tiny",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "b9498309b41f0fc4aae3774082e89ca285722c49",
       "spec": {
         "protocolVersion": 3,
@@ -494283,7 +494283,7 @@
       "modelKey": "ocr:bf149fdd92878b8ce00c5eb4410d69af951f74c7229668aef3d1866a10a591e2",
       "modelName": "PP-OCRv6_tiny",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "b9498309b41f0fc4aae3774082e89ca285722c49",
       "spec": {
         "protocolVersion": 3,
@@ -494393,7 +494393,7 @@
       "modelKey": "ocr:bf149fdd92878b8ce00c5eb4410d69af951f74c7229668aef3d1866a10a591e2",
       "modelName": "PP-OCRv6_tiny",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "b9498309b41f0fc4aae3774082e89ca285722c49",
       "spec": {
         "protocolVersion": 3,
@@ -494503,7 +494503,7 @@
       "modelKey": "ocr:84f3f4d3c04f327d7b039081ff4523eabbd85f9aced48163604999479694ae20",
       "modelName": "PP-OCRv6_small",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "7e563feb6ce6f56083b38aa6357dbced5292590c",
       "spec": {
         "protocolVersion": 3,
@@ -494613,7 +494613,7 @@
       "modelKey": "ocr:84f3f4d3c04f327d7b039081ff4523eabbd85f9aced48163604999479694ae20",
       "modelName": "PP-OCRv6_small",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "7e563feb6ce6f56083b38aa6357dbced5292590c",
       "spec": {
         "protocolVersion": 3,
@@ -494723,7 +494723,7 @@
       "modelKey": "ocr:84f3f4d3c04f327d7b039081ff4523eabbd85f9aced48163604999479694ae20",
       "modelName": "PP-OCRv6_small",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "7e563feb6ce6f56083b38aa6357dbced5292590c",
       "spec": {
         "protocolVersion": 3,
@@ -494833,7 +494833,7 @@
       "modelKey": "ocr:84f3f4d3c04f327d7b039081ff4523eabbd85f9aced48163604999479694ae20",
       "modelName": "PP-OCRv6_small",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "7e563feb6ce6f56083b38aa6357dbced5292590c",
       "spec": {
         "protocolVersion": 3,
@@ -494943,7 +494943,7 @@
       "modelKey": "ocr:84f3f4d3c04f327d7b039081ff4523eabbd85f9aced48163604999479694ae20",
       "modelName": "PP-OCRv6_small",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "7e563feb6ce6f56083b38aa6357dbced5292590c",
       "spec": {
         "protocolVersion": 3,
@@ -495053,7 +495053,7 @@
       "modelKey": "ocr:84f3f4d3c04f327d7b039081ff4523eabbd85f9aced48163604999479694ae20",
       "modelName": "PP-OCRv6_small",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "7e563feb6ce6f56083b38aa6357dbced5292590c",
       "spec": {
         "protocolVersion": 3,
@@ -495163,7 +495163,7 @@
       "modelKey": "ocr:b66ccf64f683d9b7b78069247d7dfb82af2e86c774c5c7d94591676569692804",
       "modelName": "PP-OCRv6_medium",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0e0e72d5bbd4dc1f79186ba34e8f25091d99976e",
       "spec": {
         "protocolVersion": 3,
@@ -495273,7 +495273,7 @@
       "modelKey": "ocr:b66ccf64f683d9b7b78069247d7dfb82af2e86c774c5c7d94591676569692804",
       "modelName": "PP-OCRv6_medium",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0e0e72d5bbd4dc1f79186ba34e8f25091d99976e",
       "spec": {
         "protocolVersion": 3,
@@ -495383,7 +495383,7 @@
       "modelKey": "ocr:b66ccf64f683d9b7b78069247d7dfb82af2e86c774c5c7d94591676569692804",
       "modelName": "PP-OCRv6_medium",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0e0e72d5bbd4dc1f79186ba34e8f25091d99976e",
       "spec": {
         "protocolVersion": 3,
@@ -495493,7 +495493,7 @@
       "modelKey": "ocr:b66ccf64f683d9b7b78069247d7dfb82af2e86c774c5c7d94591676569692804",
       "modelName": "PP-OCRv6_medium",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0e0e72d5bbd4dc1f79186ba34e8f25091d99976e",
       "spec": {
         "protocolVersion": 3,
@@ -495603,7 +495603,7 @@
       "modelKey": "ocr:b66ccf64f683d9b7b78069247d7dfb82af2e86c774c5c7d94591676569692804",
       "modelName": "PP-OCRv6_medium",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0e0e72d5bbd4dc1f79186ba34e8f25091d99976e",
       "spec": {
         "protocolVersion": 3,
@@ -495713,7 +495713,7 @@
       "modelKey": "ocr:b66ccf64f683d9b7b78069247d7dfb82af2e86c774c5c7d94591676569692804",
       "modelName": "PP-OCRv6_medium",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0e0e72d5bbd4dc1f79186ba34e8f25091d99976e",
       "spec": {
         "protocolVersion": 3,
@@ -495823,7 +495823,7 @@
       "modelKey": "ocr:8762a01f297c08f7e91bff8614c018b664fef7ee8b6dedb2c5b54193c698bf99",
       "modelName": "EN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a6c0af1f3038fe063a88735d4a012aca88d5239c",
       "spec": {
         "protocolVersion": 3,
@@ -495932,7 +495932,7 @@
       "modelKey": "ocr:8762a01f297c08f7e91bff8614c018b664fef7ee8b6dedb2c5b54193c698bf99",
       "modelName": "EN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a6c0af1f3038fe063a88735d4a012aca88d5239c",
       "spec": {
         "protocolVersion": 3,
@@ -496041,7 +496041,7 @@
       "modelKey": "ocr:8762a01f297c08f7e91bff8614c018b664fef7ee8b6dedb2c5b54193c698bf99",
       "modelName": "EN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a6c0af1f3038fe063a88735d4a012aca88d5239c",
       "spec": {
         "protocolVersion": 3,
@@ -496150,7 +496150,7 @@
       "modelKey": "ocr:8762a01f297c08f7e91bff8614c018b664fef7ee8b6dedb2c5b54193c698bf99",
       "modelName": "EN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a6c0af1f3038fe063a88735d4a012aca88d5239c",
       "spec": {
         "protocolVersion": 3,
@@ -496259,7 +496259,7 @@
       "modelKey": "ocr:8762a01f297c08f7e91bff8614c018b664fef7ee8b6dedb2c5b54193c698bf99",
       "modelName": "EN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a6c0af1f3038fe063a88735d4a012aca88d5239c",
       "spec": {
         "protocolVersion": 3,
@@ -496368,7 +496368,7 @@
       "modelKey": "ocr:8762a01f297c08f7e91bff8614c018b664fef7ee8b6dedb2c5b54193c698bf99",
       "modelName": "EN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a6c0af1f3038fe063a88735d4a012aca88d5239c",
       "spec": {
         "protocolVersion": 3,
@@ -496477,7 +496477,7 @@
       "modelKey": "ocr:0b8426e2d4748fc3b608f5b4fb158ca01e19cec6ad855ef6edea50b3f1ef763e",
       "modelName": "LATIN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "3108e813e6fe29f7aa8bd9cb795a768c3c5999f9",
       "spec": {
         "protocolVersion": 3,
@@ -496586,7 +496586,7 @@
       "modelKey": "ocr:0b8426e2d4748fc3b608f5b4fb158ca01e19cec6ad855ef6edea50b3f1ef763e",
       "modelName": "LATIN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "3108e813e6fe29f7aa8bd9cb795a768c3c5999f9",
       "spec": {
         "protocolVersion": 3,
@@ -496695,7 +496695,7 @@
       "modelKey": "ocr:0b8426e2d4748fc3b608f5b4fb158ca01e19cec6ad855ef6edea50b3f1ef763e",
       "modelName": "LATIN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "3108e813e6fe29f7aa8bd9cb795a768c3c5999f9",
       "spec": {
         "protocolVersion": 3,
@@ -496804,7 +496804,7 @@
       "modelKey": "ocr:0b8426e2d4748fc3b608f5b4fb158ca01e19cec6ad855ef6edea50b3f1ef763e",
       "modelName": "LATIN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "3108e813e6fe29f7aa8bd9cb795a768c3c5999f9",
       "spec": {
         "protocolVersion": 3,
@@ -496913,7 +496913,7 @@
       "modelKey": "ocr:0b8426e2d4748fc3b608f5b4fb158ca01e19cec6ad855ef6edea50b3f1ef763e",
       "modelName": "LATIN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "3108e813e6fe29f7aa8bd9cb795a768c3c5999f9",
       "spec": {
         "protocolVersion": 3,
@@ -497022,7 +497022,7 @@
       "modelKey": "ocr:0b8426e2d4748fc3b608f5b4fb158ca01e19cec6ad855ef6edea50b3f1ef763e",
       "modelName": "LATIN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "3108e813e6fe29f7aa8bd9cb795a768c3c5999f9",
       "spec": {
         "protocolVersion": 3,
@@ -497131,7 +497131,7 @@
       "modelKey": "ocr:30dbd71d59aa1924e4d888f039db36c842da81633040c2448e24b367068f489d",
       "modelName": "KOREAN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "8ce690c68eaed95fad34426565c007972e43e038",
       "spec": {
         "protocolVersion": 3,
@@ -497240,7 +497240,7 @@
       "modelKey": "ocr:30dbd71d59aa1924e4d888f039db36c842da81633040c2448e24b367068f489d",
       "modelName": "KOREAN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "8ce690c68eaed95fad34426565c007972e43e038",
       "spec": {
         "protocolVersion": 3,
@@ -497349,7 +497349,7 @@
       "modelKey": "ocr:30dbd71d59aa1924e4d888f039db36c842da81633040c2448e24b367068f489d",
       "modelName": "KOREAN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "8ce690c68eaed95fad34426565c007972e43e038",
       "spec": {
         "protocolVersion": 3,
@@ -497458,7 +497458,7 @@
       "modelKey": "ocr:30dbd71d59aa1924e4d888f039db36c842da81633040c2448e24b367068f489d",
       "modelName": "KOREAN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "8ce690c68eaed95fad34426565c007972e43e038",
       "spec": {
         "protocolVersion": 3,
@@ -497567,7 +497567,7 @@
       "modelKey": "ocr:30dbd71d59aa1924e4d888f039db36c842da81633040c2448e24b367068f489d",
       "modelName": "KOREAN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "8ce690c68eaed95fad34426565c007972e43e038",
       "spec": {
         "protocolVersion": 3,
@@ -497676,7 +497676,7 @@
       "modelKey": "ocr:30dbd71d59aa1924e4d888f039db36c842da81633040c2448e24b367068f489d",
       "modelName": "KOREAN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "8ce690c68eaed95fad34426565c007972e43e038",
       "spec": {
         "protocolVersion": 3,
@@ -497785,7 +497785,7 @@
       "modelKey": "ocr:eb462ec2d564f8f1949739d252e80fc6be5196a0f1a034040d5e850847f10126",
       "modelName": "ESLAV__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "ecbd9da8da87323aa32d69f700d9a09df7777e2d",
       "spec": {
         "protocolVersion": 3,
@@ -497894,7 +497894,7 @@
       "modelKey": "ocr:eb462ec2d564f8f1949739d252e80fc6be5196a0f1a034040d5e850847f10126",
       "modelName": "ESLAV__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "ecbd9da8da87323aa32d69f700d9a09df7777e2d",
       "spec": {
         "protocolVersion": 3,
@@ -498003,7 +498003,7 @@
       "modelKey": "ocr:eb462ec2d564f8f1949739d252e80fc6be5196a0f1a034040d5e850847f10126",
       "modelName": "ESLAV__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "ecbd9da8da87323aa32d69f700d9a09df7777e2d",
       "spec": {
         "protocolVersion": 3,
@@ -498112,7 +498112,7 @@
       "modelKey": "ocr:eb462ec2d564f8f1949739d252e80fc6be5196a0f1a034040d5e850847f10126",
       "modelName": "ESLAV__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "ecbd9da8da87323aa32d69f700d9a09df7777e2d",
       "spec": {
         "protocolVersion": 3,
@@ -498221,7 +498221,7 @@
       "modelKey": "ocr:eb462ec2d564f8f1949739d252e80fc6be5196a0f1a034040d5e850847f10126",
       "modelName": "ESLAV__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "ecbd9da8da87323aa32d69f700d9a09df7777e2d",
       "spec": {
         "protocolVersion": 3,
@@ -498330,7 +498330,7 @@
       "modelKey": "ocr:eb462ec2d564f8f1949739d252e80fc6be5196a0f1a034040d5e850847f10126",
       "modelName": "ESLAV__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "ecbd9da8da87323aa32d69f700d9a09df7777e2d",
       "spec": {
         "protocolVersion": 3,
@@ -498439,7 +498439,7 @@
       "modelKey": "ocr:1c769494b9992795ec74efb322d103ba49d446218e8a4dae865481524fc42570",
       "modelName": "EL__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "383ecfdf239fcae133b41785c3a3898e33865e80",
       "spec": {
         "protocolVersion": 3,
@@ -498548,7 +498548,7 @@
       "modelKey": "ocr:1c769494b9992795ec74efb322d103ba49d446218e8a4dae865481524fc42570",
       "modelName": "EL__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "383ecfdf239fcae133b41785c3a3898e33865e80",
       "spec": {
         "protocolVersion": 3,
@@ -498657,7 +498657,7 @@
       "modelKey": "ocr:1c769494b9992795ec74efb322d103ba49d446218e8a4dae865481524fc42570",
       "modelName": "EL__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "383ecfdf239fcae133b41785c3a3898e33865e80",
       "spec": {
         "protocolVersion": 3,
@@ -498766,7 +498766,7 @@
       "modelKey": "ocr:1c769494b9992795ec74efb322d103ba49d446218e8a4dae865481524fc42570",
       "modelName": "EL__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "383ecfdf239fcae133b41785c3a3898e33865e80",
       "spec": {
         "protocolVersion": 3,
@@ -498875,7 +498875,7 @@
       "modelKey": "ocr:1c769494b9992795ec74efb322d103ba49d446218e8a4dae865481524fc42570",
       "modelName": "EL__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "383ecfdf239fcae133b41785c3a3898e33865e80",
       "spec": {
         "protocolVersion": 3,
@@ -498984,7 +498984,7 @@
       "modelKey": "ocr:1c769494b9992795ec74efb322d103ba49d446218e8a4dae865481524fc42570",
       "modelName": "EL__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "383ecfdf239fcae133b41785c3a3898e33865e80",
       "spec": {
         "protocolVersion": 3,
@@ -499093,7 +499093,7 @@
       "modelKey": "ocr:863b1cc0e26631c90da570ef963b56723f72a9e3a59ac6de1b71993c3b1a9b72",
       "modelName": "TH__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d0f5f172d35ec0777275d8c055cb2806a6f5c76b",
       "spec": {
         "protocolVersion": 3,
@@ -499202,7 +499202,7 @@
       "modelKey": "ocr:863b1cc0e26631c90da570ef963b56723f72a9e3a59ac6de1b71993c3b1a9b72",
       "modelName": "TH__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d0f5f172d35ec0777275d8c055cb2806a6f5c76b",
       "spec": {
         "protocolVersion": 3,
@@ -499311,7 +499311,7 @@
       "modelKey": "ocr:863b1cc0e26631c90da570ef963b56723f72a9e3a59ac6de1b71993c3b1a9b72",
       "modelName": "TH__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d0f5f172d35ec0777275d8c055cb2806a6f5c76b",
       "spec": {
         "protocolVersion": 3,
@@ -499420,7 +499420,7 @@
       "modelKey": "ocr:863b1cc0e26631c90da570ef963b56723f72a9e3a59ac6de1b71993c3b1a9b72",
       "modelName": "TH__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d0f5f172d35ec0777275d8c055cb2806a6f5c76b",
       "spec": {
         "protocolVersion": 3,
@@ -499529,7 +499529,7 @@
       "modelKey": "ocr:863b1cc0e26631c90da570ef963b56723f72a9e3a59ac6de1b71993c3b1a9b72",
       "modelName": "TH__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d0f5f172d35ec0777275d8c055cb2806a6f5c76b",
       "spec": {
         "protocolVersion": 3,
@@ -499638,7 +499638,7 @@
       "modelKey": "ocr:863b1cc0e26631c90da570ef963b56723f72a9e3a59ac6de1b71993c3b1a9b72",
       "modelName": "TH__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d0f5f172d35ec0777275d8c055cb2806a6f5c76b",
       "spec": {
         "protocolVersion": 3,
@@ -499747,7 +499747,7 @@
       "modelKey": "face:5bc3b4cbbb3e3775795330165961faaf71f492df735a911367ee9fa79e3b1c57",
       "modelName": "buffalo_l",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d09715916a0778919a770c343533641e250b8699",
       "spec": {
         "protocolVersion": 3,
@@ -499823,7 +499823,7 @@
       "modelKey": "face:5bc3b4cbbb3e3775795330165961faaf71f492df735a911367ee9fa79e3b1c57",
       "modelName": "buffalo_l",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d09715916a0778919a770c343533641e250b8699",
       "spec": {
         "protocolVersion": 3,
@@ -499899,7 +499899,7 @@
       "modelKey": "face:5bc3b4cbbb3e3775795330165961faaf71f492df735a911367ee9fa79e3b1c57",
       "modelName": "buffalo_l",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d09715916a0778919a770c343533641e250b8699",
       "spec": {
         "protocolVersion": 3,
@@ -499975,7 +499975,7 @@
       "modelKey": "face:5bc3b4cbbb3e3775795330165961faaf71f492df735a911367ee9fa79e3b1c57",
       "modelName": "buffalo_l",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d09715916a0778919a770c343533641e250b8699",
       "spec": {
         "protocolVersion": 3,
@@ -500051,7 +500051,7 @@
       "modelKey": "face:5bc3b4cbbb3e3775795330165961faaf71f492df735a911367ee9fa79e3b1c57",
       "modelName": "buffalo_l",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d09715916a0778919a770c343533641e250b8699",
       "spec": {
         "protocolVersion": 3,
@@ -500127,7 +500127,7 @@
       "modelKey": "face:5bc3b4cbbb3e3775795330165961faaf71f492df735a911367ee9fa79e3b1c57",
       "modelName": "buffalo_l",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d09715916a0778919a770c343533641e250b8699",
       "spec": {
         "protocolVersion": 3,
@@ -500203,7 +500203,7 @@
       "modelKey": "face:edd11b93fc25b99b7b35b237e0a3b4aa4e730995de936829ad547694a7c015c2",
       "modelName": "antelopev2",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "51ca7e153bccebdbae224779e23c9c243e2fec85",
       "spec": {
         "protocolVersion": 3,
@@ -500285,7 +500285,7 @@
       "modelKey": "face:edd11b93fc25b99b7b35b237e0a3b4aa4e730995de936829ad547694a7c015c2",
       "modelName": "antelopev2",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "51ca7e153bccebdbae224779e23c9c243e2fec85",
       "spec": {
         "protocolVersion": 3,
@@ -500367,7 +500367,7 @@
       "modelKey": "face:edd11b93fc25b99b7b35b237e0a3b4aa4e730995de936829ad547694a7c015c2",
       "modelName": "antelopev2",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "51ca7e153bccebdbae224779e23c9c243e2fec85",
       "spec": {
         "protocolVersion": 3,
@@ -500449,7 +500449,7 @@
       "modelKey": "face:edd11b93fc25b99b7b35b237e0a3b4aa4e730995de936829ad547694a7c015c2",
       "modelName": "antelopev2",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "51ca7e153bccebdbae224779e23c9c243e2fec85",
       "spec": {
         "protocolVersion": 3,
@@ -500531,7 +500531,7 @@
       "modelKey": "face:edd11b93fc25b99b7b35b237e0a3b4aa4e730995de936829ad547694a7c015c2",
       "modelName": "antelopev2",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "51ca7e153bccebdbae224779e23c9c243e2fec85",
       "spec": {
         "protocolVersion": 3,
@@ -500613,7 +500613,7 @@
       "modelKey": "face:edd11b93fc25b99b7b35b237e0a3b4aa4e730995de936829ad547694a7c015c2",
       "modelName": "antelopev2",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "51ca7e153bccebdbae224779e23c9c243e2fec85",
       "spec": {
         "protocolVersion": 3,
@@ -500695,7 +500695,7 @@
       "modelKey": "face:981b2809c26c3b3ceb9932a7974a0f2bc83886f2122190c26ddd4434697bafb3",
       "modelName": "buffalo_s",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0ff1751885575e62e084dff70549ce24a11fa5dc",
       "spec": {
         "protocolVersion": 3,
@@ -500777,7 +500777,7 @@
       "modelKey": "face:981b2809c26c3b3ceb9932a7974a0f2bc83886f2122190c26ddd4434697bafb3",
       "modelName": "buffalo_s",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0ff1751885575e62e084dff70549ce24a11fa5dc",
       "spec": {
         "protocolVersion": 3,
@@ -500859,7 +500859,7 @@
       "modelKey": "face:981b2809c26c3b3ceb9932a7974a0f2bc83886f2122190c26ddd4434697bafb3",
       "modelName": "buffalo_s",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0ff1751885575e62e084dff70549ce24a11fa5dc",
       "spec": {
         "protocolVersion": 3,
@@ -500941,7 +500941,7 @@
       "modelKey": "face:981b2809c26c3b3ceb9932a7974a0f2bc83886f2122190c26ddd4434697bafb3",
       "modelName": "buffalo_s",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0ff1751885575e62e084dff70549ce24a11fa5dc",
       "spec": {
         "protocolVersion": 3,
@@ -501023,7 +501023,7 @@
       "modelKey": "face:981b2809c26c3b3ceb9932a7974a0f2bc83886f2122190c26ddd4434697bafb3",
       "modelName": "buffalo_s",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0ff1751885575e62e084dff70549ce24a11fa5dc",
       "spec": {
         "protocolVersion": 3,
@@ -501105,7 +501105,7 @@
       "modelKey": "face:981b2809c26c3b3ceb9932a7974a0f2bc83886f2122190c26ddd4434697bafb3",
       "modelName": "buffalo_s",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0ff1751885575e62e084dff70549ce24a11fa5dc",
       "spec": {
         "protocolVersion": 3,
@@ -501187,7 +501187,7 @@
       "modelKey": "face:71c6180afb480d18cfe01d1ddd20345b02b61a07d97e7fc35d975e2fa12e71e5",
       "modelName": "buffalo_m",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "b95a1bc582b2e58f9555673bdcfd5e14e1fbdc61",
       "spec": {
         "protocolVersion": 3,
@@ -501269,7 +501269,7 @@
       "modelKey": "face:71c6180afb480d18cfe01d1ddd20345b02b61a07d97e7fc35d975e2fa12e71e5",
       "modelName": "buffalo_m",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "b95a1bc582b2e58f9555673bdcfd5e14e1fbdc61",
       "spec": {
         "protocolVersion": 3,
@@ -501351,7 +501351,7 @@
       "modelKey": "face:71c6180afb480d18cfe01d1ddd20345b02b61a07d97e7fc35d975e2fa12e71e5",
       "modelName": "buffalo_m",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "b95a1bc582b2e58f9555673bdcfd5e14e1fbdc61",
       "spec": {
         "protocolVersion": 3,
@@ -501433,7 +501433,7 @@
       "modelKey": "face:71c6180afb480d18cfe01d1ddd20345b02b61a07d97e7fc35d975e2fa12e71e5",
       "modelName": "buffalo_m",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "b95a1bc582b2e58f9555673bdcfd5e14e1fbdc61",
       "spec": {
         "protocolVersion": 3,
@@ -501515,7 +501515,7 @@
       "modelKey": "face:71c6180afb480d18cfe01d1ddd20345b02b61a07d97e7fc35d975e2fa12e71e5",
       "modelName": "buffalo_m",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "b95a1bc582b2e58f9555673bdcfd5e14e1fbdc61",
       "spec": {
         "protocolVersion": 3,
@@ -501597,7 +501597,7 @@
       "modelKey": "face:71c6180afb480d18cfe01d1ddd20345b02b61a07d97e7fc35d975e2fa12e71e5",
       "modelName": "buffalo_m",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "b95a1bc582b2e58f9555673bdcfd5e14e1fbdc61",
       "spec": {
         "protocolVersion": 3,
@@ -501679,7 +501679,7 @@
       "modelKey": "face-eye-score:cdcf863c1e518e11182c69cfadd28e677c1acd0a8a4fb0dc75a5d8ef40bd2787",
       "modelName": "buffalo_l-landmarks",
       "workload": "face-eye-score",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "63eab5ca1865e4cc9bfcc04b0d6b52c41620f5d1",
       "spec": {
         "protocolVersion": 3,
@@ -501725,7 +501725,7 @@
       "modelKey": "face-eye-score:cdcf863c1e518e11182c69cfadd28e677c1acd0a8a4fb0dc75a5d8ef40bd2787",
       "modelName": "buffalo_l-landmarks",
       "workload": "face-eye-score",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "63eab5ca1865e4cc9bfcc04b0d6b52c41620f5d1",
       "spec": {
         "protocolVersion": 3,
@@ -501771,7 +501771,7 @@
       "modelKey": "face-eye-score:cdcf863c1e518e11182c69cfadd28e677c1acd0a8a4fb0dc75a5d8ef40bd2787",
       "modelName": "buffalo_l-landmarks",
       "workload": "face-eye-score",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "63eab5ca1865e4cc9bfcc04b0d6b52c41620f5d1",
       "spec": {
         "protocolVersion": 3,
@@ -501817,7 +501817,7 @@
       "modelKey": "face-eye-score:cdcf863c1e518e11182c69cfadd28e677c1acd0a8a4fb0dc75a5d8ef40bd2787",
       "modelName": "buffalo_l-landmarks",
       "workload": "face-eye-score",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "63eab5ca1865e4cc9bfcc04b0d6b52c41620f5d1",
       "spec": {
         "protocolVersion": 3,
@@ -501863,7 +501863,7 @@
       "modelKey": "face-eye-score:cdcf863c1e518e11182c69cfadd28e677c1acd0a8a4fb0dc75a5d8ef40bd2787",
       "modelName": "buffalo_l-landmarks",
       "workload": "face-eye-score",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "63eab5ca1865e4cc9bfcc04b0d6b52c41620f5d1",
       "spec": {
         "protocolVersion": 3,
@@ -501909,7 +501909,7 @@
       "modelKey": "face-eye-score:cdcf863c1e518e11182c69cfadd28e677c1acd0a8a4fb0dc75a5d8ef40bd2787",
       "modelName": "buffalo_l-landmarks",
       "workload": "face-eye-score",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "63eab5ca1865e4cc9bfcc04b0d6b52c41620f5d1",
       "spec": {
         "protocolVersion": 3,
@@ -501955,7 +501955,7 @@
       "modelKey": "description:520698faea29b5210923a410c460cf29fad346180f232469aaa6657f484673a3",
       "modelName": "Qwen3.5-4B",
       "workload": "description",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
@@ -502012,7 +502012,7 @@
       "modelKey": "video-moment-captions:2c8bdd519c3566f270344b897919d52e387978f7e4afe5553a4aa10033ff2cf7",
       "modelName": "Qwen3.5-4B",
       "workload": "video-moment-captions",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
@@ -502064,7 +502064,7 @@
       "modelKey": "description:520698faea29b5210923a410c460cf29fad346180f232469aaa6657f484673a3",
       "modelName": "Qwen3.5-4B",
       "workload": "description",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
@@ -502121,7 +502121,7 @@
       "modelKey": "video-moment-captions:2c8bdd519c3566f270344b897919d52e387978f7e4afe5553a4aa10033ff2cf7",
       "modelName": "Qwen3.5-4B",
       "workload": "video-moment-captions",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
@@ -502173,7 +502173,7 @@
       "modelKey": "description:520698faea29b5210923a410c460cf29fad346180f232469aaa6657f484673a3",
       "modelName": "Qwen3.5-4B",
       "workload": "description",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
@@ -502230,7 +502230,7 @@
       "modelKey": "video-moment-captions:2c8bdd519c3566f270344b897919d52e387978f7e4afe5553a4aa10033ff2cf7",
       "modelName": "Qwen3.5-4B",
       "workload": "video-moment-captions",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
@@ -502282,7 +502282,7 @@
       "modelKey": "description:520698faea29b5210923a410c460cf29fad346180f232469aaa6657f484673a3",
       "modelName": "Qwen3.5-4B",
       "workload": "description",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
@@ -502339,7 +502339,7 @@
       "modelKey": "video-moment-captions:2c8bdd519c3566f270344b897919d52e387978f7e4afe5553a4aa10033ff2cf7",
       "modelName": "Qwen3.5-4B",
       "workload": "video-moment-captions",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "e146e7dca2fd5785b51aefb35b56afe369e05b2a",
       "spec": {
         "protocolVersion": 3,
@@ -502391,7 +502391,7 @@
       "modelKey": "description:6ca4dc2da0984f88c941bceffaab83eb7363356cf1f85f1e53e3c389019c0543",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "description",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
@@ -502448,7 +502448,7 @@
       "modelKey": "video-moment-captions:9af343e9e9c99fc1c5f7bde89ec5546d531f49fe46fa959daff10145a539b500",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "video-moment-captions",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
@@ -502500,7 +502500,7 @@
       "modelKey": "description:6ca4dc2da0984f88c941bceffaab83eb7363356cf1f85f1e53e3c389019c0543",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "description",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
@@ -502557,7 +502557,7 @@
       "modelKey": "video-moment-captions:9af343e9e9c99fc1c5f7bde89ec5546d531f49fe46fa959daff10145a539b500",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "video-moment-captions",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
@@ -502609,7 +502609,7 @@
       "modelKey": "description:6ca4dc2da0984f88c941bceffaab83eb7363356cf1f85f1e53e3c389019c0543",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "description",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
@@ -502666,7 +502666,7 @@
       "modelKey": "video-moment-captions:9af343e9e9c99fc1c5f7bde89ec5546d531f49fe46fa959daff10145a539b500",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "video-moment-captions",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
@@ -502718,7 +502718,7 @@
       "modelKey": "description:6ca4dc2da0984f88c941bceffaab83eb7363356cf1f85f1e53e3c389019c0543",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "description",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
@@ -502775,7 +502775,7 @@
       "modelKey": "video-moment-captions:9af343e9e9c99fc1c5f7bde89ec5546d531f49fe46fa959daff10145a539b500",
       "modelName": "Qwen2.5-VL-7B-Instruct",
       "workload": "video-moment-captions",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "512762b2652e922aa6ccc6272296af4a9d29c641",
       "spec": {
         "protocolVersion": 3,
@@ -502827,7 +502827,7 @@
       "modelKey": "animal-detect:1f0453934e2be70d6f7181be1d0d623c95a3d333075700afda24b02456e4d765",
       "modelName": "dfine-s-coco",
       "workload": "animal-detect",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "4ffd97346acddf30348b054bf4c50745b3057e47",
       "spec": {
         "protocolVersion": 3,
@@ -502872,7 +502872,7 @@
       "modelKey": "animal-detect:1f0453934e2be70d6f7181be1d0d623c95a3d333075700afda24b02456e4d765",
       "modelName": "dfine-s-coco",
       "workload": "animal-detect",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "4ffd97346acddf30348b054bf4c50745b3057e47",
       "spec": {
         "protocolVersion": 3,
@@ -502917,7 +502917,7 @@
       "modelKey": "animal-detect:1f0453934e2be70d6f7181be1d0d623c95a3d333075700afda24b02456e4d765",
       "modelName": "dfine-s-coco",
       "workload": "animal-detect",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "4ffd97346acddf30348b054bf4c50745b3057e47",
       "spec": {
         "protocolVersion": 3,
@@ -502962,7 +502962,7 @@
       "modelKey": "animal-detect:1f0453934e2be70d6f7181be1d0d623c95a3d333075700afda24b02456e4d765",
       "modelName": "dfine-s-coco",
       "workload": "animal-detect",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "4ffd97346acddf30348b054bf4c50745b3057e47",
       "spec": {
         "protocolVersion": 3,
@@ -503007,7 +503007,7 @@
       "modelKey": "animal-detect:1f0453934e2be70d6f7181be1d0d623c95a3d333075700afda24b02456e4d765",
       "modelName": "dfine-s-coco",
       "workload": "animal-detect",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "4ffd97346acddf30348b054bf4c50745b3057e47",
       "spec": {
         "protocolVersion": 3,
@@ -503052,7 +503052,7 @@
       "modelKey": "animal-detect:1f0453934e2be70d6f7181be1d0d623c95a3d333075700afda24b02456e4d765",
       "modelName": "dfine-s-coco",
       "workload": "animal-detect",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "4ffd97346acddf30348b054bf4c50745b3057e47",
       "spec": {
         "protocolVersion": 3,
@@ -503097,7 +503097,7 @@
       "modelKey": "animal-embed:c116f551914931da205394323890dcaac681cbb533591e2ced035b738361f01a",
       "modelName": "dinov2-s-reg4",
       "workload": "animal-embed",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "54f36c7973893e34aa8190a3bb26215a09537f78",
       "spec": {
         "protocolVersion": 3,
@@ -503143,7 +503143,7 @@
       "modelKey": "animal-embed:c116f551914931da205394323890dcaac681cbb533591e2ced035b738361f01a",
       "modelName": "dinov2-s-reg4",
       "workload": "animal-embed",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "54f36c7973893e34aa8190a3bb26215a09537f78",
       "spec": {
         "protocolVersion": 3,
@@ -503189,7 +503189,7 @@
       "modelKey": "animal-embed:c116f551914931da205394323890dcaac681cbb533591e2ced035b738361f01a",
       "modelName": "dinov2-s-reg4",
       "workload": "animal-embed",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "54f36c7973893e34aa8190a3bb26215a09537f78",
       "spec": {
         "protocolVersion": 3,
@@ -503235,7 +503235,7 @@
       "modelKey": "animal-embed:c116f551914931da205394323890dcaac681cbb533591e2ced035b738361f01a",
       "modelName": "dinov2-s-reg4",
       "workload": "animal-embed",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "54f36c7973893e34aa8190a3bb26215a09537f78",
       "spec": {
         "protocolVersion": 3,
@@ -503281,7 +503281,7 @@
       "modelKey": "animal-embed:c116f551914931da205394323890dcaac681cbb533591e2ced035b738361f01a",
       "modelName": "dinov2-s-reg4",
       "workload": "animal-embed",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "54f36c7973893e34aa8190a3bb26215a09537f78",
       "spec": {
         "protocolVersion": 3,
@@ -503327,7 +503327,7 @@
       "modelKey": "animal-embed:c116f551914931da205394323890dcaac681cbb533591e2ced035b738361f01a",
       "modelName": "dinov2-s-reg4",
       "workload": "animal-embed",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "54f36c7973893e34aa8190a3bb26215a09537f78",
       "spec": {
         "protocolVersion": 3,
@@ -503373,7 +503373,7 @@
       "modelKey": "inpaint:be763ddf864d63cf1165013232bbc84379f8abcf186c7fa6a3749fb5f5afa078",
       "modelName": "frameleaf-inpaint",
       "workload": "inpaint",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "bad2cea53d109311ac96dd0d5c236890df4d2d06",
       "spec": {
         "protocolVersion": 3,
@@ -503418,7 +503418,7 @@
       "modelKey": "inpaint:be763ddf864d63cf1165013232bbc84379f8abcf186c7fa6a3749fb5f5afa078",
       "modelName": "frameleaf-inpaint",
       "workload": "inpaint",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "bad2cea53d109311ac96dd0d5c236890df4d2d06",
       "spec": {
         "protocolVersion": 3,
@@ -503463,7 +503463,7 @@
       "modelKey": "inpaint:be763ddf864d63cf1165013232bbc84379f8abcf186c7fa6a3749fb5f5afa078",
       "modelName": "frameleaf-inpaint",
       "workload": "inpaint",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "bad2cea53d109311ac96dd0d5c236890df4d2d06",
       "spec": {
         "protocolVersion": 3,
@@ -503508,7 +503508,7 @@
       "modelKey": "inpaint:be763ddf864d63cf1165013232bbc84379f8abcf186c7fa6a3749fb5f5afa078",
       "modelName": "frameleaf-inpaint",
       "workload": "inpaint",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "bad2cea53d109311ac96dd0d5c236890df4d2d06",
       "spec": {
         "protocolVersion": 3,
@@ -503553,7 +503553,7 @@
       "modelKey": "inpaint:be763ddf864d63cf1165013232bbc84379f8abcf186c7fa6a3749fb5f5afa078",
       "modelName": "frameleaf-inpaint",
       "workload": "inpaint",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "bad2cea53d109311ac96dd0d5c236890df4d2d06",
       "spec": {
         "protocolVersion": 3,
@@ -503598,7 +503598,7 @@
       "modelKey": "inpaint:be763ddf864d63cf1165013232bbc84379f8abcf186c7fa6a3749fb5f5afa078",
       "modelName": "frameleaf-inpaint",
       "workload": "inpaint",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "bad2cea53d109311ac96dd0d5c236890df4d2d06",
       "spec": {
         "protocolVersion": 3,
@@ -503643,7 +503643,7 @@
       "modelKey": "nsfw-detection:402a7e30379a1a5624983a9010018a66b78174f6daa1921f0f72afc79d10b61b",
       "modelName": "nsfw_image_detection-ONNX",
       "workload": "nsfw-detection",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "c114e7b050d5564464415296e26767d833ea920c",
       "spec": {
         "protocolVersion": 3,
@@ -503695,7 +503695,7 @@
       "modelKey": "nsfw-detection:402a7e30379a1a5624983a9010018a66b78174f6daa1921f0f72afc79d10b61b",
       "modelName": "nsfw_image_detection-ONNX",
       "workload": "nsfw-detection",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "c114e7b050d5564464415296e26767d833ea920c",
       "spec": {
         "protocolVersion": 3,
@@ -503747,7 +503747,7 @@
       "modelKey": "nsfw-detection:402a7e30379a1a5624983a9010018a66b78174f6daa1921f0f72afc79d10b61b",
       "modelName": "nsfw_image_detection-ONNX",
       "workload": "nsfw-detection",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "c114e7b050d5564464415296e26767d833ea920c",
       "spec": {
         "protocolVersion": 3,
@@ -503799,7 +503799,7 @@
       "modelKey": "nsfw-detection:402a7e30379a1a5624983a9010018a66b78174f6daa1921f0f72afc79d10b61b",
       "modelName": "nsfw_image_detection-ONNX",
       "workload": "nsfw-detection",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "c114e7b050d5564464415296e26767d833ea920c",
       "spec": {
         "protocolVersion": 3,
@@ -503851,7 +503851,7 @@
       "modelKey": "nsfw-detection:402a7e30379a1a5624983a9010018a66b78174f6daa1921f0f72afc79d10b61b",
       "modelName": "nsfw_image_detection-ONNX",
       "workload": "nsfw-detection",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "c114e7b050d5564464415296e26767d833ea920c",
       "spec": {
         "protocolVersion": 3,
@@ -503903,7 +503903,7 @@
       "modelKey": "nsfw-detection:402a7e30379a1a5624983a9010018a66b78174f6daa1921f0f72afc79d10b61b",
       "modelName": "nsfw_image_detection-ONNX",
       "workload": "nsfw-detection",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "c114e7b050d5564464415296e26767d833ea920c",
       "spec": {
         "protocolVersion": 3,
@@ -503955,7 +503955,7 @@
       "modelKey": "scan-split:1765412156742f4e6f91fae44b0b4261c9c652e73b84612709446d1ad128dafe",
       "modelName": "scan-split",
       "workload": "scan-split",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "de52e87eea524b461b944a27e50cdf7c76bb021d",
       "spec": {
         "protocolVersion": 3,
@@ -504000,7 +504000,7 @@
       "modelKey": "speech-transcribe:16230e2aa136546440c48eda626078dc3b9c14d81c66eb1e14cf389259e7f227",
       "modelName": "whisper-small",
       "workload": "speech-transcribe",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "f4b77bd5ba100a3115aee4c4bf3f7601b34eeeec",
       "spec": {
         "protocolVersion": 3,
@@ -504052,7 +504052,7 @@
       "modelKey": "speech-transcribe:16230e2aa136546440c48eda626078dc3b9c14d81c66eb1e14cf389259e7f227",
       "modelName": "whisper-small",
       "workload": "speech-transcribe",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "f4b77bd5ba100a3115aee4c4bf3f7601b34eeeec",
       "spec": {
         "protocolVersion": 3,
@@ -504104,7 +504104,7 @@
       "modelKey": "speech-transcribe:2f4a1ed44ce4c3748d27503ce16d6f416b31d9af13dd8d7123e3b95a8dfd4577",
       "modelName": "whisper-large-v3-turbo",
       "workload": "speech-transcribe",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "aed7e8957309261b62a71591ccc7c28711bdb958",
       "spec": {
         "protocolVersion": 3,
@@ -504158,7 +504158,7 @@
       "modelKey": "speech-transcribe:2f4a1ed44ce4c3748d27503ce16d6f416b31d9af13dd8d7123e3b95a8dfd4577",
       "modelName": "whisper-large-v3-turbo",
       "workload": "speech-transcribe",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "aed7e8957309261b62a71591ccc7c28711bdb958",
       "spec": {
         "protocolVersion": 3,
@@ -504212,7 +504212,7 @@
       "modelKey": "speech-transcribe:be491109a3b0370ab578940aed4bb3092b49c9997173c826cd4f63cf522d7ae4",
       "modelName": "whisper-large-v3",
       "workload": "speech-transcribe",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "4ece0dd3662b54178d0abc4f0736bee4f9b3d8e4",
       "spec": {
         "protocolVersion": 3,
@@ -504266,7 +504266,7 @@
       "modelKey": "speech-transcribe:be491109a3b0370ab578940aed4bb3092b49c9997173c826cd4f63cf522d7ae4",
       "modelName": "whisper-large-v3",
       "workload": "speech-transcribe",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "4ece0dd3662b54178d0abc4f0736bee4f9b3d8e4",
       "spec": {
         "protocolVersion": 3,
@@ -504320,7 +504320,7 @@
       "modelKey": "speech-transcribe:1a80f1604a58919cae40850aa1a1bb07e617d1ef0ea97b5708c2854349df2e14",
       "modelName": "parakeet-tdt-0.6b-v3",
       "workload": "speech-transcribe",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "9b7613c2e358251021f94da279da6d18ff39a623",
       "spec": {
         "protocolVersion": 3,
@@ -504372,7 +504372,7 @@
       "modelKey": "speech-transcribe:1a80f1604a58919cae40850aa1a1bb07e617d1ef0ea97b5708c2854349df2e14",
       "modelName": "parakeet-tdt-0.6b-v3",
       "workload": "speech-transcribe",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "9b7613c2e358251021f94da279da6d18ff39a623",
       "spec": {
         "protocolVersion": 3,
@@ -504424,7 +504424,7 @@
       "modelKey": "speech-transcribe:1a80f1604a58919cae40850aa1a1bb07e617d1ef0ea97b5708c2854349df2e14",
       "modelName": "parakeet-tdt-0.6b-v3",
       "workload": "speech-transcribe",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "9b7613c2e358251021f94da279da6d18ff39a623",
       "spec": {
         "protocolVersion": 3,
@@ -504476,7 +504476,7 @@
       "modelKey": "speech-transcribe:1a80f1604a58919cae40850aa1a1bb07e617d1ef0ea97b5708c2854349df2e14",
       "modelName": "parakeet-tdt-0.6b-v3",
       "workload": "speech-transcribe",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "9b7613c2e358251021f94da279da6d18ff39a623",
       "spec": {
         "protocolVersion": 3,
@@ -504528,7 +504528,7 @@
       "modelKey": "speech-translate:b70f6a47919a4425c870a225a043e3881d562736b3ef04567ab3844fcb341439",
       "modelName": "m2m100-418m",
       "workload": "speech-translate",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d26826d288f7f815aef880055b2bb81a4087e38c",
       "spec": {
         "protocolVersion": 3,
@@ -504579,7 +504579,7 @@
       "modelKey": "speech-translate:b70f6a47919a4425c870a225a043e3881d562736b3ef04567ab3844fcb341439",
       "modelName": "m2m100-418m",
       "workload": "speech-translate",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d26826d288f7f815aef880055b2bb81a4087e38c",
       "spec": {
         "protocolVersion": 3,
@@ -504630,7 +504630,7 @@
       "modelKey": "voice-cleanup:dccc2879a2477bb741f3ac646faf47131666eca0e7c1758170c1a4105ad36146",
       "modelName": "deepfilternet3",
       "workload": "voice-cleanup",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "5e56ac3e35c7db1a0d9ee5f2c3e2c818295a35d4",
       "spec": {
         "protocolVersion": 3,
@@ -504679,7 +504679,7 @@
       "modelKey": "voice-cleanup:dccc2879a2477bb741f3ac646faf47131666eca0e7c1758170c1a4105ad36146",
       "modelName": "deepfilternet3",
       "workload": "voice-cleanup",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "5e56ac3e35c7db1a0d9ee5f2c3e2c818295a35d4",
       "spec": {
         "protocolVersion": 3,
@@ -504728,7 +504728,7 @@
       "modelKey": "voice-cleanup:dccc2879a2477bb741f3ac646faf47131666eca0e7c1758170c1a4105ad36146",
       "modelName": "deepfilternet3",
       "workload": "voice-cleanup",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "5e56ac3e35c7db1a0d9ee5f2c3e2c818295a35d4",
       "spec": {
         "protocolVersion": 3,
@@ -504777,7 +504777,7 @@
       "modelKey": "voice-cleanup:dccc2879a2477bb741f3ac646faf47131666eca0e7c1758170c1a4105ad36146",
       "modelName": "deepfilternet3",
       "workload": "voice-cleanup",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "5e56ac3e35c7db1a0d9ee5f2c3e2c818295a35d4",
       "spec": {
         "protocolVersion": 3,
@@ -504826,7 +504826,7 @@
       "modelKey": "music-gen:bb88c5706933b5d2634f9621bb51ca42888dca13a6e2648f9843b7319d66170c",
       "modelName": "musicgen-small",
       "workload": "music-gen",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "dff5639ea144f5a7a7ac103a763d295c6f0aad3b",
       "spec": {
         "protocolVersion": 3,
@@ -504877,7 +504877,7 @@
       "modelKey": "music-gen:bb88c5706933b5d2634f9621bb51ca42888dca13a6e2648f9843b7319d66170c",
       "modelName": "musicgen-small",
       "workload": "music-gen",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "dff5639ea144f5a7a7ac103a763d295c6f0aad3b",
       "spec": {
         "protocolVersion": 3,
@@ -504928,7 +504928,7 @@
       "modelKey": "music-gen:bb88c5706933b5d2634f9621bb51ca42888dca13a6e2648f9843b7319d66170c",
       "modelName": "musicgen-small",
       "workload": "music-gen",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "dff5639ea144f5a7a7ac103a763d295c6f0aad3b",
       "spec": {
         "protocolVersion": 3,
@@ -504979,7 +504979,7 @@
       "modelKey": "assistant-plan:b4720b44a7c9e9047e2fc2a216b72801d18d828ea83a193c8f6fc8dadde7db5a",
       "modelName": "qwen3-8b-q4",
       "workload": "assistant-plan",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "25f6613b6983e3be15e6c412189049ef2dce0005",
       "spec": {
         "protocolVersion": 3,
@@ -505024,7 +505024,7 @@
       "modelKey": "assistant-plan:b4720b44a7c9e9047e2fc2a216b72801d18d828ea83a193c8f6fc8dadde7db5a",
       "modelName": "qwen3-8b-q4",
       "workload": "assistant-plan",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "25f6613b6983e3be15e6c412189049ef2dce0005",
       "spec": {
         "protocolVersion": 3,
@@ -505069,7 +505069,7 @@
       "modelKey": "assistant-plan:b4720b44a7c9e9047e2fc2a216b72801d18d828ea83a193c8f6fc8dadde7db5a",
       "modelName": "qwen3-8b-q4",
       "workload": "assistant-plan",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "25f6613b6983e3be15e6c412189049ef2dce0005",
       "spec": {
         "protocolVersion": 3,
@@ -505114,7 +505114,7 @@
       "modelKey": "assistant-plan:b4720b44a7c9e9047e2fc2a216b72801d18d828ea83a193c8f6fc8dadde7db5a",
       "modelName": "qwen3-8b-q4",
       "workload": "assistant-plan",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "25f6613b6983e3be15e6c412189049ef2dce0005",
       "spec": {
         "protocolVersion": 3,
@@ -505159,7 +505159,7 @@
       "modelKey": "subject-matte:6b221ab1ea1ca23e3150056ff6eb283a412659401b9c15a799b11dedcf36d61c",
       "modelName": "frameleaf-florence2-sam2.1",
       "workload": "subject-matte",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "831f018ba1a7687b8bcc89b685819e542606c074",
       "spec": {
         "protocolVersion": 3,
@@ -505234,7 +505234,7 @@
       "modelKey": "subject-matte:6b221ab1ea1ca23e3150056ff6eb283a412659401b9c15a799b11dedcf36d61c",
       "modelName": "frameleaf-florence2-sam2.1",
       "workload": "subject-matte",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "831f018ba1a7687b8bcc89b685819e542606c074",
       "spec": {
         "protocolVersion": 3,
@@ -505309,7 +505309,7 @@
       "modelKey": "subject-matte:6b221ab1ea1ca23e3150056ff6eb283a412659401b9c15a799b11dedcf36d61c",
       "modelName": "frameleaf-florence2-sam2.1",
       "workload": "subject-matte",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "831f018ba1a7687b8bcc89b685819e542606c074",
       "spec": {
         "protocolVersion": 3,
@@ -505384,7 +505384,7 @@
       "modelKey": "semantic-mask:80105f8438b4479314fef948bc810ba4dd206ade641ad4962cc4cb0a5b1b48b5",
       "modelName": "frameleaf-florence2-sam2.1",
       "workload": "semantic-mask",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "831f018ba1a7687b8bcc89b685819e542606c074",
       "spec": {
         "protocolVersion": 3,
@@ -505461,7 +505461,7 @@
       "modelKey": "semantic-mask:80105f8438b4479314fef948bc810ba4dd206ade641ad4962cc4cb0a5b1b48b5",
       "modelName": "frameleaf-florence2-sam2.1",
       "workload": "semantic-mask",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "831f018ba1a7687b8bcc89b685819e542606c074",
       "spec": {
         "protocolVersion": 3,
@@ -505538,7 +505538,7 @@
       "modelKey": "generative-edit:5667894f71f46ec754d05ca1d9c568b11b04132bfb78540279c0535c095651d6",
       "modelName": "qwen-image-2.1",
       "workload": "generative-edit",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "08a984882342b8972859eef2752ebaa3bdd8363f",
       "spec": {
         "protocolVersion": 3,
@@ -505637,7 +505637,7 @@
       "modelKey": "generative-edit:5667894f71f46ec754d05ca1d9c568b11b04132bfb78540279c0535c095651d6",
       "modelName": "qwen-image-2.1",
       "workload": "generative-edit",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "08a984882342b8972859eef2752ebaa3bdd8363f",
       "spec": {
         "protocolVersion": 3,
@@ -505736,7 +505736,7 @@
       "modelKey": "ocr:928c9e7d228c9f8a554295ff233e5961aa123712a76a2eace091231f7d4b7996",
       "modelName": "PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "644109087ddbc4ce09614dffb5a46952eb912423",
       "spec": {
         "protocolVersion": 3,
@@ -505846,7 +505846,7 @@
       "modelKey": "ocr:60971a25ea0102f54096fae97420f105d30fcb1d4c523946ac4a4c54006ce72a",
       "modelName": "PP-OCRv5_server",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "842d5090ca9656d355f74800c6deac548fffafed",
       "spec": {
         "protocolVersion": 3,
@@ -505956,7 +505956,7 @@
       "modelKey": "ocr:bf149fdd92878b8ce00c5eb4410d69af951f74c7229668aef3d1866a10a591e2",
       "modelName": "PP-OCRv6_tiny",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "b9498309b41f0fc4aae3774082e89ca285722c49",
       "spec": {
         "protocolVersion": 3,
@@ -506066,7 +506066,7 @@
       "modelKey": "ocr:84f3f4d3c04f327d7b039081ff4523eabbd85f9aced48163604999479694ae20",
       "modelName": "PP-OCRv6_small",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "7e563feb6ce6f56083b38aa6357dbced5292590c",
       "spec": {
         "protocolVersion": 3,
@@ -506176,7 +506176,7 @@
       "modelKey": "ocr:b66ccf64f683d9b7b78069247d7dfb82af2e86c774c5c7d94591676569692804",
       "modelName": "PP-OCRv6_medium",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0e0e72d5bbd4dc1f79186ba34e8f25091d99976e",
       "spec": {
         "protocolVersion": 3,
@@ -506286,7 +506286,7 @@
       "modelKey": "ocr:8762a01f297c08f7e91bff8614c018b664fef7ee8b6dedb2c5b54193c698bf99",
       "modelName": "EN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a6c0af1f3038fe063a88735d4a012aca88d5239c",
       "spec": {
         "protocolVersion": 3,
@@ -506395,7 +506395,7 @@
       "modelKey": "ocr:0b8426e2d4748fc3b608f5b4fb158ca01e19cec6ad855ef6edea50b3f1ef763e",
       "modelName": "LATIN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "3108e813e6fe29f7aa8bd9cb795a768c3c5999f9",
       "spec": {
         "protocolVersion": 3,
@@ -506504,7 +506504,7 @@
       "modelKey": "ocr:30dbd71d59aa1924e4d888f039db36c842da81633040c2448e24b367068f489d",
       "modelName": "KOREAN__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "8ce690c68eaed95fad34426565c007972e43e038",
       "spec": {
         "protocolVersion": 3,
@@ -506613,7 +506613,7 @@
       "modelKey": "ocr:eb462ec2d564f8f1949739d252e80fc6be5196a0f1a034040d5e850847f10126",
       "modelName": "ESLAV__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "ecbd9da8da87323aa32d69f700d9a09df7777e2d",
       "spec": {
         "protocolVersion": 3,
@@ -506722,7 +506722,7 @@
       "modelKey": "ocr:1c769494b9992795ec74efb322d103ba49d446218e8a4dae865481524fc42570",
       "modelName": "EL__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "383ecfdf239fcae133b41785c3a3898e33865e80",
       "spec": {
         "protocolVersion": 3,
@@ -506831,7 +506831,7 @@
       "modelKey": "ocr:863b1cc0e26631c90da570ef963b56723f72a9e3a59ac6de1b71993c3b1a9b72",
       "modelName": "TH__PP-OCRv5_mobile",
       "workload": "ocr",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d0f5f172d35ec0777275d8c055cb2806a6f5c76b",
       "spec": {
         "protocolVersion": 3,
@@ -506940,7 +506940,7 @@
       "modelKey": "face:5bc3b4cbbb3e3775795330165961faaf71f492df735a911367ee9fa79e3b1c57",
       "modelName": "buffalo_l",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "d09715916a0778919a770c343533641e250b8699",
       "spec": {
         "protocolVersion": 3,
@@ -507016,7 +507016,7 @@
       "modelKey": "face:edd11b93fc25b99b7b35b237e0a3b4aa4e730995de936829ad547694a7c015c2",
       "modelName": "antelopev2",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "51ca7e153bccebdbae224779e23c9c243e2fec85",
       "spec": {
         "protocolVersion": 3,
@@ -507098,7 +507098,7 @@
       "modelKey": "face:981b2809c26c3b3ceb9932a7974a0f2bc83886f2122190c26ddd4434697bafb3",
       "modelName": "buffalo_s",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0ff1751885575e62e084dff70549ce24a11fa5dc",
       "spec": {
         "protocolVersion": 3,
@@ -507180,7 +507180,7 @@
       "modelKey": "face:71c6180afb480d18cfe01d1ddd20345b02b61a07d97e7fc35d975e2fa12e71e5",
       "modelName": "buffalo_m",
       "workload": "face",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "b95a1bc582b2e58f9555673bdcfd5e14e1fbdc61",
       "spec": {
         "protocolVersion": 3,
@@ -507262,7 +507262,7 @@
       "modelKey": "face-eye-score:cdcf863c1e518e11182c69cfadd28e677c1acd0a8a4fb0dc75a5d8ef40bd2787",
       "modelName": "buffalo_l-landmarks",
       "workload": "face-eye-score",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "63eab5ca1865e4cc9bfcc04b0d6b52c41620f5d1",
       "spec": {
         "protocolVersion": 3,
@@ -507308,7 +507308,7 @@
       "modelKey": "animal-detect:1f0453934e2be70d6f7181be1d0d623c95a3d333075700afda24b02456e4d765",
       "modelName": "dfine-s-coco",
       "workload": "animal-detect",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "4ffd97346acddf30348b054bf4c50745b3057e47",
       "spec": {
         "protocolVersion": 3,
@@ -507353,7 +507353,7 @@
       "modelKey": "animal-embed:c116f551914931da205394323890dcaac681cbb533591e2ced035b738361f01a",
       "modelName": "dinov2-s-reg4",
       "workload": "animal-embed",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "54f36c7973893e34aa8190a3bb26215a09537f78",
       "spec": {
         "protocolVersion": 3,
@@ -507399,7 +507399,7 @@
       "modelKey": "inpaint:be763ddf864d63cf1165013232bbc84379f8abcf186c7fa6a3749fb5f5afa078",
       "modelName": "frameleaf-inpaint",
       "workload": "inpaint",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "bad2cea53d109311ac96dd0d5c236890df4d2d06",
       "spec": {
         "protocolVersion": 3,
@@ -507444,7 +507444,7 @@
       "modelKey": "nsfw-detection:402a7e30379a1a5624983a9010018a66b78174f6daa1921f0f72afc79d10b61b",
       "modelName": "nsfw_image_detection-ONNX",
       "workload": "nsfw-detection",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "c114e7b050d5564464415296e26767d833ea920c",
       "spec": {
         "protocolVersion": 3,
@@ -507496,7 +507496,7 @@
       "modelKey": "speech-transcribe:1a80f1604a58919cae40850aa1a1bb07e617d1ef0ea97b5708c2854349df2e14",
       "modelName": "parakeet-tdt-0.6b-v3",
       "workload": "speech-transcribe",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "9b7613c2e358251021f94da279da6d18ff39a623",
       "spec": {
         "protocolVersion": 3,
@@ -507548,7 +507548,7 @@
       "modelKey": "voice-cleanup:dccc2879a2477bb741f3ac646faf47131666eca0e7c1758170c1a4105ad36146",
       "modelName": "deepfilternet3",
       "workload": "voice-cleanup",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "5e56ac3e35c7db1a0d9ee5f2c3e2c818295a35d4",
       "spec": {
         "protocolVersion": 3,
@@ -507597,7 +507597,7 @@
       "modelKey": "music-gen:bb88c5706933b5d2634f9621bb51ca42888dca13a6e2648f9843b7319d66170c",
       "modelName": "musicgen-small",
       "workload": "music-gen",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "dff5639ea144f5a7a7ac103a763d295c6f0aad3b",
       "spec": {
         "protocolVersion": 3,
@@ -507648,7 +507648,7 @@
       "modelKey": "object-removal:34fa22a996d140d1d5c7ee5006b753b2270ac04bd2b68fd15e6f706c43526e97",
       "modelName": "objectclear",
       "workload": "object-removal",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "759aeb0888c2700d725add70e7e2640f91d299b6",
       "spec": {
         "protocolVersion": 3,
@@ -507739,7 +507739,7 @@
       "modelKey": "object-removal:34fa22a996d140d1d5c7ee5006b753b2270ac04bd2b68fd15e6f706c43526e97",
       "modelName": "objectclear",
       "workload": "object-removal",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "759aeb0888c2700d725add70e7e2640f91d299b6",
       "spec": {
         "protocolVersion": 3,
@@ -507830,7 +507830,7 @@
       "modelKey": "restoration-faithful:f0adfabb740d1ae10e79cf23e09029a95ff54a8554037cf2186d8933eed26d89",
       "modelName": "realesr-general-x4v3",
       "workload": "restoration-faithful",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a07796c26ae159d057a7d72c6e121c16acde4951",
       "spec": {
         "protocolVersion": 3,
@@ -507877,7 +507877,7 @@
       "modelKey": "restoration-faithful:f0adfabb740d1ae10e79cf23e09029a95ff54a8554037cf2186d8933eed26d89",
       "modelName": "realesr-general-x4v3",
       "workload": "restoration-faithful",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "a07796c26ae159d057a7d72c6e121c16acde4951",
       "spec": {
         "protocolVersion": 3,
@@ -507924,7 +507924,7 @@
       "modelKey": "restoration-faithful:d8bb55c91f21da7d22be3c9877b48e4df80793008679474ad878ab7ff6e3b7c0",
       "modelName": "rife-4.25-onnx",
       "workload": "restoration-faithful",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0e63eb92b47c7d5752c64ff5ca9155020eee54b6",
       "spec": {
         "protocolVersion": 3,
@@ -507971,7 +507971,7 @@
       "modelKey": "restoration-faithful:d8bb55c91f21da7d22be3c9877b48e4df80793008679474ad878ab7ff6e3b7c0",
       "modelName": "rife-4.25-onnx",
       "workload": "restoration-faithful",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "0e63eb92b47c7d5752c64ff5ca9155020eee54b6",
       "spec": {
         "protocolVersion": 3,
@@ -508018,7 +508018,7 @@
       "modelKey": "photo-repair:e7e35d09ca8721a157b80e95c46506417fc4549070c1d24f264b30654d769fd4",
       "modelName": "frameleaf-photo-repair",
       "workload": "photo-repair",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "04667978da4703d885e8e6fcd954395110d19d5a",
       "spec": {
         "protocolVersion": 3,
@@ -508067,7 +508067,7 @@
       "modelKey": "photo-repair:e7e35d09ca8721a157b80e95c46506417fc4549070c1d24f264b30654d769fd4",
       "modelName": "frameleaf-photo-repair",
       "workload": "photo-repair",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "04667978da4703d885e8e6fcd954395110d19d5a",
       "spec": {
         "protocolVersion": 3,
@@ -508116,7 +508116,7 @@
       "modelKey": "colourise:b7906b822369a05cbafb84f45ed024aa11c755b0e22d86a8d54f013b9ace2e0d",
       "modelName": "ddcolor-onnx",
       "workload": "colourise",
-      "runtimeSourceRevision": "1e3da43d0e06a9050545bc45593686ced98b3332",
+      "runtimeSourceRevision": "c14b772a3dadca377d84316f2154b0402f999603",
       "modelSnapshotRevision": "ce0058897eb0d0c751f689c605a86f35a6ae5c9e",
       "spec": {
         "protocolVersion": 3,

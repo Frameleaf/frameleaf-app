@@ -982,11 +982,11 @@ it('epoch 45 appends efe40ba972 full-matrix profiles plus ProGpu object-removal 
   expect(v3Workloads.has('object-removal')).toBe(true);
 });
 
-it('epoch 48 lists every model the 1e3da43d0e desktop runtime runs, and none that is not published', () => {
+it('epoch 48 lists every model the c14b772a3d desktop runtime runs, and none that is not published', () => {
   const catalogue = loadDesktopV3ModelCatalogue();
   const added = catalogue.profiles.slice(1434);
   expect(added).toHaveLength(295);
-  const source = '1e3da43d0e06a9050545bc45593686ced98b3332';
+  const source = 'c14b772a3dadca377d84316f2154b0402f999603';
   expect(new Set(added.map((p) => p.runtimeSourceRevision))).toEqual(new Set([source]));
   const placeholder = (name: string, path: string) =>
     createHash('sha256').update(`frameleaf-artifact:${name}:${path}`).digest('hex');
