@@ -20,6 +20,8 @@ import type {
   MlDestinationHealthStateDto,
   MlDestinationResponseDto,
   MlDestinationUpdateDto,
+  MlPlacementsResponseDto,
+  MlPlacementsUpdateDto,
   MlProcessingOrderResponseDto,
   MlProcessingOrderUpdateDto,
   MlRestorationModelsResponseDto,
@@ -73,6 +75,22 @@ export function getMlCapabilities(opts?: RequestOpts) {
   }>("/ml-destinations/capabilities", {
     ...opts,
   }));
+}
+
+/** Move work */
+export function setMlPlacements({
+  mlPlacementsUpdateDto,
+}: {
+  mlPlacementsUpdateDto: MlPlacementsUpdateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: MlPlacementsResponseDto;
+  }>("/ml-destinations/placements", jsonRequest({
+    ...opts,
+    method: "PUT",
+    body: mlPlacementsUpdateDto,
+  })));
 }
 
 /** Get the processing order */

@@ -247,9 +247,7 @@ export function compositionSourcesFor(sourceSha256) {
     sourceSha256 === 'b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5' ||
     // FL-1622: a second sequence keeps its caption settings, and the HDR gate of effects-pipeline.ts names a defined
     // function again; changes no composition or raster producer.
-    sourceSha256 === '5f42610e9dad25c3155a2abf3fa82e801e494b6069c1ba8731ba195a2f9cc2d6' ||
-    // FL-97: type-only fixes for the engine type check; changes no composition or raster producer.
-    sourceSha256 === 'b0658e503f91e06c953fcf7bee6aba6c10c0d15f2fc2fbe313f4aa8b0b7a8a68'
+    sourceSha256 === '5f42610e9dad25c3155a2abf3fa82e801e494b6069c1ba8731ba195a2f9cc2d6'
   )
     return {
       ...COMPOSITION_SOURCES,
@@ -258,9 +256,26 @@ export function compositionSourcesFor(sourceSha256) {
       'src/features/export/utils/client-render-engine.ts':
         '1ac05eb76ecd226cfef77672b7009554b6ab1471a989f084e3f1fc10aebb59e3',
       'src/infrastructure/gpu-effects/effects-pipeline.ts':
-        sourceSha256 === 'b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5'
-          ? 'bfa89e97673ca24508b4cadb549a67ebbb0a7c55dbe210cea138000352ef921d'
-          : '3a632862537a48f28f35b93ad9b1e0b107fdb39d141105a318bb0b8a5a5e3fee',
+        sourceSha256 === '5f42610e9dad25c3155a2abf3fa82e801e494b6069c1ba8731ba195a2f9cc2d6'
+          ? '3a632862537a48f28f35b93ad9b1e0b107fdb39d141105a318bb0b8a5a5e3fee'
+          : 'bfa89e97673ca24508b4cadb549a67ebbb0a7c55dbe210cea138000352ef921d',
+      'src/infrastructure/gpu-effects/effects/distort.ts':
+        '577b7c2639e76047f9bac088ff1c8795994e1be5873863f040cb0868145686ea',
+    }
+  // FL-1639: gpu.ts blends the two source frames of a retimed clip; other clips and the raster producer are unchanged.
+  if (
+    sourceSha256 === '4923498a44fe56716cbe9d155401b27c7c1b04437688cb4aa0f87a5b4598495b' ||
+    // FL-97: type-only fixes for the engine type check; changes no composition or raster producer.
+    sourceSha256 === '36be3c740f7e1529f6a43854996df179ac78e5366cac19eb52c68f8ed76f8836'
+  )
+    return {
+      ...COMPOSITION_SOURCES,
+      'src/features/export/utils/canvas-item-renderer/gpu.ts':
+        '2c926b6d5f46d529471c342127aed15a99d18e429e6c3ebed913f83927e8aab3',
+      'src/features/export/utils/client-render-engine.ts':
+        '1ac05eb76ecd226cfef77672b7009554b6ab1471a989f084e3f1fc10aebb59e3',
+      'src/infrastructure/gpu-effects/effects-pipeline.ts':
+        '3a632862537a48f28f35b93ad9b1e0b107fdb39d141105a318bb0b8a5a5e3fee',
       'src/infrastructure/gpu-effects/effects/distort.ts':
         '577b7c2639e76047f9bac088ff1c8795994e1be5873863f040cb0868145686ea',
     }

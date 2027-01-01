@@ -581,14 +581,15 @@ export class BaseService {
 
   /** Applies an atomic configuration mutation under the global settings lock with optional history tracking. */
   updateConfigExclusively(
-    change: (config: SystemConfig) => void,
+    /** `tx` is the transaction the settings are saved in; throwing undoes everything written through it. */
+    change: (config: SystemConfig, tx?: Transaction<DB>) => void | Promise<void>,
     history?: { source: ConfigHistorySource; auth?: AuthDto; title?: string },
   ) {
     return this.databaseRepository.withLock(DatabaseLock.SystemConfigUpdate, async () => {
-      const outcome = await withEffectiveConfigWrite(this.configRepos, async (repos) => {
+      const outcome = await withEffectiveConfigWrite(this.configRepos, async (repos, tx) => {
         const oldConfig = await this.readConfigForUpdate(repos);
         const draft = cloneDeep(oldConfig);
-        change(draft);
+        await change(draft, tx);
         const newConfig = await this.updateConfig(draft, repos);
         return { oldConfig, newConfig };
       });

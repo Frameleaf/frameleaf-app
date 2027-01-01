@@ -13,6 +13,8 @@ import {
   MlDestinationHealthStateDto,
   MlDestinationResponseDto,
   MlDestinationUpdateDto,
+  MlPlacementsResponseDto,
+  MlPlacementsUpdateDto,
   MlProcessingOrderResponseDto,
   MlProcessingOrderUpdateDto,
   MlWorkloadProcessingOrderUpdateDto,
@@ -102,6 +104,19 @@ export class MlDestinationController {
   })
   setProcessingOrder(@Body() dto: MlProcessingOrderUpdateDto): Promise<MlProcessingOrderResponseDto> {
     return this.service.setProcessingOrder(dto);
+  }
+
+  @Put('placements')
+  @Authenticated({ permission: Permission.SystemConfigUpdate, admin: true })
+  @Endpoint({
+    operationId: 'setMlPlacements',
+    summary: 'Move work',
+    description:
+      'Choose where one or more workloads run in a single save: everything is saved, or nothing is. Answers with where they ran before, which undoes the move when sent back.',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  setPlacements(@Auth() auth: AuthDto, @Body() dto: MlPlacementsUpdateDto): Promise<MlPlacementsResponseDto> {
+    return this.service.setPlacements(auth, dto);
   }
 
   @Put('processing-order/:workload')

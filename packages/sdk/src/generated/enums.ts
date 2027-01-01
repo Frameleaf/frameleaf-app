@@ -4468,11 +4468,22 @@ export enum StudioExportFormat {
   AudioWav = "audio-wav",
 }
 
+export enum MlPlacementCloudMode {
+  Local = "local",
+  Both = "both",
+  Cloud = "cloud",
+}
+
 /** Where processing can run */
 export enum MlProcessingSource {
   Local = "local",
   Desktops = "desktops",
   Cloud = "cloud",
+}
+
+export enum MlDesktopReturnedTo {
+  Server = "server",
+  Off = "off",
 }
 
 /** Whether a place in the processing order can take work now */

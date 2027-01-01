@@ -326,6 +326,36 @@ describe('iCloud album owner and provenance reconciliation (PostgreSQL)', () => 
     await finish(context);
     expect(await rows(sql`SELECT 1 FROM album_asset WHERE "albumId"=${albumId}::uuid`)).toHaveLength(1);
   });
+  it('keeps syncing when the album of an iCloud folder is gone, whichever of its albums is read first', async () => {
+    const context = await arrange();
+    await source(context.connectionId, 'folder', null, true);
+    await source(context.connectionId, 'a-gone', 'folder');
+    await source(context.connectionId, 'b-renamed', 'folder');
+    await finish(context);
+    const [folder, gone, renamed] = await Promise.all(
+      ['folder', 'a-gone', 'b-renamed'].map((id) => mapped(context.connectionId, id)),
+    );
+    await sql`UPDATE album SET "parentId"=NULL WHERE id=${renamed}::uuid`.execute(db);
+    await sql`DELETE FROM album WHERE id=${gone}::uuid`.execute(db);
+    await sql`DELETE FROM album WHERE id=${folder}::uuid`.execute(db);
+    await sql`UPDATE public.icloud_album SET name='New name' WHERE "connectionId"=${context.connectionId}::uuid AND "sourceId"='b-renamed'`.execute(
+      db,
+    );
+    // sorts before its folder, so it is read while the folder still looks linked
+    await source(context.connectionId, 'c-new', 'folder');
+
+    await finish(context);
+
+    const container = await mapped(context.connectionId, '__icloud_container__');
+    expect(await mapped(context.connectionId, 'folder')).toBeNull();
+    expect(await mapped(context.connectionId, 'a-gone')).toBeNull();
+    expect(await first(sql`SELECT "albumName","parentId" FROM album WHERE id=${renamed}::uuid`)).toEqual({
+      albumName: 'New name',
+      parentId: null,
+    });
+    const added = await mapped(context.connectionId, 'c-new');
+    expect(await first(sql`SELECT "parentId" FROM album WHERE id=${added}::uuid`)).toEqual({ parentId: container });
+  });
   it('rejects foreign ownership, cyclic source hierarchy atomically', async () => {
     const context = await arrange();
     await source(context.connectionId, 'a', 'b', true);

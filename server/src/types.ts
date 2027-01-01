@@ -47,6 +47,7 @@ import type { BackupSequenceState as InternalBackupSequenceState } from 'src/uti
 import type { CloudDescriptionEstimateRecord } from 'src/utils/cloud-description-batch.js';
 import type { CloudMlJobEstimateRecord, CloudMlJobUpgradeRecord } from 'src/utils/cloud-ml-job.js';
 import type { ConfigHistory } from 'src/utils/config-history.js';
+import type { DesktopChoices } from 'src/utils/desktop-choice.js';
 import type { DuplicateKeepRule } from 'src/utils/duplicate-keep-rules.js';
 import type { BackupRunReport } from 'src/utils/frameleaf-cloud-backup.js';
 import type { PushNotice } from 'src/utils/frameleaf-push.js';
@@ -1836,6 +1837,7 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
     whenUnavailable: 'wait' | 'fallback' | 'stop';
     notified?: Record<string, string>;
   };
+  [SystemMetadataKey.DesktopWorkChoice]: { workloads?: DesktopChoices };
   [SystemMetadataKey.DuplicateRecompare]: { requestedAt: string };
   [SystemMetadataKey.BackupRestoreVerification]: BackupRestoreVerification;
   [SystemMetadataKey.BackupSequence]: BackupSequenceState;

@@ -66,10 +66,10 @@ index c088caa..05e5280 100644
    if (planar.length < 3 * pixels) {
      throw new Error(`planarRgbToRgba: expected ${3 * pixels} floats, got ${planar.length}`)
 diff --git a/src/shared/utils/time-interpolation.ts b/src/shared/utils/time-interpolation.ts
-index 848a50d..b7e0ac8 100644
+index 92d3b57..ee10d11 100644
 --- a/src/shared/utils/time-interpolation.ts
 +++ b/src/shared/utils/time-interpolation.ts
-@@ -206,7 +206,7 @@ export async function synthesizeOpticalFlowRgba(
+@@ -213,7 +213,7 @@ export async function synthesizeOpticalFlowRgba(
    height: number,
    alpha: number,
    synthesizer: OpticalFlowSynthesizer,

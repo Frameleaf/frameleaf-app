@@ -12,6 +12,7 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DesktopWorkerTables } from 'src/repositories/desktop-worker.repository.js';
 import type { DB } from 'src/schema/index.js';
 import { MediaOperationKind, MediaOperationStatus, SystemMetadataKey } from 'src/enum.js';
+import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import {
   type DesktopAssistancePolicyRegistry,
@@ -74,6 +75,8 @@ export class DesktopAssistancePolicyService {
         ...(transcodeDevices?.length ? { transcodeDevices } : {}),
       };
       await metadata.set(SystemMetadataKey.FrameleafDesktopAssistance, policy);
+      // other people's photos would wait for it forever
+      if (!enabled) await new MlDestinationRepository(tx).releaseDesktop(deviceId);
       if (device) {
         await tx
           .updateTable('desktop_device')
@@ -216,6 +219,8 @@ export class DesktopAssistancePolicyService {
         .where('status', 'in', [...CLAIMED_MEDIA_OPERATION_STATUSES])
         .where('claimedBy', 'like', `desktop:${canonicalId}:%`)
         .execute();
+
+      await new MlDestinationRepository(tx).releaseDesktop(canonicalId);
 
       const policy = await this.registry(metadata);
       let policyChanged = false;
