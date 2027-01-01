@@ -423,12 +423,16 @@ class AssetAccess extends ScopedAccess {
     }
     const options = resolvePrivacyOptions(hideNsfwAssets);
     const hiddenContent = getHiddenContentFilter(options);
-    const rows = await this.db
+    const requestedIds = [...assetIds];
+
+    const matchingRequestedAsset = (eb: ExpressionBuilder<DB, 'asset'>) =>
+      eb.or([eb('asset.id', '=', anyUuid(requestedIds)), eb('asset.livePhotoVideoId', '=', anyUuid(requestedIds))]);
+
+    const directBranch = this.db
       .selectFrom('shared_link')
-      .leftJoin('album', (join) => join.onRef('album.id', '=', 'shared_link.albumId').on('album.deletedAt', 'is', null))
-      .leftJoin('shared_link_asset', 'shared_link_asset.sharedLinkId', 'shared_link.id')
+      .innerJoin('shared_link_asset', 'shared_link_asset.sharedLinkId', 'shared_link.id')
       // Shared links never expose Locked media, print backs, or items suppressed by their owner's Locked rules (FL-446).
-      .leftJoin('asset', (join) =>
+      .innerJoin('asset', (join) =>
         join
           .onRef('asset.id', '=', 'shared_link_asset.assetId')
           .on('asset.deletedAt', 'is', null)
@@ -436,7 +440,22 @@ class AssetAccess extends ScopedAccess {
           .on(sql<boolean>`not ${isPrintBack('asset')}`)
           .on(sql<boolean>`not ${hiddenByOwnerRules('asset')}`),
       )
-      .leftJoinLateral(
+      .select(['asset.id as assetId', 'asset.livePhotoVideoId as livePhotoVideoId'])
+      .$if(!!hiddenContent, (qb) =>
+        qb.select(
+          hiddenContentAssetIdExists(sql.ref('asset.livePhotoVideoId'), hiddenContent!).as('isLivePhotoVideoNsfw'),
+        ),
+      )
+      .where('shared_link.id', '=', sharedLinkId)
+      .where((eb) => matchingRequestedAsset(eb as unknown as ExpressionBuilder<DB, 'asset'>))
+      .$call((qb) => withHiddenContentFilter(qb, options, 'asset'));
+
+    const albumBranch = this.db
+      .selectFrom('shared_link')
+      .innerJoin('album', (join) =>
+        join.onRef('album.id', '=', 'shared_link.albumId').on('album.deletedAt', 'is', null),
+      )
+      .innerJoinLateral(
         sql<{ id: string }>`${linkAlbumIds(
           sql.ref('album.id'),
           sql.ref('shared_link.userId'),
@@ -444,38 +463,26 @@ class AssetAccess extends ScopedAccess {
         )}`.as('link_album'),
         (join) => join.onTrue(),
       )
-      .leftJoin('album_asset', 'album_asset.albumId', 'link_album.id')
-      .leftJoin('asset as albumAssets', (join) =>
+      .innerJoin('album_asset', 'album_asset.albumId', 'link_album.id')
+      .innerJoin('asset', (join) =>
         join
-          .onRef('albumAssets.id', '=', 'album_asset.assetId')
-          .on('albumAssets.deletedAt', 'is', null)
-          .on(isNotLocked('albumAssets'))
-          .on(sql<boolean>`not ${isPrintBack('albumAssets')}`)
-          .on(sql<boolean>`not ${hiddenByOwnerRules('albumAssets')}`),
+          .onRef('asset.id', '=', 'album_asset.assetId')
+          .on('asset.deletedAt', 'is', null)
+          .on(isNotLocked('asset'))
+          .on(sql<boolean>`not ${isPrintBack('asset')}`)
+          .on(sql<boolean>`not ${hiddenByOwnerRules('asset')}`),
       )
-      .select([
-        'asset.id as assetId',
-        'asset.livePhotoVideoId as assetLivePhotoVideoId',
-        'albumAssets.id as albumAssetId',
-        'albumAssets.livePhotoVideoId as albumAssetLivePhotoVideoId',
-      ])
+      .select(['asset.id as assetId', 'asset.livePhotoVideoId as livePhotoVideoId'])
       .$if(!!hiddenContent, (qb) =>
-        qb.select([
-          hiddenContentAssetIdExists(sql.ref('asset.livePhotoVideoId'), hiddenContent!).as('isAssetLivePhotoVideoNsfw'),
-          hiddenContentAssetIdExists(sql.ref('albumAssets.livePhotoVideoId'), hiddenContent!).as(
-            'isAlbumAssetLivePhotoVideoNsfw',
-          ),
-        ]),
+        qb.select(
+          hiddenContentAssetIdExists(sql.ref('asset.livePhotoVideoId'), hiddenContent!).as('isLivePhotoVideoNsfw'),
+        ),
       )
       .where('shared_link.id', '=', sharedLinkId)
-      .where(
-        sql`array["asset"."id", "asset"."livePhotoVideoId", "albumAssets"."id", "albumAssets"."livePhotoVideoId"]`,
-        '&&',
-        sql`array[${sql.join([...assetIds])}]::uuid[] `,
-      )
-      .$call((qb) => withHiddenContentFilter(qb, options, 'asset'))
-      .$call((qb) => withHiddenContentFilter(qb, options, 'albumAssets'))
-      .execute();
+      .where((eb) => matchingRequestedAsset(eb as unknown as ExpressionBuilder<DB, 'asset'>))
+      .$call((qb) => withHiddenContentFilter(qb, options, 'asset'));
+
+    const rows = await directBranch.unionAll(albumBranch).execute();
 
     const allowedIds = new Set<string>();
     for (const row of rows) {
@@ -483,15 +490,8 @@ class AssetAccess extends ScopedAccess {
         allowedIds,
         assetIds,
         row.assetId,
-        row.assetLivePhotoVideoId,
-        !!hiddenContent && row.isAssetLivePhotoVideoNsfw,
-      );
-      addAllowedStillAndMotion(
-        allowedIds,
-        assetIds,
-        row.albumAssetId,
-        row.albumAssetLivePhotoVideoId,
-        !!hiddenContent && row.isAlbumAssetLivePhotoVideoNsfw,
+        row.livePhotoVideoId,
+        !!hiddenContent && Boolean((row as { isLivePhotoVideoNsfw?: boolean }).isLivePhotoVideoNsfw),
       );
     }
     return allowedIds;

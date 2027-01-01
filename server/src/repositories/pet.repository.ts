@@ -199,9 +199,34 @@ export class PetRepository {
       ? sql<boolean>`not ${hiddenContentAssetIdExists(sql.ref('pet_observation.assetId'), hiddenContent)}`
       : undefined;
     const suppressedPetIds = hiddenContent?.petIds ?? [];
+    const petCounts = this.db
+      .selectFrom('pet_observation')
+      .innerJoin('pet as count_pet', 'count_pet.id', 'pet_observation.petId')
+      .innerJoin('asset', 'asset.id', 'pet_observation.assetId')
+      .where('count_pet.ownerId', '=', ownerId)
+      .$if(!!id, (qb) =>
+        Array.isArray(id)
+          ? qb.where('pet_observation.petId', '=', anyUuid(id))
+          : qb.where('pet_observation.petId', '=', id!),
+      )
+      .where('pet_observation.state', '=', PetObservationState.Confirmed)
+      .where('asset.deletedAt', 'is', null)
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .$if(!!forSync, (qb) => qb.where('asset.ownerId', '=', ownerId))
+      .where((eb) => lockedOwnerScope(eb, lockedOwnerId))
+      .$if(!!visiblePhoto, (qb) => qb.where(visiblePhoto!))
+      .select((eb) => [
+        'pet_observation.petId as petId',
+        eb.fn.countAll<number>().as('assetCount'),
+        eb.fn.max('asset.fileCreatedAt').as('lastSeenAt'),
+      ])
+      .groupBy('pet_observation.petId')
+      .as('pet_counts');
+
     return (
       this.db
         .selectFrom('pet')
+        .leftJoin(petCounts, 'pet_counts.petId', 'pet.id')
         .selectAll('pet')
         .$if(!!id, (qb) => (Array.isArray(id) ? qb.where('pet.id', '=', anyUuid(id)) : qb.where('pet.id', '=', id!)))
         .$if(!!forSync, (qb) =>
@@ -220,28 +245,10 @@ export class PetRepository {
               .as('featuredAssetId'),
           ),
         )
-        .select((eb) => {
-          const photos = () =>
-            eb
-              .selectFrom('pet_observation')
-              .innerJoin('asset', 'asset.id', 'pet_observation.assetId')
-              .whereRef('pet_observation.petId', '=', 'pet.id')
-              .where('pet_observation.state', '=', PetObservationState.Confirmed)
-              .where('asset.deletedAt', 'is', null)
-              .where(libraryScopePredicate(LibraryScope.Personal))
-              .$if(!!forSync, (qb) => qb.where('asset.ownerId', '=', ownerId))
-              .where((eb) => lockedOwnerScope(eb, lockedOwnerId))
-              .$if(!!visiblePhoto, (qb) => qb.where(visiblePhoto!));
-          return [
-            photos()
-              .select((inner) => inner.fn.countAll<number>().as('count'))
-              .as('assetCount'),
-            // As a person's `lastSeenAt`, over the photos the count covers.
-            photos()
-              .select((inner) => inner.fn.max('asset.fileCreatedAt').as('seen'))
-              .as('lastSeenAt'),
-          ];
-        })
+        .select([
+          sql<number>`coalesce(pet_counts."assetCount", 0)::int`.as('assetCount'),
+          sql<Date | null>`pet_counts."lastSeenAt"`.as('lastSeenAt'),
+        ])
         .where('pet.ownerId', '=', ownerId)
         .$if(!withHidden, (qb) => qb.where('pet.isHidden', '=', false))
         .$if(suppressedPetIds.length > 0, (qb) =>
@@ -557,8 +564,11 @@ export class PetRepository {
       .executeTakeFirst();
     return Number(result.numDeletedRows ?? 0) > 0;
   }
-  /** Every durable decision this owner has made, used to filter the review queue. */
-  getDecisions(ownerId: string): Promise<
+  /** Durable decisions this owner has made, optionally scoped to candidate `assetIds` for the review queue. */
+  async getDecisions(
+    ownerId: string,
+    assetIds?: string[],
+  ): Promise<
     Array<
       {
         id: string;
@@ -569,6 +579,9 @@ export class PetRepository {
       } & Nullable<PetRegion>
     >
   > {
+    if (assetIds && assetIds.length === 0) {
+      return [];
+    }
     return this.db
       .selectFrom('pet_observation')
       .innerJoin('pet', 'pet.id', 'pet_observation.petId')
@@ -581,6 +594,7 @@ export class PetRepository {
       ])
       .select(OBSERVATION_REGION)
       .where('pet.ownerId', '=', ownerId)
+      .$if(Boolean(assetIds), (qb) => qb.where('pet_observation.assetId', '=', anyUuid(assetIds!)))
       .execute();
   }
   /** The owner's decisions about one asset, in either direction: those pets are never proposed for it. */

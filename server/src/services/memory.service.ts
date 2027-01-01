@@ -2340,14 +2340,17 @@ export class MemoryService extends BaseService {
     // FL-58, FL-57: a pet story, birthday or recap whose pet or person is gone, hidden or suppressed
     // while locked does not exist here, as in search and get, so it is not counted either
     let excluded = 0;
-    for (const type of SUBJECT_MEMORY_TYPES) {
-      if (dto.type !== undefined && dto.type !== type) {
-        continue;
+    const subjectTypes = SUBJECT_MEMORY_TYPES.filter((type) => dto.type === undefined || dto.type === type);
+    if (counted.total > 0 && subjectTypes.length > 0) {
+      const named = (await this.memoryRepository.getSubjectMemories(
+        auth.user.id,
+        { ...dto, type: undefined, size: undefined, page: undefined },
+        subjectTypes,
+        options,
+      )) as unknown as Memory[];
+      if (named.length > 0) {
+        excluded = named.length - (await this.withCurrentSubjects(auth, named)).length;
       }
-      // only counted, so the slim rows will do (FL-1793)
-      const subjectDto = { ...dto, type, size: undefined, page: undefined, slim: true };
-      const named = (await this.memoryRepository.search(auth.user.id, subjectDto, options)) as Memory[];
-      excluded += named.length - (await this.withCurrentSubjects(auth, named)).length;
     }
     const total = Math.max(0, counted.total - excluded);
     return total === 0 && (await this.isPreparing(auth.user.id)) ? { total, preparing: true } : { ...counted, total };

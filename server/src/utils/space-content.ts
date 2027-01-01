@@ -36,3 +36,72 @@ export const readSpaceLinkedContent = async (
     coverAssetId,
   };
 };
+
+export const readSpacesLinkedContent = async (
+  albumUserRepository: Pick<AlbumUserRepository, 'getLinkedAlbums' | 'getLinkedAlbumCounts'> &
+    Partial<Pick<AlbumUserRepository, 'getLinkedAlbumsForSpaces' | 'getLinkedAlbumCountsForSpaces'>>,
+  spaceIds: string[],
+  options: HiddenContentQueryOptions,
+): Promise<Map<string, SpaceLinkedContent>> => {
+  if (spaceIds.length === 0) {
+    return new Map();
+  }
+  if (
+    spaceIds.length === 1 ||
+    !albumUserRepository.getLinkedAlbumsForSpaces ||
+    !albumUserRepository.getLinkedAlbumCountsForSpaces
+  ) {
+    const entries = await Promise.all(
+      spaceIds.map(
+        async (spaceId) => [spaceId, await readSpaceLinkedContent(albumUserRepository, spaceId, options)] as const,
+      ),
+    );
+    return new Map(entries);
+  }
+
+  const allLinks = await albumUserRepository.getLinkedAlbumsForSpaces(spaceIds);
+  const uniqueLinkedAlbumIds = [...new Set(allLinks.map(({ linkedAlbumId }) => linkedAlbumId))];
+  const allCounts =
+    uniqueLinkedAlbumIds.length > 0
+      ? await albumUserRepository.getLinkedAlbumCountsForSpaces(spaceIds, uniqueLinkedAlbumIds, options)
+      : [];
+
+  const linksBySpace = new Map<string, typeof allLinks>();
+  for (const link of allLinks) {
+    const list = linksBySpace.get(link.albumId);
+    if (list) {
+      list.push(link);
+    } else {
+      linksBySpace.set(link.albumId, [link]);
+    }
+  }
+
+  const countsBySpace = new Map<string, Map<string, (typeof allCounts)[number]>>();
+  for (const count of allCounts) {
+    let map = countsBySpace.get(count.spaceId);
+    if (!map) {
+      map = new Map();
+      countsBySpace.set(count.spaceId, map);
+    }
+    map.set(count.albumId, count);
+  }
+
+  const result = new Map<string, SpaceLinkedContent>();
+  for (const spaceId of spaceIds) {
+    const links = linksBySpace.get(spaceId) ?? [];
+    const countById = countsBySpace.get(spaceId);
+    let assetCount = 0;
+    let coverAssetId: string | null = null;
+    for (const { linkedAlbumId } of links) {
+      const entry = countById?.get(linkedAlbumId);
+      if (entry) {
+        assetCount += entry.assetCount;
+        if (!coverAssetId && entry.thumbnailAssetId) {
+          coverAssetId = entry.thumbnailAssetId;
+        }
+      }
+    }
+    result.set(spaceId, { albumCount: links.length, assetCount, coverAssetId });
+  }
+  return result;
+};

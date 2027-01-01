@@ -526,15 +526,11 @@ where
 -- AccessRepository.asset.checkSharedLinkAccess
 select
   "asset"."id" as "assetId",
-  "asset"."livePhotoVideoId" as "assetLivePhotoVideoId",
-  "albumAssets"."id" as "albumAssetId",
-  "albumAssets"."livePhotoVideoId" as "albumAssetLivePhotoVideoId"
+  "asset"."livePhotoVideoId" as "livePhotoVideoId"
 from
   "shared_link"
-  left join "album" on "album"."id" = "shared_link"."albumId"
-  and "album"."deletedAt" is null
-  left join "shared_link_asset" on "shared_link_asset"."sharedLinkId" = "shared_link"."id"
-  left join "asset" on "asset"."id" = "shared_link_asset"."assetId"
+  inner join "shared_link_asset" on "shared_link_asset"."sharedLinkId" = "shared_link"."id"
+  inner join "asset" on "asset"."id" = "shared_link_asset"."assetId"
   and "asset"."deletedAt" is null
   and not exists (
     select
@@ -757,7 +753,21 @@ from
         )
     )
   )
-  left join lateral (
+where
+  "shared_link"."id" = $1
+  and (
+    "asset"."id" = any ($2::uuid[])
+    or "asset"."livePhotoVideoId" = any ($3::uuid[])
+  )
+union all
+select
+  "asset"."id" as "assetId",
+  "asset"."livePhotoVideoId" as "livePhotoVideoId"
+from
+  "shared_link"
+  inner join "album" on "album"."id" = "shared_link"."albumId"
+  and "album"."deletedAt" is null
+  inner join lateral (
     select
       own.id
     from
@@ -889,26 +899,26 @@ from
           and not root."isLocked"
       )
   ) as "link_album" on true
-  left join "album_asset" on "album_asset"."albumId" = "link_album"."id"
-  left join "asset" as "albumAssets" on "albumAssets"."id" = "album_asset"."assetId"
-  and "albumAssets"."deletedAt" is null
+  inner join "album_asset" on "album_asset"."albumId" = "link_album"."id"
+  inner join "asset" on "asset"."id" = "album_asset"."assetId"
+  and "asset"."deletedAt" is null
   and not exists (
     select
       1
     from
       asset_lock
     where
-      asset_lock."assetId" = "albumAssets"."id"
+      asset_lock."assetId" = "asset"."id"
   )
   and not (
-    "albumAssets"."visibility" = 'hidden'
+    "asset"."visibility" = 'hidden'
     and exists (
       select
         1
       from
         asset_print_back
       where
-        asset_print_back."backAssetId" = "albumAssets"."id"
+        asset_print_back."backAssetId" = "asset"."id"
     )
   )
   and not (
@@ -918,7 +928,7 @@ from
       from
         user_metadata as owner_rules
       where
-        owner_rules."userId" = "albumAssets"."ownerId"
+        owner_rules."userId" = "asset"."ownerId"
         and owner_rules.key = 'preferences'
         and (
           exists (
@@ -928,7 +938,7 @@ from
               tag_asset
               inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
             where
-              tag_asset."assetId" = "albumAssets"."id"
+              tag_asset."assetId" = "asset"."id"
               and tag_closure.id_ancestor in (
                 select
                   (
@@ -945,7 +955,7 @@ from
             from
               asset_face
             where
-              asset_face."assetId" = "albumAssets"."id"
+              asset_face."assetId" = "asset"."id"
               and asset_face."personGroupId" in (
                 select
                   (
@@ -973,7 +983,7 @@ from
                     ) #>> '{}'
                   )::uuid
               )
-              and video_face."assetId" = "albumAssets"."id"
+              and video_face."assetId" = "asset"."id"
           )
           or exists (
             select
@@ -982,7 +992,7 @@ from
               pet_observation
               inner join pet on pet.id = pet_observation."petId"
             where
-              pet_observation."assetId" = "albumAssets"."id"
+              pet_observation."assetId" = "asset"."id"
               and pet_observation."petId" in (
                 select
                   (
@@ -993,7 +1003,7 @@ from
                   )::uuid
               )
               and pet_observation.state = 'confirmed'
-              and pet."ownerId" = "albumAssets"."ownerId"
+              and pet."ownerId" = "asset"."ownerId"
           )
         )
     )
@@ -1006,7 +1016,7 @@ from
             studio_export_version as owner_rules_export
             inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
           where
-            owner_rules_export."resultAssetId" = "albumAssets"."id"
+            owner_rules_export."resultAssetId" = "asset"."id"
             and owner_rules_export.state = 'published'
             and owner_rules_source."assetId" is not null
           union
@@ -1114,13 +1124,11 @@ from
     )
   )
 where
-  "shared_link"."id" = $1
-  and array[
-    "asset"."id",
-    "asset"."livePhotoVideoId",
-    "albumAssets"."id",
-    "albumAssets"."livePhotoVideoId"
-  ] && array[$2]::uuid[]
+  "shared_link"."id" = $4
+  and (
+    "asset"."id" = any ($5::uuid[])
+    or "asset"."livePhotoVideoId" = any ($6::uuid[])
+  )
 
 -- AccessRepository.assetFile.checkOwnerAccess
 select

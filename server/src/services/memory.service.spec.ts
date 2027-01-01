@@ -274,28 +274,29 @@ describe('MemoryService', () => {
       it('does not count a story about a suppressed or deleted pet in the statistics', async () => {
         const [userId, suppressedId, deletedId, shownId] = newUuids();
         mocks.memory.statistics.mockResolvedValue({ total: 5 });
-        mocks.memory.search.mockImplementation((_, dto) =>
-          Promise.resolve(
-            dto.type === MemoryType.PetStory
-              ? [petStory(userId, suppressedId), petStory(userId, deletedId), petStory(userId, shownId)]
-              : [],
-          ),
-        );
+        mocks.memory.getSubjectMemories.mockResolvedValue([
+          petStory(userId, suppressedId),
+          petStory(userId, deletedId),
+          petStory(userId, shownId),
+        ]);
         mocks.memory.getStoryPets.mockResolvedValue([
           { id: suppressedId, name: 'Secret', species: PetSpecies.Cat, isHidden: false },
           { id: shownId, name: 'Biscuit', species: PetSpecies.Cat, isHidden: false },
         ]);
 
         await expect(sut.statistics(lockedAuth(userId, suppressedId), {})).resolves.toEqual({ total: 3 });
-        expect(mocks.memory.search.mock.calls[0].slice(0, 2)).toEqual([
+        expect(mocks.memory.getSubjectMemories).toHaveBeenCalledWith(
           userId,
-          expect.objectContaining({ type: MemoryType.PetStory }),
-        ]);
+          expect.objectContaining({ type: undefined }),
+          expect.arrayContaining([MemoryType.PetStory]),
+          expect.anything(),
+        );
       });
 
       it('counts other memory types without reading pet stories', async () => {
         mocks.memory.statistics.mockResolvedValue({ total: 4 });
         await expect(sut.statistics(factory.auth(), { type: MemoryType.OnThisDay })).resolves.toEqual({ total: 4 });
+        expect(mocks.memory.getSubjectMemories).not.toHaveBeenCalled();
         expect(mocks.memory.search).not.toHaveBeenCalled();
       });
 
@@ -2511,6 +2512,7 @@ describe('MemoryService', () => {
       beforeEach(() => {
         mocks.memory.statistics.mockResolvedValue({ total: 0 });
         mocks.memory.search.mockResolvedValue([]);
+        mocks.memory.getSubjectMemories.mockResolvedValue([]);
         mocks.memory.hasAny.mockResolvedValue(false);
         mocks.memory.getFirstAssetCreatedAt.mockResolvedValue(new Date('2026-09-25T09:00:00.000Z'));
       });

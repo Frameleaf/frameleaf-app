@@ -320,6 +320,8 @@ select
           from
             "album_asset"
             inner join "asset" on "asset"."id" = "album_asset"."assetId"
+            left join "asset_exif" as "cover_exif" on "cover_exif"."assetId" = "asset"."id"
+            left join "public"."asset_best_photo_score" as "cover_best" on "cover_best"."assetId" = "asset"."id"
           where
             (
               album_asset."albumId" in (
@@ -595,81 +597,21 @@ select
             album_asset."albumId" != album.id asc,
             case
               when "asset"."isFavorite"
-              and coalesce(
-                (
-                  select
-                    exif.rating
-                  from
-                    public.asset_exif as exif
-                  where
-                    exif."assetId" = "asset"."id"
-                    and exif.rating >= 4
-                ),
-                0
-              ) >= 4 then 4
+              and "cover_exif"."rating" >= 4 then 4
               when "asset"."isFavorite"
-              or coalesce(
-                (
-                  select
-                    exif.rating
-                  from
-                    public.asset_exif as exif
-                  where
-                    exif."assetId" = "asset"."id"
-                    and exif.rating >= 4
-                ),
-                0
-              ) >= 5 then 3
-              when coalesce(
-                (
-                  select
-                    exif.rating
-                  from
-                    public.asset_exif as exif
-                  where
-                    exif."assetId" = "asset"."id"
-                    and exif.rating >= 4
-                ),
-                0
-              ) >= 4 then 2
-              when coalesce(
-                (
-                  select
-                    best_photo.score
-                  from
-                    "public"."asset_best_photo_score" as best_photo
-                  where
-                    best_photo."assetId" = "asset"."id"
-                    and best_photo.score >= 0.9
-                ),
-                -1
-              ) >= 0.9 then 1
+              or "cover_exif"."rating" >= 5 then 3
+              when "cover_exif"."rating" >= 4 then 2
+              when "cover_best"."score" >= 0.9 then 1
               else 0
             end desc,
-            coalesce(
-              (
-                select
-                  exif.rating
-                from
-                  public.asset_exif as exif
-                where
-                  exif."assetId" = "asset"."id"
-                  and exif.rating >= 4
-              ),
-              0
-            ) desc,
-            coalesce(
-              (
-                select
-                  best_photo.score
-                from
-                  "public"."asset_best_photo_score" as best_photo
-                where
-                  best_photo."assetId" = "asset"."id"
-                  and best_photo.score >= 0.9
-              ),
-              -1
-            ) desc,
+            case
+              when "cover_exif"."rating" >= 4 then "cover_exif"."rating"
+              else 0
+            end desc,
+            case
+              when "cover_best"."score" >= 0.9 then "cover_best"."score"
+              else -1
+            end desc,
             "asset"."fileCreatedAt" desc,
             "asset"."id" desc
           limit
@@ -1194,6 +1136,8 @@ select
           from
             "album_asset"
             inner join "asset" on "asset"."id" = "album_asset"."assetId"
+            left join "asset_exif" as "cover_exif" on "cover_exif"."assetId" = "asset"."id"
+            left join "public"."asset_best_photo_score" as "cover_best" on "cover_best"."assetId" = "asset"."id"
           where
             (
               album_asset."albumId" in (
@@ -1469,81 +1413,21 @@ select
             album_asset."albumId" != album.id asc,
             case
               when "asset"."isFavorite"
-              and coalesce(
-                (
-                  select
-                    exif.rating
-                  from
-                    public.asset_exif as exif
-                  where
-                    exif."assetId" = "asset"."id"
-                    and exif.rating >= 4
-                ),
-                0
-              ) >= 4 then 4
+              and "cover_exif"."rating" >= 4 then 4
               when "asset"."isFavorite"
-              or coalesce(
-                (
-                  select
-                    exif.rating
-                  from
-                    public.asset_exif as exif
-                  where
-                    exif."assetId" = "asset"."id"
-                    and exif.rating >= 4
-                ),
-                0
-              ) >= 5 then 3
-              when coalesce(
-                (
-                  select
-                    exif.rating
-                  from
-                    public.asset_exif as exif
-                  where
-                    exif."assetId" = "asset"."id"
-                    and exif.rating >= 4
-                ),
-                0
-              ) >= 4 then 2
-              when coalesce(
-                (
-                  select
-                    best_photo.score
-                  from
-                    "public"."asset_best_photo_score" as best_photo
-                  where
-                    best_photo."assetId" = "asset"."id"
-                    and best_photo.score >= 0.9
-                ),
-                -1
-              ) >= 0.9 then 1
+              or "cover_exif"."rating" >= 5 then 3
+              when "cover_exif"."rating" >= 4 then 2
+              when "cover_best"."score" >= 0.9 then 1
               else 0
             end desc,
-            coalesce(
-              (
-                select
-                  exif.rating
-                from
-                  public.asset_exif as exif
-                where
-                  exif."assetId" = "asset"."id"
-                  and exif.rating >= 4
-              ),
-              0
-            ) desc,
-            coalesce(
-              (
-                select
-                  best_photo.score
-                from
-                  "public"."asset_best_photo_score" as best_photo
-                where
-                  best_photo."assetId" = "asset"."id"
-                  and best_photo.score >= 0.9
-              ),
-              -1
-            ) desc,
+            case
+              when "cover_exif"."rating" >= 4 then "cover_exif"."rating"
+              else 0
+            end desc,
+            case
+              when "cover_best"."score" >= 0.9 then "cover_best"."score"
+              else -1
+            end desc,
             "asset"."fileCreatedAt" desc,
             "asset"."id" desc
           limit
@@ -2093,6 +1977,8 @@ select distinct
           from
             "album_asset"
             inner join "asset" on "asset"."id" = "album_asset"."assetId"
+            left join "asset_exif" as "cover_exif" on "cover_exif"."assetId" = "asset"."id"
+            left join "public"."asset_best_photo_score" as "cover_best" on "cover_best"."assetId" = "asset"."id"
           where
             (
               album_asset."albumId" in (
@@ -2368,81 +2254,21 @@ select distinct
             album_asset."albumId" != album.id asc,
             case
               when "asset"."isFavorite"
-              and coalesce(
-                (
-                  select
-                    exif.rating
-                  from
-                    public.asset_exif as exif
-                  where
-                    exif."assetId" = "asset"."id"
-                    and exif.rating >= 4
-                ),
-                0
-              ) >= 4 then 4
+              and "cover_exif"."rating" >= 4 then 4
               when "asset"."isFavorite"
-              or coalesce(
-                (
-                  select
-                    exif.rating
-                  from
-                    public.asset_exif as exif
-                  where
-                    exif."assetId" = "asset"."id"
-                    and exif.rating >= 4
-                ),
-                0
-              ) >= 5 then 3
-              when coalesce(
-                (
-                  select
-                    exif.rating
-                  from
-                    public.asset_exif as exif
-                  where
-                    exif."assetId" = "asset"."id"
-                    and exif.rating >= 4
-                ),
-                0
-              ) >= 4 then 2
-              when coalesce(
-                (
-                  select
-                    best_photo.score
-                  from
-                    "public"."asset_best_photo_score" as best_photo
-                  where
-                    best_photo."assetId" = "asset"."id"
-                    and best_photo.score >= 0.9
-                ),
-                -1
-              ) >= 0.9 then 1
+              or "cover_exif"."rating" >= 5 then 3
+              when "cover_exif"."rating" >= 4 then 2
+              when "cover_best"."score" >= 0.9 then 1
               else 0
             end desc,
-            coalesce(
-              (
-                select
-                  exif.rating
-                from
-                  public.asset_exif as exif
-                where
-                  exif."assetId" = "asset"."id"
-                  and exif.rating >= 4
-              ),
-              0
-            ) desc,
-            coalesce(
-              (
-                select
-                  best_photo.score
-                from
-                  "public"."asset_best_photo_score" as best_photo
-                where
-                  best_photo."assetId" = "asset"."id"
-                  and best_photo.score >= 0.9
-              ),
-              -1
-            ) desc,
+            case
+              when "cover_exif"."rating" >= 4 then "cover_exif"."rating"
+              else 0
+            end desc,
+            case
+              when "cover_best"."score" >= 0.9 then "cover_best"."score"
+              else -1
+            end desc,
             "asset"."fileCreatedAt" desc,
             "asset"."id" desc
           limit
@@ -2799,6 +2625,8 @@ select distinct
           from
             "album_asset"
             inner join "asset" on "asset"."id" = "album_asset"."assetId"
+            left join "asset_exif" as "cover_exif" on "cover_exif"."assetId" = "asset"."id"
+            left join "public"."asset_best_photo_score" as "cover_best" on "cover_best"."assetId" = "asset"."id"
           where
             (
               album_asset."albumId" in (
@@ -3074,81 +2902,21 @@ select distinct
             album_asset."albumId" != album.id asc,
             case
               when "asset"."isFavorite"
-              and coalesce(
-                (
-                  select
-                    exif.rating
-                  from
-                    public.asset_exif as exif
-                  where
-                    exif."assetId" = "asset"."id"
-                    and exif.rating >= 4
-                ),
-                0
-              ) >= 4 then 4
+              and "cover_exif"."rating" >= 4 then 4
               when "asset"."isFavorite"
-              or coalesce(
-                (
-                  select
-                    exif.rating
-                  from
-                    public.asset_exif as exif
-                  where
-                    exif."assetId" = "asset"."id"
-                    and exif.rating >= 4
-                ),
-                0
-              ) >= 5 then 3
-              when coalesce(
-                (
-                  select
-                    exif.rating
-                  from
-                    public.asset_exif as exif
-                  where
-                    exif."assetId" = "asset"."id"
-                    and exif.rating >= 4
-                ),
-                0
-              ) >= 4 then 2
-              when coalesce(
-                (
-                  select
-                    best_photo.score
-                  from
-                    "public"."asset_best_photo_score" as best_photo
-                  where
-                    best_photo."assetId" = "asset"."id"
-                    and best_photo.score >= 0.9
-                ),
-                -1
-              ) >= 0.9 then 1
+              or "cover_exif"."rating" >= 5 then 3
+              when "cover_exif"."rating" >= 4 then 2
+              when "cover_best"."score" >= 0.9 then 1
               else 0
             end desc,
-            coalesce(
-              (
-                select
-                  exif.rating
-                from
-                  public.asset_exif as exif
-                where
-                  exif."assetId" = "asset"."id"
-                  and exif.rating >= 4
-              ),
-              0
-            ) desc,
-            coalesce(
-              (
-                select
-                  best_photo.score
-                from
-                  "public"."asset_best_photo_score" as best_photo
-                where
-                  best_photo."assetId" = "asset"."id"
-                  and best_photo.score >= 0.9
-              ),
-              -1
-            ) desc,
+            case
+              when "cover_exif"."rating" >= 4 then "cover_exif"."rating"
+              else 0
+            end desc,
+            case
+              when "cover_best"."score" >= 0.9 then "cover_best"."score"
+              else -1
+            end desc,
             "asset"."fileCreatedAt" desc,
             "asset"."id" desc
           limit

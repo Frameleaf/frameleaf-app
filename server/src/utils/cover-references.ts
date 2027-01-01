@@ -141,6 +141,25 @@ export const coverAttributeTier = (scores: BestPhotoScoreTable, assetAlias = 'as
   end`;
 };
 
+const joinedHighStarRating = (exifAlias: string) =>
+  sql<number>`case when ${sql.ref(`${exifAlias}.rating`)} >= ${sql.lit(HIGH_RATING_MIN_STARS)} then ${sql.ref(`${exifAlias}.rating`)} else 0 end`;
+
+const joinedBestPhotoRank = (bestAlias: string) =>
+  sql<number>`case when ${sql.ref(`${bestAlias}.score`)} >= ${sql.lit(BEST_PHOTOS_MIN_SCORE)} then ${sql.ref(`${bestAlias}.score`)} else -1 end`;
+
+const joinedCoverAttributeTier = (exifAlias: string, bestAlias: string, assetAlias = 'asset') => {
+  const favRef = sql.ref(`${assetAlias}.isFavorite`);
+  const ratingRef = sql.ref(`${exifAlias}.rating`);
+  const scoreRef = sql.ref(`${bestAlias}.score`);
+  return sql<number>`case
+    when ${favRef} and ${ratingRef} >= ${sql.lit(HIGH_RATING_MIN_STARS)} then 4
+    when ${favRef} or ${ratingRef} >= 5 then 3
+    when ${ratingRef} >= ${sql.lit(HIGH_RATING_MIN_STARS)} then 2
+    when ${scoreRef} >= ${sql.lit(BEST_PHOTOS_MIN_SCORE)} then 1
+    else 0
+  end`;
+};
+
 /**
  * The automatic cover an album, collection or shared space takes: one of its own items (or an item
  * from a nested album when it has none of its own), never trashed; an unlocked item, else
@@ -152,6 +171,10 @@ export const albumCoverReplacement = (eb: ExpressionBuilder<DB, 'album'>, scores
   eb
     .selectFrom('album_asset')
     .innerJoin('asset', 'asset.id', 'album_asset.assetId')
+    .leftJoin('asset_exif as cover_exif', 'cover_exif.assetId', 'asset.id')
+    .leftJoin(sql<{ assetId: string; score: number }>`${sql.table(scores)}`.as('cover_best'), (join) =>
+      join.onRef('cover_best.assetId', '=', 'asset.id'),
+    )
     .select('album_asset.assetId')
     .where(isInAlbumOrDescendant(sql.ref('album.id')))
     .where('asset.deletedAt', 'is', null)
@@ -169,9 +192,9 @@ export const albumCoverReplacement = (eb: ExpressionBuilder<DB, 'album'>, scores
     .orderBy(lockedLast(), 'asc')
     .orderBy(sensitiveLast(sql.ref('asset.id')), 'asc')
     .orderBy(sql<boolean>`album_asset."albumId" != album.id`, 'asc')
-    .orderBy(coverAttributeTier(scores, 'asset'), 'desc')
-    .orderBy(highStarRating(sql.ref('asset.id')), 'desc')
-    .orderBy(bestPhotoRank(scores, sql.ref('asset.id')), 'desc')
+    .orderBy(joinedCoverAttributeTier('cover_exif', 'cover_best', 'asset'), 'desc')
+    .orderBy(joinedHighStarRating('cover_exif'), 'desc')
+    .orderBy(joinedBestPhotoRank('cover_best'), 'desc')
     .orderBy('asset.fileCreatedAt', 'desc')
     .orderBy('asset.id', 'desc')
     .limit(sql.lit(1));
@@ -251,10 +274,14 @@ export const sharedViewerAlbumCover = (
     .where(isNotSensitive(sql.ref('asset.id')))
     .$if(!!hidden, (qb) => qb.where(sql<boolean>`not ${hidden!}`));
   const substitute = readable
+    .leftJoin('asset_exif as cover_exif', 'cover_exif.assetId', 'asset.id')
+    .leftJoin(sql<{ assetId: string; score: number }>`${sql.table(scores)}`.as('cover_best'), (join) =>
+      join.onRef('cover_best.assetId', '=', 'asset.id'),
+    )
     .orderBy(sql<boolean>`album_asset."albumId" != album.id`, 'asc')
-    .orderBy(coverAttributeTier(scores, 'asset'), 'desc')
-    .orderBy(highStarRating(sql.ref('asset.id')), 'desc')
-    .orderBy(bestPhotoRank(scores, sql.ref('asset.id')), 'desc')
+    .orderBy(joinedCoverAttributeTier('cover_exif', 'cover_best', 'asset'), 'desc')
+    .orderBy(joinedHighStarRating('cover_exif'), 'desc')
+    .orderBy(joinedBestPhotoRank('cover_best'), 'desc')
     .orderBy('asset.fileCreatedAt', 'desc')
     .orderBy('asset.id', 'desc')
     .limit(sql.lit(1));

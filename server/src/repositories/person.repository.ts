@@ -256,6 +256,7 @@ const privacyOf = (options: Partial<PersonSearchOptions> = {}): HiddenContentQue
 export class PersonRepository {
   private readonly summaryLock = new AsyncLock();
   private readonly summaryInFlight = new Map<string, Promise<void>>();
+  private readonly summaryCheckInFlight = new Map<string, Promise<string>>();
 
   constructor(
     @InjectKysely()
@@ -543,6 +544,21 @@ export class PersonRepository {
 
   @GenerateSql({ params: [DummyValue.UUID] })
   async syncSummaries(userId: string, options: HiddenContentQueryOptions = {}): Promise<string> {
+    const checkKey = `${userId}:${personViewerKey(options, false)}`;
+    const activeCheck = this.summaryCheckInFlight.get(checkKey);
+    if (activeCheck) {
+      return activeCheck;
+    }
+    const work = this.runSyncSummaries(userId, options).finally(() => {
+      if (this.summaryCheckInFlight.get(checkKey) === work) {
+        this.summaryCheckInFlight.delete(checkKey);
+      }
+    });
+    this.summaryCheckInFlight.set(checkKey, work);
+    return work;
+  }
+
+  private async runSyncSummaries(userId: string, options: HiddenContentQueryOptions = {}): Promise<string> {
     const { includeArchived } = await this.db
       .selectNoFrom(peopleIncludeArchived(userId).as('includeArchived'))
       .executeTakeFirstOrThrow();
@@ -1069,30 +1085,30 @@ export class PersonRepository {
     userId: string,
     options: HiddenContentQueryOptions = {},
   ): Promise<PersonStatistics> {
-    const result = await this.db
+    const distinctAssets = this.db
       .selectFrom('asset_face')
-      .leftJoin('asset', (join) =>
+      .innerJoin('asset', (join) =>
         join
           .onRef('asset.id', '=', 'asset_face.assetId')
           .on(isPeopleVisible(userId, 'asset', options.revealLockedOwnerId))
           .on('asset.deletedAt', 'is', null)
           .on((eb) => eb.or([eb('asset.ownerId', '=', asUuid(userId)), inSharedAlbum(eb, userId)])),
       )
-      .select((eb) => [
-        eb.fn.count(eb.fn('distinct', ['asset.id'])).as('count'),
-        eb.fn
-          .count(eb.fn('distinct', ['asset.id']))
-          .filterWhere('asset.type', '=', sql.lit(AssetType.Image))
-          .as('photos'),
-        eb.fn
-          .count(eb.fn('distinct', ['asset.id']))
-          .filterWhere('asset.type', '=', sql.lit(AssetType.Video))
-          .as('videos'),
-      ])
       .$call((qb) => withHiddenContentFilter(qb, options))
       .where('asset_face.deletedAt', 'is', null)
       .where('asset_face.isVisible', 'is', true)
       .where('asset_face.personGroupId', '=', personGroupId)
+      .select(['asset.id', 'asset.type'])
+      .distinct()
+      .as('person_assets');
+
+    const result = await this.db
+      .selectFrom(distinctAssets)
+      .select((eb) => [
+        eb.fn.countAll<number>().as('count'),
+        eb.fn.countAll<number>().filterWhere('person_assets.type', '=', sql.lit(AssetType.Image)).as('photos'),
+        eb.fn.countAll<number>().filterWhere('person_assets.type', '=', sql.lit(AssetType.Video)).as('videos'),
+      ])
       .executeTakeFirst();
     return {
       assets: result ? Number(result.count) : 0,
@@ -1904,7 +1920,42 @@ export class PersonRepository {
     if (personGroupIds.length === 0) {
       return [];
     }
-    return this.db
+
+    const featured = await this.db
+      .selectFrom('person')
+      .innerJoin('asset_face', 'asset_face.id', 'person.faceAssetId')
+      .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+      .select([
+        'person.personGroupId',
+        'asset_face.id as faceId',
+        'asset_face.assetId',
+        'asset_face.imageWidth',
+        'asset_face.imageHeight',
+        'asset_face.boundingBoxX1',
+        'asset_face.boundingBoxY1',
+        'asset_face.boundingBoxX2',
+        'asset_face.boundingBoxY2',
+      ])
+      .where('person.ownerId', '=', viewerId)
+      .where('person.personGroupId', '=', anyUuid(personGroupIds))
+      .whereRef('asset_face.personGroupId', '=', 'person.personGroupId')
+      .where('asset_face.deletedAt', 'is', null)
+      .where('asset_face.isVisible', 'is', true)
+      .where('asset.ownerId', '=', viewerId)
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.visibility', 'in', [sql.lit(AssetVisibility.Timeline), sql.lit(AssetVisibility.Archive)])
+      .where(revealedLockScope(options.revealLockedOwnerId, 'asset'))
+      .$call((qb) => withHiddenContentFilter(qb, options))
+      .execute();
+
+    const foundGroupIds = new Set(featured.map((row) => row.personGroupId));
+    const missingGroupIds = personGroupIds.filter((groupId) => !foundGroupIds.has(groupId));
+    if (missingGroupIds.length === 0) {
+      return featured;
+    }
+
+    const fallback = await this.db
       .selectFrom('person')
       .innerJoin('asset_face', 'asset_face.personGroupId', 'person.personGroupId')
       .innerJoin('asset', 'asset.id', 'asset_face.assetId')
@@ -1921,7 +1972,7 @@ export class PersonRepository {
         'asset_face.boundingBoxY2',
       ])
       .where('person.ownerId', '=', viewerId)
-      .where('person.personGroupId', '=', anyUuid(personGroupIds))
+      .where('person.personGroupId', '=', anyUuid(missingGroupIds))
       .where('asset_face.deletedAt', 'is', null)
       .where('asset_face.isVisible', 'is', true)
       .where('asset.ownerId', '=', viewerId)
@@ -1934,6 +1985,8 @@ export class PersonRepository {
       .orderBy(sql`asset_face.id = person."faceAssetId"`, 'desc')
       .orderBy('asset.fileCreatedAt', 'desc')
       .execute();
+
+    return [...featured, ...fallback];
   }
 
   @GenerateSql({ params: [[DummyValue.UUID]] })

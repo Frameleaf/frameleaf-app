@@ -386,21 +386,23 @@ export class PetService {
   // ------------------------------------------------------------------------ review flow
 
   async getCandidates(auth: AuthDto, dto: PetCandidateSearchDto): Promise<PetCandidateListResponseDto> {
-    const [candidates, decisions, recognition] = await Promise.all([
+    const [candidates, recognition] = await Promise.all([
       this.petRepository.getCandidates(auth.user.id, dto.size, getLockedVisibilityOptions(auth)),
-      this.petRepository.getDecisions(auth.user.id),
       this.petRecognition.getStatus(auth.user.id),
     ]);
+
+    const visibleCandidates = candidates.filter((candidate) => !isSuppressedWhileLocked(auth, 'pet', candidate.petId));
+    const decisions =
+      visibleCandidates.length > 0
+        ? await this.petRepository.getDecisions(auth.user.id, [
+            ...new Set(visibleCandidates.map((candidate) => candidate.assetId)),
+          ])
+        : [];
 
     // A pairing the owner has already answered never comes back, whatever model revision
     // proposed it this time. A proposal naming a pet suppressed while the session is not
     // unlocked stays out too, since the pet itself is not there.
-    const unreviewed = sortCandidatesForReview(
-      filterReviewedCandidates(
-        candidates.filter((candidate) => !isSuppressedWhileLocked(auth, 'pet', candidate.petId)),
-        decisions,
-      ),
-    );
+    const unreviewed = sortCandidatesForReview(filterReviewedCandidates(visibleCandidates, decisions));
 
     return {
       candidates: unreviewed.map((candidate) => mapPetCandidate(candidate)),

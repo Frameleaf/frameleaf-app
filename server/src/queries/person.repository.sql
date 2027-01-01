@@ -2050,78 +2050,84 @@ where
 
 -- PersonRepository.getStatistics
 select
-  count(distinct ("asset"."id")) as "count",
-  count(distinct ("asset"."id")) filter (
+  count(*) as "count",
+  count(*) filter (
     where
-      "asset"."type" = 'IMAGE'
+      "person_assets"."type" = 'IMAGE'
   ) as "photos",
-  count(distinct ("asset"."id")) filter (
+  count(*) filter (
     where
-      "asset"."type" = 'VIDEO'
+      "person_assets"."type" = 'VIDEO'
   ) as "videos"
 from
-  "asset_face"
-  left join "asset" on "asset"."id" = "asset_face"."assetId"
-  and (
-    (
-      "asset"."visibility" = 'timeline'
-      and not exists (
-        select
-          1
-        from
-          asset_lock
-        where
-          asset_lock."assetId" = "asset"."id"
-      )
-    )
-    or (
-      (
-        "asset"."visibility" = 'archive'
-        and not exists (
-          select
-            1
-          from
-            asset_lock
-          where
-            asset_lock."assetId" = "asset"."id"
+  (
+    select distinct
+      "asset"."id",
+      "asset"."type"
+    from
+      "asset_face"
+      inner join "asset" on "asset"."id" = "asset_face"."assetId"
+      and (
+        (
+          "asset"."visibility" = 'timeline'
+          and not exists (
+            select
+              1
+            from
+              asset_lock
+            where
+              asset_lock."assetId" = "asset"."id"
+          )
+        )
+        or (
+          (
+            "asset"."visibility" = 'archive'
+            and not exists (
+              select
+                1
+              from
+                asset_lock
+              where
+                asset_lock."assetId" = "asset"."id"
+            )
+          )
+          and coalesce(
+            (
+              select
+                (
+                  user_metadata.value -> 'people' ->> 'includeArchived'
+                )::boolean
+              from
+                user_metadata
+              where
+                user_metadata."userId" = $1
+                and user_metadata.key = 'preferences'
+            ),
+            false
+          )
         )
       )
-      and coalesce(
-        (
+      and "asset"."deletedAt" is null
+      and (
+        "asset"."ownerId" = $2::uuid
+        or exists (
           select
-            (
-              user_metadata.value -> 'people' ->> 'includeArchived'
-            )::boolean
+            1 as "exists"
           from
-            user_metadata
+            "album_asset"
+            inner join "album" on "album"."id" = "album_asset"."albumId"
+            and "album"."deletedAt" is null
+            inner join "album_user" on "album_user"."albumId" = "album"."id"
+            and "album_user"."userId" = $3::uuid
           where
-            user_metadata."userId" = $1
-            and user_metadata.key = 'preferences'
-        ),
-        false
+            "album_asset"."assetId" = "asset"."id"
+        )
       )
-    )
-  )
-  and "asset"."deletedAt" is null
-  and (
-    "asset"."ownerId" = $2::uuid
-    or exists (
-      select
-        1 as "exists"
-      from
-        "album_asset"
-        inner join "album" on "album"."id" = "album_asset"."albumId"
-        and "album"."deletedAt" is null
-        inner join "album_user" on "album_user"."albumId" = "album"."id"
-        and "album_user"."userId" = $3::uuid
-      where
-        "album_asset"."assetId" = "asset"."id"
-    )
-  )
-where
-  "asset_face"."deletedAt" is null
-  and "asset_face"."isVisible" is true
-  and "asset_face"."personGroupId" = $4
+    where
+      "asset_face"."deletedAt" is null
+      and "asset_face"."isVisible" is true
+      and "asset_face"."personGroupId" = $4
+  ) as "person_assets"
 
 -- PersonRepository.getNumberOfPeople
 select
@@ -3648,6 +3654,38 @@ limit
   $7
 
 -- PersonRepository.getReferenceFaces
+select
+  "person"."personGroupId",
+  "asset_face"."id" as "faceId",
+  "asset_face"."assetId",
+  "asset_face"."imageWidth",
+  "asset_face"."imageHeight",
+  "asset_face"."boundingBoxX1",
+  "asset_face"."boundingBoxY1",
+  "asset_face"."boundingBoxX2",
+  "asset_face"."boundingBoxY2"
+from
+  "person"
+  inner join "asset_face" on "asset_face"."id" = "person"."faceAssetId"
+  inner join "asset" on "asset"."id" = "asset_face"."assetId"
+where
+  "person"."ownerId" = $1
+  and "person"."personGroupId" = any ($2::uuid[])
+  and "asset_face"."personGroupId" = "person"."personGroupId"
+  and "asset_face"."deletedAt" is null
+  and "asset_face"."isVisible" is true
+  and "asset"."ownerId" = $3
+  and "asset"."libraryScope" in ($4, $5)
+  and "asset"."deletedAt" is null
+  and "asset"."visibility" in ('timeline', 'archive')
+  and not exists (
+    select
+      1
+    from
+      asset_lock
+    where
+      asset_lock."assetId" = "asset"."id"
+  )
 select distinct
   on ("person"."personGroupId") "person"."personGroupId",
   "asset_face"."id" as "faceId",
