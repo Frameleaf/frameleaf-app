@@ -511,9 +511,12 @@ export function validateBaseRaster(capture, envelope, binding) {
           // FL-1639: retimed clips blend two source frames on the GPU route; raster producer bytes unchanged.
           binding.sourceSha256 ===
             '4923498a44fe56716cbe9d155401b27c7c1b04437688cb4aa0f87a5b4598495b' ||
+          // FL-1622: the main sequence keeps its name and caption settings; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '982e03ac95ec007c3233c35d25cb6cdf4c52a615a86c547401885dd815891bf6' ||
           // FL-97: type-only fixes for the engine type check; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '36be3c740f7e1529f6a43854996df179ac78e5366cac19eb52c68f8ed76f8836')),
+            'c7f10afb13b60d14237f9147b6cf650977f61fe243a4c80768ff07edb09b3e7f')),
     'SOURCE_BROWSER',
   )
   check(

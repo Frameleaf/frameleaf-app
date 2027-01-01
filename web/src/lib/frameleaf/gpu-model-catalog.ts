@@ -931,16 +931,12 @@ export const modelMemoryGbFor = (workload: SliderWorkload, modelName: string | n
   return fuzzy ? minVramGb(fuzzy) : null;
 };
 
-const DESKTOP_PRO_PACK_WORKLOADS = new Set<SliderWorkload>(['upscale', 'restoration', 'interpolation']);
-export const needsProGpuPack = (item: Pick<ModelPosition, 'workload'>): boolean =>
-  DESKTOP_PRO_PACK_WORKLOADS.has(item.workload);
+/** The restoration models a Frameleaf Desktop runs (`desktopRestorationModel` on the server). The rest need NVIDIA. */
+const RESTORATION_LADDERS = new Set<SliderWorkload>(['upscale', 'restoration', 'interpolation']);
+const DESKTOP_RESTORATION_STOPS = new Set(['realesr-general-x4v3@1', 'rife-4.25@1']);
 
-export const desktopFitsItem = (
-  item: ModelPosition,
-  desktop: DesktopGpuCandidate,
-  { ignoreProPack = false }: { ignoreProPack?: boolean } = {},
-): boolean => {
-  if (needsProGpuPack(item) && !ignoreProPack && !desktop.proPack) {
+export const desktopFitsItem = (item: ModelPosition, desktop: DesktopGpuCandidate): boolean => {
+  if (RESTORATION_LADDERS.has(item.workload) && !DESKTOP_RESTORATION_STOPS.has(item.id)) {
     return false;
   }
   const need = minVramGb(item);
@@ -950,13 +946,12 @@ export const desktopFitsItem = (
 export const pickDesktopForItem = (
   item: ModelPosition,
   desktopFleet: readonly DesktopGpuCandidate[] = [],
-  options: { ignoreProPack?: boolean } = {},
 ): DesktopGpuCandidate | null => {
   if (desktopFleet.length === 0) {
     return null;
   }
   const sorted = [...desktopFleet].sort((a, b) => Number(a.sleeping) - Number(b.sleeping) || b.vramGb - a.vramGb);
-  return sorted.find((desktop) => desktopFitsItem(item, desktop, options)) ?? null;
+  return sorted.find((desktop) => desktopFitsItem(item, desktop)) ?? null;
 };
 
 export const bandIconFor = (band: Band, desktop: { computer: DesktopGpuCandidate } | null | undefined): string =>
@@ -1123,7 +1118,6 @@ export type RouteMode = 'local' | 'both' | 'cloud';
 export type StopReason =
   | { key: 'frameleaf_model_reason_needs_memory'; values: { name: string; needs: number; gpu: string; has: number } }
   | { key: 'frameleaf_model_reason_needs_memory_no_gpu'; values: { name: string; needs: number } }
-  | { key: 'frameleaf_model_reason_needs_pro_pack'; values: { name: string; desktop: string } }
   | { key: 'frameleaf_model_reason_not_hosted'; values: { name: string } }
   | { key: 'frameleaf_model_reason_local_only'; values: Record<string, never> }
   | { key: 'frameleaf_model_reason_cloud_only'; values: Record<string, never> };
@@ -1150,8 +1144,6 @@ export type PositionState = {
   twin?: LiveCloudTwin;
   /** Present when this local GPU stop runs on an enrolled Frameleaf Desktop GPU instead of this server. */
   desktop?: DesktopStopInfo | null;
-  /** Present when a Desktop GPU has enough VRAM for the stop but still needs the optional Pro GPU pack. */
-  needsProPack?: DesktopGpuCandidate | null;
 };
 
 /**
@@ -1178,10 +1170,6 @@ export const positionState = (
 ): PositionState => {
   const serverSpeed = speedOn(item, gpu);
   const desktopMatch = serverSpeed === 'no' ? pickDesktopForItem(item, desktopFleet) : null;
-  const packDesktop =
-    serverSpeed === 'no' && !desktopMatch && needsProGpuPack(item)
-      ? pickDesktopForItem(item, desktopFleet, { ignoreProPack: true })
-      : null;
   const natural = bandFor(item, gpu, cpuProfile, desktopFleet);
   const band: Band =
     route === 'cloud' && natural !== 'cloud' && natural !== 'none' && isCloudOffered(item) ? 'cloud' : natural;
@@ -1191,32 +1179,24 @@ export const positionState = (
     band === 'gpu' ? (activeDesktop ? 'ok' : speedOn(item, gpu)) : band === 'cpu' ? cpuSpeed(item, cpuProfile) : 'no';
   const reasons: StopReason[] = [];
   if (band === 'none') {
-    if (packDesktop) {
-      reasons.push({
-        key: 'frameleaf_model_reason_needs_pro_pack',
-        values: { name: item.name, desktop: packDesktop.name },
-      });
-    } else {
-      const needs = minVramGb(item);
-      if (needs !== null) {
-        const largestDesktop =
-          desktopFleet.length > 0 ? [...desktopFleet].sort((a, b) => b.vramGb - a.vramGb)[0] : null;
-        reasons.push(
-          gpu
+    const needs = minVramGb(item);
+    if (needs !== null) {
+      const largestDesktop = desktopFleet.length > 0 ? [...desktopFleet].sort((a, b) => b.vramGb - a.vramGb)[0] : null;
+      reasons.push(
+        gpu
+          ? {
+              key: 'frameleaf_model_reason_needs_memory',
+              values: { name: item.name, needs, gpu: gpu.name, has: gpu.vramGb },
+            }
+          : largestDesktop && largestDesktop.vramGb > 0
             ? {
                 key: 'frameleaf_model_reason_needs_memory',
-                values: { name: item.name, needs, gpu: gpu.name, has: gpu.vramGb },
+                values: { name: item.name, needs, gpu: largestDesktop.name, has: largestDesktop.vramGb },
               }
-            : largestDesktop && largestDesktop.vramGb > 0
-              ? {
-                  key: 'frameleaf_model_reason_needs_memory',
-                  values: { name: item.name, needs, gpu: largestDesktop.name, has: largestDesktop.vramGb },
-                }
-              : { key: 'frameleaf_model_reason_needs_memory_no_gpu', values: { name: item.name, needs } },
-        );
-      }
-      reasons.push({ key: 'frameleaf_model_reason_not_hosted', values: { name: item.name } });
+            : { key: 'frameleaf_model_reason_needs_memory_no_gpu', values: { name: item.name, needs } },
+      );
     }
+    reasons.push({ key: 'frameleaf_model_reason_not_hosted', values: { name: item.name } });
   } else if (band === 'cloud' && route === 'local') {
     reasons.push({ key: 'frameleaf_model_reason_local_only', values: {} });
   } else if (band !== 'cloud' && route === 'cloud') {
@@ -1240,7 +1220,6 @@ export const positionState = (
     reasons,
     disabled: reasons.length > 0,
     desktop: activeDesktop ? { computer: activeDesktop, sleeping: activeDesktop.sleeping } : null,
-    needsProPack: packDesktop,
   };
 };
 

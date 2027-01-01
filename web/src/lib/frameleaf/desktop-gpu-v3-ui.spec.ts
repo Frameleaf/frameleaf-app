@@ -44,19 +44,6 @@ const desktopMacSleeping: DesktopGpuCandidate = {
   sleeping: true,
 };
 
-const desktopNoProPack: DesktopGpuCandidate = {
-  ...desktopMacAwake,
-  id: 'desk-win',
-  name: 'Gaming PC',
-  chip: 'NVIDIA GeForce RTX 4090',
-  vramGb: 24,
-  totalMemoryGb: 24,
-  unifiedMemory: false,
-  backend: 'CUDA',
-  proPack: false,
-  sleeping: false,
-};
-
 const makeConfig = () =>
   ({
     machineLearning: {
@@ -189,14 +176,13 @@ describe('Desktop GPU Expansion v3 UI acceptance', () => {
     expect(checkedRadios.map((r) => r.value)).toEqual(['qwen3.5-9b@1']);
   });
 
-  it('RestorationModelSlider renders asleep pill and Pro GPU pack pill without losing selection', () => {
+  it('RestorationModelSlider renders asleep pill without losing selection', () => {
     const { container } = render(RestorationModelSlider, {
       label: 'Restoration model',
       value: 'realbasicvsr',
       computer: 'Studio Mac',
       gpu: { name: 'Apple M4 Max', vramGb: 48 },
       desktopSleeping: true,
-      proPackNeeded: true,
       stops: [
         {
           id: 'realbasicvsr',
@@ -271,43 +257,6 @@ describe('Desktop GPU Expansion v3 UI acceptance', () => {
         desktopAffinityUpdateDto: { descriptionsAsleepMode: 'upgrade' },
       }),
     );
-  });
-
-  it('AiRestoration renders Pro GPU pack notice when an enrolled Desktop GPU lacks the Pro GPU pack', async () => {
-    const store = new SystemConfigDraftStore(
-      { config: makeConfig(), revision: 'r1' },
-      { defaults: makeConfig(), load: vi.fn(), save: vi.fn() },
-    );
-    draft.store = store;
-
-    sdkMock.getHardwareCheck.mockResolvedValue({
-      ml: { reachable: true, backend: 'CPU', model: null, vramGb: null },
-      server: { reachable: true, backend: 'CPU', model: null, vramGb: null },
-      desktopFleet: [
-        {
-          deviceId: desktopNoProPack.id,
-          name: desktopNoProPack.name,
-          platform: 'windows',
-          architecture: 'x64',
-          gpus: [
-            {
-              vendor: 'nvidia',
-              name: desktopNoProPack.chip,
-              vramBytes: 24 * 1024 ** 3,
-              integrated: false,
-              driverVersion: '560.35',
-              backend: 'cuda',
-            },
-          ],
-          proGpuPack: { available: true, installed: false, backend: 'cuda', error: null },
-          ready: true,
-          sleeping: false,
-        },
-      ],
-    } as never);
-
-    render(AiRestoration);
-    expect(await screen.findByText('Pro GPU pack is optional on Gaming PC')).toBeInTheDocument();
   });
 
   it('ModelSlider preserves @cloud twin stops alongside Desktop GPU green stops', () => {

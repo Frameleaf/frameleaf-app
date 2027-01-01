@@ -1,0 +1,117 @@
+diff --git a/src/features/timeline/stores/sequences-store.ts b/src/features/timeline/stores/sequences-store.ts
+index 011f7d9a5871f1602622792e9d7844fc75f24983..6323fa7c17a095d0930d171f0cda090db31a9450 100644
+--- a/src/features/timeline/stores/sequences-store.ts
++++ b/src/features/timeline/stores/sequences-store.ts
+@@ -1,4 +1,5 @@
+ import { create } from 'zustand'
++import type { ProjectTimeline } from '@/types/project'
+ 
+ /**
+  * Multi-timeline (sequence) state.
+@@ -31,7 +32,17 @@ export interface SequenceViewState {
+   selectedItemIds: string[]
+ }
+ 
++/**
++ * Frameleaf (FL-1622): what the project stores about Main itself and the open sequence. Main has no
++ * composition record to hold them, so they live here and are saved with the timeline.
++ */
++type MainSequenceFields = Pick<
++  ProjectTimeline,
++  'mainSequenceName' | 'captionLanguage' | 'captionsBurnIn' | 'activeSequenceId'
++>
++
+ interface SequencesState {
++  mainSequenceFields: MainSequenceFields
+   /** Ordered sub-composition ids promoted to top-level tabs (tab order). */
+   topLevelSequenceIds: string[]
+   /** Per-sequence view snapshots, keyed by sequence (composition) id. */
+@@ -39,6 +50,8 @@ interface SequencesState {
+ }
+ 
+ interface SequencesActions {
++  /** Change some of the main sequence's fields; an undefined value clears one. */
++  updateMainSequenceFields: (fields: MainSequenceFields) => void
+   /** Replace the whole tab set (used on project load). Dedupes, preserves order. */
+   setTopLevelSequenceIds: (ids: string[]) => void
+   /** Promote a composition to a top-level tab. No-op if already present. */
+@@ -67,9 +80,13 @@ function dedupe(ids: string[]): string[] {
+ }
+ 
+ export const useSequencesStore = create<SequencesState & SequencesActions>()((set, get) => ({
++  mainSequenceFields: {},
+   topLevelSequenceIds: [],
+   sequenceViewById: {},
+ 
++  updateMainSequenceFields: (fields) =>
++    set((state) => ({ mainSequenceFields: { ...state.mainSequenceFields, ...fields } })),
++
+   setTopLevelSequenceIds: (ids) => set({ topLevelSequenceIds: dedupe(ids) }),
+ 
+   addTopLevelSequence: (id) =>
+@@ -136,7 +153,7 @@ export const useSequencesStore = create<SequencesState & SequencesActions>()((se
+       return { sequenceViewById: rest }
+     }),
+ 
+-  reset: () => set({ topLevelSequenceIds: [], sequenceViewById: {} }),
++  reset: () => set({ mainSequenceFields: {}, topLevelSequenceIds: [], sequenceViewById: {} }),
+ }))
+ 
+ function pruneViews(
+diff --git a/src/features/timeline/stores/timeline-persistence.ts b/src/features/timeline/stores/timeline-persistence.ts
+index 1915d523bddeb6497a4570ed9eb1ab26589539b7..e24ba3e1c0ef4d2a7dbd9b6ed99be13e664fe04f 100644
+--- a/src/features/timeline/stores/timeline-persistence.ts
++++ b/src/features/timeline/stores/timeline-persistence.ts
+@@ -933,10 +933,19 @@ function buildTimelineFromPersistenceSnapshot(
+           .filter((composition) => composition.editorKind !== 'composite-2d')
+           .map((composition) => composition.id),
+       )
+-      const topLevelSequenceIds = useSequencesStore
+-        .getState()
+-        .topLevelSequenceIds.filter((id) => sequenceIds.has(id))
+-      return topLevelSequenceIds.length > 0 ? { topLevelSequenceIds } : {}
++      const sequences = useSequencesStore.getState()
++      const topLevelSequenceIds = sequences.topLevelSequenceIds.filter((id) => sequenceIds.has(id))
++      // Frameleaf (FL-1622): the main sequence's own fields; an open sequence must still be a tab.
++      const { mainSequenceName, captionLanguage, captionsBurnIn, activeSequenceId } =
++        sequences.mainSequenceFields
++      return {
++        ...(topLevelSequenceIds.length > 0 && { topLevelSequenceIds }),
++        ...(mainSequenceName !== undefined && { mainSequenceName }),
++        ...(captionLanguage !== undefined && { captionLanguage }),
++        ...(captionsBurnIn !== undefined && { captionsBurnIn }),
++        ...(activeSequenceId !== undefined &&
++          topLevelSequenceIds.includes(activeSequenceId) && { activeSequenceId }),
++      }
+     })(),
+   }
+ 
+@@ -1273,6 +1282,12 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
+   }
+ 
+   // Common setup for both cases
++  useSequencesStore.getState().updateMainSequenceFields({
++    mainSequenceName: project.timeline?.mainSequenceName,
++    captionLanguage: project.timeline?.captionLanguage,
++    captionsBurnIn: project.timeline?.captionsBurnIn,
++    activeSequenceId: project.timeline?.activeSequenceId,
++  })
+   // fps is stored in project.metadata, not timeline
+   useTimelineSettingsStore.getState().setFps(project.metadata?.fps || 30)
+   // snapEnabled is UI state, seeded from the app-level default
+diff --git a/src/types/project.ts b/src/types/project.ts
+index d9cf178892329ae4187d30422675cd76228501a0..fd1cf95fbc5aacc9295973fed42219260e9596d7 100644
+--- a/src/types/project.ts
++++ b/src/types/project.ts
+@@ -330,6 +330,11 @@ export interface ProjectTimeline {
+     captionLanguage?: string
+     captionsBurnIn?: boolean
+   }>
++  /** Frameleaf (FL-1622): the main sequence's own name and caption settings, and the open sequence. */
++  mainSequenceName?: string
++  captionLanguage?: string
++  captionsBurnIn?: boolean
++  activeSequenceId?: string
+   // Keyframe animations
+   keyframes?: ItemKeyframes[]
+ }

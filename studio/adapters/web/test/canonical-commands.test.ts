@@ -1278,6 +1278,30 @@ describe('sequence caption fields (FL-1622)', () => {
     expect(timeline.captionLanguage).toBeUndefined()
     expect(timeline.captionsBurnIn).toBeUndefined()
   })
+
+  it('keeps fields set on main when a later command in the batch reloads the project', async () => {
+    const result = await applied(project(), [
+      envelope('sequence.add', { name: 'Teaser' }),
+      envelope('sequence.setFields', { sequenceId: 'main', name: 'Feature', ...captions }),
+      envelope('sequence.setSettings', { sequenceId: 'main', width: 1280, height: 720 }),
+    ])
+    expect(result.project.timeline).toMatchObject({ mainSequenceName: 'Feature', ...captions })
+  })
+
+  it('stores, clears and drops the open sequence', async () => {
+    const added = await applied(project(), [envelope('sequence.add', { name: 'Teaser' })])
+    const sequenceId = added.project.timeline!.topLevelSequenceIds![0]!
+    const active = await applied(added.project, [envelope('sequence.setActive', { sequenceId })])
+    expect(active.project.timeline).toHaveProperty('activeSequenceId', sequenceId)
+    const cleared = await applied(active.project, [envelope('sequence.setActive', { sequenceId: 'main' })])
+    expect(cleared.project.timeline).not.toHaveProperty('activeSequenceId')
+    const removed = await applied(active.project, [
+      envelope('sequence.remove', { sequenceId }),
+      envelope('sequence.setFields', { name: 'Feature' }),
+    ])
+    expect(removed.project.timeline).not.toHaveProperty('activeSequenceId')
+    expect(removed.project.timeline).toHaveProperty('mainSequenceName', 'Feature')
+  })
 })
 
 describe('durable media relink', () => {
