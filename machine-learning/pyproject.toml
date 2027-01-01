@@ -79,6 +79,15 @@ desktop-cuda = [
     "nvidia-cuda-runtime-cu12==12.9.79",
     "nvidia-cublas-cu12==12.6.4.1",
 ]
+# Frameleaf Desktop's Pro GPU pack for Macs: Generate and Remove with shadows on Apple graphics.
+desktop-mps = [
+    "onnxruntime>=1.31.0,<2",
+    "diffusers==0.43.0",
+    "accelerate==1.16.0",
+    "torch==2.14.1",
+    "torchvision==0.29.1",
+    "transformers==5.27.1",
+]
 desktop-openvino = [
     "onnxruntime-openvino==1.24.1",
     "openvino==2025.4.1 ; sys_platform == 'win32'",
@@ -88,7 +97,7 @@ rocm = ["onnxruntime-migraphx>=1.27.1,<2"]
 [tool.uv]
 compile-bytecode = true
 conflicts = [
-    [{ extra = "cpu" }, { extra = "cuda" }, { extra = "desktop-cuda" }, { extra = "desktop-openvino" }],
+    [{ extra = "cpu" }, { extra = "cuda" }, { extra = "desktop-cuda" }, { extra = "desktop-openvino" }, { extra = "desktop-mps" }],
     [{ extra = "openvino" }, { extra = "desktop-openvino" }, { extra = "desktop-cuda" }],
 ]
 

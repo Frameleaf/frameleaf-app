@@ -9,7 +9,7 @@ import orjson
 from .config import settings
 from .models.base import ModelUnavailableError
 from .native_hardware import snapshot
-from .native_qualification import QualificationSpec, preprocessing_identity, verify_models
+from .native_qualification import QualificationSpec, preprocessing_identity, spec_entries, verify_models
 from .schemas import InferenceEntries, InferenceEntry
 
 _logger = logging.getLogger(__name__)
@@ -355,9 +355,7 @@ def _apply_runtime_options(resolved: InferenceEntries, runtime_options: dict[str
 def _entries_for_spec(spec: QualificationSpec) -> InferenceEntries:
     if getattr(spec, "engine", "onnx") == "qwen-gguf":
         return [], []
-    from .main import get_entries
-
-    return get_entries(orjson.dumps(spec.entries).decode("utf-8"))
+    return spec_entries(spec)
 
 
 CORE_PRELOAD_WORKLOADS = frozenset({"clip", "face", "ocr"})
@@ -596,6 +594,19 @@ class NativeBindingSet:
         if not isinstance(entries, dict):
             return None
         return self._by_request.get((kind, orjson.dumps(entries, option=orjson.OPT_SORT_KEYS)))
+
+    def task_binding(self, entries: Any) -> "tuple[NativeBinding, dict[str, Any]] | None":
+        """The v3 binding a task names, and what the server sent beside the model's own entries.
+
+        The kind is not compared: a task arrives as a photo or as text, and the binding says what it holds.
+        """
+        if not isinstance(entries, dict):
+            return None
+        for binding in self._by_request.values():
+            own = binding.spec.entries
+            if binding.spec.protocol_version == 3 and all(entries.get(key) == value for key, value in own.items()):
+                return binding, {key: value for key, value in entries.items() if key not in own}
+        return None
 
     def qwen(self, entries: Any, kind: str) -> NativeBinding | None:
         binding = self._lookup(entries, kind)

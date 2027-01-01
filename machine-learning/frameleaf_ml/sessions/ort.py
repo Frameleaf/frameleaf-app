@@ -335,19 +335,16 @@ class OrtSession:
             try:
                 self.session = self._open(self.sess_options, self.provider_options, fresh_factory)
             except Exception as error:
-                if not self._npu_static_batch:
+                if self._coreml_gate is not None and native is not None and self._serving(native):
+                    self._use_processor(error)
+                elif not self._npu_static_batch:
                     raise
-                reason = f"failed to compile for the NPU: {error}"
-                log.warning(f"OpenVINO: {self.model_path} {reason}; using a GPU or the processor")
-                npu_placements[self.model_path.as_posix()] = reason
-                self._npu_static_batch = False
-                self._exclude_npu = True
-                self.provider_options = self._provider_options_default
-                self.session = self._open(self.sess_options, self.provider_options, fresh_factory)
+                else:
+                    self._open_without_npu(error, fresh_factory)
 
         if native is not None:
             self.session.disable_fallback()
-            if native.provider not in self.session.get_providers():
+            if self.providers[0] not in self.session.get_providers():
                 self._release_refused()
                 raise RuntimeError("native_provider_not_loaded")
             if native.profile_dir is not None:
@@ -357,7 +354,7 @@ class OrtSession:
                 native.sessions.append(self)
 
         # Unconstrained 4D spatial inputs (e.g. OCR) run directly on CoreML without per-photo recompilation.
-        self._coreml_any_size = (
+        self._coreml_any_size = "CoreMLExecutionProvider" not in self.providers or (
             self._coreml_gate is not None
             and native is not None
             and native.observer is None
@@ -368,6 +365,34 @@ class OrtSession:
                 for node in self.get_inputs()
             )
         )
+
+    @staticmethod
+    def _serving(native: Any) -> bool:
+        """Answering tasks, not proving what a device ran: a qualification must still fail on its own provider."""
+        return native.observer is None and native.profile_dir is None
+
+    def _use_processor(self, error: Exception) -> None:
+        """CoreML accepts parts of some models (Remove's fill, compressed speech) and then cannot compile them.
+
+        The processor runs the same model, so the task is answered, only slower.
+        """
+        log.warning(f"CoreML cannot compile {self.model_path.name}; using the processor: {error}")
+        self.providers = ["CPUExecutionProvider"]
+        self.disabled_optimizers = _disabled_optimizers_default(self.providers)
+        self.provider_options = self._provider_options_default
+        self.sess_options = self._sess_options_default
+        self.session = self._open(self.sess_options, self.provider_options, lambda: self._sess_options_default)
+        self.session.disable_fallback()
+        self._coreml_any_size = True
+
+    def _open_without_npu(self, error: Exception, fresh: Callable[[], ort.SessionOptions] | None) -> None:
+        reason = f"failed to compile for the NPU: {error}"
+        log.warning(f"OpenVINO: {self.model_path} {reason}; using a GPU or the processor")
+        npu_placements[self.model_path.as_posix()] = reason
+        self._npu_static_batch = False
+        self._exclude_npu = True
+        self.provider_options = self._provider_options_default
+        self.session = self._open(self.sess_options, self.provider_options, fresh)
 
     def _select_run_lock(self) -> AbstractContextManager[Any]:
         if TRT_RTX in self.providers:
@@ -456,19 +481,13 @@ class OrtSession:
     def run(
         self,
         output_names: list[str] | None,
-        input_feed: (
-            dict[str, NDArray[np.float32]]
-            | dict[str, NDArray[np.int32]]
-            | dict[str, NDArray[np.uint8]]
-        ),
+        input_feed: (dict[str, NDArray[np.float32]] | dict[str, NDArray[np.int32]] | dict[str, NDArray[np.uint8]]),
         run_options: Any = None,
     ) -> list[NDArray[np.float32]]:
         if self._npu_static_batch:
             batch = max((len(val) for val in input_feed.values() if np.ndim(val)), default=1)
             if batch > 1:
-                slices: list[Any] = [
-                    {name: val[i : i + 1] for name, val in input_feed.items()} for i in range(batch)
-                ]
+                slices: list[Any] = [{name: val[i : i + 1] for name, val in input_feed.items()} for i in range(batch)]
                 parts = [self.run(output_names, item, run_options) for item in slices]
                 return [np.concatenate([part[col] for part in parts], axis=0) for col in range(len(parts[0]))]
 
@@ -532,6 +551,9 @@ class OrtSession:
         signature = _coreml_input_signature(input_feed)
         if signature == self._coreml_shape:
             return
+        if "CoreMLExecutionProvider" not in self.providers:  # another task moved this model to the processor
+            self._coreml_shape = signature
+            return
         native = current_policy()
         if native is None:
             raise RuntimeError("native_backend_requires_fresh_process")
@@ -582,10 +604,14 @@ class OrtSession:
                 raise RuntimeError("native_provider_not_loaded")
             if native.profile_dir is not None:
                 self.session.end_profiling()
-        except BaseException:
+        except BaseException as error:
             self.session, self.sess_options, self.model_sha256 = snapshot
             temp_cache.cleanup()
-            raise
+            if not isinstance(error, Exception) or not self._serving(native):
+                raise
+            self._use_processor(error)
+            self._coreml_shape = signature
+            return
 
         old_cache = self._coreml_cache
         self.session = replacement

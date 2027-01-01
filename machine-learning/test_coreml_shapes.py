@@ -302,3 +302,29 @@ def test_observed_coreml_serializes_concurrent_inferences(coreml):
             f.result(timeout=10)
     assert not overlap
     assert len(coreml.observer.calls) == 4
+
+
+@pytest.mark.parametrize("moment", ["opening", "first run"])
+def test_a_model_coreml_cannot_compile_runs_on_the_processor(coreml, monkeypatch, moment):
+    coreml.policy.observer = None  # answering tasks, not qualifying a device
+
+    class Refusing(coreml.factory):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            if moment == "first run":  # sound, unlike a photo, is compiled again for each length
+                self.inputs[0].shape = self.inputs[0].shape[1:]
+            on_coreml = "CoreMLExecutionProvider" in self.providers
+            if on_coreml and (moment == "opening" or self.options.overrides):
+                raise RuntimeError("compile_failed")
+
+        def run(self, names, feed, options):
+            assert self.disabled and self.providers == ["CPUExecutionProvider"]
+            return [feed["input"]]
+
+    monkeypatch.setattr("onnxruntime.InferenceSession", Refusing)
+    session = OrtSession(coreml.model)
+    for size in (4, 6):
+        data = np.zeros((1, 3, 2, size) if moment == "opening" else (3, 2, size), dtype=np.float32)
+        assert session.run(None, {"input": data})[0] is data
+    opened = [made.providers for made in coreml.made]
+    assert opened.count(["CPUExecutionProvider"]) == 1 and opened[-1] == ["CPUExecutionProvider"]
