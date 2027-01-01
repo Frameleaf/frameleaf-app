@@ -7,6 +7,7 @@
   import type { OverviewTask } from '$lib/components/frameleaf/jobs/BackgroundWorkOverview.svelte';
   import type { AdvancedParts } from '$lib/components/frameleaf/jobs/JobsAdvancedList.svelte';
   import { t } from '$lib/frameleaf/american';
+  import { locale } from 'svelte-i18n';
   import { workPercent } from '$lib/frameleaf/look2-work';
   import type { FeatureRow } from '$lib/frameleaf/look2-work-rows';
   import type { LaneKey } from '$lib/frameleaf/work-map';
@@ -62,7 +63,7 @@
 
   const id = $derived(row?.feature.id);
   const starts = $derived(!!row && (row.paused || row.tonight.length > 0));
-  const number = (value: number) => value.toLocaleString();
+  const number = (value: number) => value.toLocaleString($locale ?? undefined);
 </script>
 
 <p>{about}</p>
