@@ -68,6 +68,8 @@ def configure_runtime(options: NativeRuntimeOptions, environment: Mapping[str, s
         if key.upper() not in enforced and not key.upper().startswith("MACHINE_LEARNING_PRELOAD")
     }
     configured.update(enforced)
+    if options.provider in {"ProGpuCuda", "ProGpuMps"}:
+        configured["MACHINE_LEARNING_SEMANTIC_MASK_DEVICE"] = "auto"
     return configured
 
 
@@ -197,17 +199,22 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
         image: bytes | None = File(default=None),
         text: str | None = Form(default=None),
         runtimeOptions: str | None = Form(default=None),
+        mediaGrant: str | None = Form(default=None),
     ) -> Response:
         if binding is None:
             raise HTTPException(503, "Native model qualification required")
-        if (image is None) == (text is None):
+        if sum(part is not None for part in (image, text, mediaGrant)) != 1:
             raise HTTPException(422, "Exactly one library input required")
-        if image is not None:
+        if mediaGrant is not None:
+            from .native_tasks import read_grant
+
+            data = await asyncio.to_thread(read_grant, mediaGrant)
+        elif image is not None:
             data = image
         else:
             assert text is not None
             data = text.encode("utf-8")
-        if not data or len(data) > MAX_INPUT_BYTES or len(entries.encode()) > 65536:
+        if not data or (mediaGrant is None and len(data) > MAX_INPUT_BYTES) or len(entries.encode()) > 65536:
             raise HTTPException(413, "Native inference input too large")
         parsed_runtime_options: dict[str, object] | None = None
         if runtimeOptions is not None:
@@ -223,14 +230,26 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
         response: Response
         try:
             value = orjson.loads(entries)
+            from .native_binding import NativeBinding, NativeBindingSet, validate_runtime_options
+            from .native_tasks import HANDLERS, run_task
+
+            matched_task = binding.task_binding(value) if isinstance(binding, NativeBindingSet) else None
+            if matched_task is not None and entries_of(matched_task[0].spec.entries) in HANDLERS:
+                task_binding, extra = matched_task
+                task_options = validate_runtime_options(task_binding.spec, parsed_runtime_options)
+                task_entry = next(entry for group in task_binding._get_entries() for entry in group)
+                body = orjson.dumps(await run_task(task_entry, data, extra, task_options))
+                if len(body) > 12 * 1024 * 1024:
+                    raise HTTPException(413, "Native inference output too large")
+                return Response(body, media_type="application/json")
+            if mediaGrant is not None:
+                raise HTTPException(422, "This task does not take a file")
             pictures: dict[str, bytes] = {}
             params = "{}"
             if text is not None and (packed := unpack_pictures(value, text)) is not None:
                 (pictures, params), text = packed, None
                 image = pictures["image"]
             kind = "image" if image is not None else "text"
-            from .native_binding import NativeBinding, NativeBindingSet, validate_runtime_options
-
             if parsed_runtime_options is not None and hasattr(binding, "resolve_with_options"):
                 selected = binding.resolve_with_options(value, kind, parsed_runtime_options)
             else:

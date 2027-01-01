@@ -597,6 +597,19 @@ class NativeBindingSet:
             return None
         return self._by_request.get((kind, orjson.dumps(entries, option=orjson.OPT_SORT_KEYS)))
 
+    def task_binding(self, entries: Any) -> "tuple[NativeBinding, dict[str, Any]] | None":
+        """The v3 binding a task names, and what the server sent beside the model's own entries.
+
+        The kind is not compared: a task arrives as a photo or as text, and the binding says what it holds.
+        """
+        if not isinstance(entries, dict):
+            return None
+        for binding in self._by_request.values():
+            own = binding.spec.entries
+            if binding.spec.protocol_version == 3 and all(entries.get(key) == value for key, value in own.items()):
+                return binding, {key: value for key, value in entries.items() if key not in own}
+        return None
+
     def qwen(self, entries: Any, kind: str) -> NativeBinding | None:
         binding = self._lookup(entries, kind)
         if binding is not None and getattr(binding.spec, "engine", "onnx") == "qwen-gguf":

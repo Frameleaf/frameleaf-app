@@ -1928,6 +1928,54 @@ describe(MachineLearningRepository.name, () => {
       await expect(check({ 'nsfw-detection': { isNsfw: false } })).rejects.toThrow();
     });
 
+    it('reads a desktop’s spoken words under the identity the index compares', async () => {
+      const chosen = {
+        ...selection(MlDestinationKind.Local, localUrl, vi.fn()),
+        desktopTask: vi.fn().mockResolvedValue({
+          info: {
+            type: 'info',
+            model: 'the-worker-name',
+            fingerprint: 'a'.repeat(64),
+            language: 'en',
+            languageProbability: 1,
+            duration: 2,
+          },
+          segments: [{ type: 'segment', start: 0, end: 1, text: 'hello', words: [] }],
+        }),
+      } as never;
+      const identity = await sut.transcriptionIdentity(chosen, 'parakeet-auto');
+      const segments = vi.fn();
+      const { info } = await sut.transcribe(
+        chosen,
+        imagePath,
+        { language: null, modelName: 'parakeet-auto' },
+        new AbortController().signal,
+        segments,
+      );
+      expect(info).toMatchObject({ ...identity, language: 'en' });
+      expect(segments).toHaveBeenCalledWith(expect.objectContaining({ text: 'hello' }));
+    });
+
+    it('saves a desktop’s music whether its length is beside the sound or in the upload’s details', async () => {
+      const wav = `${imagePath}.wav`;
+      extraImagePaths.push(wav);
+      const base64 = Buffer.from('sound').toString('base64');
+      const make = (value: unknown) =>
+        sut.generateMusic(
+          {
+            ...selection(MlDestinationKind.Local, localUrl, vi.fn()),
+            desktopTask: vi.fn().mockResolvedValue(value),
+          } as never,
+          { prompt: 'calm piano', durationSeconds: 3, seed: 1 },
+          wav,
+          new AbortController().signal,
+          vi.fn(),
+        );
+      await expect(make({ base64, seconds: 3 })).resolves.toEqual({ seconds: 3 });
+      await expect(make({ base64, metadata: { seconds: 4 } })).resolves.toEqual({ seconds: 4 });
+      await expect(make({ base64 })).rejects.toThrow();
+    });
+
     it('coalesces concurrent clip, face, ocr, and nsfw tasks on the same photo into one /predict call', async () => {
       const fetch = vi.fn().mockImplementation(() =>
         Promise.resolve(

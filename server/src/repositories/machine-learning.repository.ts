@@ -462,6 +462,22 @@ export type AssistantPlanRequest = {
   toolSchema: Record<string, unknown>;
 };
 
+/** A desktop's sound: whole in the answer, or uploaded as a file, whose length is then in its `metadata`. */
+const desktopSoundSchema = z
+  .object({
+    base64: z.string().min(1),
+    seconds: z.number().positive().optional(),
+    metadata: z.object({ seconds: z.number().positive() }).optional(),
+  })
+  .transform(({ base64, seconds, metadata }, context) => {
+    const length = seconds ?? metadata?.seconds;
+    if (length === undefined) {
+      context.addIssue({ code: 'custom', message: 'The sound has no length' });
+      return z.NEVER;
+    }
+    return { base64, seconds: length };
+  });
+
 const nsfwAnswerSchema = z.object({
   score: z.number().min(0).max(1),
   labels: z.record(z.string(), z.number()).default({}),
@@ -1609,7 +1625,11 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           onSegment(segment);
         }
         outcome = 'success';
-        return parsed;
+        // The task names one pinned model, so the answer carries the identity the index compares, not the worker's own.
+        return {
+          ...parsed,
+          info: { ...parsed.info, ...(await this.transcriptionIdentity(selection, desktopModel)) },
+        };
       } finally {
         selection.record({ bytesSent, bytesReceived: 0, durationMs: Date.now() - started, outcome });
       }
@@ -1722,7 +1742,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           priority: 10,
           timeoutMs: 600_000,
         });
-        const parsed = z.object({ base64: z.string().min(1), seconds: z.number().positive() }).parse(raw);
+        const parsed = desktopSoundSchema.parse(raw);
         const audioBytes = Buffer.from(parsed.base64, 'base64');
         bytesReceived = audioBytes.length;
         const handle = await open(wavPath, 'w');
@@ -2092,7 +2112,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           return parsed.seconds ?? 0;
         }
 
-        const parsed = z.object({ base64: z.string().min(1), seconds: z.number().positive() }).parse(raw);
+        const parsed = desktopSoundSchema.parse(raw);
         const audioBytes = Buffer.from(parsed.base64, 'base64');
         bytesReceived = audioBytes.length;
         const handle = await open(outPath, 'w');

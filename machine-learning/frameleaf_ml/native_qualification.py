@@ -317,9 +317,11 @@ def verify_models(
             if decisive_files(actual) != decisive_files(item.artifacts):
                 raise ValueError("native_staged_hash_mismatch")
             continue
-        model = from_model_type(
-            item.name, item.type, item.task, **selected[(item.name, item.task, item.type)]["options"]
-        )
+        options = dict(selected[(item.name, item.task, item.type)]["options"])
+        if spec.protocol_version == 3:
+            # A desktop stages by workload task; several model classes are shared and name another task as theirs.
+            options["cache_dir"] = cache_dir / item.task.value / item.name
+        model = from_model_type(item.name, item.type, item.task, **options)
         if item.task == ModelTask.SCAN_SPLIT:
             models.append(model)
             continue
