@@ -17,6 +17,7 @@ import {
 } from 'src/enum.js';
 import { PhysicalFileRepository, lockFilePath } from 'src/repositories/physical-file.repository.js';
 import {
+  STUDIO_RESUMABLE_MANIFEST,
   STUDIO_REVISION_MAX_BYTES,
   STUDIO_REVISION_MAX_COUNT,
   assertStudioStorageAdmission,
@@ -1403,10 +1404,13 @@ export class StudioProjectRepository {
   /* ------------------------------------------------------------------ */
   /* Bundle uploads (FL-91)                                              */
   /* ------------------------------------------------------------------ */
-  async createUpload(upload: StudioBundleUploadCreate): Promise<StudioBundleUpload> {
+  async createUpload(
+    upload: StudioBundleUploadCreate,
+    kind: 'upload' | 'resumable' = 'upload',
+  ): Promise<StudioBundleUpload> {
     return this.write(async (db) => {
       await lockFilePath(db, upload.path);
-      await assertStudioStorageAdmission(db, upload.ownerId, upload.sizeBytes, 'upload');
+      await assertStudioStorageAdmission(db, upload.ownerId, upload.sizeBytes, kind);
       return db
         .insertInto('studio_bundle_upload')
         .values({
@@ -1415,7 +1419,7 @@ export class StudioProjectRepository {
           sizeBytes: String(upload.sizeBytes),
           digest: upload.digest,
           originalFileName: upload.originalFileName,
-          manifest: upload.manifest,
+          manifest: kind === 'resumable' ? STUDIO_RESUMABLE_MANIFEST : upload.manifest,
           expiresAt: upload.expiresAt,
         })
         .returningAll()

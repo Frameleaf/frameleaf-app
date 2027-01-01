@@ -109,6 +109,8 @@ type ResumableImportSession = {
   publicationId?: string;
   processingProvenance?: string;
   stagedPath: string;
+  /** The owner's storage reservation; absent on a session started before sessions were charged. */
+  reservationId?: string;
   createdAt: string;
   expiresAt: string;
 };
@@ -563,10 +565,33 @@ export class StudioProjectImportService {
     await fs.rename(tmp, target);
   }
 
+  /** The reservation goes only with the bytes it pays for; otherwise publication or the sweep settles it. */
   private async cleanupResumableSession(session: ResumableImportSession, unlinkStage = true): Promise<void> {
     await fs.unlink(this.resumableSessionPath(session.ownerId, session.uploadId)).catch(() => {});
     if (unlinkStage) {
-      await fs.unlink(session.stagedPath).catch(() => {});
+      await this.storage.unlinkIfExists(session.stagedPath);
+      if (session.reservationId) {
+        await this.projects.deleteUpload(session.reservationId, session.ownerId);
+      }
+    }
+  }
+
+  /** A client that starts an import again has given up on its earlier session, which must not stay charged. */
+  private async discardResumableSessions(ownerId: string, projectId: string, importId: string): Promise<void> {
+    const folder = studioImportResumableFolder(ownerId);
+    for (const name of await fs.readdir(folder).catch(() => [] as string[])) {
+      if (!name.endsWith('.session.json')) {
+        continue;
+      }
+      let session: ResumableImportSession;
+      try {
+        session = JSON.parse(await fs.readFile(join(folder, name), 'utf8')) as ResumableImportSession;
+      } catch {
+        continue; // finished meanwhile, or unreadable: the sweep removes it
+      }
+      if (session.projectId === projectId && session.importId === importId) {
+        await this.cleanupResumableSession(session);
+      }
     }
   }
 
@@ -583,16 +608,25 @@ export class StudioProjectImportService {
       throw new PayloadTooLargeException('The file is larger than a Studio resumable import may be');
     }
     const importId = dto.importId.toLowerCase();
-    if (!(await this.projects.getImport(project.id, importId))) {
-      await this.assertQuota(project.ownerId, dto.sizeBytes);
-    }
-    const incoming = studioImportIncomingFolder(project.ownerId);
-    await fs.mkdir(incoming, { recursive: true, mode: 0o700 });
-    const stagedPath = studioImportStagePath(project.ownerId);
-    const handle = await fs.open(stagedPath, 'wx', 0o600);
-    await handle.close();
+    await this.discardResumableSessions(project.ownerId, project.id, importId);
 
     const now = new Date();
+    const expiresAt = new Date(now.getTime() + STUDIO_IMPORT_RESUMABLE_TTL_MS);
+    const stagedPath = studioImportStagePath(project.ownerId);
+    // The whole declared size is charged before a byte is staged, also for an import id already kept:
+    // its bytes are staged all the same.
+    const reservation = await this.projects.createUpload(
+      {
+        ownerId: project.ownerId,
+        path: stagedPath,
+        sizeBytes: dto.sizeBytes,
+        digest: '',
+        originalFileName: '',
+        manifest: {},
+        expiresAt,
+      },
+      'resumable',
+    );
     const session: ResumableImportSession = {
       uploadId: randomUUID(),
       ownerId: project.ownerId,
@@ -605,10 +639,19 @@ export class StudioProjectImportService {
       ...(dto.publicationId && { publicationId: dto.publicationId.toLowerCase() }),
       ...(dto.processingProvenance && { processingProvenance: dto.processingProvenance }),
       stagedPath,
+      reservationId: reservation.id,
       createdAt: now.toISOString(),
-      expiresAt: new Date(now.getTime() + STUDIO_IMPORT_RESUMABLE_TTL_MS).toISOString(),
+      expiresAt: expiresAt.toISOString(),
     };
-    await this.writeResumableSession(session);
+    try {
+      await fs.mkdir(studioImportIncomingFolder(project.ownerId), { recursive: true, mode: 0o700 });
+      const handle = await fs.open(stagedPath, 'wx', 0o600);
+      await handle.close();
+      await this.writeResumableSession(session);
+    } catch (error) {
+      await this.cleanupResumableSession(session);
+      throw error;
+    }
     return toResumableDto(session);
   }
 
@@ -687,7 +730,7 @@ export class StudioProjectImportService {
         projectId,
         session.importId,
         file,
-        undefined,
+        session.reservationId,
         {
           ...(session.publicationId && { publicationId: session.publicationId }),
           ...(session.processingProvenance && { processingProvenance: session.processingProvenance }),
