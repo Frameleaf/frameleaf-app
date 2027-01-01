@@ -831,7 +831,7 @@
   );
   $effect(() => {
     const query = JSON.parse(statisticsKey) as Parameters<typeof getMapStatistics>[0];
-    if (scoped) {
+    if (scoped || mode === 'still') {
       statistics = undefined;
       return;
     }

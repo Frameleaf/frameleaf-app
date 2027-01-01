@@ -508,12 +508,7 @@ export class IntegrityRepository {
       .selectFrom('integrity_report')
       .leftJoin('asset_file', 'asset_file.id', 'integrity_report.fileAssetId')
       .leftJoin('asset', (join) =>
-        join.on((eb) =>
-          eb.or([
-            eb('asset.id', '=', eb.ref('integrity_report.assetId')),
-            eb('asset.id', '=', eb.ref('asset_file.assetId')),
-          ]),
-        ),
+        join.on(sql<boolean>`asset.id = coalesce(integrity_report."assetId", asset_file."assetId")`),
       )
       .select([
         'integrity_report.id',

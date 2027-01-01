@@ -103,6 +103,26 @@ export class TagService extends BaseService {
     },
   );
 
+  private readonly tagStatisticsReads = costReusedRead(
+    async ({
+      searchOptions,
+      viewerOptions,
+    }: {
+      searchOptions: Parameters<TagService['searchRepository']['searchTagStatistics']>[0];
+      viewerOptions: Parameters<TagService['searchRepository']['searchTagStatistics']>[1];
+    }) => {
+      const snapshot = await this.assetRepository.currentSnapshot?.().catch(() => {});
+      const statistics = await this.searchRepository.searchTagStatistics(searchOptions, viewerOptions);
+      return { snapshot, statistics };
+    },
+    {
+      factor: 5,
+      minCostMs: 100,
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince?.(snapshot)) !== undefined,
+    },
+  );
+
   async getAll(auth: AuthDto, { search, take }: Partial<TagSearchDto> = {}): Promise<TagResponseDto[]> {
     const queryOptions: TagSearchOptions = {
       ...getHiddenContentQueryOptions(auth),
@@ -115,8 +135,8 @@ export class TagService extends BaseService {
   }
 
   async getStatistics(auth: AuthDto): Promise<TagStatisticsResponseDto[]> {
-    const statistics = await this.searchRepository.searchTagStatistics(
-      {
+    const { statistics } = await this.tagStatisticsReads({
+      searchOptions: {
         ...getHiddenContentQueryOptions(auth),
         visibility: AssetVisibility.Timeline,
         lockedOwnerId: getLockedOwnerId(auth),
@@ -124,11 +144,11 @@ export class TagService extends BaseService {
         userIds: [auth.user.id],
         viewingUserId: auth.user.id,
       },
-      {
+      viewerOptions: {
         viewerId: auth.user.id,
         suppressedTagIds: auth.hiddenContent?.tagIds ?? [],
       },
-    );
+    });
 
     return statistics.map(({ tagId, startDate, endDate, ...metrics }) => ({
       id: tagId,

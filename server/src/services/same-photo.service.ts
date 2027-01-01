@@ -92,6 +92,27 @@ export class SamePhotoService {
     this.logger.setContext(SamePhotoService.name);
   }
 
+  private readonly metadataExtractionInFlight = new Map<string, Promise<void>>();
+
+  /** Schedules lazy EXIF extraction for unadded found files in the background so GET requests never block on exiftool. */
+  private scheduleUnaddedMetadata(ownerId: string): void {
+    if (this.metadataExtractionInFlight.has(ownerId)) {
+      return;
+    }
+    const work = this.ensureUnaddedMetadata(ownerId)
+      .catch((error) => {
+        this.logger.warn(
+          `Background same-photo metadata extraction failed for ${ownerId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      })
+      .finally(() => {
+        if (this.metadataExtractionInFlight.get(ownerId) === work) {
+          this.metadataExtractionInFlight.delete(ownerId);
+        }
+      });
+    this.metadataExtractionInFlight.set(ownerId, work);
+  }
+
   /** Lazily extracts and persists lightweight EXIF metadata for unadded found files so Strong/Likely matching works. */
   private async ensureUnaddedMetadata(ownerId: string): Promise<void> {
     const pending = await this.samePhotoRepository.findUnaddedFilesNeedingMetadata(ownerId, 100);
@@ -145,7 +166,7 @@ export class SamePhotoService {
 
   /** Computes all classified candidate pairs for one user, grouped by missing photo. */
   private async computePairs(ownerId: string): Promise<GroupedPair[]> {
-    await this.ensureUnaddedMetadata(ownerId);
+    this.scheduleUnaddedMetadata(ownerId);
     const rawRows = await this.samePhotoRepository.findCandidateRows(ownerId);
     const byAsset = new Map<string, GroupedPair>();
 
