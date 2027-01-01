@@ -467,6 +467,16 @@ describe('iCloud Live Photo lock records', () => {
             query.parameters.includes('edited-motion-b'),
         ),
       ).toBe(true);
+      expect(
+        queries3.some(
+          (query) =>
+            query.sql.startsWith('update "asset"') &&
+            query.sql.includes('"deletedAt"') &&
+            query.sql.includes('not exists') &&
+            query.parameters.includes('edited-motion-b') &&
+            query.parameters.includes(AssetVisibility.Hidden),
+        ),
+      ).toBe(true);
     } finally {
       await db3.destroy();
     }
