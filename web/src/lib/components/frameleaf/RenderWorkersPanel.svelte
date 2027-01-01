@@ -273,6 +273,8 @@
     color: var(--fl-muted);
   }
   .scroll {
+    /* Holds the hidden column name, which otherwise widens the page on a phone. */
+    position: relative;
     overflow-x: auto;
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
