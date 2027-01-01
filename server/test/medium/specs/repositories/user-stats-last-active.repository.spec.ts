@@ -1,4 +1,4 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
@@ -96,8 +96,13 @@ it.each([
     .set({ pinExpiresAt: new Date(Date.now() + hour) })
     .where('id', '=', elevated.id)
     .execute();
+  // as text, to the microsecond: two writes can fall in the one millisecond a Date holds
   const read = () =>
-    db.selectFrom('session').select(['id', 'updatedAt', 'pinExpiresAt']).where('userId', '=', user.id).execute();
+    db
+      .selectFrom('session')
+      .select(['id', 'pinExpiresAt', sql<string>`"updatedAt"::text`.as('updatedAt')])
+      .where('userId', '=', user.id)
+      .execute();
   const before = new Map((await read()).map((row) => [row.id, row]));
 
   await lock(user.id);
