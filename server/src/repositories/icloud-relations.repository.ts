@@ -676,12 +676,6 @@ export class ICloudRelationsRepository {
       } else {
         return refuse('local_live_photo_override');
       }
-    } else if (
-      resources.every((r) => r.role !== 'edited-motion') &&
-      state.editedMotionStillAssetId &&
-      state.editedMotionAssetId
-    ) {
-      await this.retireEditedMotion(db, ownerId, assets, state);
     }
     state.localPublication = expected;
     state.stackId = stack.stackId;
@@ -758,46 +752,6 @@ export class ICloudRelationsRepository {
     }
   }
 
-  private async retireEditedMotion(
-    db: Kysely<DB>,
-    ownerId: string,
-    targets: Array<{ id: string; livePhotoVideoId: string | null }>,
-    state: RelationState,
-  ) {
-    const stillId = state.editedMotionStillAssetId;
-    const motionId = state.editedMotionAssetId;
-    if (!stillId || !motionId) {
-      return;
-    }
-    const existing = targets.find((asset) => asset.id === stillId);
-    if (existing && existing.livePhotoVideoId === motionId) {
-      await db
-        .updateTable('asset')
-        .set({ livePhotoVideoId: null })
-        .where('id', '=', stillId)
-        .where('ownerId', '=', ownerId)
-        .where('livePhotoVideoId', '=', motionId)
-        .execute();
-      await db
-        .updateTable('asset')
-        .set({ deletedAt: new Date(), status: AssetStatus.Trashed })
-        .where('id', '=', motionId)
-        .where('ownerId', '=', ownerId)
-        .where('visibility', '=', AssetVisibility.Hidden)
-        .where('deletedAt', 'is', null)
-        .where((eb) =>
-          eb.not(
-            eb.exists(
-              eb.selectFrom('asset as still').select('still.id').where('still.livePhotoVideoId', '=', motionId),
-            ),
-          ),
-        )
-        .execute();
-    }
-    state.editedMotionAssetId = undefined;
-    state.editedMotionStillAssetId = undefined;
-  }
-
   private async linkMotion(
     db: Kysely<DB>,
     ownerId: string,
@@ -821,10 +775,8 @@ export class ICloudRelationsRepository {
       }
     }
     if (readyEditedMotions.length === 0) {
-      // Only retire our owned link when iCloud retired the edited-motion resource (none current), not while one is pending.
-      if (resources.every((r) => r.role !== 'edited-motion')) {
-        await this.retireEditedMotion(db, ownerId, targets, state);
-      }
+      // FL-2545: an edit that is gone from iCloud keeps its clip here. Deletions never sync, and unlinking the
+      // pair would leave a hidden clip that nothing shows.
       return;
     }
     const editedMotionIds = [...new Set(readyEditedMotions.map((r) => r.assetId!))];

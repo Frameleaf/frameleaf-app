@@ -140,20 +140,20 @@ describe('Frameleaf selection bar', () => {
     }
     unmount();
 
-    // As in the prototype's selection.mjs, Unlock is offered only when a selected item is
+    // As in the prototype's selection.mjs, Remove lock is offered only when a selected item is
     // marked, so a selection mixing a marked and an unmarked item offers both.
     mount({ assets: [photo('a'), photo('b', { isLocked: true })] });
     await fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    for (const name of ['Lock', 'Unlock']) {
+    for (const name of ['Lock', 'Remove lock']) {
       expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
     }
   });
 
-  it('offers no Unlock when nothing selected is marked', async () => {
+  it('offers no Remove lock when nothing selected is marked', async () => {
     mount();
     await fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     expect(screen.getByRole('menuitem', { name: 'Lock' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Unlock' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Remove lock' })).not.toBeInTheDocument();
   });
 
   it('carries the stack ids Unstack needs, which only the bar knows', async () => {

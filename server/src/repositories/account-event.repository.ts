@@ -14,6 +14,8 @@ import { getUserAgentDetails } from 'src/utils/request.js';
 export type AccountEventInsert = Pick<Insertable<AccountEventTable>, 'userId' | 'action' | 'subject'> &
   Partial<Pick<Insertable<AccountEventTable>, 'sessionId' | 'detail' | 'ipPrefix' | 'deviceType' | 'deviceOS' | 'via'>>;
 
+export type AccountEventRequestDetails = Partial<Record<'deviceType' | 'deviceOS' | 'via' | 'ipPrefix', string | null>>;
+
 export type AccountEventFilter = { userId?: string; action?: string; from?: Date; to?: Date };
 
 /** FL-808: how a request arrived, in the log's words (the edge worker's `lan` is home). */
@@ -72,7 +74,7 @@ export class AccountEventRepository {
   ) {}
 
   /** The current request's device, via and address prefix; empty outside a request. */
-  private requestDetails() {
+  requestDetails(): AccountEventRequestDetails {
     const request = this.cls?.isActive() ? this.cls.get<Request | undefined>(CLS_REQ) : undefined;
     if (!request?.headers) {
       return {};

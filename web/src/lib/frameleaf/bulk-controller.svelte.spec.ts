@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArchiveGateway } from '$lib/frameleaf/archive-operations';
 import { BulkController } from '$lib/frameleaf/bulk-controller.svelte';
 import { DURABLE_BULK_THRESHOLD, type BulkGateway } from '$lib/frameleaf/bulk-operations';
+import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import {
   createLibrarySession,
   reduceLibrarySession,
@@ -24,6 +25,7 @@ vi.mock('$lib/frameleaf/locked-access', () => ({
   mayAddToAlbums: vi.fn().mockResolvedValue(true),
   withUnlockedSession: vi.fn((work: () => Promise<unknown>) => work().then(() => true)),
 }));
+vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
 vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn(), getServerErrorMessage: vi.fn() }));
 vi.mock('@frameleaf/ui', () => ({ toastManager: { primary: vi.fn(), danger: vi.fn(), warning: vi.fn() } }));
 // an HTTP refusal, as the generated SDK reports one
@@ -197,6 +199,46 @@ describe('the bulk controller', () => {
     await controller.run('mark-sensitive', ['a', 'b']);
     await controller.undo!.run();
     expect(api.unlockAssets).toHaveBeenCalledWith({ bulkIdsDto: { ids: ['a'] } });
+  });
+
+  describe('removing the lock as a server job, which has no Undo (FL-2545)', () => {
+    const many = Array.from({ length: DURABLE_BULK_THRESHOLD + 1 }, (_, index) => `asset-${index}`);
+
+    beforeEach(() => {
+      vi.mocked(confirmFrameleaf).mockReset();
+      translate.mockClear();
+    });
+
+    it.each([true, false])('asks with the exact count for a large selection: %s', async (answer) => {
+      vi.mocked(confirmFrameleaf).mockResolvedValue(answer);
+      await controller.run('unmark-sensitive', many);
+      expect(confirmFrameleaf).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ danger: true }));
+      expect(translate).toHaveBeenCalledWith('frameleaf_bulk_remove_lock_confirm_title', {
+        values: { count: many.length },
+      });
+      expect(api.createBulkMediaOperation).toHaveBeenCalledTimes(answer ? 1 : 0);
+    });
+
+    it.each([true, false])('asks for everything matching, however few: %s', async (answer) => {
+      vi.mocked(confirmFrameleaf).mockResolvedValue(answer);
+      await controller.runMatching('unmark-sensitive', session.state);
+      expect(translate).toHaveBeenCalledWith('frameleaf_bulk_remove_lock_confirm_title', { values: { count: 2 } });
+      expect(api.createBulkMediaOperation).toHaveBeenCalledTimes(answer ? 1 : 0);
+      expect(session.operations).toEqual([]);
+    });
+
+    it('asks nothing for a small selection, which offers Undo', async () => {
+      api.unlockAssets = vi.fn().mockResolvedValue([{ id: 'a', success: true }]);
+      await controller.run('unmark-sensitive', ['a']);
+      expect(confirmFrameleaf).not.toHaveBeenCalled();
+      expect(controller.undo).not.toBeNull();
+    });
+
+    it('asks nothing for another large action', async () => {
+      await controller.run('favorite', many);
+      expect(confirmFrameleaf).not.toHaveBeenCalled();
+      expect(api.createBulkMediaOperation).toHaveBeenCalledOnce();
+    });
   });
 
   it('counts as trashed only what did not stay in Boards (FL-2126)', async () => {

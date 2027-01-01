@@ -26,6 +26,7 @@ import {
   RenderWorkerRefusalReason,
 } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
+import { AccountEventRepository } from 'src/repositories/account-event.repository.js';
 import { ArchiveOperationRepository } from 'src/repositories/archive-operation.repository.js';
 import { AssetDevelopRepository } from 'src/repositories/asset-develop.repository.js';
 import { ICloudSyncRepository } from 'src/repositories/icloud-sync.repository.js';
@@ -430,8 +431,14 @@ export class MediaOperationService {
     private preservation: PreservationRepository,
     private archiveOperations: ArchiveOperationRepository,
     private develop: AssetDevelopRepository,
+    private accountEvents: AccountEventRepository,
   ) {
     this.logger.setContext(MediaOperationService.name);
+  }
+
+  /** Who is asking for a job, for its record (FL-2545). Work the server starts itself has no device. */
+  private startedBy(auth: AuthDto): BulkOperationSnapshot['startedBy'] {
+    return { sessionId: auth.session?.id ?? null, ...this.accountEvents.requestDetails() };
   }
 
   /** Wake cross-worker pollers after another repository inserts a queued media_operation directly. */
@@ -581,6 +588,7 @@ export class MediaOperationService {
       scope: dto.scope,
       requestId: dto.requestId ?? null,
       apiKeyId: auth.apiKey?.id ?? null,
+      startedBy: this.startedBy(auth),
       elevated: auth.session?.hasElevatedPermission === true,
     };
 
@@ -965,6 +973,7 @@ export class MediaOperationService {
       // The idempotency key belongs to the original submission, not to this retry.
       requestId: null,
       apiKeyId: auth.apiKey?.id ?? null,
+      startedBy: this.startedBy(auth),
       // The retry acts with the retrying session's PIN, which was just checked above.
       elevated: auth.session?.hasElevatedPermission === true,
     };

@@ -2468,6 +2468,7 @@ describe(MediaOperationRepository.name, () => {
           {} as never,
           {} as never,
           {} as never,
+          {} as never,
         );
         const locked = factory.auth({ user: { id: user.id } });
         const unlocked = factory.auth({ user: { id: user.id }, session: { hasElevatedPermission: true } });
