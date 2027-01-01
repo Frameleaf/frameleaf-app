@@ -496,7 +496,11 @@ describe(RestorationWorkerService.name, () => {
     });
 
     describe('with Frameleaf Desktop', () => {
-      const desktop = { ...mlDestinationStub.local, desktopTask: vi.fn(), desktopModelRevision: 'a'.repeat(40) };
+      const desktop = {
+        ...mlDestinationStub.local,
+        desktopTask: vi.fn(),
+        desktopModelKey: `restoration-faithful:${'a'.repeat(64)}`,
+      };
       const here = { destinationId: mlDestinationStub.local.id, destinationKind: MlDestinationKind.Local };
 
       beforeEach(() => {
@@ -543,7 +547,7 @@ describe(RestorationWorkerService.name, () => {
       });
 
       it('makes the full photo where its preview was made, or says no computer is ready', async () => {
-        const model = { name: 'realesr-general-x4v3', version: 'desktop+aaaaaaaaaaaa' };
+        const model = { name: 'realesr-general-x4v3', version: `desktop+restoration-faithful:${'a'.repeat(64)}` };
         const full = operation({
           kind: MediaOperationKind.Restoration,
           snapshot: snapshot({ ...here, stage: 'full', model }),
@@ -563,7 +567,7 @@ describe(RestorationWorkerService.name, () => {
         // the same model name, with files published since the preview
         mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({
           ...desktop,
-          desktopModelRevision: 'b'.repeat(40),
+          desktopModelKey: `restoration-faithful:${'b'.repeat(64)}`,
         } as never);
         await sut.run(full, CLAIM);
         expect(restore).not.toHaveBeenCalled();
@@ -1269,12 +1273,12 @@ describe(RestorationWorkerService.name, () => {
     });
 
     it('cuts a video for a computer into short clips and counts every one in the progress', async () => {
-      const version = 'desktop+aaaaaaaaaaaa';
+      const version = `desktop+restoration-faithful:${'a'.repeat(64)}`;
       mocks.mlDestination.getById.mockResolvedValue(mlDestinationStub.local);
       mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({
         ...mlDestinationStub.local,
         desktopTask: vi.fn(),
-        desktopModelRevision: 'a'.repeat(40),
+        desktopModelKey: `restoration-faithful:${'a'.repeat(64)}`,
       } as never);
       // 6 s and one frame at 30 fps: a clip of that one frame could not be made smooth
       mocks.media.probe.mockResolvedValue({

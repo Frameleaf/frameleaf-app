@@ -347,8 +347,8 @@ export type MlSelection = {
   ) => Promise<unknown>;
   desktopClip?: (payload: ModelPayload, profile: DesktopModelProfile) => Promise<unknown>;
   desktopTask?: DesktopTaskRunner;
-  /** The published revision of the model files `desktopTask` runs, the same on every computer. */
-  desktopModelRevision?: string;
+  /** The catalogue key of the model `desktopTask` runs: its files' checksums and settings, the same on every computer. */
+  desktopModelKey?: string;
   destinationId: string;
   kind: MlDestinationKind;
   workload: MlWorkload;

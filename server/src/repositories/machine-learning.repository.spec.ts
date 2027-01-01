@@ -1549,14 +1549,17 @@ describe(MachineLearningRepository.name, () => {
         .mockResolvedValue(kind === 'whole' ? { base64, ...size } : { base64, metadata: size });
       const fetch = vi.fn();
       vi.stubGlobal('fetch', fetch);
-      const selection = Object.assign(await admit(), { desktopTask, desktopModelRevision: 'a'.repeat(40) });
+      const selection = Object.assign(await admit(), {
+        desktopTask,
+        desktopModelKey: `restoration-faithful:${'a'.repeat(64)}`,
+      });
       const photo: RestorationInferenceInput = { kind: 'image', path: sourcePath, width: 640, height: 360 };
 
       await expect(sut.restore(selection, photo, options())).resolves.toEqual({
         outputPath,
         ...size,
         modelName: 'realesr-general-x4v3',
-        modelVersion: 'desktop+aaaaaaaaaaaa',
+        modelVersion: `desktop+restoration-faithful:${'a'.repeat(64)}`,
       });
       expect(await readFile(outputPath)).toEqual(restored);
       expect(fetch).not.toHaveBeenCalled();
@@ -1579,13 +1582,17 @@ describe(MachineLearningRepository.name, () => {
       const lan = { ...mlDestinationStub.lan, workloads: [MlWorkload.Interpolation] };
       const selection = Object.assign(await admit(lan, false, AssetRestorationMode.SmoothMotion), {
         desktopTask,
-        desktopModelRevision: 'a'.repeat(40),
+        desktopModelKey: `restoration-faithful:${'a'.repeat(64)}`,
       });
       const smooth = { mode: AssetRestorationMode.SmoothMotion, upscale: 1 as const, interpolationFactor: 2 as const };
 
       await expect(
         sut.restore(selection, input(), { ...options(), ...smooth, trailingContextFrame: true }),
-      ).resolves.toMatchObject({ outputPath, modelName: 'rife-4.25-onnx', modelVersion: 'desktop+aaaaaaaaaaaa' });
+      ).resolves.toMatchObject({
+        outputPath,
+        modelName: 'rife-4.25-onnx',
+        modelVersion: `desktop+restoration-faithful:${'a'.repeat(64)}`,
+      });
       expect(await readFile(outputPath)).toEqual(restored);
       expect(desktopTask).toHaveBeenCalledWith(
         expect.objectContaining({

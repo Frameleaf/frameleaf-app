@@ -750,10 +750,11 @@ export const selectRestorationDestination = async (
 
 /**
  * The model version recorded for a result a Frameleaf Desktop made: that a Desktop made it, so its full render
- * goes to a Desktop again, and which published model files it used, so an updated model never finishes it.
+ * goes to a Desktop again, and the catalogue key of its model, which covers every file's checksum, so an updated
+ * model never finishes it.
  */
-export const desktopRestorationVersion = ({ desktopModelRevision }: Pick<MlSelection, 'desktopModelRevision'>) =>
-  `desktop+${desktopModelRevision?.slice(0, 12) ?? 'unknown'}`;
+export const desktopRestorationVersion = ({ desktopModelKey }: Pick<MlSelection, 'desktopModelKey'>) =>
+  `desktop+${desktopModelKey ?? 'unknown'}`;
 
 export const isDesktopRestoration = (version?: string | null) => version?.startsWith('desktop+') ?? false;
 

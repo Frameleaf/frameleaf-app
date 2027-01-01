@@ -995,7 +995,10 @@ describe(AssetRestorationService.name, () => {
     });
 
     it('accepts a preview a computer made only while one with the same model is ready', async () => {
-      const made = { modelName: 'realesr-general-x4v3', modelVersion: 'desktop+aaaaaaaaaaaa' };
+      const made = {
+        modelName: 'realesr-general-x4v3',
+        modelVersion: `desktop+restoration-faithful:${'a'.repeat(64)}`,
+      };
       const local = { ...mlDestinationStub.local, workloads: [MlWorkload.RestorationFaithful] };
       restorations.getForOwner.mockResolvedValue(row({ destinationId: local.id, ...made }));
       mocks.mlDestination.getById.mockResolvedValue(local);
@@ -1005,7 +1008,7 @@ describe(AssetRestorationService.name, () => {
         workloads: [MlWorkload.RestorationFaithful],
       });
       const computer = { ...local, desktopTask: vi.fn() };
-      for (const pool of [local, { ...computer, desktopModelRevision: 'b'.repeat(40) }]) {
+      for (const pool of [local, { ...computer, desktopModelKey: `restoration-faithful:${'b'.repeat(64)}` }]) {
         mocks.machineLearning.selectV3DesktopPool.mockResolvedValue(pool as never);
         await expect(sut.accept(authStub.user1, asset.id, RESTORATION_ID)).rejects.toThrow('Frameleaf Desktop');
       }
@@ -1013,7 +1016,7 @@ describe(AssetRestorationService.name, () => {
 
       mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({
         ...computer,
-        desktopModelRevision: 'a'.repeat(40),
+        desktopModelKey: `restoration-faithful:${'a'.repeat(64)}`,
       } as never);
       await sut.accept(authStub.user1, asset.id, RESTORATION_ID);
       expect(operations.create).toHaveBeenCalledTimes(1);

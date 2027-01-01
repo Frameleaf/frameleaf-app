@@ -799,7 +799,7 @@ export class DesktopMlService {
       ...selection,
       endpoint,
       desktopTask,
-      desktopModelRevision: profile.modelSnapshotRevision,
+      desktopModelKey: profile.modelKey,
     });
   }
 
