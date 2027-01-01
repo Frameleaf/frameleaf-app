@@ -21,6 +21,7 @@
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Coverage, { type CoverageRow } from '$lib/components/frameleaf/settings/kit/Coverage.svelte';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
   import HistoryList from '$lib/components/frameleaf/settings/kit/HistoryList.svelte';
   import HistoryRow from '$lib/components/frameleaf/settings/kit/HistoryRow.svelte';
@@ -33,11 +34,13 @@
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Steps, { type Step } from '$lib/components/frameleaf/settings/kit/Steps.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
+  import NightLine from '$lib/components/frameleaf/settings/overnight/NightLine.svelte';
   import {
     OVERNIGHT_STEP_IDS,
     nightOutcome,
     overnightWords,
     startsNearBackups,
+    usualMinutes,
     type OvernightStepId,
   } from '$lib/components/frameleaf/settings/overnight/overnight';
   import { BACKUP_PLACE_COPY } from '$lib/components/frameleaf/backup/backup-places';
@@ -49,6 +52,7 @@
     viewerTime,
     WEEK_DAYS,
   } from '$lib/frameleaf/backup-schedule';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -66,6 +70,7 @@
   } from '@frameleaf/sdk';
   import {
     mdiAlertCircleOutline,
+    mdiChevronRight,
     mdiClockOutline,
     mdiCloudDownloadOutline,
     mdiFolderOutline,
@@ -151,7 +156,7 @@
     OVERNIGHT_STEP_IDS.filter((id) => id === 'cleanup' || status?.steps.find((step) => step.id === id)?.on),
   );
   const tidyOn = $derived(nightly?.databaseCleanup ?? true);
-  const orderSteps = $derived<Step[]>(
+  const nightSteps = $derived(
     present
       .filter((id) => timingOf(id) !== OvernightStepTiming.Manual)
       .map((id, index) => {
@@ -167,16 +172,23 @@
             : index === 0
               ? $t('frameleaf_overnight_step_starts', { values: { time: time(startTime) } })
               : $t('frameleaf_overnight_step_then');
-        // FL-540: a step that uses the disk or the internet waits while a backup runs
-        const waitsForBackup = state === 'now' && !!runStep?.waitingForBackupSince;
         return {
-          title: stepName(id),
-          detail: waitsForBackup
-            ? `${$t('frameleaf_overnight_step_waits_backup')} · ${stepWhat(id)}`
-            : `${when} · ${off ? $t('frameleaf_overnight_trash_kept') : stepWhat(id)}`,
+          id,
+          off,
+          when,
+          what: off ? $t('frameleaf_overnight_trash_kept') : stepWhat(id),
           state,
+          // FL-540: a step that uses the disk or the internet waits while a backup runs
+          waitsForBackup: state === 'now' && !!runStep?.waitingForBackupSince,
         };
       }),
+  );
+  const orderSteps = $derived<Step[]>(
+    nightSteps.map(({ id, when, what, state, waitsForBackup }) => ({
+      title: stepName(id),
+      detail: waitsForBackup ? `${$t('frameleaf_overnight_step_waits_backup')} · ${stepWhat(id)}` : `${when} · ${what}`,
+      state,
+    })),
   );
   const manualSteps = $derived(present.filter((id) => timingOf(id) === OvernightStepTiming.Manual));
 
@@ -403,6 +415,19 @@
     },
   ]);
 
+  /** FL-2541: where a step is set up, and its drawing, for the one row 2.0 gives it. */
+  const STEP_SET_UP: Record<OvernightStepId, number> = { cleanup: 0, folders: 1, icloud: 2, fileChecks: 3 };
+  const usual = $derived(usualMinutes(status?.nights ?? []));
+  const setTiming = (id: OvernightStepId, timing: OvernightStepTiming) => {
+    if (nightly) {
+      nightly.steps = {
+        ...Object.fromEntries(OVERNIGHT_STEP_IDS.map((step) => [step, timingOf(step)])),
+        ...nightly.steps,
+        [id]: timing,
+      } as typeof nightly.steps;
+    }
+  };
+
   const TIDY_CHOICES = [
     'emptyTrash',
     'missingThumbnails',
@@ -412,6 +437,172 @@
   ] as const;
   const TIMINGS = [OvernightStepTiming.Nightly, OvernightStepTiming.Weekly, OvernightStepTiming.Manual];
 </script>
+
+{#snippet whenRows()}
+  <Row label={$t('frameleaf_overnight_run')}>
+    <SegmentedControl
+      label={$t('frameleaf_overnight_run_label')}
+      options={[
+        { value: 'night', label: $t('frameleaf_overnight_every_night') },
+        { value: 'days', label: $t('frameleaf_overnight_some_days') },
+      ]}
+      value={someDays ? 'days' : 'night'}
+      {disabled}
+      onChange={setEvery}
+    />
+  </Row>
+  {#if someDays}
+    <Row label={$t('frameleaf_overnight_on')} help={$t('frameleaf_overnight_on_help')}>
+      <div class="days" role="group" aria-label={$t('frameleaf_overnight_days_label')}>
+        {#each WEEK_DAYS as day (day)}
+          <button
+            type="button"
+            class="fl-control"
+            aria-pressed={days.includes(day)}
+            aria-label={dayName(day, $locale)}
+            title={dayName(day, $locale)}
+            {disabled}
+            onclick={() => toggleDay(day)}>{dayName(day, $locale, 'short')}</button
+          >
+        {/each}
+      </div>
+    </Row>
+  {/if}
+  <Row
+    label={$t('frameleaf_overnight_start_at')}
+    help={[
+      zone ? $t('frameleaf_overnight_start_zone', { values: { zone } }) : '',
+      yours ? $t('frameleaf_overnight_start_yours', { values: { time: time(yours) } }) : '',
+      $t('frameleaf_overnight_start_help'),
+    ]
+      .filter(Boolean)
+      .join(' ')}
+  >
+    <input
+      type="time"
+      aria-label={$t('frameleaf_overnight_start_label')}
+      value={startTime}
+      {disabled}
+      onchange={(event) => setTime('startTime', event.currentTarget.value)}
+    />
+  </Row>
+  <Row label={$t('frameleaf_overnight_stop')} help={$t('frameleaf_overnight_stop_help')}>
+    <div class="inline">
+      {#if stopTime}
+        <input
+          type="time"
+          aria-label={$t('frameleaf_overnight_stop_label')}
+          value={stopTime}
+          {disabled}
+          onchange={(event) => setTime('stopTime', event.currentTarget.value)}
+        />
+      {/if}
+      <Switch
+        label={$t('frameleaf_overnight_stop_switch')}
+        checked={!!stopTime}
+        held={disabled}
+        onChange={(on) => nightly && (nightly.stopTime = on ? '06:00' : '')}
+      />
+    </div>
+  </Row>
+  <Row
+    label={$t('frameleaf_overnight_quiet')}
+    link={look.isV2 ? { text: $headingName(setUpRows[4].title), href: setUpRows[4].href! } : undefined}
+    help={stopTime
+      ? $t('frameleaf_overnight_quiet_help', { values: { start: time(startTime), stop: time(stopTime) } })
+      : $t('frameleaf_overnight_quiet_help_no_stop', { values: { start: time(startTime) } })}
+  >
+    <Switch
+      label={$t('frameleaf_overnight_quiet')}
+      checked={nightly?.quietHours ?? true}
+      held={disabled}
+      onChange={(on) => nightly && (nightly.quietHours = on)}
+    />
+  </Row>
+  <Row
+    label={$t('frameleaf_overnight_reprocess_unfinished')}
+    help={$t('frameleaf_overnight_reprocess_unfinished_help')}
+  >
+    <Switch
+      label={$t('frameleaf_overnight_reprocess_unfinished')}
+      checked={nightly?.reprocessUnfinished ?? true}
+      held={disabled}
+      onChange={(on) => nightly && (nightly.reprocessUnfinished = on)}
+    />
+  </Row>
+{/snippet}
+
+{#snippet timingChoice(id: OvernightStepId)}
+  <select
+    aria-label={$t('frameleaf_overnight_timing_label', { values: { step: stepName(id) } })}
+    value={timingOf(id)}
+    {disabled}
+    onchange={(event) => setTiming(id, event.currentTarget.value as OvernightStepTiming)}
+  >
+    {#each TIMINGS as timing (timing)}
+      <option value={timing}
+        >{$t(`frameleaf_overnight_timing_${timing}` as Translations, {
+          values: { day: dayName(nightly?.weeklyDay ?? 0, $locale) },
+        })}</option
+      >
+    {/each}
+  </select>
+{/snippet}
+
+{#snippet weeklyDay()}
+  <Row label={$t('frameleaf_overnight_weekly_day')}>
+    <select
+      aria-label={$t('frameleaf_overnight_weekly_day')}
+      value={String(nightly?.weeklyDay ?? 0)}
+      {disabled}
+      onchange={(event) => nightly && (nightly.weeklyDay = Number(event.currentTarget.value))}
+    >
+      {#each WEEK_DAYS as day (day)}
+        <option value={String(day)}>{dayName(day, $locale)}</option>
+      {/each}
+    </select>
+  </Row>
+{/snippet}
+
+{#snippet clockRow()}
+  <Advanced summary={$t('frameleaf_overnight_clock')}>
+    <Row label={$t('frameleaf_overnight_clock_row')} help={$t('frameleaf_overnight_clock_help', { values: { zone } })}>
+      <Button onclick={() => goto(commandCenterUrl('server', 'server'))}>{$t('frameleaf_overnight_change')}</Button>
+    </Row>
+  </Advanced>
+{/snippet}
+
+{#snippet backups()}
+  {#if backup}
+    <!-- FL-1870: the card has no bottom padding of its own; the last step sat on its border. -->
+    <div class="backup-order">
+      <p class="sentence small">{backupSentence}</p>
+      {#if backupSteps.length > 0}
+        <Steps steps={backupSteps} label={$t('frameleaf_overnight_backups_order')} />
+      {/if}
+    </div>
+  {:else}
+    <p class="hint pad">{$t('frameleaf_overnight_backups_unread')}</p>
+  {/if}
+{/snippet}
+
+{#snippet hintLines()}
+  <p class="hint">{$t('frameleaf_overnight_one_after')}</p>
+  <p class="hint">{$t('frameleaf_overnight_overlap_rule')}</p>
+  {#if manualSteps.length > 0}
+    <p class="hint">
+      {$t('frameleaf_overnight_manual_steps', { values: { steps: list(manualSteps.map((id) => stepName(id))) } })}
+    </p>
+  {/if}
+  {#if nearBackups && backupSchedule && 'time' in backupSchedule}
+    <Notice tone="warn" title={$t('frameleaf_overnight_overlap_title')}>
+      {$t('frameleaf_overnight_overlap_body', { values: { time: time(backupSchedule.time) } })}
+    </Notice>
+  {/if}
+  {#if present.length < OVERNIGHT_STEP_IDS.length}
+    <p class="hint">{$t('frameleaf_overnight_join_later')}</p>
+  {/if}
+{/snippet}
 
 <KitPage>
   <!-- Always in the page, so a message that appears in it is announced (FL-1248). -->
@@ -451,198 +642,109 @@
     </Notice>
   {/if}
 
-  <div class="columns">
-    <div class="stack">
-      <Section title={$t('frameleaf_overnight_when_title')} description={$t('frameleaf_overnight_when_description')}>
-        <Row label={$t('frameleaf_overnight_run')}>
-          <SegmentedControl
-            label={$t('frameleaf_overnight_run_label')}
-            options={[
-              { value: 'night', label: $t('frameleaf_overnight_every_night') },
-              { value: 'days', label: $t('frameleaf_overnight_some_days') },
-            ]}
-            value={someDays ? 'days' : 'night'}
-            {disabled}
-            onChange={setEvery}
-          />
-        </Row>
-        {#if someDays}
-          <Row label={$t('frameleaf_overnight_on')} help={$t('frameleaf_overnight_on_help')}>
-            <div class="days" role="group" aria-label={$t('frameleaf_overnight_days_label')}>
-              {#each WEEK_DAYS as day (day)}
-                <button
-                  type="button"
-                  class="fl-control"
-                  aria-pressed={days.includes(day)}
-                  aria-label={dayName(day, $locale)}
-                  title={dayName(day, $locale)}
-                  {disabled}
-                  onclick={() => toggleDay(day)}>{dayName(day, $locale, 'short')}</button
-                >
-              {/each}
-            </div>
-          </Row>
-        {/if}
-        <Row
-          label={$t('frameleaf_overnight_start_at')}
-          help={[
-            zone ? $t('frameleaf_overnight_start_zone', { values: { zone } }) : '',
-            yours ? $t('frameleaf_overnight_start_yours', { values: { time: time(yours) } }) : '',
-            $t('frameleaf_overnight_start_help'),
-          ]
-            .filter(Boolean)
-            .join(' ')}
-        >
-          <input
-            type="time"
-            aria-label={$t('frameleaf_overnight_start_label')}
-            value={startTime}
-            {disabled}
-            onchange={(event) => setTime('startTime', event.currentTarget.value)}
-          />
-        </Row>
-        <Row label={$t('frameleaf_overnight_stop')} help={$t('frameleaf_overnight_stop_help')}>
-          <div class="inline">
-            {#if stopTime}
-              <input
-                type="time"
-                aria-label={$t('frameleaf_overnight_stop_label')}
-                value={stopTime}
-                {disabled}
-                onchange={(event) => setTime('stopTime', event.currentTarget.value)}
-              />
-            {/if}
-            <Switch
-              label={$t('frameleaf_overnight_stop_switch')}
-              checked={!!stopTime}
-              held={disabled}
-              onChange={(on) => nightly && (nightly.stopTime = on ? '06:00' : '')}
-            />
-          </div>
-        </Row>
-        <Row
-          label={$t('frameleaf_overnight_quiet')}
-          help={stopTime
-            ? $t('frameleaf_overnight_quiet_help', { values: { start: time(startTime), stop: time(stopTime) } })
-            : $t('frameleaf_overnight_quiet_help_no_stop', { values: { start: time(startTime) } })}
-        >
-          <Switch
-            label={$t('frameleaf_overnight_quiet')}
-            checked={nightly?.quietHours ?? true}
-            held={disabled}
-            onChange={(on) => nightly && (nightly.quietHours = on)}
-          />
-        </Row>
-        <Row
-          label={$t('frameleaf_overnight_reprocess_unfinished')}
-          help={$t('frameleaf_overnight_reprocess_unfinished_help')}
-        >
-          <Switch
-            label={$t('frameleaf_overnight_reprocess_unfinished')}
-            checked={nightly?.reprocessUnfinished ?? true}
-            held={disabled}
-            onChange={(on) => nightly && (nightly.reprocessUnfinished = on)}
-          />
-        </Row>
-        <Advanced summary={$t('frameleaf_overnight_timing')}>
+  {#if look.isV2}
+    <NightLine
+      start={startTime}
+      stop={stopTime}
+      backup={backupSchedule && 'time' in backupSchedule ? backupSchedule.time : undefined}
+      {usual}
+      quiet={nightly?.quietHours ?? true}
+      {disabled}
+      clock={time}
+      onChange={setTime}
+    />
+    <Section title={$t('frameleaf_overnight_when_title')} description={$t('frameleaf_overnight_when_description')}>
+      {@render whenRows()}
+      {@render clockRow()}
+    </Section>
+    <div class="tonight">
+      <section>
+        <h2>{$t('frameleaf_overnight_steps_title')}</h2>
+        <p class="hint" aria-live="polite">{sentence}</p>
+        <ol aria-label={$t('frameleaf_overnight_order')}>
           {#each present as id (id)}
-            <Row label={stepName(id)}>
-              <select
-                aria-label={$t('frameleaf_overnight_timing_label', { values: { step: stepName(id) } })}
-                value={timingOf(id)}
-                {disabled}
-                onchange={(event) => {
-                  if (nightly) {
-                    nightly.steps = {
-                      ...Object.fromEntries(OVERNIGHT_STEP_IDS.map((step) => [step, timingOf(step)])),
-                      ...nightly.steps,
-                      [id]: event.currentTarget.value as OvernightStepTiming,
-                    } as typeof nightly.steps;
-                  }
-                }}
-              >
-                {#each TIMINGS as timing (timing)}
-                  <option value={timing}
-                    >{$t(`frameleaf_overnight_timing_${timing}` as Translations, {
-                      values: { day: dayName(nightly?.weeklyDay ?? 0, $locale) },
-                    })}</option
+            {@const step = nightSteps.find((item) => item.id === id)}
+            {@const place = setUpRows[STEP_SET_UP[id]]}
+            <li class:is-off={!step || step.off}>
+              <span class="when">{step?.when ?? $t('frameleaf_overnight_timing_manual')}</span>
+              <Icon icon={place.icon} size="1.375rem" aria-hidden />
+              <div>
+                <strong>{stepName(id)}</strong>
+                <p>{step?.what ?? stepWhat(id)}</p>
+                {#if step?.waitsForBackup}
+                  <Pill tone="warn">{$t('frameleaf_overnight_step_waits_backup')}</Pill>
+                {:else if step?.state}
+                  <Pill tone={step.state === 'waiting' ? 'off' : 'good'}
+                    >{$t(
+                      step.state === 'done'
+                        ? 'frameleaf_overnight_pill_done'
+                        : step.state === 'now'
+                          ? 'frameleaf_overview_night_running'
+                          : 'frameleaf_backup_schedule_step_waiting',
+                    )}</Pill
                   >
-                {/each}
-              </select>
-            </Row>
+                {/if}
+                <a href={place.href} title={place.body}
+                  >{$headingName(place.title)}<Icon icon={mdiChevronRight} size="1.125rem" aria-hidden /></a
+                >
+              </div>
+              {@render timingChoice(id)}
+            </li>
           {/each}
-          <Row label={$t('frameleaf_overnight_weekly_day')}>
-            <select
-              aria-label={$t('frameleaf_overnight_weekly_day')}
-              value={String(nightly?.weeklyDay ?? 0)}
-              {disabled}
-              onchange={(event) => nightly && (nightly.weeklyDay = Number(event.currentTarget.value))}
-            >
-              {#each WEEK_DAYS as day (day)}
-                <option value={String(day)}>{dayName(day, $locale)}</option>
-              {/each}
-            </select>
-          </Row>
-          <p class="hint">{$t('frameleaf_overnight_timing_hint')}</p>
-        </Advanced>
-        <Advanced summary={$t('frameleaf_overnight_clock')}>
-          <Row
-            label={$t('frameleaf_overnight_clock_row')}
-            help={$t('frameleaf_overnight_clock_help', { values: { zone } })}
-          >
-            <Button onclick={() => goto(commandCenterUrl('server', 'server'))}
-              >{$t('frameleaf_overnight_change')}</Button
-            >
-          </Row>
-        </Advanced>
-      </Section>
-
-      <Section
-        title={$t('frameleaf_overnight_backups_title')}
-        description={$t('frameleaf_overnight_backups_description')}
-      >
-        {#snippet action()}
-          <Button onclick={() => goto(commandCenterUrl('backups', 'schedule'))}
-            >{$t('frameleaf_overnight_change_in_backup')}</Button
-          >
-        {/snippet}
-        {#if backup}
-          <!-- FL-1870: the card has no bottom padding of its own; the last step sat on its border. -->
-          <div class="backup-order">
-            <p class="sentence small">{backupSentence}</p>
-            {#if backupSteps.length > 0}
-              <Steps steps={backupSteps} label={$t('frameleaf_overnight_backups_order')} />
-            {/if}
-          </div>
-        {:else}
-          <p class="hint pad">{$t('frameleaf_overnight_backups_unread')}</p>
-        {/if}
-      </Section>
+        </ol>
+        {#if present.some((id) => timingOf(id) === OvernightStepTiming.Weekly)}{@render weeklyDay()}{/if}
+        <p class="hint">{$t('frameleaf_overnight_timing_hint')}</p>
+        {@render hintLines()}
+      </section>
+      <section>
+        <h2>{$t('frameleaf_overnight_backups_title')}</h2>
+        <p class="hint">{$t('frameleaf_overnight_backups_description')}</p>
+        {@render backups()}
+        <Button onclick={() => goto(commandCenterUrl('backups', 'schedule'))}
+          >{$t('frameleaf_overnight_change_in_backup')}</Button
+        >
+      </section>
     </div>
+  {:else}
+    <div class="columns">
+      <div class="stack">
+        <Section title={$t('frameleaf_overnight_when_title')} description={$t('frameleaf_overnight_when_description')}>
+          {@render whenRows()}
+          <Advanced summary={$t('frameleaf_overnight_timing')}>
+            {#each present as id (id)}
+              <Row label={stepName(id)}>
+                {@render timingChoice(id)}
+              </Row>
+            {/each}
+            {@render weeklyDay()}
+            <p class="hint">{$t('frameleaf_overnight_timing_hint')}</p>
+          </Advanced>
+          {@render clockRow()}
+        </Section>
 
-    <aside class="preview fl-continuous-corners" aria-label={$t('frameleaf_overnight_preview_label')}>
-      <h2>{$t('frameleaf_overnight_preview')}</h2>
-      <p class="sentence" aria-live="polite">{sentence}</p>
-      {#if orderSteps.length > 0}
-        <Steps steps={orderSteps} stacked label={$t('frameleaf_overnight_order')} />
-      {/if}
-      <p class="hint">{$t('frameleaf_overnight_one_after')}</p>
-      <p class="hint">{$t('frameleaf_overnight_overlap_rule')}</p>
-      {#if manualSteps.length > 0}
-        <p class="hint">
-          {$t('frameleaf_overnight_manual_steps', { values: { steps: list(manualSteps.map((id) => stepName(id))) } })}
-        </p>
-      {/if}
-      {#if nearBackups && backupSchedule && 'time' in backupSchedule}
-        <Notice tone="warn" title={$t('frameleaf_overnight_overlap_title')}>
-          {$t('frameleaf_overnight_overlap_body', { values: { time: time(backupSchedule.time) } })}
-        </Notice>
-      {/if}
-      {#if present.length < OVERNIGHT_STEP_IDS.length}
-        <p class="hint">{$t('frameleaf_overnight_join_later')}</p>
-      {/if}
-    </aside>
-  </div>
+        <Section
+          title={$t('frameleaf_overnight_backups_title')}
+          description={$t('frameleaf_overnight_backups_description')}
+        >
+          {#snippet action()}
+            <Button onclick={() => goto(commandCenterUrl('backups', 'schedule'))}
+              >{$t('frameleaf_overnight_change_in_backup')}</Button
+            >
+          {/snippet}
+          {@render backups()}
+        </Section>
+      </div>
+
+      <aside class="preview fl-continuous-corners" aria-label={$t('frameleaf_overnight_preview_label')}>
+        <h2>{$t('frameleaf_overnight_preview')}</h2>
+        <p class="sentence" aria-live="polite">{sentence}</p>
+        {#if orderSteps.length > 0}
+          <Steps steps={orderSteps} stacked label={$t('frameleaf_overnight_order')} />
+        {/if}
+        {@render hintLines()}
+      </aside>
+    </div>
+  {/if}
 
   {#if status && status.tonight.length > 0}
     <Section title={$t('frameleaf_overnight_redo_title')} description={$t('frameleaf_overnight_redo_description')}>
@@ -710,9 +812,11 @@
     {/if}
   </Section>
 
-  <Section title={$t('frameleaf_overnight_where_title')} description={$t('frameleaf_overnight_where_description')}>
-    <Links rows={setUpRows} />
-  </Section>
+  {#if !look.isV2}
+    <Section title={$t('frameleaf_overnight_where_title')} description={$t('frameleaf_overnight_where_description')}>
+      <Links rows={setUpRows} />
+    </Section>
+  {/if}
 </KitPage>
 
 <style>
@@ -812,6 +916,96 @@
   }
   .pad {
     padding: 0 0 var(--fl-space-5);
+  }
+  /* ---- 2.0: one row for each step, the backups beside them (FL-2541) ---- */
+  .tonight {
+    display: grid;
+    grid-template-columns: minmax(0, 2.2fr) minmax(260px, 1fr);
+    align-items: start;
+    gap: var(--fl-space-8) var(--fl-space-16);
+  }
+  .tonight > section {
+    display: grid;
+    justify-items: start;
+    gap: var(--fl-space-3);
+    min-width: 0;
+  }
+  .tonight h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 650;
+  }
+  .tonight ol {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tonight li {
+    display: grid;
+    grid-template-columns: 132px 24px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--fl-space-1) var(--fl-space-4);
+    padding: var(--fl-space-4) 0;
+    border-top: 1px solid var(--fl-border);
+  }
+  .tonight li > :global(svg) {
+    color: var(--fl-accent);
+  }
+  .tonight li.is-off :is(strong, .when),
+  .tonight li.is-off > :global(svg) {
+    color: var(--fl-muted);
+  }
+  .when {
+    font-size: var(--fl-font-callout);
+    font-weight: 550;
+    line-height: 22px;
+  }
+  .tonight li > div {
+    display: grid;
+    justify-items: start;
+    gap: var(--fl-space-1);
+    min-width: 0;
+  }
+  .tonight li strong {
+    font-size: 15px;
+    line-height: 22px;
+  }
+  .tonight li p {
+    margin: 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+    line-height: 1.5;
+  }
+  .tonight li a {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+    min-height: 40px;
+    color: var(--fl-accent);
+    font-size: var(--fl-font-callout);
+    font-weight: 550;
+  }
+  .tonight select {
+    max-width: 100%;
+  }
+  @container kit (max-width: 980px) {
+    .tonight {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @container kit (max-width: 620px) {
+    .tonight li {
+      grid-template-columns: 24px minmax(0, 1fr);
+    }
+    .tonight li > :global(svg) {
+      grid-row: 1 / span 2;
+      grid-column: 1;
+    }
+    .tonight li > :global(:not(svg)) {
+      grid-column: 2;
+      justify-self: start;
+    }
   }
   @container kit (max-width: 860px) {
     .columns {

@@ -1,9 +1,20 @@
-import { LibraryRedoQueue, OvernightStepResult, OvernightTonightWork } from '@frameleaf/sdk';
+import { LibraryRedoQueue, LookDesign, LookView, OvernightStepResult, OvernightTonightWork } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
+import { look } from '$lib/frameleaf/look.svelte';
 import en from '../../../../../../../i18n/en.json';
 import OvernightSchedule from './OvernightSchedule.svelte';
-import { nightOutcome, overnightWords, startsNearBackups } from './overnight';
+import {
+  asTime,
+  fromNoon,
+  moveHandle,
+  nightOutcome,
+  nightStretches,
+  nightWindow,
+  overnightWords,
+  startsNearBackups,
+  usualMinutes,
+} from './overnight';
 
 const draft = vi.hoisted(() => ({ store: undefined as unknown }));
 const sdk = vi.hoisted(() => ({
@@ -41,45 +52,45 @@ const config = () => ({
   trash: { enabled: true, days: 30 },
 });
 
-describe('Overnight schedule (FL-363)', () => {
-  beforeAll(() => addMessages('dev', en));
-  beforeEach(() => {
-    draft.store = { draft: config(), baseline: config() };
-    sdk.getOvernight.mockReset().mockResolvedValue({
-      timezone: 'UTC',
-      nextRunAt: '2026-10-21T00:00:00.000Z',
-      steps: [
-        { id: 'cleanup', on: true, timing: 'nightly' },
-        { id: 'folders', on: true, timing: 'nightly' },
-        { id: 'icloud', on: false, timing: 'nightly' },
-        { id: 'fileChecks', on: true, timing: 'nightly' },
-      ],
-      run: null,
-      nights: [
-        {
-          startedAt: '2026-10-20T00:00:00.000Z',
-          finishedAt: '2026-10-20T01:22:00.000Z',
-          manual: false,
-          results: { cleanup: 'done', folders: 'done', icloud: 'off', fileChecks: 'done' },
-          removedFromTrash: 12,
-          newFiles: 214,
-        },
-      ],
-      redo: [],
-      tonight: [],
-    });
-    sdk.getBackupSchedule.mockReset().mockResolvedValue({
-      cronExpression: '0 2 * * *',
-      chosen: true,
-      timezone: 'UTC',
-      nextRunAt: null,
-      places: [{ id: 'local', on: true }],
-      run: null,
-      lastFinishedAt: null,
-    });
-    sdk.runOvernight.mockReset();
+beforeAll(() => addMessages('dev', en));
+beforeEach(() => {
+  draft.store = { draft: config(), baseline: config() };
+  sdk.getOvernight.mockReset().mockResolvedValue({
+    timezone: 'UTC',
+    nextRunAt: '2026-10-21T00:00:00.000Z',
+    steps: [
+      { id: 'cleanup', on: true, timing: 'nightly' },
+      { id: 'folders', on: true, timing: 'nightly' },
+      { id: 'icloud', on: false, timing: 'nightly' },
+      { id: 'fileChecks', on: true, timing: 'nightly' },
+    ],
+    run: null,
+    nights: [
+      {
+        startedAt: '2026-10-20T00:00:00.000Z',
+        finishedAt: '2026-10-20T01:22:00.000Z',
+        manual: false,
+        results: { cleanup: 'done', folders: 'done', icloud: 'off', fileChecks: 'done' },
+        removedFromTrash: 12,
+        newFiles: 214,
+      },
+    ],
+    redo: [],
+    tonight: [],
   });
+  sdk.getBackupSchedule.mockReset().mockResolvedValue({
+    cronExpression: '0 2 * * *',
+    chosen: true,
+    timezone: 'UTC',
+    nextRunAt: null,
+    places: [{ id: 'local', on: true }],
+    run: null,
+    lastFinishedAt: null,
+  });
+  sdk.runOvernight.mockReset();
+});
 
+describe('Overnight schedule (FL-363)', () => {
   it('opens on how last night went, with the steps in order and Backup mirrored', async () => {
     render(OvernightSchedule);
     expect(await screen.findByRole('heading', { name: /Last night’s work finished at/ })).toBeInTheDocument();
@@ -233,5 +244,62 @@ describe('overnight rules', () => {
     expect(startsNearBackups('01:30', '02:00')).toBe(true);
     expect(startsNearBackups('23:30', '00:10')).toBe(true);
     expect(startsNearBackups('00:00', '02:00')).toBe(false);
+  });
+});
+
+describe('the night as a line (FL-2541)', () => {
+  const night = { from: 480, span: 720 };
+
+  it('shows 8 PM to 8 AM, or the whole day when a time falls outside that', () => {
+    expect(nightWindow(['00:00', '06:00'])).toEqual(night);
+    expect(nightWindow(['14:00', '06:00'])).toEqual({ from: 0, span: 1440 });
+    expect(asTime(fromNoon('23:45'))).toBe('23:45');
+    expect(nightStretches(night, '00:00', '')).toEqual([{ at: 720, length: 480 }]);
+    expect(nightStretches({ from: 0, span: 1440 }, '09:00', '13:00')).toEqual([
+      { at: 1260, length: 180 },
+      { at: 0, length: 60 },
+    ]);
+  });
+
+  it('moves a handle in quarter hours, never past the line or the other handle', () => {
+    expect(moveHandle('start', 728, night, '00:00', '06:00')).toBe('00:15');
+    expect(moveHandle('start', 2000, night, '00:00', '06:00')).toBe('05:45');
+    expect(moveHandle('stop', 0, night, '00:00', '06:00')).toBe('00:15');
+    expect(moveHandle('start', 0, night, '00:00', '')).toBe('20:00');
+  });
+
+  it('takes the usual length from nights that finished, and makes none up', () => {
+    const took = (minutes: number, more = {}) => ({
+      startedAt: '2026-10-20T00:00:00.000Z',
+      finishedAt: new Date(Date.parse('2026-10-20T00:00:00.000Z') + minutes * 60_000).toISOString(),
+      manual: false,
+      results: { cleanup: OvernightStepResult.Done },
+      ...more,
+    });
+    expect(usualMinutes([])).toBeNull();
+    expect(
+      usualMinutes([took(5, { manual: true }), took(5, { results: { cleanup: OvernightStepResult.Failed } })]),
+    ).toBeNull();
+    expect(usualMinutes([took(80), took(300), took(70)])).toBe(80);
+  });
+
+  it('sets the schedule from the handles and each step’s timing from its own row', async () => {
+    const settings = { draft: config(), baseline: config() };
+    draft.store = settings;
+    await look.set({ design: LookDesign.V2, view: LookView.Advanced });
+    render(OvernightSchedule);
+    expect(await screen.findByText('Usually done by 1:22 AM')).toBeInTheDocument();
+    const start = screen.getByRole('slider', { name: 'Start time' });
+    expect(start).toHaveAttribute('aria-valuetext', '12:00 AM');
+    await fireEvent.keyDown(start, { key: 'ArrowRight' });
+    expect(settings.draft.nightlyTasks.startTime).toBe('00:15');
+    await fireEvent.change(screen.getByRole('combobox', { name: 'When Check files runs' }), {
+      target: { value: 'weekly' },
+    });
+    expect(settings.draft.nightlyTasks.steps.fileChecks).toBe('weekly');
+    for (const name of [/^trash$/i, /^added folders$/i, /^library care$/i, /^background work$/i]) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href');
+    }
+    await look.set({ design: LookDesign.Classic, view: LookView.Everyday });
   });
 });
