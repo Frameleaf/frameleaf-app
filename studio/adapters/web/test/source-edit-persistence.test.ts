@@ -584,3 +584,38 @@ it('0092 actual entered child SET_TRACKS history and save/reset/reload/reenter p
   useCompositionNavigationStore.getState().exitComposition();expect(useItemsStore.getState().items).toEqual(before.items);
  }finally{useCompositionNavigationStore.getState().resetToRoot();setWorkspaceRoot(null);workspace.dispose()}
 });
+
+// FL-1622: these live on the main timeline itself, so an editor save must carry them.
+it('keeps the main sequence name, caption settings and open sequence through an editor edit and save', async () => {
+  const { setTracks } = await import('@/features/timeline/stores/actions/track-actions');
+  const workspace = new VirtualWorkspace();
+  setWorkspaceRoot(workspace.handle());
+  try {
+    const fields = { mainSequenceName: 'Feature', captionLanguage: 'fr', captionsBurnIn: false, activeSequenceId: 'teaser' };
+    const project = fresh();
+    project.timeline!.compositions = [
+      { id: 'teaser', name: 'Teaser', editorKind: 'sequence', fps: 30, width: 1920, height: 1080, durationInFrames: 0,
+        tracks: structuredClone(project.timeline!.tracks), items: [] },
+    ] as ProjectTimeline['compositions'];
+    project.timeline!.topLevelSequenceIds = ['teaser'];
+    Object.assign(project.timeline!, fields);
+    await createProject(project);
+    await loadTimeline(project.id);
+    setTracks(useItemsStore.getState().tracks.map((track) => ({ ...track, muted: true })));
+    await saveTimeline(project.id);
+    const saved = (await getProject(project.id))!.timeline!;
+    expect(saved.tracks.every((track) => track.muted)).toBe(true);
+    expect(saved).toMatchObject(fields);
+
+    // An open sequence that no longer exists is not stored, and another project inherits nothing.
+    useSequencesStore.getState().removeTopLevelSequence('teaser');
+    expect(buildTimelineFromStores()).not.toHaveProperty('activeSequenceId');
+    const other = { ...fresh(), id: 'other-project' };
+    await createProject(other);
+    await loadTimeline(other.id);
+    for (const field of Object.keys(fields)) expect(buildTimelineFromStores()).not.toHaveProperty(field);
+  } finally {
+    setWorkspaceRoot(null);
+    workspace.dispose();
+  }
+});

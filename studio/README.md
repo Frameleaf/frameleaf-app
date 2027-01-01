@@ -1250,3 +1250,7 @@ Patch `0285-gpu-time-interpolation.patch` makes the GPU route follow the same ru
 ## Caption settings of a second sequence (FL-1622)
 
 Patch `0283-sequence-captions.patch` saves and loads `captionLanguage` and `captionsBurnIn` on the entries of `timeline.compositions`. Freecut rebuilds each entry from a fixed list of fields, so what `sequence.setFields` wrote on a second sequence was lost as soon as the graph was written. `sequence.duplicate` and the promotion in `sequence.remove` carry both fields too. The patch also brings nine engine tests up to date with patches 0267 to 0282.
+
+## Main sequence name, caption settings and open sequence (FL-1622)
+
+Patch `0284-main-sequence-fields.patch` keeps `mainSequenceName`, `captionLanguage`, `captionsBurnIn` and `activeSequenceId` on `timeline`. Freecut writes the whole timeline from its stores, and no store held these, so an edit made in the editor dropped them on save. `useSequencesStore` now holds them as `mainSequenceFields`, loaded with the project and written by `buildTimelineFromStores()`, which every save, relink and engine command goes through. An `activeSequenceId` that is no longer a tab is not written.

@@ -263,7 +263,11 @@ export function compositionSourcesFor(sourceSha256) {
         '577b7c2639e76047f9bac088ff1c8795994e1be5873863f040cb0868145686ea',
     }
   // FL-1639: gpu.ts blends the two source frames of a retimed clip; other clips and the raster producer are unchanged.
-  if (sourceSha256 === '4923498a44fe56716cbe9d155401b27c7c1b04437688cb4aa0f87a5b4598495b')
+  if (
+    sourceSha256 === '4923498a44fe56716cbe9d155401b27c7c1b04437688cb4aa0f87a5b4598495b' ||
+    // FL-1622: the main sequence keeps its name and caption settings; changes no composition or raster producer.
+    sourceSha256 === '982e03ac95ec007c3233c35d25cb6cdf4c52a615a86c547401885dd815891bf6'
+  )
     return {
       ...COMPOSITION_SOURCES,
       'src/features/export/utils/canvas-item-renderer/gpu.ts':
