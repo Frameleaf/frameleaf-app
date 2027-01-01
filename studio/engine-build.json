@@ -1314,7 +1314,12 @@
       "path": "patches/0283-sequence-captions.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "3904aa173de855df3de6041814b28a5b335cc61e619791019efa05cea074923e"
+    },
+    {
+      "path": "patches/0284-main-sequence-fields.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "dffb2c34577a9c1c535227e29b34aaae688a606ccafe2c94451983859784b716"
     }
   ],
-  "sourceSha256": "5f42610e9dad25c3155a2abf3fa82e801e494b6069c1ba8731ba195a2f9cc2d6"
+  "sourceSha256": "561320aec0ac6a15c70d8eec30899d7bff131ba07484a93a1aa7c086ac97222b"
 }

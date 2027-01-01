@@ -507,7 +507,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             'b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5' ||
           // FL-1622: a second sequence keeps its caption settings; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '5f42610e9dad25c3155a2abf3fa82e801e494b6069c1ba8731ba195a2f9cc2d6')),
+            '5f42610e9dad25c3155a2abf3fa82e801e494b6069c1ba8731ba195a2f9cc2d6' ||
+          // FL-1622: the main sequence keeps its name and caption settings; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '561320aec0ac6a15c70d8eec30899d7bff131ba07484a93a1aa7c086ac97222b')),
     'SOURCE_BROWSER',
   )
   check(

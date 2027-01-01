@@ -3493,10 +3493,9 @@ const handlers: Record<string, Handler> = {
     const tl = buildTimelineFromStores() as Record<string, unknown>
     let source: Record<string, unknown>
     if (sequenceId === MAIN_SEQUENCE_ID) {
-      const main = (context.project.timeline ?? {}) as Record<string, unknown>
-      const mainName = main.mainSequenceName
+      const main = seqStore.mainSequenceFields
       source = {
-        name: typeof mainName === 'string' && mainName.trim() ? mainName : 'Main',
+        name: main.mainSequenceName?.trim() ? main.mainSequenceName : 'Main',
         fps: context.fps,
         width: context.project.metadata.width || 1920,
         height: context.project.metadata.height || 1080,
@@ -3582,7 +3581,6 @@ const handlers: Record<string, Handler> = {
     const sequenceId = stringField(payload, 'sequenceId')
     const compStore = useCompositionsStore.getState()
     const seqStore = useSequencesStore.getState()
-    const projectTimeline = (context.project.timeline ?? {}) as Record<string, unknown>
     if (sequenceId === MAIN_SEQUENCE_ID) {
       if (seqStore.topLevelSequenceIds.length === 0) invalid('sequence.remove: a project keeps at least one sequence')
       const [promotedId, ...restTabs] = seqStore.topLevelSequenceIds
@@ -3604,11 +3602,10 @@ const handlers: Record<string, Handler> = {
           outPoint: promoted!.outPoint,
           topLevelSequenceIds: restTabs,
           // Undefined clears what the removed main sequence had.
-          ...({
-            mainSequenceName: promoted!.name,
-            captionLanguage: promoted!.captionLanguage,
-            captionsBurnIn: promoted!.captionsBurnIn,
-          } as Record<string, unknown>),
+          mainSequenceName: promoted!.name,
+          captionLanguage: promoted!.captionLanguage,
+          captionsBurnIn: promoted!.captionsBurnIn,
+          activeSequenceId: restTabs.find((id) => id === seqStore.mainSequenceFields.activeSequenceId),
         } as Project['timeline'],
       }
       context.fps = promoted!.fps
@@ -3617,9 +3614,6 @@ const handlers: Record<string, Handler> = {
       const remaining = compStore.compositions.filter((c) => c.id !== promotedId)
       useCompositionsStore.getState().setCompositions(remaining)
       useSequencesStore.getState().setTopLevelSequenceIds(restTabs)
-      if (projectTimeline.activeSequenceId === promotedId || projectTimeline.activeSequenceId === MAIN_SEQUENCE_ID) {
-        delete projectTimeline.activeSequenceId
-      }
       return
     }
     const comp = compStore.getComposition(sequenceId)
@@ -3634,16 +3628,15 @@ const handlers: Record<string, Handler> = {
     if (!stillReferenced) {
       compStore.setCompositions(compStore.compositions.filter((c) => c.id !== sequenceId))
     }
-    if (projectTimeline.activeSequenceId === sequenceId) {
-      delete projectTimeline.activeSequenceId
+    if (seqStore.mainSequenceFields.activeSequenceId === sequenceId) {
+      seqStore.updateMainSequenceFields({ activeSequenceId: undefined })
     }
   },
 
-  'sequence.setActive'(payload, context) {
+  'sequence.setActive'(payload) {
     const sequenceId = stringField(payload, 'sequenceId')
-    const projectTimeline = (context.project.timeline ?? {}) as Record<string, unknown>
     if (sequenceId === MAIN_SEQUENCE_ID) {
-      delete projectTimeline.activeSequenceId
+      useSequencesStore.getState().updateMainSequenceFields({ activeSequenceId: undefined })
       useCompositionNavigationStore.getState().switchToSequence(null)
       return
     }
@@ -3653,11 +3646,11 @@ const handlers: Record<string, Handler> = {
     if (!comp || comp.editorKind === 'composite-2d' || !seqStore.topLevelSequenceIds.includes(sequenceId)) {
       invalid(`sequenceId: sequence "${sequenceId}" does not exist`)
     }
-    projectTimeline.activeSequenceId = sequenceId
+    seqStore.updateMainSequenceFields({ activeSequenceId: sequenceId })
     useCompositionNavigationStore.getState().switchToSequence(sequenceId)
   },
 
-  'sequence.setFields'(payload, context) {
+  'sequence.setFields'(payload) {
     const hasName = payload.name !== undefined
     const hasLang = payload.captionLanguage !== undefined
     const hasBurn = payload.captionsBurnIn !== undefined
@@ -3673,20 +3666,19 @@ const handlers: Record<string, Handler> = {
       captionLanguage = payload.captionLanguage.trim()
     }
     if (hasBurn && typeof payload.captionsBurnIn !== 'boolean') invalid('captionsBurnIn must be a boolean')
-    const projectTimeline = (context.project.timeline ?? {}) as Record<string, unknown>
+    const seqStore = useSequencesStore.getState()
     const targetId = payload.sequenceId !== undefined
       ? stringField(payload, 'sequenceId')
-      : typeof projectTimeline.activeSequenceId === 'string'
-        ? projectTimeline.activeSequenceId
-        : MAIN_SEQUENCE_ID
+      : (seqStore.mainSequenceFields.activeSequenceId ?? MAIN_SEQUENCE_ID)
     if (targetId === MAIN_SEQUENCE_ID) {
-      if (name !== undefined) projectTimeline.mainSequenceName = name
-      if (captionLanguage !== undefined) projectTimeline.captionLanguage = captionLanguage
-      if (hasBurn) projectTimeline.captionsBurnIn = payload.captionsBurnIn
+      seqStore.updateMainSequenceFields({
+        ...(name !== undefined ? { mainSequenceName: name } : {}),
+        ...(captionLanguage !== undefined ? { captionLanguage } : {}),
+        ...(hasBurn ? { captionsBurnIn: payload.captionsBurnIn as boolean } : {}),
+      })
       return
     }
     const compStore = useCompositionsStore.getState()
-    const seqStore = useSequencesStore.getState()
     const comp = compStore.getComposition(targetId)
     if (!comp || comp.editorKind === 'composite-2d' || !seqStore.topLevelSequenceIds.includes(targetId)) {
       invalid(`sequenceId: sequence "${targetId}" does not exist`)
@@ -3866,16 +3858,7 @@ export async function applyCanonicalCommands(
     }
   }
 
-  const timeline = buildTimelineFromStores() as Record<string, unknown>
-  const prevTimeline = (context.project.timeline ?? {}) as Record<string, unknown>
-  for (const field of ['activeSequenceId', 'mainSequenceName', 'captionLanguage', 'captionsBurnIn'] as const) {
-    if (prevTimeline[field] !== undefined) timeline[field] = prevTimeline[field]
-  }
-  const tabs = Array.isArray(timeline.topLevelSequenceIds) ? (timeline.topLevelSequenceIds as string[]) : []
-  if (typeof timeline.activeSequenceId === 'string' && !tabs.includes(timeline.activeSequenceId)) {
-    delete timeline.activeSequenceId
-  }
   // The stored graph carries its exact cadence from here on (FL-93), beside Freecut's own `fps`.
-  const next: Project = { ...context.project, metadata: withProjectCadence(context.project.metadata), timeline: timeline as Project['timeline'] }
+  const next: Project = { ...context.project, metadata: withProjectCadence(context.project.metadata), timeline: buildTimelineFromStores() }
   return { status: 'applied', project: next, digest: await graphDigest(next) }
 }
