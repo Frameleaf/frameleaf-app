@@ -47,7 +47,7 @@ describe(StudioProjectImportService.name, () => {
   let projects: {
     getById: ReturnType<typeof vi.fn>;
     createUpload: ReturnType<typeof vi.fn<StudioProjectRepository['createUpload']>>;
-    deleteUpload: ReturnType<typeof vi.fn>;
+    deleteUpload: ReturnType<typeof vi.fn<StudioProjectRepository['deleteUpload']>>;
     listImports: ReturnType<typeof vi.fn>;
     getImport: ReturnType<typeof vi.fn>;
     getImportBytes: ReturnType<typeof vi.fn>;
@@ -78,7 +78,7 @@ describe(StudioProjectImportService.name, () => {
     projects = {
       getById: vi.fn().mockResolvedValue({ id: PROJECT, ownerId: OWNER, deletedAt: null, archivedAt: null }),
       createUpload: vi.fn<StudioProjectRepository['createUpload']>(),
-      deleteUpload: vi.fn().mockResolvedValue(undefined),
+      deleteUpload: vi.fn<StudioProjectRepository['deleteUpload']>().mockResolvedValue(undefined),
       listImports: vi.fn().mockResolvedValue([]),
       getImport: vi.fn(),
       getImportBytes: vi.fn().mockResolvedValue(0),
@@ -841,7 +841,10 @@ describe(StudioProjectImportService.name, () => {
         reserved.set(id, upload.sizeBytes);
         return Promise.resolve({ id, ...upload } as never);
       });
-      projects.deleteUpload.mockImplementation((id: string) => Promise.resolve(void reserved.delete(id)));
+      projects.deleteUpload.mockImplementation((id) => {
+        reserved.delete(id);
+        return Promise.resolve(undefined);
+      });
     });
 
     it('refuses a second session that would take the open ones over the quota, and stages nothing for it', async () => {
