@@ -3075,6 +3075,15 @@
       ],
       "indexes": [
         {
+          "name": "landmark_area_box_gist_idx",
+          "definition": "CREATE INDEX landmark_area_box_gist_idx ON public.landmark_area USING gist (box(area))",
+          "tableName": "landmark_area",
+          "expression": "box(area)",
+          "using": "gist",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "landmark_area_landmarkId_idx",
           "definition": "CREATE INDEX \"landmark_area_landmarkId_idx\" ON public.landmark_area USING btree (\"landmarkId\")",
           "tableName": "landmark_area",
@@ -7631,6 +7640,18 @@
           "using": "btree",
           "unique": false,
           "synchronize": true
+        },
+        {
+          "name": "asset_metadata_boards_library_idx",
+          "definition": "CREATE INDEX asset_metadata_boards_library_idx ON public.asset_metadata USING btree (\"assetId\") WHERE ((key)::text = 'boards-library'::text)",
+          "tableName": "asset_metadata",
+          "columnNames": [
+            "assetId"
+          ],
+          "using": "btree",
+          "where": "((key)::text = 'boards-library'::text)",
+          "unique": false,
+          "synchronize": true
         }
       ],
       "triggers": [
@@ -9775,6 +9796,17 @@
           "using": "btree",
           "unique": false,
           "synchronize": true
+        },
+        {
+          "name": "user_metadata_key_idx",
+          "definition": "CREATE INDEX user_metadata_key_idx ON public.user_metadata USING btree (key)",
+          "tableName": "user_metadata",
+          "columnNames": [
+            "key"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
         }
       ],
       "triggers": [
@@ -10512,6 +10544,19 @@
             "userId"
           ],
           "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "notification_userId_active_createdAt_idx",
+          "definition": "CREATE INDEX \"notification_userId_active_createdAt_idx\" ON public.notification USING btree (\"userId\", \"createdAt\" DESC) WHERE (\"deletedAt\" IS NULL)",
+          "tableName": "notification",
+          "columnNames": [
+            "userId",
+            "createdAt"
+          ],
+          "using": "btree",
+          "where": "(\"deletedAt\" IS NULL)",
           "unique": false,
           "synchronize": true
         }
@@ -11342,6 +11387,19 @@
             "updateId"
           ],
           "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "pet_observation_confirmed_petId_assetId_idx",
+          "definition": "CREATE INDEX \"pet_observation_confirmed_petId_assetId_idx\" ON public.pet_observation USING btree (\"petId\", \"assetId\") WHERE ((state)::text = 'confirmed'::text)",
+          "tableName": "pet_observation",
+          "columnNames": [
+            "petId",
+            "assetId"
+          ],
+          "using": "btree",
+          "where": "((state)::text = 'confirmed'::text)",
           "unique": false,
           "synchronize": true
         },
@@ -17538,6 +17596,19 @@
           "tableName": "asset_best_photo_score",
           "columnNames": [
             "computedAt"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_best_photo_score_owner_score_desc_idx",
+          "definition": "CREATE INDEX asset_best_photo_score_owner_score_desc_idx ON public.asset_best_photo_score USING btree (\"ownerId\", score DESC, \"assetId\")",
+          "tableName": "asset_best_photo_score",
+          "columnNames": [
+            "ownerId",
+            "score",
+            "assetId"
           ],
           "using": "btree",
           "unique": false,
@@ -26712,6 +26783,18 @@
           "using": "btree",
           "unique": false,
           "synchronize": true
+        },
+        {
+          "name": "integrity_report_type_id_idx",
+          "definition": "CREATE INDEX integrity_report_type_id_idx ON public.integrity_report USING btree (type, id DESC)",
+          "tableName": "integrity_report",
+          "columnNames": [
+            "type",
+            "id"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
         }
       ],
       "triggers": [],
@@ -28415,6 +28498,18 @@
           "tableName": "ocr_search",
           "expression": "f_unaccent(text)",
           "using": "gin",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "ocr_search_nonempty_assetId_idx",
+          "definition": "CREATE INDEX \"ocr_search_nonempty_assetId_idx\" ON public.ocr_search USING btree (\"assetId\") WHERE (text <> ''::text)",
+          "tableName": "ocr_search",
+          "columnNames": [
+            "assetId"
+          ],
+          "using": "btree",
+          "where": "(text <> ''::text)",
           "unique": false,
           "synchronize": true
         }
@@ -32915,6 +33010,18 @@
             "ownerId"
           ],
           "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "speech_transcript_completedAt_idx",
+          "definition": "CREATE INDEX \"speech_transcript_completedAt_idx\" ON public.speech_transcript USING btree (\"completedAt\") WHERE (\"completedAt\" IS NOT NULL)",
+          "tableName": "speech_transcript",
+          "columnNames": [
+            "completedAt"
+          ],
+          "using": "btree",
+          "where": "(\"completedAt\" IS NOT NULL)",
           "unique": false,
           "synchronize": true
         }
@@ -39275,6 +39382,18 @@
         }
       ],
       "indexes": [
+        {
+          "name": "person_merge_candidate_ownerId_distance_idx",
+          "definition": "CREATE INDEX \"person_merge_candidate_ownerId_distance_idx\" ON public.person_merge_candidate USING btree (\"ownerId\", distance)",
+          "tableName": "person_merge_candidate",
+          "columnNames": [
+            "ownerId",
+            "distance"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
         {
           "name": "person_merge_candidate_personId_idx",
           "definition": "CREATE INDEX \"person_merge_candidate_personId_idx\" ON public.person_merge_candidate USING btree (\"personId\")",
@@ -45932,6 +46051,19 @@
       ],
       "indexes": [
         {
+          "name": "album_asset_albumId_createdAt_idx",
+          "definition": "CREATE INDEX \"album_asset_albumId_createdAt_idx\" ON public.album_asset USING btree (\"albumId\", \"createdAt\" DESC, \"assetId\")",
+          "tableName": "album_asset",
+          "columnNames": [
+            "albumId",
+            "createdAt",
+            "assetId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "album_asset_position_idx",
           "definition": "CREATE INDEX album_asset_position_idx ON public.album_asset USING btree (\"albumId\", \"position\")",
           "tableName": "album_asset",
@@ -50169,7 +50301,28 @@
           "synchronize": true
         }
       ],
-      "indexes": [],
+      "indexes": [
+        {
+          "name": "idx_geodata_place_name_name",
+          "definition": "CREATE INDEX idx_geodata_place_name_name ON public.geodata_place_name USING gin (f_unaccent((name)::text) gin_trgm_ops)",
+          "tableName": "geodata_place_name",
+          "expression": "f_unaccent((name)::text)",
+          "using": "gin",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "geodata_place_name_lang_idx",
+          "definition": "CREATE INDEX geodata_place_name_lang_idx ON public.geodata_place_name USING btree (lang)",
+          "tableName": "geodata_place_name",
+          "columnNames": [
+            "lang"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
       "triggers": [],
       "constraints": [
         {
@@ -59283,6 +59436,19 @@
           "synchronize": true
         },
         {
+          "name": "asset_owner_favorite_idx",
+          "definition": "CREATE INDEX asset_owner_favorite_idx ON public.asset USING btree (\"ownerId\", \"localDateTime\") WHERE ((\"isFavorite\" = true) AND (\"deletedAt\" IS NULL))",
+          "tableName": "asset",
+          "columnNames": [
+            "ownerId",
+            "localDateTime"
+          ],
+          "using": "btree",
+          "where": "((\"isFavorite\" = true) AND (\"deletedAt\" IS NULL))",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "asset_status_non_active_idx",
           "definition": "CREATE INDEX asset_status_non_active_idx ON public.asset USING btree (status, \"ownerId\", id) WHERE (status <> 'active'::assets_status_enum)",
           "tableName": "asset",
@@ -59293,6 +59459,21 @@
           ],
           "using": "btree",
           "where": "(status <> 'active'::assets_status_enum)",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_owner_created_at_idx",
+          "definition": "CREATE INDEX asset_owner_created_at_idx ON public.asset USING btree (\"ownerId\", \"createdAt\" DESC, \"originalFileName\" DESC, id DESC) WHERE (\"deletedAt\" IS NULL)",
+          "tableName": "asset",
+          "columnNames": [
+            "ownerId",
+            "createdAt",
+            "originalFileName",
+            "id"
+          ],
+          "using": "btree",
+          "where": "(\"deletedAt\" IS NULL)",
           "unique": false,
           "synchronize": true
         },
@@ -59309,6 +59490,19 @@
           "synchronize": true
         },
         {
+          "name": "asset_owner_archive_idx",
+          "definition": "CREATE INDEX asset_owner_archive_idx ON public.asset USING btree (\"ownerId\", \"localDateTime\") WHERE ((visibility = 'archive'::asset_visibility_enum) AND (\"deletedAt\" IS NULL))",
+          "tableName": "asset",
+          "columnNames": [
+            "ownerId",
+            "localDateTime"
+          ],
+          "using": "btree",
+          "where": "((visibility = 'archive'::asset_visibility_enum) AND (\"deletedAt\" IS NULL))",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "asset_fileCreatedAt_idx",
           "definition": "CREATE INDEX \"asset_fileCreatedAt_idx\" ON public.asset USING btree (\"fileCreatedAt\")",
           "tableName": "asset",
@@ -59316,6 +59510,20 @@
             "fileCreatedAt"
           ],
           "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_owner_timeline_local_dt_idx",
+          "definition": "CREATE INDEX asset_owner_timeline_local_dt_idx ON public.asset USING btree (\"ownerId\", \"localDateTime\" DESC, id DESC) WHERE ((visibility = 'timeline'::asset_visibility_enum) AND (\"deletedAt\" IS NULL))",
+          "tableName": "asset",
+          "columnNames": [
+            "ownerId",
+            "localDateTime",
+            "id"
+          ],
+          "using": "btree",
+          "where": "((visibility = 'timeline'::asset_visibility_enum) AND (\"deletedAt\" IS NULL))",
           "unique": false,
           "synchronize": true
         },
@@ -59385,6 +59593,20 @@
           "tableName": "asset",
           "expression": "((\"localDateTime\" AT TIME ZONE 'UTC'::text))::date",
           "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_owner_active_file_created_idx",
+          "definition": "CREATE INDEX asset_owner_active_file_created_idx ON public.asset USING btree (\"ownerId\", \"fileCreatedAt\" DESC, id DESC) WHERE ((\"deletedAt\" IS NULL) AND (visibility <> 'hidden'::asset_visibility_enum))",
+          "tableName": "asset",
+          "columnNames": [
+            "ownerId",
+            "fileCreatedAt",
+            "id"
+          ],
+          "using": "btree",
+          "where": "((\"deletedAt\" IS NULL) AND (visibility <> 'hidden'::asset_visibility_enum))",
           "unique": false,
           "synchronize": true
         },
@@ -59563,45 +59785,6 @@
           ],
           "using": "btree",
           "where": "(\"deletedAt\" IS NOT NULL)",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "asset_owner_favorite_idx",
-          "definition": "CREATE INDEX asset_owner_favorite_idx ON public.asset USING btree (\"ownerId\", \"localDateTime\") WHERE ((\"isFavorite\" = true) AND (\"deletedAt\" IS NULL))",
-          "tableName": "asset",
-          "columnNames": [
-            "ownerId",
-            "localDateTime"
-          ],
-          "using": "btree",
-          "where": "((\"isFavorite\" = true) AND (\"deletedAt\" IS NULL))",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "asset_owner_archive_idx",
-          "definition": "CREATE INDEX asset_owner_archive_idx ON public.asset USING btree (\"ownerId\", \"localDateTime\") WHERE ((visibility = 'archive'::asset_visibility_enum) AND (\"deletedAt\" IS NULL))",
-          "tableName": "asset",
-          "columnNames": [
-            "ownerId",
-            "localDateTime"
-          ],
-          "using": "btree",
-          "where": "((visibility = 'archive'::asset_visibility_enum) AND (\"deletedAt\" IS NULL))",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "asset_owner_locked_idx",
-          "definition": "CREATE INDEX asset_owner_locked_idx ON public.asset USING btree (\"ownerId\", \"localDateTime\") WHERE ((visibility = 'locked'::asset_visibility_enum) AND (\"deletedAt\" IS NULL))",
-          "tableName": "asset",
-          "columnNames": [
-            "ownerId",
-            "localDateTime"
-          ],
-          "using": "btree",
-          "where": "((visibility = 'locked'::asset_visibility_enum) AND (\"deletedAt\" IS NULL))",
           "unique": false,
           "synchronize": true
         },
@@ -60412,6 +60595,21 @@
           "synchronize": true
         },
         {
+          "name": "asset_exif_city_state_country_idx",
+          "definition": "CREATE INDEX asset_exif_city_state_country_idx ON public.asset_exif USING btree (city, state, country, \"assetId\") WHERE (city IS NOT NULL)",
+          "tableName": "asset_exif",
+          "columnNames": [
+            "city",
+            "state",
+            "country",
+            "assetId"
+          ],
+          "using": "btree",
+          "where": "(city IS NOT NULL)",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "asset_exif_city_idx",
           "definition": "CREATE INDEX asset_exif_city_idx ON public.asset_exif USING btree (city)",
           "tableName": "asset_exif",
@@ -60466,6 +60664,19 @@
           "synchronize": true
         },
         {
+          "name": "asset_exif_altitude_idx",
+          "definition": "CREATE INDEX asset_exif_altitude_idx ON public.asset_exif USING btree (altitude DESC, \"assetId\") WHERE (altitude IS NOT NULL)",
+          "tableName": "asset_exif",
+          "columnNames": [
+            "altitude",
+            "assetId"
+          ],
+          "using": "btree",
+          "where": "(altitude IS NOT NULL)",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "asset_exif_autoStackId_idx",
           "definition": "CREATE INDEX \"asset_exif_autoStackId_idx\" ON public.asset_exif USING btree (\"autoStackId\")",
           "tableName": "asset_exif",
@@ -60483,34 +60694,6 @@
           "expression": "ll_to_earth_public(latitude, longitude)",
           "using": "gist",
           "where": "((latitude IS NOT NULL) AND (longitude IS NOT NULL))",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "asset_exif_altitude_idx",
-          "definition": "CREATE INDEX asset_exif_altitude_idx ON public.asset_exif USING btree (altitude DESC, \"assetId\") WHERE (altitude IS NOT NULL)",
-          "tableName": "asset_exif",
-          "columnNames": [
-            "altitude",
-            "assetId"
-          ],
-          "using": "btree",
-          "where": "(altitude IS NOT NULL)",
-          "unique": false,
-          "synchronize": true
-        },
-        {
-          "name": "asset_exif_city_state_country_idx",
-          "definition": "CREATE INDEX asset_exif_city_state_country_idx ON public.asset_exif USING btree (city, state, country, \"assetId\") WHERE (city IS NOT NULL)",
-          "tableName": "asset_exif",
-          "columnNames": [
-            "city",
-            "state",
-            "country",
-            "assetId"
-          ],
-          "using": "btree",
-          "where": "(city IS NOT NULL)",
           "unique": false,
           "synchronize": true
         }
@@ -66308,6 +66491,19 @@
       ],
       "indexes": [
         {
+          "name": "asset_origin_ownerId_createdAt_idx",
+          "definition": "CREATE INDEX \"asset_origin_ownerId_createdAt_idx\" ON public.asset_origin USING btree (\"ownerId\", \"createdAt\" DESC) WHERE (\"partnerSharedById\" IS NOT NULL)",
+          "tableName": "asset_origin",
+          "columnNames": [
+            "ownerId",
+            "createdAt"
+          ],
+          "using": "btree",
+          "where": "(\"partnerSharedById\" IS NOT NULL)",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "asset_origin_source_idx",
           "definition": "CREATE INDEX asset_origin_source_idx ON public.asset_origin USING btree (\"sourceAssetId\") WHERE following",
           "tableName": "asset_origin",
@@ -67090,6 +67286,24 @@
       ],
       "indexes": [
         {
+          "name": "idx_geodata_community_alternate_names",
+          "definition": "CREATE INDEX idx_geodata_community_alternate_names ON public.geodata_community USING gin (f_unaccent((\"alternateNames\")::text) gin_trgm_ops)",
+          "tableName": "geodata_community",
+          "expression": "f_unaccent((\"alternateNames\")::text)",
+          "using": "gin",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "idx_geodata_community_name",
+          "definition": "CREATE INDEX idx_geodata_community_name ON public.geodata_community USING gin (f_unaccent((name)::text) gin_trgm_ops)",
+          "tableName": "geodata_community",
+          "expression": "f_unaccent((name)::text)",
+          "using": "gin",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "geodata_community_earthcoord_idx",
           "definition": "CREATE INDEX geodata_community_earthcoord_idx ON public.geodata_community USING gist (ll_to_earth_public(latitude, longitude))",
           "tableName": "geodata_community",
@@ -67155,6 +67369,18 @@
           "tableName": "asset_community",
           "columnNames": [
             "name"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "asset_community_name_assetId_idx",
+          "definition": "CREATE INDEX \"asset_community_name_assetId_idx\" ON public.asset_community USING btree (name, \"assetId\")",
+          "tableName": "asset_community",
+          "columnNames": [
+            "name",
+            "assetId"
           ],
           "using": "btree",
           "unique": false,
@@ -67363,6 +67589,18 @@
           "using": "btree",
           "where": "((\"isLiked\" = true) AND (\"assetId\" IS NOT NULL) AND (\"remoteAuthorId\" IS NOT NULL))",
           "unique": true,
+          "synchronize": true
+        },
+        {
+          "name": "activity_albumId_createdAt_idx",
+          "definition": "CREATE INDEX \"activity_albumId_createdAt_idx\" ON public.activity USING btree (\"albumId\", \"createdAt\" DESC)",
+          "tableName": "activity",
+          "columnNames": [
+            "albumId",
+            "createdAt"
+          ],
+          "using": "btree",
+          "unique": false,
           "synchronize": true
         },
         {
@@ -68108,6 +68346,17 @@
       ],
       "indexes": [
         {
+          "name": "same_photo_decision_ownerId_idx",
+          "definition": "CREATE INDEX \"same_photo_decision_ownerId_idx\" ON public.same_photo_decision USING btree (\"ownerId\")",
+          "tableName": "same_photo_decision",
+          "columnNames": [
+            "ownerId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "same_photo_decision_batch_idx",
           "definition": "CREATE INDEX same_photo_decision_batch_idx ON public.same_photo_decision USING btree (\"batchId\") WHERE ((\"batchId\" IS NOT NULL) AND (\"undoneAt\" IS NULL))",
           "tableName": "same_photo_decision",
@@ -68116,6 +68365,17 @@
           ],
           "using": "btree",
           "where": "((\"batchId\" IS NOT NULL) AND (\"undoneAt\" IS NULL))",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "same_photo_decision_assetId_idx",
+          "definition": "CREATE INDEX \"same_photo_decision_assetId_idx\" ON public.same_photo_decision USING btree (\"assetId\")",
+          "tableName": "same_photo_decision",
+          "columnNames": [
+            "assetId"
+          ],
+          "using": "btree",
           "unique": false,
           "synchronize": true
         },
@@ -68143,6 +68403,17 @@
           "using": "btree",
           "where": "(\"undoneAt\" IS NULL)",
           "unique": true,
+          "synchronize": true
+        },
+        {
+          "name": "same_photo_decision_foundFileId_idx",
+          "definition": "CREATE INDEX \"same_photo_decision_foundFileId_idx\" ON public.same_photo_decision USING btree (\"foundFileId\")",
+          "tableName": "same_photo_decision",
+          "columnNames": [
+            "foundFileId"
+          ],
+          "using": "btree",
+          "unique": false,
           "synchronize": true
         }
       ],
@@ -69198,6 +69469,18 @@
           "expression": "LEAST(COALESCE(\"personGroupId\", \"treePersonId\"), COALESCE(\"relatedPersonGroupId\", \"relatedTreePersonId\")), GREATEST(COALESCE(\"personGroupId\", \"treePersonId\"), COALESCE(\"relatedPersonGroupId\", \"relatedTreePersonId\"))",
           "using": "btree",
           "unique": true,
+          "synchronize": true
+        },
+        {
+          "name": "person_relationship_ownerId_personGroupId_idx",
+          "definition": "CREATE INDEX \"person_relationship_ownerId_personGroupId_idx\" ON public.person_relationship USING btree (\"ownerId\", \"personGroupId\")",
+          "tableName": "person_relationship",
+          "columnNames": [
+            "ownerId",
+            "personGroupId"
+          ],
+          "using": "btree",
+          "unique": false,
           "synchronize": true
         },
         {

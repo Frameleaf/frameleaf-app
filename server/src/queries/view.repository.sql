@@ -70,6 +70,51 @@ order by
   ) asc
 
 -- ViewRepository.getAssetsByOriginalPath (page)
+with
+  "picked" as (
+    select
+      "asset"."id",
+      "asset"."originalFileName" collate "fl_natural" as "sortedName"
+    from
+      "asset"
+    where
+      "ownerId" = $1::uuid
+      and (
+        "asset"."visibility" = 'timeline'
+        and not exists (
+          select
+            1
+          from
+            asset_lock
+          where
+            asset_lock."assetId" = "asset"."id"
+        )
+      )
+      and "deletedAt" is null
+      and "fileCreatedAt" is not null
+      and "fileModifiedAt" is not null
+      and "localDateTime" is not null
+      and coalesce("asset"."libraryPath", "asset"."originalPath") like $2
+      and coalesce("asset"."libraryPath", "asset"."originalPath") not like $3
+      and (
+        "asset"."originalFileName" collate "fl_natural",
+        "asset"."id"
+      ) > (
+        select
+          "after"."originalFileName" collate "fl_natural",
+          "after"."id"
+        from
+          "asset" as "after"
+        where
+          "after"."id" = $4::uuid
+          and "after"."ownerId" = $5::uuid
+      )
+    order by
+      "asset"."originalFileName" collate "fl_natural" asc,
+      "asset"."id" asc
+    limit
+      $6
+  )
 select
   "asset".*,
   exists (
@@ -82,42 +127,9 @@ select
   ) as "isLocked",
   to_json("asset_exif") as "exifInfo"
 from
-  "asset"
+  "picked"
+  inner join "asset" on "asset"."id" = "picked"."id"
   left join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
-where
-  "ownerId" = $1::uuid
-  and (
-    "asset"."visibility" = 'timeline'
-    and not exists (
-      select
-        1
-      from
-        asset_lock
-      where
-        asset_lock."assetId" = "asset"."id"
-    )
-  )
-  and "deletedAt" is null
-  and "fileCreatedAt" is not null
-  and "fileModifiedAt" is not null
-  and "localDateTime" is not null
-  and coalesce("asset"."libraryPath", "asset"."originalPath") like $2
-  and coalesce("asset"."libraryPath", "asset"."originalPath") not like $3
-  and (
-    "asset"."originalFileName" collate "fl_natural",
-    "asset"."id"
-  ) > (
-    select
-      "after"."originalFileName" collate "fl_natural",
-      "after"."id"
-    from
-      "asset" as "after"
-    where
-      "after"."id" = $4::uuid
-      and "after"."ownerId" = $5::uuid
-  )
 order by
-  "asset"."originalFileName" collate "fl_natural" asc,
+  picked."sortedName" asc,
   "asset"."id" asc
-limit
-  $6
