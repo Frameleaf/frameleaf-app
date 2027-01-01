@@ -23,6 +23,9 @@ try {
     const { TransitionPipeline } = await import('/src/infrastructure/gpu-transitions/transition-pipeline.ts');
     const { GpuTexturePool } = await import('/src/infrastructure/gpu-compositor/gpu-texture-pool.ts');
     const { renderTransitionToGpuTexture } = await import('/src/features/export/utils/canvas-item-renderer/transition.ts');
+    const { prepareGpuMediaParticipant, renderGpuMediaParticipantToTexture } = await import('/src/features/export/utils/canvas-item-renderer/gpu.ts');
+    const { getItemRenderTimelineSpan } = await import('/src/features/export/utils/render-span.ts');
+    const { registerHdrSourceUrl } = await import('/src/features/export/utils/hdr-video-sources.ts');
     const device = await EffectsPipeline.requestCachedDevice();
     if (!device) throw new Error('WebGPU unavailable; nested float regression cannot run');
     const resources = [];
@@ -186,6 +189,50 @@ try {
       await render('recoveredNestedSdr', composition([
         add, shape('rgb(30%, 30%, 30%)', { blendMode: 'subtract' }),
       ]), transparentBlue);
+      // FL-1639 (spec time-interpolation.md T4 to T6): half-speed clips blend their two source frames
+      // in float. The HDR source reuses one texture per clip, as HdrVideoSources does.
+      const interpolated = async (name, range, mediaId) => {
+        projectRange(range);
+        media.setWorkingRange(range);
+        const hdrFrame = pool.acquire(8, 8, 'rgba16float');
+        const fill = (rgba) => device.queue.writeTexture({ texture: hdrFrame },
+          new Float16Array(Array.from({ length: 64 }, () => rgba).flat()), { bytesPerRow: 64 }, [8, 8]);
+        const bitmap = (rgb) => createImageBitmap(new ImageData(
+          new Uint8ClampedArray(Array.from({ length: 64 }, () => [...rgb, 255]).flat()), 8, 8));
+        const item = {
+          id: name, type: 'video', mediaId, trackId: 'track', from: 0, durationInFrames: 60, src: '',
+          sourceStart: 0, sourceFps: 30, sourceDuration: 60, speed: 0.5, timeInterpolation: 'frame-blend',
+        };
+        const prepared = await prepareGpuMediaParticipant({
+          item, effects: [], renderSpan: getItemRenderTimelineSpan(item),
+          transform: { x: 0, y: 0, width: 8, height: 8, rotation: 0, opacity: 1, cornerRadius: 0 },
+        }, 1, {
+          fps: 30, canvasSettings: { width: 8, height: 8, fps: 30 }, renderMode: 'export',
+          keyframesMap: new Map(), mediabunnyDisabledItems: new Set(), useMediabunny: new Set([name]),
+          gpuPipeline: effects, gpuMediaPipeline: media, gpuMediaBlendPipeline: blend, gpuScratchTexturePool: pool,
+          hdrVideo: { frameTexture: async (_item, time) => {
+            fill(time * 30 < 1 ? [8, -0.25, 2, 1] : [2, 0.75, 4, 1]);
+            return { texture: hdrFrame, width: 8, height: 8 };
+          } },
+          videoExtractors: new Map([[name, {
+            getDuration: () => 2, getDimensions: () => ({ width: 8, height: 8 }),
+            captureFrame: async (time) => ({
+              success: true, frame: await bitmap(time * 30 < 1 ? [255, 0, 0] : [0, 0, 255]), sourceTime: time,
+            }),
+          }]]),
+        });
+        const target = pool.acquire(8, 8, 'rgba16float');
+        if (!prepared || !(await renderGpuMediaParticipantToTexture(prepared, {
+          canvasSettings: { width: 8, height: 8 }, gpuMediaPipeline: media,
+        }, pool, target))) throw new Error(`${name} did not render`);
+        prepared.media.close?.();
+        read(name, target);
+        media.setWorkingRange('sdr');
+      };
+      registerHdrSourceUrl('hdr-clip', 'hdr.mp4');
+      await interpolated('interpolatedHdr', 'hdr', 'hdr-clip');
+      registerHdrSourceUrl('hdr-clip', null);
+      await interpolated('interpolatedSdr', 'sdr');
       projectRange('hdr');
       let hdrRefusal;
       try {
@@ -217,6 +264,7 @@ try {
     fractionalEdge: [0, 1, 0, 0.5], fractionalEdgeOverWhite: [0.5, 1, 0.5, 1],
     fractionalSdrExtremeEdge: [2, -0.5, 0.25, 0.5], fractionalSdrExtremeEdgeOverWhite: [1, 0.5, 0.625, 1],
     legacyEdgeSampling: [0.5, 0.5, 0, 0.5],
+    interpolatedHdr: [5, 0.25, 3, 1], interpolatedSdr: [0.5, 0, 0.5, 1],
     extendedSdr: [1, 1, 1, 1], recoveredNestedSdr: [0.7, 0.7, 0.7, 1],
   };
   for (const [name, channels] of Object.entries(expected)) {
