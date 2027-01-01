@@ -1,4 +1,4 @@
-"""Photo restoration on a desktop: upscaling and repair, as ONNX models any desktop runtime can run.
+"""Restoration on a desktop: upscaling, repair, color and Smooth motion, as ONNX models any desktop runtime can run.
 
 The restoration container runs each model in its own NVIDIA environment. Nothing here needs one: the same
 rules (`video-restoration/runtimes/photo_repair.py`) and the same networks run through this runtime's own
@@ -8,12 +8,15 @@ provider, so a Mac uses its graphics with the pack it already has.
 from __future__ import annotations
 
 import io
+import re
 import runpy
+import subprocess
 from base64 import b64encode
+from fractions import Fraction
 from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Lock
 from typing import Any
 
@@ -33,6 +36,10 @@ MAX_UPSCALE_PIXELS = 25_000_000
 FACE_CONFIDENCE = 0.3  # low on purpose: a false face only leaves a mark unrepaired
 
 Pixels = NDArray[np.uint8]
+SMOOTH_MOTION = "rife-4.25-onnx"
+MAX_CLIP_FRAMES = 2400  # the server sends a few seconds at a time
+MAX_CLIP_PIXELS = 4096 * 2304
+CLIP_TIMEOUT_S = 300.0
 # One restoration at a time: each holds a full-size picture, and they share the graphics card anyway.
 _turn = Lock()
 
@@ -63,6 +70,28 @@ def _session(model: Path) -> Any:
     from .sessions.ort import OrtSession
 
     return OrtSession(model)
+
+
+@lru_cache(maxsize=1)
+def _motion_session(model: Path, width: int, height: int) -> Any:
+    """Opened at the clip's own size: CoreML never finishes compiling this model with its size left open."""
+    import onnxruntime as ort
+
+    from .config import settings
+    from .native_ort import current_policy
+    from .sessions.ort import OrtSession
+
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = settings.model_intra_op_threads
+    options.inter_op_num_threads = 1
+    for index, size in enumerate((1, 6, height, width)):
+        options.add_free_dimension_override_by_name(f"dynamic_dim_{index}", size)
+    policy = current_policy()
+    if policy is None or policy.provider != "CoreMLExecutionProvider":
+        return OrtSession(model, sess_options=options)
+    # No model cache: CoreML would reuse one size's compiled model for another.
+    apple = {"ModelFormat": "MLProgram", "MLComputeUnits": "ALL", "SpecializationStrategy": "FastPrediction"}
+    return OrtSession(model, sess_options=options, provider_options=[apple, {}])
 
 
 @lru_cache(maxsize=1)
@@ -162,6 +191,134 @@ def repair(rgb: Pixels, folder: Path) -> tuple[Pixels, list[str]]:
     return repaired, report.warnings
 
 
+def colour(rgb: Pixels, model: Path, allow_hand_tinted: bool) -> tuple[Pixels, list[str]]:
+    rule = rules("colourise.py")
+    if rule["refuses"](rgb, allow_hand_tinted):
+        raise ValueError(rule["HAND_TINTED_MESSAGE"])
+    session = _session(model)
+    name = session.get_inputs()[0].name
+
+    def predict(grey: NDArray[np.float32]) -> NDArray[np.float32]:
+        found: NDArray[np.float32] = np.asarray(session.run(None, {name: grey[None]})[0], dtype=np.float32)
+        color: NDArray[np.float32] = found[0].transpose(1, 2, 0)
+        return color
+
+    return rule["colourise"](rgb, predict), [rule["SUGGESTED_COLOURS"]]
+
+
+def clip_facts(clip: Path, ffmpeg: str) -> Any:
+    """What `media.probe` reads, from FFmpeg alone: a desktop pack carries no ffprobe."""
+    from .video_restoration import media
+    from .video_restoration.schemas import DynamicRange
+
+    log = subprocess.run(
+        [ffmpeg, "-nostdin", "-hide_banner", "-i", str(clip), "-map", "0:v:0", "-vf", "showinfo", "-f", "null", "-"],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=CLIP_TIMEOUT_S,
+        check=False,
+    )
+    rate = re.search(r"frame_rate: (\d+)/([1-9]\d*)", log.stderr)
+    size = re.search(r" s:(\d+)x(\d+) ", log.stderr)
+    times = [float(value) for value in re.findall(r" pts_time:\s*(-?[\d.]+)", log.stderr)]
+    if log.returncode or not rate or not size or not int(rate[1]) or len(times) < 2:
+        raise ValueError("Smooth motion needs a video with at least two frames")
+    frame_rate = Fraction(int(rate[1]), int(rate[2]))
+    width, height = int(size[1]), int(size[2])
+    step = float(1 / frame_rate)
+    if any(abs(after - before - step) > step / 2 for before, after in zip(times, times[1:])):
+        raise ValueError("Smooth motion needs a video with a steady frame rate")
+    if len(times) > MAX_CLIP_FRAMES or width * height > MAX_CLIP_PIXELS:
+        raise ValueError("The video is too large for Smooth motion on this computer")
+
+    def tag(name: str) -> str | None:
+        found = re.search(rf"\b{name}:(\S+)", log.stderr)
+        return found[1] if found and found[1] not in ("unknown", "reserved") else None
+
+    if tag("color_trc") in ("smpte2084", "arib-std-b67"):
+        raise ValueError("Smooth motion cannot keep this video's HDR color")
+    return media.SourceProbe(
+        width=width,
+        height=height,
+        frame_rate=frame_rate,
+        variable_frame_rate=False,
+        duration_ms=round(len(times) * step * 1000),
+        dynamic_range=DynamicRange.SDR,
+        bit_depth=8,
+        audio_codecs=tuple(re.findall(r"Stream #0:\d+.*?: Audio: (\w+)", log.stderr)),
+        color_primaries=tag("color_primaries"),
+        color_transfer=tag("color_trc"),
+        color_space=tag("color_space"),
+    )
+
+
+def smooth(data: bytes, model: Path, options: dict[str, Any]) -> dict[str, Any]:
+    """The clip at 2, 4 or 8 times its frame rate. A cut or a still moment holds its frame instead of blending."""
+    from .video_restoration import media
+    from .video_restoration.rife_candidate import interpolate, is_cut
+
+    factor, trailing = options["interpolationFactor"], options.get("trailingContextFrame") is True
+    if factor not in (2, 4, 8):
+        raise ValueError("Smooth motion makes 2, 4 or 8 times the frames")
+    # A desktop's FFmpeg is recent, and the spelling the container's old one needs is gone from the newest.
+    media.PASSTHROUGH_TIMING = ["-fps_mode", "passthrough"]
+    with TemporaryDirectory(prefix="smooth-") as folder:
+        work = Path(folder)
+        clip, source, made, output = work / "clip.mp4", work / "source", work / "made", work / "smooth.mp4"
+        clip.write_bytes(data)
+        made.mkdir()
+        try:
+            facts = clip_facts(clip, media.FFMPEG)
+            media.extract_frames(
+                clip, source, start_ms=None, end_ms=None, yuv_matrix=facts.yuv_matrix, timeout=CLIP_TIMEOUT_S
+            )
+            frames = media.list_frames(source)
+            session = _motion_session(model, facts.width, facts.height)
+            number = 0
+
+            def write(pixels: Pixels) -> None:
+                nonlocal number
+                number += 1
+                Image.fromarray(pixels).save(made / (media.FRAME_PATTERN % number), compress_level=1)
+
+            left = np.array(Image.open(frames[0]).convert("RGB"))
+            write(left)
+            for path in frames[1:]:
+                right = np.array(Image.open(path).convert("RGB"))
+                hold = np.array_equal(left, right) or is_cut(left, right)
+                for step in range(1, factor):
+                    write(left if hold else interpolate(session, left, right, step / factor))
+                write(right)
+                left = right
+            size = (facts.width, facts.height)
+            media.validate_interpolated_frames(frames, media.list_frames(made), factor=factor, expected_size=size)
+            count = media.conform_interpolated_frames(made, factor=factor, trailing_context=trailing)
+            media.encode_output(
+                made,
+                output,
+                source=clip,
+                source_probe=facts,
+                target=size,
+                start_ms=None,
+                end_ms=None,
+                timeout=CLIP_TIMEOUT_S,
+                frame_rate=media.multiply_rate(facts.frame_rate, factor),
+            )
+        except (media.MediaError, subprocess.TimeoutExpired, FileNotFoundError) as error:
+            raise RuntimeError("Smooth motion could not read or write this video") from error
+        return media_result(
+            output.read_bytes(), ".mp4", "video/mp4", width=size[0], height=size[1], frames=count, warnings=[]
+        )
+
+
+def restore_media(entry: InferenceEntry, folder: Path, data: bytes, options: dict[str, Any]) -> dict[str, Any]:
+    if entry["name"] == SMOOTH_MOTION:
+        with _turn:
+            return smooth(data, folder / "model.onnx", options)
+    return restore_photo(entry, folder, data, options)
+
+
 def restore_photo(entry: InferenceEntry, folder: Path, data: bytes, options: dict[str, Any]) -> dict[str, Any]:
     with _turn:
         rgb, profile = read_photo(data)
@@ -169,6 +326,8 @@ def restore_photo(entry: InferenceEntry, folder: Path, data: bytes, options: dic
         warnings: list[str] = []
         if entry["task"] == "photo-repair":
             rgb, warnings = repair(rgb, folder)
+        elif entry["task"] == "colourise":
+            rgb, warnings = colour(rgb, folder / "model.onnx", options.get("allowHandTinted") is True)
         else:
             size = fitted(width, height, options)
             picture = Image.fromarray(upscale(rgb, _session(folder / "model.onnx")))

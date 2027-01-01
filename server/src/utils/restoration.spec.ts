@@ -30,6 +30,7 @@ import {
   canRunStage,
   canSelectRestoration,
   cappedOutputSize,
+  desktopSmoothMotionSeconds,
   estimateSeconds,
   isFullRegion,
   isReviewedModel,
@@ -256,6 +257,15 @@ describe('restoration rules (FL-115)', () => {
       ]);
       expect(planRestorationChunks(5, 20)).toEqual([{ sequence: 0, startSeconds: 0, endSeconds: 5 }]);
       expect(planRestorationChunks(0)).toEqual([]);
+    });
+
+    it('gives a Desktop shorter pieces the more frames and pixels it has to make', () => {
+      const hd = { width: 1920, height: 1080 };
+      expect(desktopSmoothMotionSeconds({ width: 640, height: 360 }, 2)).toBe(5);
+      expect(desktopSmoothMotionSeconds(hd, 2)).toBe(5);
+      expect(desktopSmoothMotionSeconds({ width: 2560, height: 1440 }, 2)).toBe(2);
+      expect(desktopSmoothMotionSeconds(hd, 4)).toBe(1);
+      expect(desktopSmoothMotionSeconds({ width: 3840, height: 2160 }, 8)).toBe(1);
     });
 
     it('splits exact RIFE frame indices, reserves context, and avoids a one-frame tail', () => {

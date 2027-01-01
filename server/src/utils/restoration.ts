@@ -737,16 +737,30 @@ export type DesktopRestorationWork = {
   sourceType: AssetRestorationSourceType;
 };
 
-/** What a Frameleaf Desktop runs of restoration with the pack every Desktop has: a photo made larger, or repaired. */
+/** What a Frameleaf Desktop runs of restoration with the pack every Desktop has: photos, and Smooth motion for video. */
 export const desktopRestorationModel = ({ mode, operation, sourceType }: DesktopRestorationWork) => {
-  if (sourceType !== AssetRestorationSourceType.Image || mode !== AssetRestorationMode.Faithful) {
+  if (sourceType === AssetRestorationSourceType.Video) {
+    return mode === AssetRestorationMode.SmoothMotion
+      ? { workloadKey: 'restoration-faithful', modelName: 'rife-4.25-onnx' }
+      : null;
+  }
+  if (mode !== AssetRestorationMode.Faithful) {
     return null;
   }
   if (operation) {
-    return operation === 'repair' ? { workloadKey: 'photo-repair', modelName: 'frameleaf-photo-repair' } : null;
+    return operation === 'repair'
+      ? { workloadKey: 'photo-repair', modelName: 'frameleaf-photo-repair' }
+      : { workloadKey: 'colourise', modelName: 'ddcolor-onnx' };
   }
   return { workloadKey: 'restoration-faithful', modelName: 'realesr-general-x4v3' };
 };
+
+/**
+ * How much of a video a Desktop makes smooth in one task, which has ten minutes at most: 5 seconds of 1080p at
+ * twice the frames takes a Mac about a minute and a half, and a processor about eight.
+ */
+export const desktopSmoothMotionSeconds = ({ width, height }: { width: number; height: number }, factor: number) =>
+  Math.max(1, Math.floor(5 / ((factor - 1) * Math.max(1, (width * height) / (1920 * 1080)))));
 
 /** Why this server cannot run a photo itself, when a Desktop may run it instead. */
 export const DESKTOP_MAY_RESTORE = new Set([

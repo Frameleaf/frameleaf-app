@@ -1571,6 +1571,27 @@ describe(MachineLearningRepository.name, () => {
       await expect(sut.restore(selection, input(), options())).rejects.toThrow('cannot run this restoration');
     });
 
+    it('sends a clip to Frameleaf Desktop for Smooth motion', async () => {
+      const desktopTask = vi
+        .fn()
+        .mockResolvedValue({ base64: restored.toString('base64'), width: 640, height: 360, frames: 20 });
+      const lan = { ...mlDestinationStub.lan, workloads: [MlWorkload.Interpolation] };
+      const selection = Object.assign(await admit(lan, false, AssetRestorationMode.SmoothMotion), { desktopTask });
+      const smooth = { mode: AssetRestorationMode.SmoothMotion, upscale: 1 as const, interpolationFactor: 2 as const };
+
+      await expect(
+        sut.restore(selection, input(), { ...options(), ...smooth, trailingContextFrame: true }),
+      ).resolves.toMatchObject({ outputPath, modelName: 'rife-4.25-onnx', modelVersion: 'desktop' });
+      expect(await readFile(outputPath)).toEqual(restored);
+      expect(desktopTask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workload: 'restoration-faithful',
+          input: { filePath: sourcePath, mimeType: 'video/mp4' },
+          config: { options: expect.objectContaining({ interpolationFactor: 2, trailingContextFrame: true }) },
+        }),
+      );
+    });
+
     it.each(['disable', 'quarantine', 'rebind'])(
       'refuses a delayed restoration body after %s and deletes its output',
       async () => {

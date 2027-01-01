@@ -69,6 +69,7 @@ import {
   STAGE_STATUSES,
   canRunStage,
   cappedOutputSize,
+  desktopSmoothMotionSeconds,
   isFullRegion,
   isReviewedModel,
   localRifeFingerprint,
@@ -856,11 +857,12 @@ export class RestorationWorkerService {
           Math.max(2, Math.floor(RESTORATION_PREVIEW_SECONDS / frameSeconds)),
         )
       : 0;
+    const previewSeconds = this.desktopClipSeconds(ctx) ?? RESTORATION_PREVIEW_SECONDS;
     const clipSeconds = previewFrames
       ? previewFrames * frameSeconds
       : duration > 0
-        ? Math.min(RESTORATION_PREVIEW_SECONDS, duration)
-        : RESTORATION_PREVIEW_SECONDS;
+        ? Math.min(previewSeconds, duration)
+        : previewSeconds;
     const sourceSeconds = ctx.rife ? ctx.rife.frameCount * frameSeconds : duration;
     const defaultStart = Math.max(0, (sourceSeconds - clipSeconds) / 2);
     const start = Math.max(
@@ -947,7 +949,7 @@ export class RestorationWorkerService {
       : (snapshot.sourceDurationSeconds ?? 0);
     const chunks = rife
       ? planRifeFrameChunks(rife.frameCount, rife.cadence, rife.maxFrames)
-      : planRestorationChunks(duration);
+      : planRestorationChunks(duration, this.desktopClipSeconds(ctx));
     if (rife) {
       total = chunks.length + 3;
       await this.progress(ctx, MediaOperationStatus.Preparing, 1, total);
@@ -1563,6 +1565,12 @@ export class RestorationWorkerService {
 
   private base(ctx: Pick<RunContext, 'restoration'>) {
     return StorageCore.getNestedFolder(StorageFolder.Thumbnails, ctx.restoration.ownerId, ctx.restoration.assetId);
+  }
+
+  private desktopClipSeconds({ selection, snapshot }: RunContext) {
+    return selection.desktopTask && snapshot.interpolationFactor
+      ? desktopSmoothMotionSeconds(snapshot.output, snapshot.interpolationFactor)
+      : undefined;
   }
 
   private inferenceOptions(

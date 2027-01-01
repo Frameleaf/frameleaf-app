@@ -263,11 +263,11 @@ async def _subject_matte(entry: InferenceEntry, data: bytes, extra: dict[str, An
     return {"frames": [{"index": item["index"], "png": item["png"]} for item in found if item["type"] == "frame"]}
 
 
-async def _restore_photo(entry: InferenceEntry, data: bytes, extra: dict[str, Any], runtime: dict[str, Any]) -> Any:
+async def _restore(entry: InferenceEntry, data: bytes, extra: dict[str, Any], runtime: dict[str, Any]) -> Any:
     from . import main
-    from .native_restoration import restore_photo
+    from .native_restoration import restore_media
 
-    return await main.run(restore_photo, entry, staged_folder(entry), data, extra.get("options") or {})
+    return await main.run(restore_media, entry, staged_folder(entry), data, extra.get("options") or {})
 
 
 Handler = Callable[[InferenceEntry, bytes, dict[str, Any], dict[str, Any]], Awaitable[Any]]
@@ -281,8 +281,9 @@ HANDLERS: dict[str, Handler] = {
     "animal-embed": _animal_embed,
     "semantic-mask": _semantic_mask,
     "subject-matte": _subject_matte,
-    "restoration-faithful": _restore_photo,
-    "photo-repair": _restore_photo,
+    "restoration-faithful": _restore,
+    "photo-repair": _restore,
+    "colourise": _restore,
 }
 
 

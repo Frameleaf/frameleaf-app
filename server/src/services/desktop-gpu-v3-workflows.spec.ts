@@ -303,6 +303,20 @@ describe('Desktop GPU Expansion v3 server workflows', () => {
 
       expect(typeof v3Selection.desktopTask).toBe('function');
 
+      // a restoration model the catalogue does not have is refused, never swapped for another one
+      repository.hasReadyWorker.mockClear();
+      const missing = await service.selectBackgroundPool(
+        baseSelection as never,
+        {
+          workloadKey: 'restoration-faithful',
+          modelName: 'not-in-the-catalogue',
+          ownerId,
+          assertConfig: vi.fn().mockResolvedValue(undefined),
+        } as never,
+      );
+      expect(missing.desktopTask).toBeUndefined();
+      expect(repository.hasReadyWorker).not.toHaveBeenCalled();
+
       const dispatchSpy = vi.spyOn(service, 'dispatch').mockResolvedValue({ ok: true });
       await v3Selection.desktopTask!({
         workload: 'speech-transcribe',

@@ -4947,7 +4947,14 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     desktopTask: DesktopTaskRunner,
     input: RestorationInferenceInput,
     options: RestorationInferenceOptions,
-    { scale, maxWidth, maxHeight }: RestorationWorkerRequest,
+    {
+      scale,
+      maxWidth,
+      maxHeight,
+      allowHandTinted,
+      interpolationFactor,
+      trailingContextFrame,
+    }: RestorationWorkerRequest,
   ): Promise<RestorationInferenceResult> {
     const sourceType = input.kind === 'image' ? AssetRestorationSourceType.Image : AssetRestorationSourceType.Video;
     const model = desktopRestorationModel({ mode: options.mode, operation: options.operation, sourceType });
@@ -4965,9 +4972,16 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           modelName: model.modelName,
           input: {
             filePath: input.path,
-            mimeType: extname(input.path).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg',
+            mimeType:
+              input.kind === 'video'
+                ? 'video/mp4'
+                : extname(input.path).toLowerCase() === '.png'
+                  ? 'image/png'
+                  : 'image/jpeg',
           },
-          config: { options: { scale, maxWidth, maxHeight } },
+          config: {
+            options: { scale, maxWidth, maxHeight, allowHandTinted, interpolationFactor, trailingContextFrame },
+          },
           priority: 10,
           timeoutMs: 600_000,
         }),

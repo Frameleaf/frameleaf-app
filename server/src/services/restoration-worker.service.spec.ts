@@ -512,6 +512,10 @@ describe(RestorationWorkerService.name, () => {
           work: { operation: 'repair' as const, upscale: 1 as const },
           model: { workloadKey: 'photo-repair', modelName: 'frameleaf-photo-repair' },
         },
+        {
+          work: { operation: 'colourise' as const, upscale: 1 as const },
+          model: { workloadKey: 'colourise', modelName: 'ddcolor-onnx' },
+        },
       ])('gives a photo this server cannot take to a ready computer ($model.workloadKey)', async ({ work, model }) => {
         await sut.run(operation({ snapshot: snapshot({ ...here, ...work }) }), CLAIM);
 
@@ -529,7 +533,6 @@ describe(RestorationWorkerService.name, () => {
 
       it.each([
         { name: 'a creative restoration', work: { mode: AssetRestorationMode.Creative } },
-        { name: 'suggested colours', work: { operation: 'colourise' as const, upscale: 1 as const } },
         { name: 'a model picked by name', work: { modelId: 'faithful-v1' } },
       ])('never sends $name to a computer', async ({ work }) => {
         await sut.run(operation({ snapshot: snapshot({ ...here, ...work }) }), CLAIM);

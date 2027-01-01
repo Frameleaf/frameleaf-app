@@ -38,6 +38,7 @@ describe('desktop-gpu-policy', () => {
     expect(PRO_GPU_WORKLOAD_KEYS.has('interpolation')).toBe(true);
     expect(PRO_GPU_WORKLOAD_KEYS.has('generative-edit')).toBe(true);
     expect(PRO_GPU_WORKLOAD_KEYS.has('photo-repair')).toBe(false);
+    expect(PRO_GPU_WORKLOAD_KEYS.has('colourise')).toBe(false);
     expect(HIGH_PRIORITY_DESKTOP_LANE).toBe(10);
   });
 

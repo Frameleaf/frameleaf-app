@@ -2,8 +2,10 @@
 
 import hashlib
 import json
+import shutil
 from base64 import b64decode
 from contextlib import contextmanager
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -290,3 +292,76 @@ def test_restoration_files_are_checked_before_the_worker_starts(tmp_path) -> Non
     changed = {**hashes, "visual/model.onnx": "0" * 64}
     with pytest.raises(ValueError, match="native_staged_hash_mismatch"):
         verify_models(spec("photo-repair", "restoration", name, "image", changed), tmp_path)
+
+
+def test_color_follows_the_brightness_and_refuses_a_photo_already_in_color(monkeypatch, tmp_path) -> None:
+    import io
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    class Blue:
+        def get_inputs(self):
+            return [SimpleNamespace(name="input")]
+
+        def run(self, _, feed):
+            assert feed["input"].shape == (1, 3, 512, 512)
+            return [np.stack([np.zeros((512, 512)), np.full((512, 512), -40)])[None].astype(np.float32)]
+
+    def png(pixels):
+        packed = io.BytesIO()
+        Image.fromarray(pixels).save(packed, format="PNG")
+        return packed.getvalue()
+
+    monkeypatch.setattr(native_restoration, "_session", lambda _: Blue())
+    grey = np.tile(np.linspace(60, 200, 300, dtype=np.uint8)[None, :, None], (200, 1, 3))
+    in_color = np.random.default_rng(2).integers(0, 256, (200, 300, 3), dtype=np.uint8)
+    with desktop(monkeypatch, tmp_path, spec("colourise", "restoration", "ddcolor-onnx", "image"), None) as found:
+        ask = found[0]
+        answer = ask({"options": {}}, image=png(grey)).json()
+        made = np.array(Image.open(io.BytesIO(b64decode(answer["base64"]))))
+        assert made.shape == grey.shape and (made[..., 2] > made[..., 0]).all()
+        assert answer["warnings"][0].startswith("suggested-colours")
+        refused = ask({"options": {}}, image=png(in_color))
+        assert refused.status_code == 400 and "already has colour" in refused.text
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs FFmpeg")
+def test_smooth_motion_makes_exactly_the_frames_asked_for(monkeypatch, tmp_path) -> None:
+    import subprocess
+
+    from frameleaf_ml.video_restoration import media
+
+    monkeypatch.setattr(media, "PASSTHROUGH_TIMING", media.PASSTHROUGH_TIMING)  # put back after the test
+
+    class Between:
+        def run(self, _, feed):
+            left, right = feed["input"][:, :3], feed["input"][:, 3:]
+            return [left + (right - left) * feed["timestep"]]
+
+    def clip(name, *source):
+        path = tmp_path / name
+        encode = ("-c:v", "libx264", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-c:a", "aac", str(path))
+        subprocess.run(["ffmpeg", "-v", "error", *source, *encode], check=True)
+        return path.read_bytes()
+
+    pictures = ("-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30000/1001")
+    moving = clip("moving.mp4", *pictures, "-f", "lavfi", "-i", "sine", "-frames:v", "10", "-shortest")
+    uneven = clip("uneven.mp4", *pictures, "-frames:v", "6", "-vf", "setpts=N*N*1001", "-fps_mode", "passthrough")
+    monkeypatch.setattr(native_restoration, "_motion_session", lambda *_: Between())
+    motion = spec("restoration-faithful", "restoration", native_restoration.SMOOTH_MOTION, "image")
+    with desktop(monkeypatch, tmp_path, motion, None) as found:
+        ask = found[0]
+        for factor, trailing, count in ((2, False, 20), (4, True, 36)):
+            options = {"interpolationFactor": factor, "trailingContextFrame": trailing}
+            answer = ask({"options": options}, image=moving).json()
+            assert (answer["width"], answer["height"], answer["frames"]) == (320, 180, count)
+            made = tmp_path / f"made-{factor}.mp4"
+            made.write_bytes(b64decode(answer["base64"]))
+            facts = native_restoration.clip_facts(made, "ffmpeg")
+            assert facts.frame_rate == Fraction(30000 * factor, 1001)
+            assert facts.duration_ms == round(count * 1001 / (30 * factor))
+            assert facts.color_space == "bt709" and facts.audio_codecs == ("aac",)
+        assert ask({"options": {"interpolationFactor": 3}}, image=moving).status_code == 400
+        assert ask({"options": {"interpolationFactor": 2}}, image=b"not a video").status_code == 400
+        assert "steady" in ask({"options": {"interpolationFactor": 2}}, image=uneven).text
