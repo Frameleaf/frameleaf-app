@@ -38,9 +38,9 @@ import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
 import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-policy.service.js';
 import { DesktopMlService } from 'src/services/desktop-ml.service.js';
+import { DESKTOP_CATEGORIES_METADATA_KEY } from 'src/utils/desktop-gpu-policy.js';
 import { type DesktopModelProfile, parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { desktopImageModelKey } from 'src/utils/desktop-model-catalogue.js';
-import { DESKTOP_CATEGORIES_METADATA_KEY } from 'src/utils/desktop-gpu-policy.js';
 import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
 import {
   DESKTOP_CANCELS_BEFORE_FAILURE,

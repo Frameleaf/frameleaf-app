@@ -103,9 +103,9 @@ const setup = () => {
   vi.spyOn(internal, 'session').mockResolvedValue(session);
   vi.spyOn(cloudInternal, 'apiToken').mockResolvedValue(session);
   vi.spyOn(cloudInternal, 'clearKeyRecovery').mockResolvedValue();
-  const write = (change: Parameters<typeof sut.updateConfigExclusively>[0]) => {
+  const write = async (change: Parameters<typeof sut.updateConfigExclusively>[0]) => {
     const oldConfig = structuredClone(config);
-    change(config as never);
+    await change(config as never);
     if (!oldConfig.frameleafCloud.remoteAccess.enabled && config.frameleafCloud.remoteAccess.enabled)
       effects.push('remote:enabled');
     if (
@@ -116,8 +116,8 @@ const setup = () => {
       effects.push('remote:hostname');
     return { oldConfig, newConfig: structuredClone(config) } as never;
   };
-  vi.spyOn(sut, 'updateConfigExclusively').mockImplementation((change) => Promise.resolve(write(change)));
-  vi.spyOn(cloud, 'updateConfigExclusively').mockImplementation((change) => Promise.resolve(write(change)));
+  vi.spyOn(sut, 'updateConfigExclusively').mockImplementation(write);
+  vi.spyOn(cloud, 'updateConfigExclusively').mockImplementation(write);
   mocks.frameleafCloud.discovery.mockResolvedValue(document);
   const answer = (request: { method?: string; url: string; body?: unknown }) => {
     if (!request.url.includes('/remote/')) return {};
@@ -187,7 +187,7 @@ it('publishes configuration and desired state before another heartbeat can chang
     gate = h.gate();
   h.config.frameleafCloud.remoteAccess.enabled = false;
   vi.mocked(h.sut.updateConfigExclusively).mockImplementationOnce(async (change) => {
-    const value = h.write(change);
+    const value = await h.write(change);
     gate.enter();
     await gate.wait;
     return value;

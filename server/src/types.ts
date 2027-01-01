@@ -1,4 +1,3 @@
-import type { DesktopChoices } from 'src/utils/desktop-choice.js';
 import type { ShallowDehydrateObject } from 'kysely';
 import type { VECTOR_EXTENSIONS } from 'src/constants.js';
 import type { AssetFile } from 'src/database.js';
@@ -48,6 +47,7 @@ import type { BackupSequenceState as InternalBackupSequenceState } from 'src/uti
 import type { CloudDescriptionEstimateRecord } from 'src/utils/cloud-description-batch.js';
 import type { CloudMlJobEstimateRecord, CloudMlJobUpgradeRecord } from 'src/utils/cloud-ml-job.js';
 import type { ConfigHistory } from 'src/utils/config-history.js';
+import type { DesktopChoices } from 'src/utils/desktop-choice.js';
 import type { DuplicateKeepRule } from 'src/utils/duplicate-keep-rules.js';
 import type { BackupRunReport } from 'src/utils/frameleaf-cloud-backup.js';
 import type { PushNotice } from 'src/utils/frameleaf-push.js';

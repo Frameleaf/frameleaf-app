@@ -2,6 +2,7 @@ import { type Kysely } from 'kysely';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DB } from 'src/schema/index.js';
+import { defaults } from 'src/config.js';
 import { MlDestinationKind, MlProcessingSource, MlWorkload } from 'src/enum.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
@@ -16,7 +17,6 @@ import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-
 import { MlDestinationService } from 'src/services/ml-destination.service.js';
 import { clearConfigCache } from 'src/utils/config.js';
 import { desktopFaceProfile } from 'src/utils/desktop-face.js';
-import { defaults } from 'src/config.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 

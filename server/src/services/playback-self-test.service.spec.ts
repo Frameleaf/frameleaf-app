@@ -93,10 +93,10 @@ describe(PlaybackSelfTestService.name, () => {
     mocks.media.probe.mockImplementation((path) => Promise.resolve(probeOf(path)));
     mocks.media.transcode.mockResolvedValue();
     mocks.media.inspectPlaybackCopy.mockImplementation((path) => Promise.resolve(goodCopy(path)));
-    vi.spyOn(sut, 'updateConfigExclusively').mockImplementation((change) => {
+    vi.spyOn(sut, 'updateConfigExclusively').mockImplementation(async (change) => {
       const oldConfig = cloneDeep(config);
-      change(config);
-      return Promise.resolve({ oldConfig, newConfig: cloneDeep(config) });
+      await change(config);
+      return { oldConfig, newConfig: cloneDeep(config) };
     });
   });
 

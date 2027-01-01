@@ -72,13 +72,13 @@ describe(HardwareCheckService.name, () => {
     const withAccel = (accel: TranscodeHardwareAcceleration, meanwhile?: TranscodeHardwareAcceleration) => {
       saved = { ffmpeg: { accel, preferredHwDevice: 'auto' } } as SystemConfig;
       vi.spyOn(sut, 'getConfig').mockImplementation(() => Promise.resolve(structuredClone(saved)));
-      return vi.spyOn(sut, 'updateConfigExclusively').mockImplementation((change) => {
+      return vi.spyOn(sut, 'updateConfigExclusively').mockImplementation(async (change) => {
         if (meanwhile) {
           saved.ffmpeg.accel = meanwhile;
         }
         const oldConfig = structuredClone(saved);
-        change(saved);
-        return Promise.resolve({ oldConfig, newConfig: structuredClone(saved) });
+        await change(saved);
+        return { oldConfig, newConfig: structuredClone(saved) };
       });
     };
 
