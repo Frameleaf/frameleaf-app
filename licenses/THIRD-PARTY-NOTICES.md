@@ -40,6 +40,7 @@ Frameleaf is distributed under AGPL-3.0 (see `/licenses/LICENSE.txt`). The compo
 - **CLAP HTSAT (unfused) audio-text model** — LAION; ONNX conversion by Xenova. Licence: Apache-2.0. https://huggingface.co/laion/clap-htsat-unfused
   Licence texts: licenses/texts/apache-2.0.txt.
 - **RIFE frame interpolation (fp32, timestep)** — hzwer (Practical-RIFE); ONNX export by walterlow. Licence: MIT. https://huggingface.co/walterlow/RIFE_fp32_timestep
+  Also used for Smooth motion on Frameleaf Desktop (FL-2544), served unchanged by the Frameleaf organization on Hugging Face (frameleaf/rife-4.25-onnx).
   Licence texts: licenses/texts/practical-rife-mit.txt.
 - **Parakeet TDT 0.6B v3 speech recognition (quantized ONNX)** — NVIDIA; ONNX conversion by Olicorne. Licence: CC-BY-4.0. https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
   Parakeet TDT 0.6B v3 by NVIDIA, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: converted to ONNX (fp16) and quantized (int8) by Olicorne.
@@ -83,7 +84,13 @@ Frameleaf is distributed under AGPL-3.0 (see `/licenses/LICENSE.txt`). The compo
 - **PP-OCRv5 text recognition (server and mobile, all language packs)** — PaddlePaddle Authors. Licence: Apache-2.0. https://github.com/PaddlePaddle/PaddleOCR
   Licence texts: licenses/texts/paddleocr-apache.txt.
 - **LaMa big-lama inpainting (ONNX conversion)** — Samsung AI Center Moscow (Suvorov et al., advimman/lama); ONNX conversion by Carve. Licence: Apache-2.0. https://github.com/advimman/lama
-  Clean Up Remove fills (owner decision 2026-10-08): the big-lama weights as the fp32 ONNX export lama_fp32.onnx by Carve (huggingface.co/Carve/LaMa-ONNX, revision c3c0c9e468934d62e79c329e35d82dd09ff8c444, SHA-256 1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6), served unchanged by the Frameleaf organisation on Hugging Face. Runs on the instance-local ML worker only.
+  Clean Up Remove fills (owner decision 2026-10-08): the big-lama weights as the fp32 ONNX export lama_fp32.onnx by Carve (huggingface.co/Carve/LaMa-ONNX, revision c3c0c9e468934d62e79c329e35d82dd09ff8c444, SHA-256 1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6), served unchanged by the Frameleaf organisation on Hugging Face. Also used for photo repair on Frameleaf Desktop (FL-2544, frameleaf/frameleaf-photo-repair).
+  Licence texts: licenses/texts/apache-2.0.txt.
+- **Real-ESRGAN realesr-general-x4v3 photo upscaling (ONNX conversion)** — Xintao Wang et al. (xinntao/Real-ESRGAN). Licence: BSD-3-Clause. https://github.com/xinntao/Real-ESRGAN
+  Photo upscaling on Frameleaf Desktop (FL-2544): converted to ONNX by Frameleaf and served by the Frameleaf organization on Hugging Face (frameleaf/realesr-general-x4v3).
+  Licence texts: licenses/texts/real-esrgan-bsd.txt.
+- **DDColor photo coloring (ONNX conversion)** — Xiaoyang Kang et al., Alibaba DAMO Academy (piddnad/DDColor). Licence: Apache-2.0. https://github.com/piddnad/DDColor
+  Coloring black and white photos on Frameleaf Desktop (FL-2544). Changes: converted to ONNX with weights stored in half precision by Frameleaf, and served by the Frameleaf organization on Hugging Face (frameleaf/ddcolor-onnx).
   Licence texts: licenses/texts/apache-2.0.txt.
 - **Whisper speech recognition for Studio captions (large-v3-turbo, small; CTranslate2 conversions)** — OpenAI; CTranslate2 conversions by Mobius Labs (dropbox-dash) and SYSTRAN; faster-whisper by SYSTRAN. Licence: MIT (Whisper code and large-v3-turbo weights; faster-whisper; CTranslate2), Apache-2.0 (small weights per its Hugging Face card). https://github.com/openai/whisper
   Studio captions on the server (owner decision 2026-10-09): OpenAI Whisper large-v3-turbo (on a GPU) and small (on a CPU) as CTranslate2 conversions run by faster-whisper (MIT, SYSTRAN) on CTranslate2 (MIT, OpenNMT): dropbox-dash/faster-whisper-large-v3-turbo revision 0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf (model.bin SHA-256 e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da) and Systran/faster-whisper-small revision 536b0662742c02347bc0e980a01041f333bce120 (model.bin SHA-256 3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671), served unchanged by the Frameleaf organisation on Hugging Face. Runs on this server's ML worker or a home-network worker the owner names; never on Frameleaf Cloud from this path.
@@ -3532,6 +3539,40 @@ You may distribute copies or make the Materials, or derivative works thereof, av
 9. Other Terms and Conditions.
     a. Any arrangements, understandings, or agreements regarding the Material not stated herein are separate from and independent of the terms and conditions of this Agreement. You shall request a separate license from us, if you use the Materials in ways not expressly agreed to in this Agreement. 
     b. We shall not be bound by any additional or different terms or conditions communicated by you unless expressly agreed.
+```
+
+## licenses/texts/real-esrgan-bsd.txt
+
+```text
+BSD 3-Clause License
+
+Copyright (c) 2021, Xintao Wang
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ## licenses/texts/supertonic-3-openrail-m.txt
