@@ -10,9 +10,9 @@ To try a model or prompt on a few samples before it reaches the library, and to 
 
 For an existing library, enable and backfill one task at a time:
 
-1. Enable **Suggest photos to lock** first and run the **Locked-content detection** queue for all items from **Settings → Computers & background work → Background work**.
+1. Enable **Suggest photos to lock** first and run the **Locked-content detection** queue for all items from **Settings → Computers and Work → Every task**.
 2. Review the generated `nsfw` tags and tune the threshold if needed.
-3. Enable **Write captions for photos** and run the **Descriptions & tags** queue for all items from **Settings → Computers & background work → Background work**.
+3. Enable **Write captions for photos** and run the **Descriptions & tags** queue for all items from **Settings → Computers and Work → Every task**.
 4. Enable **Hide flagged photos until unlocked** only after the classifier results look acceptable for your library.
 
 New uploads are queued automatically after thumbnail generation when the relevant setting is enabled.
@@ -41,7 +41,7 @@ Use this checklist when validating image enrichment against a real library or lo
 1. Enable **Write captions for photos** only, upload a new image, and confirm an `ImageDescription` job is queued after thumbnail generation.
 2. Enable **Suggest photos to lock** only, upload a new image, and confirm an `NsfwDetection` job is queued after thumbnail generation.
 3. Enable both settings, upload a new image, and confirm only `ImageDescription` is queued directly after thumbnail generation. The description job runs NSFW detection first and passes that result to the description model.
-4. Run the **Locked-content detection** and **Descriptions & tags** queues for all items from **Settings → Computers & background work → Background work**, then confirm video, hidden, deleted, and already-successful images are skipped unless the run is forced.
+4. Run the **Locked-content detection** and **Descriptions & tags** queues for all items from **Settings → Computers and Work → Every task**, then confirm video, hidden, deleted, and already-successful images are skipped unless the run is forced.
 5. Open an enriched image's detail panel and verify the private status, model name, labels, score, review state, and errors are visible to admins.
 6. Use the search filter modal to review `NSFW`, `NSFW review`, `NSFW reviewed`, `NSFW overridden`, failed, and missing-result states.
 7. Confirm generated descriptions append only one `AI description:` block and never remove user-written text.
@@ -87,7 +87,7 @@ Locked-folder behavior is session based. Unlocking the locked folder elevates th
 
 If both settings are enabled, Frameleaf runs NSFW detection first and passes the result into the description and tag prompt. This allows the generated description and tags to remain factual while including visible NSFW reasons when they are supported.
 
-To process existing libraries, go to **Settings → Computers & background work → Background work** and run the specific enrichment queue you want to backfill for all items. Use **Locked-content detection** first if you want classifier results available before description/tag generation, then run **Descriptions & tags**. The **Enrichment coordinator** queue still queues every enabled enrichment task for API compatibility, but Background work exposes the two backfills separately.
+To process existing libraries, go to **Settings → Computers and Work → Every task** and run the specific enrichment queue you want to backfill for all items. Use **Locked-content detection** first if you want classifier results available before description/tag generation, then run **Descriptions & tags**. The **Enrichment coordinator** queue still queues every enabled enrichment task for API compatibility, but Background work exposes the two backfills separately.
 
 Backfills skip images that already have a successful result for the selected task unless the job is forced. A forced run recalculates the selected task, but visible descriptions and tags are still protected by stored applied hashes so generated metadata is not appended repeatedly.
 
@@ -131,7 +131,7 @@ Only the **Qwen2.5-VL**, **Qwen3-VL**, **Phi-3/3.5-vision**, and **Florence-2** 
 
 On OpenVINO, the 3B/7B Qwen entries resolve transparently to pre-quantized int4 builds (`llmware/qwen2.5-vl-Nb-ov`). The 32B, 72B, and Qwen3-VL 30B-A3B entries are CUDA only — there is no OpenVINO alias.
 
-The same description models, with Florence-2 base and large, are the white and green stops of the descriptions slider in **Where each job runs**. The slider (**Settings → Computers & background work → Where work runs**) colours each one by the last graphics card check and changes the same description model setting, saved with the settings bar. A model the machine-learning container doesn't have yet downloads the first time a job uses it. See [Hardware acceleration → Model licences](/features/ml-hardware-acceleration#model-licensing).
+The same description models, with Florence-2 base and large, are the white and green stops of the descriptions slider in **Where each job runs**. The slider (**Settings → Computers and Work**) colours each one by the last graphics card check and changes the same description model setting, saved with the settings bar. A model the machine-learning container doesn't have yet downloads the first time a job uses it. See [Hardware acceleration → Model licences](/features/ml-hardware-acceleration#model-licensing).
 
 ### Fallback model behavior
 

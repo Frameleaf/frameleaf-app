@@ -73,13 +73,13 @@ services:
 
 ## Machine Learning and Restoration Workers {#machine-learning-and-restoration-workers}
 
-Machine learning executes outside the core server container on endpoints registered under **Settings → Computers & background work → Computers**, with routing controlled via **Where work runs**. Library analysis and restoration run on separate workers so restoration jobs never occupy standard library queue slots. Read [Workers and endpoints](/administration/workers-and-endpoints) for routing details.
+Machine learning executes outside the core server container on endpoints registered under **Settings → Computers and Work**, which also chooses the computer for each kind of work. Library analysis and restoration run on separate workers so restoration jobs never occupy standard library queue slots. Read [Workers and endpoints](/administration/workers-and-endpoints) for routing details.
 
 ## Background Jobs {#jobs}
 
-Every uploaded asset triggers a coordinated pipeline covering metadata extraction, thumbnail creation, machine learning analysis, image enrichment, and storage template migration (when enabled). Monitor active and queued runs under **Settings → Computers & background work → Background work**.
+Every uploaded asset triggers a coordinated pipeline covering metadata extraction, thumbnail creation, machine learning analysis, image enrichment, and storage template migration (when enabled). Monitor active and queued runs under **Settings → Computers and Work → Every task**.
 
-Recurring maintenance tasks run on an overnight schedule (midnight by default), configurable under **Settings → Computers & background work → Overnight schedule**:
+Recurring maintenance tasks run on an overnight schedule (midnight by default), configurable under **Settings → Overnight Schedule**:
 
 - **Start time:** Daily schedule anchor (`00:00` by default).
 - **Database cleanup tasks:** Purges expired records and stale state.
@@ -113,7 +113,7 @@ graph TD
 
 ## Image Enrichment Queues {#image-enrichment-jobs}
 
-Image enrichment exposes independent backfill queues for `NSFW Detection` and `Image descriptions and tags` under **Settings → Computers & background work → Background work**. Administrators can run NSFW classification first, inspect results, and later backfill descriptions and tags without toggling global switches.
+Image enrichment exposes independent backfill queues for `NSFW Detection` and `Image descriptions and tags` under **Settings → Computers and Work → Every task**. Administrators can run NSFW classification first, inspect results, and later backfill descriptions and tags without toggling global switches.
 
 When both descriptions and NSFW detection are active, new uploads queue a single description job after thumbnail creation that runs NSFW classification first (if no private result exists yet) before invoking the captioning model. When only NSFW detection is enabled, uploads queue the NSFW job directly.
 

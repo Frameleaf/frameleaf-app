@@ -52,7 +52,7 @@ Certain bundled or selectable models carry non-commercial licence clauses. Follo
 
 ### Selecting models per workload
 
-Open **Settings → Computers & background work → Where work runs** (**Where each job runs**) to tune model size for each workload along a single slider from lighter to heavier models:
+Open **Settings → Computers and Work** to tune model size for each workload along a single slider from lighter to heavier models:
 
 - **White stops** run on the server CPU; **green stops** fit the detected GPU from the latest graphics card check. Before a check has run, all stops appear white. Any model exceeding available VRAM or requiring CUDA on a non-CUDA GPU is crossed out with an explanation.
 
@@ -60,7 +60,7 @@ Picking a white or green stop updates the caption model setting as usual; on fir
 
 ## Graphics card check and benchmarks
 
-Because the server container (video transcoding) and the machine-learning container (AI analysis and Studio exports) access GPUs independently, **Settings → Computers & background work → Graphics card check** probes each container separately and reports three explicit facts:
+Because the server container (video transcoding) and the machine-learning container (AI analysis and Studio exports) access GPUs independently, **Settings → Computers and Work → This server → Graphics card check** probes each container separately and reports three explicit facts:
 
 - **GPU on the host** — whether PCI inspection inside the container detects a host GPU (WSL2 and Docker Desktop hide host PCI devices, so this shows **Not reported** unless exposed).
 - **Visible to the container** — whether an NVIDIA device, `/dev/dri` render node, `/dev/kfd`, or `/dev/dxg` is passed into the container.

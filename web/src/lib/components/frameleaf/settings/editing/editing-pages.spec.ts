@@ -96,7 +96,7 @@ describe('AI restoration (FL-422)', () => {
     expect(store.draft.editing!.restoration.style).toBe(RestorationStyle.Creative);
     expect(screen.getByText(/rebuilds fine detail/)).toBeInTheDocument();
     expect(screen.getByText('Restored videos are at most 4K')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Where work runs' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Choose where work runs' })).toBeInTheDocument();
   });
 });
 

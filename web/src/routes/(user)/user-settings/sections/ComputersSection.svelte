@@ -12,7 +12,6 @@
    * managers for addresses, access keys, connection codes, limits and history are kept under
    * Details, closed until needed.
    */
-  import { look } from '$lib/frameleaf/look.svelte';
   import { beforeNavigate, goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
@@ -60,14 +59,13 @@
     mdiAlertCircleOutline,
     mdiArrowLeft,
     mdiCheckCircleOutline,
-    mdiChevronLeft,
     mdiChevronRight,
     mdiCloudOutline,
     mdiPlus,
     mdiDesktopTowerMonitor,
     mdiServerOutline,
   } from '@mdi/js';
-  import { onMount, tick, untrack } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import type { Translations } from 'svelte-i18n';
   import { t } from '$lib/frameleaf/american';
   import type { ComputersData } from './loaders';
@@ -249,27 +247,11 @@
   // ---- Everyday | Advanced (approved design, 2026-11-04) ----------------------------------------------
   // Everyday: the computers, adding one, and who does what. Advanced: each computer's details (addresses,
   // checks, Studio helpers with their limits and history), the order to try and the settings elsewhere.
-  let chosen = $state<'everyday' | 'advanced'>(
+  let view = $state<'everyday' | 'advanced'>(
     page.url.searchParams.get('view') === 'advanced' ? 'advanced' : 'everyday',
   );
-  // 2.0 has one view switch for the whole app; a link or Manage still opens this page with everything on it.
-  const view = $derived(look.isAdvanced ? 'advanced' : chosen);
-  let viewSeen = look.view;
-  $effect(() => {
-    if (look.view !== viewSeen) {
-      viewSeen = look.view;
-      chosen = 'everyday';
-    }
-  });
-  // Search and links open this page again with the view in the address, while the page stays as it is.
-  $effect(() => {
-    const asked = page.url.searchParams.get('view') === 'advanced' ? 'advanced' : 'everyday';
-    if (untrack(() => look.isV2)) {
-      chosen = asked;
-    }
-  });
   const showView = async (next: 'everyday' | 'advanced') => {
-    chosen = next;
+    view = next;
     const url = new URL(page.url.href);
     if (next === 'advanced') {
       url.searchParams.set('view', 'advanced');
@@ -285,18 +267,11 @@
   };
   /**
    * Who does what's unsaved choices, one for each view, kept here so switching views or opening a
-   * computer's details (which draw that part afresh) does not drop them (FL-1252). 2.0 has the same
-   * choices in both views, so they share one.
+   * computer's details (which draw that part afresh) does not drop them (FL-1252).
    */
   const everydayDraft = new WorkRunsDraft();
-  const classicAdvancedDraft = new WorkRunsDraft();
-  const advancedDraft = $derived(look.isV2 ? everydayDraft : classicAdvancedDraft);
-  $effect.pre(() => {
-    if (look.isV2) {
-      untrack(() => everydayDraft.take(classicAdvancedDraft));
-    }
-  });
-  const unsaved = $derived(everydayDraft.dirty || classicAdvancedDraft.dirty);
+  const advancedDraft = new WorkRunsDraft();
+  const unsaved = $derived(everydayDraft.dirty || advancedDraft.dirty);
   const passes = askedForAll();
   beforeNavigate(({ cancel, from, to, type }) => {
     if (type === 'leave' || !to || !unsaved || (from && settingsPageOf(from.url) === settingsPageOf(to.url))) {
@@ -319,7 +294,7 @@
       await ownPreferencesPending.discardWith(() => goto(destination));
       // only now: a navigation that did not go through keeps the choices
       everydayDraft.clear();
-      classicAdvancedDraft.clear();
+      advancedDraft.clear();
     }
   };
   $effect(() => {
@@ -577,38 +552,27 @@
 
     <DesktopDetails computer={detailComputer} onChanged={refresh} />
   {:else}
-    {#if look.isV2}
-      {#if view === 'advanced' && !look.isAdvanced}
-        <div bind:this={viewsBar}>
-          <Button onclick={() => void showView('everyday')}>
-            <Icon icon={mdiChevronLeft} size="16" aria-hidden />{$t('frameleaf_settings2_show_less')}
-          </Button>
-        </div>
-      {/if}
-    {:else}
-      <div class="views" bind:this={viewsBar}>
-        <SegmentedControl
-          label={$t('frameleaf_computers_view_label')}
-          options={[
-            { value: 'everyday', label: $t('frameleaf_bgwork_view_everyday') },
-            { value: 'advanced', label: $t('frameleaf_bgwork_view_advanced') },
-          ]}
-          value={view}
-          onChange={(next) => void showView(next as 'everyday' | 'advanced')}
-        />
-        <span
-          >{view === 'advanced'
-            ? $t('frameleaf_computers_view_advanced_hint')
-            : $t('frameleaf_computers_view_everyday_hint')}</span
-        >
-      </div>
-    {/if}
+    <div class="views" bind:this={viewsBar}>
+      <SegmentedControl
+        label={$t('frameleaf_computers_view_label')}
+        options={[
+          { value: 'everyday', label: $t('frameleaf_bgwork_view_everyday') },
+          { value: 'advanced', label: $t('frameleaf_bgwork_view_advanced') },
+        ]}
+        value={view}
+        onChange={(next) => void showView(next as 'everyday' | 'advanced')}
+      />
+      <span
+        >{view === 'advanced'
+          ? $t('frameleaf_computers_view_advanced_hint')
+          : $t('frameleaf_computers_view_everyday_hint')}</span
+      >
+    </div>
     {#if inventory === null}
       <InlineError compact message={$t('admin.frameleaf_workers_load_failed')} onRetry={refresh} {retrying} />
     {/if}
 
-    <!-- 2.0's Advanced view has no second page to hold the everyday part, so it draws both on one. -->
-    {#if view === 'everyday' || look.isAdvanced}
+    {#if view === 'everyday'}
       {#if ai === 'off'}
         <Notice tone="info" title={$t('frameleaf_computers_ai_off_title')}>
           {$t('frameleaf_computers_ai_off_body')}
@@ -744,14 +708,8 @@
          person, Connections, History, then what is set somewhere else. The operator managers (addresses,
          access keys, connection codes, what each computer reported) stay reachable, closed under Each
          computer, since the app has no page for one computer yet. -->
-      {#if !look.isAdvanced}{@render eachComputer()}{/if}
-      <WhereWorkRuns
-        part={look.isAdvanced ? 'both' : 'advanced'}
-        draft={advancedDraft}
-        refreshKey={inventoryKey}
-        onAdd={() => void addComputer()}
-        first={look.isAdvanced ? eachComputer : undefined}
-      >
+      {@render eachComputer()}
+      <WhereWorkRuns part="advanced" draft={advancedDraft} refreshKey={inventoryKey} onAdd={() => void addComputer()}>
         {#snippet between()}
           <RenderWorkersSection data={data.render} store={renderState} part="limits" />
         {/snippet}

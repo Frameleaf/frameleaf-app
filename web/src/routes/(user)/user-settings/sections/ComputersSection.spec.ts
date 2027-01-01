@@ -1,9 +1,8 @@
-import { LookDesign, LookView, MediaOperationKind, MlWorkerReadiness, WorkerInventorySource } from '@frameleaf/sdk';
+import { MediaOperationKind, MlWorkerReadiness, WorkerInventorySource } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
-import { look } from '$lib/frameleaf/look.svelte';
 import en from '../../../../../../i18n/en.json';
 import ComputersSection from './ComputersSection.svelte';
 import type { ComputersData } from './loaders';
@@ -250,15 +249,6 @@ describe('Computers (FL-364)', () => {
     expect(
       screen.getByText('Addresses, connection codes and what each computer reported').closest('details'),
     ).toHaveProperty('open', false);
-  });
-
-  it('draws both parts at once in the Advanced view of 2.0, which has no switch of its own (FL-2492)', async () => {
-    await look.set({ design: LookDesign.V2, view: LookView.Advanced });
-    render(ComputersSection, { data: data([entry({})]) });
-    expect(screen.queryByRole('group', { name: en.frameleaf_computers_view_label })).toBeNull();
-    expect(screen.getByRole('button', { name: new RegExp(en.frameleaf_computers_add) })).toBeInTheDocument();
-    // Each computer is drawn by the part mocked here: ComputersSection.look2.spec.ts.
-    await look.set({ design: LookDesign.Classic, view: LookView.Everyday });
   });
 
   it('shows v3 sleeping Desktop GPU telemetry, pack badge, and persists 5 category switches in detail view', async () => {

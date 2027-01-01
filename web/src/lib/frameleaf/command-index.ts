@@ -236,14 +236,27 @@ export const buildPageCommands = ($t: MessageFormatter, context: CommandIndexCon
         href: Route.users(),
       },
       { id: 'admin:settings', title: $t('admin.system_settings'), icon: mdiCogOutline, href: Route.systemSettings() },
-      { id: 'admin:queues', title: $t('frameleaf_computers_page_queues'), icon: mdiSync, href: Route.queues() },
-      // FL-364: Workers & endpoints and Render workers are one page, Computers.
-      {
-        id: 'admin:workers',
-        title: $t('frameleaf_computers_page_computers'),
-        icon: mdiMemory,
-        href: Route.computers(),
-      },
+      // 2.0 has one page for the computers and their work (FL-2542); its old names still find it.
+      ...(context.look2
+        ? [
+            {
+              id: 'admin:work',
+              title: $t('frameleaf_server2_title'),
+              icon: mdiMemory,
+              href: Route.queues(),
+              keywords: [$t('frameleaf_computers_page_queues'), $t('frameleaf_workruns_who')],
+            },
+          ]
+        : [
+            { id: 'admin:queues', title: $t('frameleaf_computers_page_queues'), icon: mdiSync, href: Route.queues() },
+            // FL-364: Workers & endpoints and Render workers are one page, Computers.
+            {
+              id: 'admin:workers',
+              title: $t('frameleaf_computers_page_computers'),
+              icon: mdiMemory,
+              href: Route.computers(),
+            },
+          ]),
       { id: 'admin:libraries', title: $t('external_libraries'), icon: mdiBookshelf, href: Route.libraries() },
       {
         id: 'admin:status',
