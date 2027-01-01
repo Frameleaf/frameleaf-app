@@ -1012,7 +1012,9 @@ it('epoch 48 lists every model the c14b772a3d desktop runtime runs, and none tha
     added.find((p) => p.modelName === name && p.spec.provider === 'ProGpuMps')!.spec.minMemoryBytes / 1024 ** 2;
   expect(floor('qwen-image-2.1')).toBe(40_000);
   expect(floor('objectclear')).toBe(15_000);
-  for (const profile of added.filter((p) => p.modelName === 'frameleaf-florence2-sam2.1')) {
+  const masks = added.filter((p) => p.modelName === 'frameleaf-florence2-sam2.1');
+  expect(masks).not.toHaveLength(0);
+  for (const profile of masks) {
     expect(Object.keys(profile.spec.models[0].artifacts)).toContain('florence2/config.json');
   }
 });

@@ -18,7 +18,6 @@
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
-  import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Promises from '$lib/components/frameleaf/settings/kit/Promises.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
