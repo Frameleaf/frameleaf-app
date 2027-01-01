@@ -19,7 +19,6 @@ import {
   mdiHistory,
   mdiImageSearchOutline,
   mdiMovieOpenOutline,
-  mdiProgressClock,
   mdiRobotOutline,
   mdiServerOutline,
   mdiShieldCheckOutline,
@@ -51,7 +50,6 @@ export type SettingsPageId =
   | 'backup'
   | 'cloud'
   | 'work'
-  | 'computers'
   | 'night'
   | 'server'
   | 'history';
@@ -133,13 +131,7 @@ const PAGES: Readonly<Record<SettingsPageId, Omit<SettingsPage, 'id'>>> = {
     icon: mdiCloudOutline,
     about: 'frameleaf_settings2_about_cloud',
   },
-  work: { area: 'processing', section: 'queues', name: 'frameleaf_computers_page_queues', icon: mdiProgressClock },
-  computers: {
-    area: 'processing',
-    section: 'computers',
-    name: 'frameleaf_computers_page_computers',
-    icon: mdiDesktopTowerMonitor,
-  },
+  work: { area: 'processing', section: 'queues', name: 'frameleaf_server2_title', icon: mdiDesktopTowerMonitor },
   night: {
     area: 'processing',
     section: 'nightly-tasks',
@@ -202,7 +194,7 @@ const GROUPS: Readonly<Record<LookView, readonly Group[]>> = {
     {
       id: 'server',
       name: 'frameleaf_settings_group_server',
-      pages: ['work', 'computers', 'night', 'server', 'history'],
+      pages: ['work', 'night', 'server', 'history'],
     },
   ],
 };
@@ -231,8 +223,8 @@ export const settingsGroups = (
 /** Areas whose sections are pages of their own in the list. */
 const PROCESSING: Readonly<Record<string, SettingsPageId>> = {
   queues: 'work',
-  computers: 'computers',
-  hardware: 'computers',
+  computers: 'work',
+  hardware: 'work',
   'nightly-tasks': 'night',
 };
 

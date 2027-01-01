@@ -50,6 +50,7 @@
   import WorkBar from '$lib/components/frameleaf/look2/WorkBar.svelte';
   import { workPercent } from '$lib/frameleaf/look2-work';
   import { look } from '$lib/frameleaf/look.svelte';
+  import type { WorkPageParts } from '$lib/frameleaf/work-page';
   import { setAllWorkPaused, setFeaturePaused } from '$lib/frameleaf/pause-work';
   import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
   import { buildWorkAnswer, SPOKEN_WORDS_FEATURE } from '$lib/frameleaf/work-answer';
@@ -164,6 +165,9 @@
   import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
   import { json, type Translations } from 'svelte-i18n';
   import { t } from '$lib/frameleaf/american';
+
+  /** 2.0's Computers and Work (FL-2542) is laid out by its section, from what this page knows. */
+  let { page: workPage }: { page?: Snippet<[WorkPageParts]> } = $props();
 
   onMount(() => queueManager.listen());
 
@@ -605,7 +609,7 @@
     | 'description-defer'
     | 'smart-album';
   /** The commands `request` reviews; the enrichment tasks are reviewed by `requestEnrichment` (CC-42). */
-  type QueueCommand = Exclude<Command, 'description-requeue' | 'description-defer' | 'smart-album'>;
+  type ReviewedCommand = Exclude<Command, 'description-requeue' | 'description-defer' | 'smart-album'>;
   type Review = {
     command: Command;
     name?: QueueName;
@@ -650,14 +654,14 @@
     }
   };
   const request = (
-    command: QueueCommand,
+    command: ReviewedCommand,
     row?: { definition: JobQueueDefinition; queue: QueueResponseDto },
     manual?: ManualJobDefinition,
   ) => {
     const queueCounts = row ? jobCounts(row.queue.statistics) : undefined;
     const faces = row?.definition.force === 'reset';
     const failed = queueCounts?.failed ?? 0;
-    const reviews: Record<QueueCommand, Omit<Review, 'command' | 'name' | 'manual'>> = {
+    const reviews: Record<ReviewedCommand, Omit<Review, 'command' | 'name' | 'manual'>> = {
       pause: {
         title: $t('frameleaf_jobs_pause_queue'),
         detail: $t('frameleaf_jobs_review_pause'),
@@ -1490,19 +1494,39 @@
       {#key `${view}${featureFilter?.id}`}
         {#snippet layout(parts: AdvancedParts)}
           {#snippet list(kit: FeatureParts)}
-            <BackgroundWorkList
-              {parts}
-              {kit}
-              everyday={view === 'everyday'}
-              {summary}
-              {spokenWords}
-              {busy}
-              start={featureFilter?.id}
-              computersHref={commandCenterUrl('processing', 'computers')}
-              onFeature={requestFeature}
-              onSpoken={(isPaused) => void pauseSpoken(isPaused)}
-              {recent}
-            />
+            {#snippet every(placeOf?: (feature: WorkFeature) => string)}
+              <BackgroundWorkList
+                {parts}
+                kit={placeOf ? { ...kit, placeOf } : kit}
+                everyday={view === 'everyday'}
+                {summary}
+                {spokenWords}
+                {busy}
+                start={featureFilter?.id}
+                computersHref={commandCenterUrl('processing', 'computers')}
+                onFeature={requestFeature}
+                onSpoken={(isPaused) => void pauseSpoken(isPaused)}
+                {recent}
+              />
+            {/snippet}
+            {#if workPage}
+              {@render workPage({
+                parts,
+                kit,
+                everyday: view === 'everyday',
+                summary,
+                spokenWords,
+                busy,
+                start: featureFilter?.id,
+                onFeature: requestFeature,
+                onTask: runTask,
+                onSpoken: (isPaused) => void pauseSpoken(isPaused),
+                every,
+              })}
+            {:else}
+              {@render kit.paces()}
+              {@render every()}
+            {/if}
           {/snippet}
           <div class="kit-rhythm">{@render everydayPage(parts, list)}</div>
         {/snippet}

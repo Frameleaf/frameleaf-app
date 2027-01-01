@@ -242,6 +242,18 @@ export const computersFrom = (inventory: WorkerInventoryResponseDto | null | und
   return [server, ...rest];
 };
 
+/** A Studio worker that came with this server: part of it, not a computer of its own. */
+const isBundled = (computer: Computer) => computer.place === 'home' && whereOf(computer) === 'server';
+/** The computers as a household counts them: a Studio worker bundled with this server is folded into it (FL-589). */
+export const householdComputers = (computers: readonly Computer[]): Computer[] => {
+  const bundled = computers.filter((computer) => isBundled(computer)).flatMap(({ entries }) => entries);
+  return computers
+    .filter((computer) => !isBundled(computer))
+    .map((computer) =>
+      computer.place === 'server' ? { ...computer, entries: [...computer.entries, ...bundled] } : computer,
+    );
+};
+
 /** Whether this server's own AI features are switched on and answering. */
 export type AiState = ComputerState;
 export const aiState = (inventory: WorkerInventoryResponseDto | null | undefined): AiState | undefined => {

@@ -84,6 +84,8 @@
      * is the one place that is chosen (FL-364).
      */
     showRoutes?: boolean;
+    /** Just these records, without the panel's heading: one computer, beside the picture (FL-2542). */
+    only?: readonly string[];
   };
 
   let {
@@ -92,10 +94,12 @@
     onChanged,
     addRequest = 0,
     showRoutes = true,
+    only,
   }: Props = $props();
 
   let destinations = $state<MlDestinationResponseDto[]>(initialDestinations);
   let routes = $state<MlWorkloadRouteDto[]>(initialRoutes);
+  const shown = $derived(only ? destinations.filter(({ id }) => only.includes(id)) : destinations);
   let busy = $state<string | null>(null);
   let statusMessage = $state('');
 
@@ -425,304 +429,311 @@
     value ? formatDateTime(new Date(value), { dateStyle: 'medium', timeStyle: 'short' }, $locale ?? 'default') : null;
 </script>
 
-<Pane label={$t('admin.frameleaf_ml_destinations_title')}>
-  <div class="head">
-    <div>
-      <h2>{$t('admin.frameleaf_ml_destinations_title')}</h2>
-      <p>{$t('admin.frameleaf_ml_destinations_description')}</p>
-    </div>
-    <div class="head-actions">
-      <Button onclick={() => openCreate(MlDestinationKind.Lan)}>{$t('admin.frameleaf_ml_destinations_add_lan')}</Button>
-      {#if destinations.every((destination) => destination.kind !== MlDestinationKind.FrameleafCloud)}
-        <a class="link-button" href={Route.cloudMl()}>{$t('admin.frameleaf_ml_destinations_add_frameleaf_cloud')}</a>
-      {/if}
-    </div>
-  </div>
+{#if !only || only.length > 0}
+  <Pane label={$t('admin.frameleaf_ml_destinations_title')}>
+    {#if !only}
+      <div class="head">
+        <div>
+          <h2>{$t('admin.frameleaf_ml_destinations_title')}</h2>
+          <p>{$t('admin.frameleaf_ml_destinations_description')}</p>
+        </div>
+        <div class="head-actions">
+          <Button onclick={() => openCreate(MlDestinationKind.Lan)}
+            >{$t('admin.frameleaf_ml_destinations_add_lan')}</Button
+          >
+          {#if destinations.every((destination) => destination.kind !== MlDestinationKind.FrameleafCloud)}
+            <a class="link-button" href={Route.cloudMl()}>{$t('admin.frameleaf_ml_destinations_add_frameleaf_cloud')}</a
+            >
+          {/if}
+        </div>
+      </div>
+    {/if}
 
-  {#if statusMessage}
-    <Status message={statusMessage} />
-  {/if}
+    {#if statusMessage}
+      <Status message={statusMessage} />
+    {/if}
 
-  {#if destinations.length === 0}
-    <EmptyState compact message={$t('admin.frameleaf_ml_destinations_empty')} />
-  {:else}
-    <ul class="destinations">
-      {#each destinations as destination (destination.id)}
-        {@const blocked = isConsentBlocking(destination)}
-        {@const overBudget = isOverBudget(destination)}
-        <li class="destination" aria-label={destination.name}>
-          <header>
-            <div class="identity">
-              <strong>{destination.name}</strong>
-              <Chip label={$t(mlDestinationKindLabelKey(destination.kind))} />
-              <Chip label={$t(roleLabelKey(destination.role))} />
-              <Badge
-                value={$t(mlHealthLabelKey(destination.health.status))}
-                label={$t('admin.frameleaf_ml_destinations_health_label', {
-                  values: { name: destination.name, status: $t(mlHealthLabelKey(destination.health.status)) },
-                })}
-                tone={mlHealthTone(destination.health.status)}
-              />
-              {#if blocked}
+    {#if shown.length === 0 && !only}
+      <EmptyState compact message={$t('admin.frameleaf_ml_destinations_empty')} />
+    {:else}
+      <ul class="destinations">
+        {#each shown as destination (destination.id)}
+          {@const blocked = isConsentBlocking(destination)}
+          {@const overBudget = isOverBudget(destination)}
+          <li class="destination" aria-label={destination.name}>
+            <header>
+              <div class="identity">
+                <strong>{destination.name}</strong>
+                <Chip label={$t(mlDestinationKindLabelKey(destination.kind))} />
+                <Chip label={$t(roleLabelKey(destination.role))} />
                 <Badge
-                  value={$t('admin.frameleaf_ml_destinations_consent_missing')}
-                  label={$t('admin.frameleaf_ml_destinations_consent_missing_label', {
-                    values: { name: destination.name },
+                  value={$t(mlHealthLabelKey(destination.health.status))}
+                  label={$t('admin.frameleaf_ml_destinations_health_label', {
+                    values: { name: destination.name, status: $t(mlHealthLabelKey(destination.health.status)) },
                   })}
-                  tone="warning"
+                  tone={mlHealthTone(destination.health.status)}
                 />
-              {/if}
-              {#if overBudget}
-                <Badge
-                  value={$t('admin.frameleaf_ml_destinations_over_budget')}
-                  label={$t('admin.frameleaf_ml_destinations_over_budget_label', {
-                    values: { name: destination.name },
-                  })}
-                  tone="danger"
-                />
-              {/if}
-            </div>
-            <Toggle
-              label={$t('admin.frameleaf_ml_destinations_enabled_label', { values: { name: destination.name } })}
-              checked={destination.enabled}
-              onLabel={$t('admin.frameleaf_ml_destinations_enabled_on')}
-              offLabel={$t('admin.frameleaf_ml_destinations_enabled_off')}
-              disabled={busy !== null}
-              onChange={(checked) => void setEnabled(destination, checked)}
-            />
-          </header>
-
-          <p class="endpoint">
-            {#if destination.kind === MlDestinationKind.FrameleafCloud}
-              {destination.cloud?.region
-                ? $t('admin.frameleaf_ml_destinations_cloud_endpoint_region', {
-                    values: { region: destination.cloud.region },
-                  })
-                : $t('admin.frameleaf_ml_destinations_cloud_endpoint')}
-            {:else if destination.url}
-              <code>{destination.url}</code>
-            {:else}
-              {$t('admin.frameleaf_ml_destinations_no_url')}
-            {/if}
-          </p>
-
-          <div class="workloads" aria-label={$t('admin.frameleaf_ml_destinations_allowed_workloads')}>
-            {#if destination.workloads.length === 0}
-              <span class="muted">{$t('admin.frameleaf_ml_destinations_no_workloads')}</span>
-            {:else}
-              {#each ML_WORKLOAD_ORDER.filter( (workload) => destination.workloads.includes(workload) ) as workload (workload)}
-                {@const served = destination.health.servedWorkloads?.includes(workload) ?? false}
-                <Chip
-                  label={served
-                    ? $t(mlWorkloadLabelKey(workload))
-                    : $t('admin.frameleaf_ml_destinations_workload_not_served', {
-                        values: { workload: $t(mlWorkloadLabelKey(workload)) },
-                      })}
-                  selected={served}
-                />
-              {/each}
-            {/if}
-          </div>
-
-          <dl class="facts">
-            <div>
-              <dt>{$t('admin.frameleaf_ml_destinations_last_probe')}</dt>
-              <dd>
-                {#if destination.health.probedAt}
-                  {formatDate(destination.health.probedAt)}
-                  {#if destination.health.summary}<span class="muted"> · {destination.health.summary}</span>{/if}
-                {:else}
-                  {$t('admin.frameleaf_ml_destinations_never_probed')}
-                {/if}
-              </dd>
-            </div>
-            {#if destination.consent.required}
-              <div>
-                <dt>{$t('admin.frameleaf_ml_destinations_consent')}</dt>
-                <dd>
-                  {#if destination.consent.acknowledgedAt && isConsentOutdated(destination)}
-                    {$t('admin.frameleaf_ml_destinations_consent_outdated', {
-                      values: {
-                        version: destination.consent.version ?? '',
-                        required: destination.consent.requiredVersion ?? '',
-                      },
+                {#if blocked}
+                  <Badge
+                    value={$t('admin.frameleaf_ml_destinations_consent_missing')}
+                    label={$t('admin.frameleaf_ml_destinations_consent_missing_label', {
+                      values: { name: destination.name },
                     })}
-                  {:else if destination.consent.acknowledgedAt}
-                    {destination.consent.version
-                      ? $t('admin.frameleaf_ml_destinations_consent_version_recorded_at', {
-                          values: {
-                            version: destination.consent.version,
-                            date: formatDate(destination.consent.acknowledgedAt),
-                          },
-                        })
-                      : $t('admin.frameleaf_ml_destinations_consent_recorded_at', {
-                          values: { date: formatDate(destination.consent.acknowledgedAt) },
+                    tone="warning"
+                  />
+                {/if}
+                {#if overBudget}
+                  <Badge
+                    value={$t('admin.frameleaf_ml_destinations_over_budget')}
+                    label={$t('admin.frameleaf_ml_destinations_over_budget_label', {
+                      values: { name: destination.name },
+                    })}
+                    tone="danger"
+                  />
+                {/if}
+              </div>
+              <Toggle
+                label={$t('admin.frameleaf_ml_destinations_enabled_label', { values: { name: destination.name } })}
+                checked={destination.enabled}
+                onLabel={$t('admin.frameleaf_ml_destinations_enabled_on')}
+                offLabel={$t('admin.frameleaf_ml_destinations_enabled_off')}
+                disabled={busy !== null}
+                onChange={(checked) => void setEnabled(destination, checked)}
+              />
+            </header>
+
+            <p class="endpoint">
+              {#if destination.kind === MlDestinationKind.FrameleafCloud}
+                {destination.cloud?.region
+                  ? $t('admin.frameleaf_ml_destinations_cloud_endpoint_region', {
+                      values: { region: destination.cloud.region },
+                    })
+                  : $t('admin.frameleaf_ml_destinations_cloud_endpoint')}
+              {:else if destination.url}
+                <code>{destination.url}</code>
+              {:else}
+                {$t('admin.frameleaf_ml_destinations_no_url')}
+              {/if}
+            </p>
+
+            <div class="workloads" aria-label={$t('admin.frameleaf_ml_destinations_allowed_workloads')}>
+              {#if destination.workloads.length === 0}
+                <span class="muted">{$t('admin.frameleaf_ml_destinations_no_workloads')}</span>
+              {:else}
+                {#each ML_WORKLOAD_ORDER.filter( (workload) => destination.workloads.includes(workload) ) as workload (workload)}
+                  {@const served = destination.health.servedWorkloads?.includes(workload) ?? false}
+                  <Chip
+                    label={served
+                      ? $t(mlWorkloadLabelKey(workload))
+                      : $t('admin.frameleaf_ml_destinations_workload_not_served', {
+                          values: { workload: $t(mlWorkloadLabelKey(workload)) },
                         })}
+                    selected={served}
+                  />
+                {/each}
+              {/if}
+            </div>
+
+            <dl class="facts">
+              <div>
+                <dt>{$t('admin.frameleaf_ml_destinations_last_probe')}</dt>
+                <dd>
+                  {#if destination.health.probedAt}
+                    {formatDate(destination.health.probedAt)}
+                    {#if destination.health.summary}<span class="muted"> · {destination.health.summary}</span>{/if}
                   {:else}
-                    {$t('admin.frameleaf_ml_destinations_consent_needed')}
+                    {$t('admin.frameleaf_ml_destinations_never_probed')}
                   {/if}
                 </dd>
               </div>
-            {/if}
-            <div>
-              <dt>{$t('admin.frameleaf_ml_destinations_budget')}</dt>
-              <dd>
-                {#if destination.costControls.budgetLimitUsd === null}
-                  {$t('admin.frameleaf_ml_destinations_no_limit')}
-                {:else}
-                  {$t('admin.frameleaf_ml_destinations_budget_spent', {
-                    values: {
-                      spent: formatUsd(destination.costControls.spentUsd),
-                      limit: formatUsd(destination.costControls.budgetLimitUsd),
-                      days: destination.costControls.budgetWindowDays,
-                    },
-                  })}
-                {/if}
-              </dd>
-            </div>
-            <div>
-              <dt>{$t('admin.frameleaf_ml_destinations_max_runtime')}</dt>
-              <dd>
-                {destination.costControls.maxRuntimeMinutes === null
-                  ? $t('admin.frameleaf_ml_destinations_no_limit')
-                  : $t('admin.frameleaf_ml_destinations_minutes', {
-                      values: { count: destination.costControls.maxRuntimeMinutes },
-                    })}
-              </dd>
-            </div>
-            {#if destination.cloud}
-              <div>
-                <dt>{$t('admin.frameleaf_ml_destinations_cloud_wallet')}</dt>
-                <dd>
-                  {$t('admin.frameleaf_ml_destinations_cloud_wallet_value', {
-                    values: {
-                      available: formatUsd(destination.cloud.balanceUsd - destination.cloud.heldUsd),
-                      held: formatUsd(destination.cloud.heldUsd),
-                    },
-                  })}
-                </dd>
-              </div>
-              {#if destination.cloud.refusal}
+              {#if destination.consent.required}
                 <div>
-                  <dt>{$t('admin.frameleaf_cloud_ml_last_refusal')}</dt>
-                  <dd>{$t(mlRefusalLabelKey(destination.cloud.refusal))}</dd>
+                  <dt>{$t('admin.frameleaf_ml_destinations_consent')}</dt>
+                  <dd>
+                    {#if destination.consent.acknowledgedAt && isConsentOutdated(destination)}
+                      {$t('admin.frameleaf_ml_destinations_consent_outdated', {
+                        values: {
+                          version: destination.consent.version ?? '',
+                          required: destination.consent.requiredVersion ?? '',
+                        },
+                      })}
+                    {:else if destination.consent.acknowledgedAt}
+                      {destination.consent.version
+                        ? $t('admin.frameleaf_ml_destinations_consent_version_recorded_at', {
+                            values: {
+                              version: destination.consent.version,
+                              date: formatDate(destination.consent.acknowledgedAt),
+                            },
+                          })
+                        : $t('admin.frameleaf_ml_destinations_consent_recorded_at', {
+                            values: { date: formatDate(destination.consent.acknowledgedAt) },
+                          })}
+                    {:else}
+                      {$t('admin.frameleaf_ml_destinations_consent_needed')}
+                    {/if}
+                  </dd>
                 </div>
               {/if}
-            {/if}
-            {#if destination.sharesLibraryHardware}
               <div>
-                <dt>{$t('admin.frameleaf_ml_destinations_shares_hardware')}</dt>
-                <dd>{$t('admin.frameleaf_ml_destinations_shares_hardware_on')}</dd>
-              </div>
-            {/if}
-            <div>
-              <dt>{$t('admin.frameleaf_ml_destinations_max_upload')}</dt>
-              <dd>
-                {destination.costControls.maxUploadBytes === null
-                  ? $t('admin.frameleaf_ml_destinations_no_limit')
-                  : $t('admin.frameleaf_ml_destinations_megabytes', {
-                      values: { count: Math.round(destination.costControls.maxUploadBytes / 1_000_000) },
+                <dt>{$t('admin.frameleaf_ml_destinations_budget')}</dt>
+                <dd>
+                  {#if destination.costControls.budgetLimitUsd === null}
+                    {$t('admin.frameleaf_ml_destinations_no_limit')}
+                  {:else}
+                    {$t('admin.frameleaf_ml_destinations_budget_spent', {
+                      values: {
+                        spent: formatUsd(destination.costControls.spentUsd),
+                        limit: formatUsd(destination.costControls.budgetLimitUsd),
+                        days: destination.costControls.budgetWindowDays,
+                      },
                     })}
-              </dd>
+                  {/if}
+                </dd>
+              </div>
+              <div>
+                <dt>{$t('admin.frameleaf_ml_destinations_max_runtime')}</dt>
+                <dd>
+                  {destination.costControls.maxRuntimeMinutes === null
+                    ? $t('admin.frameleaf_ml_destinations_no_limit')
+                    : $t('admin.frameleaf_ml_destinations_minutes', {
+                        values: { count: destination.costControls.maxRuntimeMinutes },
+                      })}
+                </dd>
+              </div>
+              {#if destination.cloud}
+                <div>
+                  <dt>{$t('admin.frameleaf_ml_destinations_cloud_wallet')}</dt>
+                  <dd>
+                    {$t('admin.frameleaf_ml_destinations_cloud_wallet_value', {
+                      values: {
+                        available: formatUsd(destination.cloud.balanceUsd - destination.cloud.heldUsd),
+                        held: formatUsd(destination.cloud.heldUsd),
+                      },
+                    })}
+                  </dd>
+                </div>
+                {#if destination.cloud.refusal}
+                  <div>
+                    <dt>{$t('admin.frameleaf_cloud_ml_last_refusal')}</dt>
+                    <dd>{$t(mlRefusalLabelKey(destination.cloud.refusal))}</dd>
+                  </div>
+                {/if}
+              {/if}
+              {#if destination.sharesLibraryHardware}
+                <div>
+                  <dt>{$t('admin.frameleaf_ml_destinations_shares_hardware')}</dt>
+                  <dd>{$t('admin.frameleaf_ml_destinations_shares_hardware_on')}</dd>
+                </div>
+              {/if}
+              <div>
+                <dt>{$t('admin.frameleaf_ml_destinations_max_upload')}</dt>
+                <dd>
+                  {destination.costControls.maxUploadBytes === null
+                    ? $t('admin.frameleaf_ml_destinations_no_limit')
+                    : $t('admin.frameleaf_ml_destinations_megabytes', {
+                        values: { count: Math.round(destination.costControls.maxUploadBytes / 1_000_000) },
+                      })}
+                </dd>
+              </div>
+            </dl>
+
+            <div class="actions">
+              <Button onclick={() => void probe(destination)} disabled={busy !== null}>
+                {busy === `probe-${destination.id}`
+                  ? $t('admin.frameleaf_ml_destinations_probing')
+                  : $t('admin.frameleaf_ml_destinations_probe')}
+              </Button>
+              <Button onclick={() => openEdit(destination)} disabled={busy !== null}>{$t('edit')}</Button>
+              {#if allowsRestoration(destination)}
+                <Button
+                  onclick={() => {
+                    restorationTarget = destination;
+                    restorationOpen = true;
+                  }}
+                  disabled={busy !== null}
+                >
+                  {$t('admin.frameleaf_restoration_models_action')}
+                </Button>
+              {/if}
+              {#if destination.consent.required}
+                {#if isConsentBlocking(destination)}
+                  <Button variant="primary" onclick={() => void openConsent(destination)} disabled={busy !== null}>
+                    {$t('admin.frameleaf_cloud_ml_consent_review')}
+                  </Button>
+                {/if}
+                {#if destination.consent.acknowledgedAt}
+                  <Button onclick={() => void revokeConsent(destination)} disabled={busy !== null}>
+                    {$t('admin.frameleaf_ml_destinations_revoke_consent')}
+                  </Button>
+                {/if}
+              {/if}
+              {#if destination.kind !== MlDestinationKind.Local}
+                <Button
+                  variant="quiet"
+                  onclick={() => {
+                    deleteTarget = destination;
+                    deleteOpen = true;
+                  }}
+                  disabled={busy !== null}
+                >
+                  {$t('delete')}
+                </Button>
+              {/if}
             </div>
-          </dl>
-
-          <div class="actions">
-            <Button onclick={() => void probe(destination)} disabled={busy !== null}>
-              {busy === `probe-${destination.id}`
-                ? $t('admin.frameleaf_ml_destinations_probing')
-                : $t('admin.frameleaf_ml_destinations_probe')}
-            </Button>
-            <Button onclick={() => openEdit(destination)} disabled={busy !== null}>{$t('edit')}</Button>
-            {#if allowsRestoration(destination)}
-              <Button
-                onclick={() => {
-                  restorationTarget = destination;
-                  restorationOpen = true;
-                }}
-                disabled={busy !== null}
-              >
-                {$t('admin.frameleaf_restoration_models_action')}
-              </Button>
-            {/if}
-            {#if destination.consent.required}
-              {#if isConsentBlocking(destination)}
-                <Button variant="primary" onclick={() => void openConsent(destination)} disabled={busy !== null}>
-                  {$t('admin.frameleaf_cloud_ml_consent_review')}
-                </Button>
-              {/if}
-              {#if destination.consent.acknowledgedAt}
-                <Button onclick={() => void revokeConsent(destination)} disabled={busy !== null}>
-                  {$t('admin.frameleaf_ml_destinations_revoke_consent')}
-                </Button>
-              {/if}
-            {/if}
-            {#if destination.kind !== MlDestinationKind.Local}
-              <Button
-                variant="quiet"
-                onclick={() => {
-                  deleteTarget = destination;
-                  deleteOpen = true;
-                }}
-                disabled={busy !== null}
-              >
-                {$t('delete')}
-              </Button>
-            {/if}
-          </div>
-        </li>
-      {/each}
-    </ul>
-  {/if}
-
-  {#if showRoutes}
-    <section class="routes" aria-labelledby="ml-routes-heading">
-      <h3 id="ml-routes-heading">{$t('admin.frameleaf_ml_destinations_routes_title')}</h3>
-      <p>{$t('admin.frameleaf_ml_destinations_routes_description')}</p>
-      <ul class="route-list">
-        {#each ML_WORKLOAD_ORDER as workload (workload)}
-          {@const options = routableDestinations(destinations, workload)}
-          {@const current = routeFor(workload)}
-          {@const currentStillValid = current !== null && options.some((option) => option.id === current)}
-          <li class="route">
-            <label for={`ml-route-${workload}`}>{$t(mlWorkloadLabelKey(workload))}</label>
-            <select
-              id={`ml-route-${workload}`}
-              value={currentStillValid ? current : ''}
-              disabled={busy !== null}
-              onchange={(event) => void setRoute(workload, (event.currentTarget as HTMLSelectElement).value)}
-            >
-              <option value="">{$t('admin.frameleaf_ml_destinations_route_none')}</option>
-              {#each options as option (option.id)}
-                <option value={option.id}>{option.name} · {$t(mlDestinationKindLabelKey(option.kind))}</option>
-              {/each}
-            </select>
-            <span class="route-state" class:refused={current === null || !currentStillValid}>
-              {#if current === null}
-                {$t('admin.frameleaf_ml_destinations_route_refused')}
-              {:else if !currentStillValid}
-                {$t('admin.frameleaf_ml_destinations_route_blocked', {
-                  values: { name: routedName(workload) ?? current },
-                })}
-              {:else}
-                {$t('admin.frameleaf_ml_destinations_route_active', {
-                  values: { name: routedName(workload) ?? current },
-                })}
-              {/if}
-            </span>
           </li>
         {/each}
       </ul>
-      <p class="muted">
-        {$t('admin.frameleaf_ml_destinations_routes_note', {
-          values: {
-            eligible: destinations.filter((destination) => canRouteTo(destination, ML_WORKLOAD_ORDER[0])).length,
-          },
-        })}
-      </p>
-    </section>
-  {/if}
-</Pane>
+    {/if}
+
+    {#if showRoutes}
+      <section class="routes" aria-labelledby="ml-routes-heading">
+        <h3 id="ml-routes-heading">{$t('admin.frameleaf_ml_destinations_routes_title')}</h3>
+        <p>{$t('admin.frameleaf_ml_destinations_routes_description')}</p>
+        <ul class="route-list">
+          {#each ML_WORKLOAD_ORDER as workload (workload)}
+            {@const options = routableDestinations(destinations, workload)}
+            {@const current = routeFor(workload)}
+            {@const currentStillValid = current !== null && options.some((option) => option.id === current)}
+            <li class="route">
+              <label for={`ml-route-${workload}`}>{$t(mlWorkloadLabelKey(workload))}</label>
+              <select
+                id={`ml-route-${workload}`}
+                value={currentStillValid ? current : ''}
+                disabled={busy !== null}
+                onchange={(event) => void setRoute(workload, (event.currentTarget as HTMLSelectElement).value)}
+              >
+                <option value="">{$t('admin.frameleaf_ml_destinations_route_none')}</option>
+                {#each options as option (option.id)}
+                  <option value={option.id}>{option.name} · {$t(mlDestinationKindLabelKey(option.kind))}</option>
+                {/each}
+              </select>
+              <span class="route-state" class:refused={current === null || !currentStillValid}>
+                {#if current === null}
+                  {$t('admin.frameleaf_ml_destinations_route_refused')}
+                {:else if !currentStillValid}
+                  {$t('admin.frameleaf_ml_destinations_route_blocked', {
+                    values: { name: routedName(workload) ?? current },
+                  })}
+                {:else}
+                  {$t('admin.frameleaf_ml_destinations_route_active', {
+                    values: { name: routedName(workload) ?? current },
+                  })}
+                {/if}
+              </span>
+            </li>
+          {/each}
+        </ul>
+        <p class="muted">
+          {$t('admin.frameleaf_ml_destinations_routes_note', {
+            values: {
+              eligible: destinations.filter((destination) => canRouteTo(destination, ML_WORKLOAD_ORDER[0])).length,
+            },
+          })}
+        </p>
+      </section>
+    {/if}
+  </Pane>
+{/if}
 
 {#if cloudConsent && consentTarget}
   <CloudMlConsentDialog

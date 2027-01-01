@@ -62,13 +62,13 @@ frameleafCloud.cloudMl.autoDescribe.dailyBudgetUsd | cloud/cloud-processing | cl
 frameleafCloud.cloudMl.autoDescribe.enabled | cloud/cloud-processing | cloud | listed
 frameleafCloud.cloudMl.enabled | cloud/cloud-processing | cloud | listed
 frameleafCloud.cloudMl.faces.enabled | cloud/cloud-processing | cloud | listed
-frameleafCloud.cloudMl.routing.descriptions | processing/computers | computers | link and search
-frameleafCloud.cloudMl.routing.interpolation | processing/computers | computers | link and search
-frameleafCloud.cloudMl.routing.restoration | processing/computers | computers | link and search
-frameleafCloud.cloudMl.routing.studio | processing/computers | computers | link and search
-frameleafCloud.cloudMl.routing.upscale | processing/computers | computers | link and search
+frameleafCloud.cloudMl.routing.descriptions | processing/computers | work | link and search
+frameleafCloud.cloudMl.routing.interpolation | processing/computers | work | link and search
+frameleafCloud.cloudMl.routing.restoration | processing/computers | work | link and search
+frameleafCloud.cloudMl.routing.studio | processing/computers | work | link and search
+frameleafCloud.cloudMl.routing.upscale | processing/computers | work | link and search
 frameleafCloud.cloudMl.spenders | cloud/cloud-processing | cloud | listed
-frameleafCloud.cloudMl.startWith | processing/computers | computers | link and search
+frameleafCloud.cloudMl.startWith | processing/computers | work | link and search
 frameleafCloud.localHttps.enabled | cloud/cloud-remote | cloud | listed
 frameleafCloud.remoteAccess.allowOriginalsOverRelay | cloud/cloud-remote | cloud | listed
 frameleafCloud.remoteAccess.allowPasswordOverRelay | cloud/cloud-remote | cloud | listed

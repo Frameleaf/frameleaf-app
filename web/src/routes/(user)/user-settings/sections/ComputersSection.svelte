@@ -16,28 +16,25 @@
   import { beforeNavigate, goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
+  import DesktopDetails from '$lib/components/frameleaf/computers/DesktopDetails.svelte';
   import DesktopHousehold from '$lib/components/frameleaf/computers/DesktopHousehold.svelte';
-  import ModelDownloadKey from '$lib/components/frameleaf/computers/ModelDownloadKey.svelte';
+  import ConnectionChecks from '$lib/components/frameleaf/computers/ConnectionChecks.svelte';
   import RemoveDesktopHelperDialog from '$lib/components/frameleaf/computers/RemoveDesktopHelperDialog.svelte';
   import WhereWorkRuns from '$lib/components/frameleaf/computers/WhereWorkRuns.svelte';
   import { WorkRunsDraft } from '$lib/components/frameleaf/computers/work-runs-draft.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import MlDestinationsPanel from '$lib/components/frameleaf/MlDestinationsPanel.svelte';
-  import Figure from '$lib/components/frameleaf/settings/intelligence/Figure.svelte';
   import {
     askedForAll,
     ownPreferencesPending,
   } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
-  import Facts from '$lib/components/frameleaf/settings/kit/Facts.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Pill, { type KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
-  import Said from '$lib/components/frameleaf/settings/kit/Said.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
-  import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import WorkerInventoryPanel from '$lib/components/frameleaf/WorkerInventoryPanel.svelte';
   import {
     aiState,
@@ -46,26 +43,18 @@
     desktopIsSleeping,
     desktopProPackStatus,
     desktopTelemetry,
+    householdComputers,
     notAnswering,
     whereOf,
     type Computer,
-    type DesktopCategorySwitchesView,
   } from '$lib/frameleaf/computers';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { formatDateTime } from '$lib/frameleaf/date-format';
-  import { desktopBudgetGb, modelMemoryGbFor } from '$lib/frameleaf/gpu-model-catalog';
   import { commandCenterUrl, settingsPageOf } from '$lib/frameleaf/settings-areas';
-  import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
-  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
   import { OpenQueryParam } from '$lib/constants';
   import { locale } from '$lib/stores/preferences.store';
-  import {
-    getWorkerInventory,
-    setDesktopCategorySwitches,
-    WorkerInventorySource,
-    type WorkerDesktopHelperDto,
-  } from '@frameleaf/sdk';
+  import { getWorkerInventory, WorkerInventorySource, type WorkerDesktopHelperDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAlertCircleOutline,
@@ -92,10 +81,6 @@
   let routes = $state(data.processing.routes);
   // svelte-ignore state_referenced_locally (the page's Studio helper state starts from the data it loaded with)
   const renderState = new RenderWorkersState(data.render, () => $t('frameleaf_render_workers_unable_to_load'));
-  /** The server settings draft, for the checks under Connections; absent when the page is drawn on its own. */
-  const settingsDraft = getSystemConfigDraft();
-  const configFile = $derived(featureFlagsManager.value.configFile);
-  const seconds = (milliseconds: number) => Math.round(milliseconds / 100) / 10;
   let inventoryKey = $state(0);
   let retrying = $state(false);
 
@@ -129,22 +114,7 @@
    * The Everyday cards. A Studio worker bundled with this server is part of it there, as the approved
    * design draws it (one "This server" card); Advanced still lists it on its own (FL-589).
    */
-  const bundled = (computer: Computer) => computer.place === 'home' && whereOf(computer) === 'server';
-  const cards = $derived(
-    computers
-      .filter((computer) => !bundled(computer))
-      .map((computer) =>
-        computer.place === 'server'
-          ? {
-              ...computer,
-              entries: [
-                ...computer.entries,
-                ...computers.filter((other) => bundled(other)).flatMap(({ entries }) => entries),
-              ],
-            }
-          : computer,
-      ),
-  );
+  const cards = $derived(householdComputers(computers));
   /** Computers, as a household counts them: this server and the ones at home. Frameleaf Cloud is a place, not a computer. */
   const atHome = $derived(cards.filter((computer) => computer.place !== 'cloud'));
   const hero = $derived(
@@ -228,54 +198,6 @@
       return undefined;
     }
     return $t('frameleaf_hardware_memory_value', { values: { gb: Math.round(bytes / BYTES_PER_GB) } });
-  };
-  // The server's own budget for this computer: the same figure it holds models to.
-  const desktopUsableMemoryGb = (computer: Computer): number => {
-    for (const desktop of computer.desktops) {
-      const gb = desktopBudgetGb(desktopTelemetry(desktop).usableMemoryBytes);
-      if (gb > 0) {
-        return gb;
-      }
-    }
-    return 0;
-  };
-  const categoryMemoryShortfall = (
-    category: keyof DesktopCategorySwitchesView,
-    computer: Computer,
-  ): { needs: number; has: number } | null => {
-    const usable = desktopUsableMemoryGb(computer);
-    if (usable <= 0) {
-      return null;
-    }
-    const configDraft = settingsDraft?.draft;
-    const ml = configDraft?.machineLearning;
-    const restoration = configDraft?.editing?.restoration;
-    let needs: number | null;
-    switch (category) {
-      case 'descriptions': {
-        needs = modelMemoryGbFor('descriptions', ml?.imageDescription?.modelName);
-        break;
-      }
-      case 'restoration': {
-        needs = modelMemoryGbFor('restoration', restoration?.restorationModel);
-        break;
-      }
-      case 'speech': {
-        needs = modelMemoryGbFor('studio', ml?.speech?.modelName);
-        break;
-      }
-      case 'ai': {
-        const searchNeeds = modelMemoryGbFor('search', ml?.clip?.modelName);
-        const faceNeeds = modelMemoryGbFor('faces', ml?.facialRecognition?.modelName);
-        const mins = [searchNeeds, faceNeeds].filter((value): value is number => value !== null);
-        needs = mins.length > 0 ? Math.min(...mins) : null;
-        break;
-      }
-      default: {
-        needs = null;
-      }
-    }
-    return needs !== null && needs > usable ? { needs, has: usable } : null;
   };
   const desktopPackSummary = (computer: Computer) => {
     const pack = desktopProPackStatus(computer);
@@ -468,42 +390,6 @@
   const detailComputer = $derived(
     detailKey ? (computers.find((item) => item.key === detailKey && item.desktops.length > 0) ?? null) : null,
   );
-  let desktopNotice = $state('');
-  let categorySaving = $state(false);
-  const DESKTOP_CATEGORIES: readonly (keyof DesktopCategorySwitchesView)[] = [
-    'ai',
-    'descriptions',
-    'speech',
-    'studio',
-    'restoration',
-  ];
-  const categoryValues = (computer: Computer): DesktopCategorySwitchesView => ({
-    ai: true,
-    descriptions: true,
-    speech: true,
-    studio: true,
-    restoration: true,
-    ...desktopTelemetry(computer.desktops[0]).categorySwitches,
-  });
-  const setCategorySwitch = async (computer: Computer, key: keyof DesktopCategorySwitchesView, enabled: boolean) => {
-    const device = computer.desktops[0];
-    if (!device || categorySaving) {
-      return;
-    }
-    categorySaving = true;
-    desktopNotice = '';
-    const body = { ...categoryValues(computer), [key]: enabled };
-    try {
-      await setDesktopCategorySwitches({ id: device.id, desktopCategorySwitchesDto: body });
-      await refresh();
-      desktopNotice = $t('frameleaf_computers_categories_saved');
-    } catch {
-      desktopNotice = $t('frameleaf_computers_categories_failed');
-    } finally {
-      categorySaving = false;
-    }
-  };
-
   const openDesktopDetails = async (next: string | null) => {
     detailKey = next;
     const url = new URL(page.url.href);
@@ -660,10 +546,6 @@
 
 <KitPage>
   {#if detailComputer}
-    {@const device = detailComputer.desktops[0]}
-    {@const profile = desktopHardwareProfile(detailComputer)}
-    {@const pack = desktopProPackStatus(detailComputer)}
-    {@const switches = categoryValues(detailComputer)}
     {@const detailState = status(detailComputer)}
     <div class="detail-back">
       <Button onclick={() => void openDesktopDetails(null)}>
@@ -671,7 +553,6 @@
         {$t('frameleaf_computers_back_to_list')}
       </Button>
     </div>
-    <Said message={desktopNotice} onDismiss={() => (desktopNotice = '')} />
     <Section
       title={detailComputer.name}
       typed
@@ -694,98 +575,7 @@
       {/if}
     </Section>
 
-    <Section
-      title={$t('frameleaf_computers_detail_categories')}
-      description={$t('frameleaf_computers_detail_categories_description', {
-        values: { name: detailComputer.name },
-      })}
-    >
-      {#each DESKTOP_CATEGORIES as category (category)}
-        {@const shortfall = categoryMemoryShortfall(category, detailComputer)}
-        {@const blockedByHardware = (category === 'restoration' && pack !== null && !pack.installed) || !!shortfall}
-        <Row
-          label={$t(`frameleaf_computers_category_${category}` as Translations)}
-          help={shortfall
-            ? $t('frameleaf_computers_category_needs_memory', {
-                values: { needs: shortfall.needs, name: detailComputer.name, has: shortfall.has },
-              })
-            : $t(`frameleaf_computers_category_${category}_help` as Translations)}
-        >
-          <Switch
-            label={$t(`frameleaf_computers_category_${category}` as Translations)}
-            checked={shortfall ? false : switches[category]}
-            held={categorySaving || blockedByHardware}
-            onChange={(value) => void setCategorySwitch(detailComputer, category, value)}
-          />
-        </Row>
-      {/each}
-    </Section>
-
-    <Section title={$t('frameleaf_computers_detail_hardware')}>
-      {@const usableGb = desktopUsableMemoryGb(detailComputer)}
-      <Facts
-        rows={[
-          {
-            label: $t('frameleaf_computers_fact_gpu'),
-            value:
-              [detailComputer.card, desktopMemorySummary(detailComputer)].filter(Boolean).join(' · ') ||
-              $t('frameleaf_computers_fact_unknown'),
-          },
-          ...(usableGb > 0
-            ? [
-                {
-                  label: $t('frameleaf_computers_fact_usable_memory'),
-                  value: $t('frameleaf_computers_fact_usable_memory_value', { values: { gb: usableGb } }),
-                },
-              ]
-            : []),
-          {
-            label: $t('frameleaf_computers_fact_engines'),
-            value:
-              profile?.installedEngines && profile.installedEngines.length > 0
-                ? profile.installedEngines.join(', ')
-                : $t('frameleaf_computers_fact_standard_engines'),
-          },
-          {
-            label: $t('frameleaf_computers_fact_video_encoders'),
-            value:
-              profile?.hardwareEncoders && profile.hardwareEncoders.length > 0
-                ? profile.hardwareEncoders.join(', ')
-                : $t('frameleaf_computers_fact_none'),
-          },
-          {
-            label: $t('frameleaf_computers_fact_pro_pack'),
-            value: pack
-              ? pack.installed
-                ? $t('frameleaf_computers_pack_pro_installed', {
-                    values: { version: pack.version ?? '' },
-                  })
-                : pack.available
-                  ? $t('frameleaf_computers_pack_pro_optional')
-                  : $t('frameleaf_computers_pack_pro_unavailable')
-              : $t('frameleaf_computers_pack_standard'),
-          },
-          ...(profile?.runtimeEpoch !== undefined && profile?.runtimeEpoch !== null
-            ? [
-                {
-                  label: $t('frameleaf_computers_fact_epochs'),
-                  value: $t('frameleaf_computers_fact_epochs_value', {
-                    values: { runtime: profile.runtimeEpoch, catalogue: profile.catalogueEpoch ?? '—' },
-                  }),
-                },
-              ]
-            : []),
-          ...(device?.lastSeenAt
-            ? [
-                {
-                  label: $t('frameleaf_computers_fact_last_seen'),
-                  value: formatDateTime(new Date(device.lastSeenAt), {}, $locale),
-                },
-              ]
-            : []),
-        ]}
-      />
-    </Section>
+    <DesktopDetails computer={detailComputer} onChanged={refresh} />
   {:else}
     {#if look.isV2}
       {#if view === 'advanced' && !look.isAdvanced}
@@ -966,42 +756,7 @@
           <RenderWorkersSection data={data.render} store={renderState} part="limits" />
         {/snippet}
         {#snippet connections()}
-          {#if settingsDraft}
-            {@const checks = settingsDraft.draft.machineLearning.availabilityChecks}
-            <Row label={$t('frameleaf_computers_checks_keep')} help={$t('frameleaf_computers_checks_keep_help')}>
-              <Switch
-                label={$t('frameleaf_computers_checks_keep')}
-                checked={checks.enabled}
-                held={configFile}
-                onChange={(value) => (checks.enabled = value)}
-              />
-            </Row>
-            <Row label={$t('frameleaf_computers_checks_every')} help={$t('frameleaf_computers_checks_every_help')}>
-              <Figure
-                label={$t('frameleaf_computers_checks_every_label')}
-                unit={$t('frameleaf_intel_unit_seconds')}
-                min={1}
-                max={3600}
-                step={1}
-                value={seconds(checks.interval)}
-                disabled={configFile || !checks.enabled}
-                onChange={(value) => (checks.interval = Math.round(value * 1000))}
-              />
-            </Row>
-            <Row label={$t('frameleaf_computers_checks_wait')} help={$t('frameleaf_computers_checks_wait_help')}>
-              <Figure
-                label={$t('frameleaf_computers_checks_wait_label')}
-                unit={$t('frameleaf_intel_unit_seconds')}
-                min={0.1}
-                max={600}
-                step={0.5}
-                value={seconds(checks.timeout)}
-                disabled={configFile || !checks.enabled}
-                onChange={(value) => (checks.timeout = Math.round(value * 1000))}
-              />
-            </Row>
-            <ModelDownloadKey />
-          {/if}
+          <ConnectionChecks />
         {/snippet}
       </WhereWorkRuns>
       <RenderWorkersSection data={data.render} store={renderState} part="history" />

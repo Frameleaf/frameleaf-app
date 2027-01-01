@@ -350,6 +350,21 @@ describe('settings in Frameleaf 2.0', () => {
     'SettingsNav.svelte | small ?': "the fold button's label and arrow",
     'SettingsNav.svelte | canNarrow': 'only Advanced on a wide page folds',
     'SettingsNav.svelte | isAdmin && look.isAdvanced ?': 'the name of the first row',
+    'QueuesSection.svelte | look.isV2 ?': 'Computers and Work, laid out by ServerWork from the same tasks (FL-2542)',
+    "SectionBody.svelte | section.admin && section.key === 'computers' && look.isV2":
+      'the classic Computers page is part of Computers and Work in 2.0',
+    'ServerWork.svelte | !everyday':
+      'the tasks one by one, the finer choices and the rules for every computer are in Advanced; Everyday links to it by search',
+    'ServerWork.svelte | !everyday || computer.desktops.length === 0':
+      "a Frameleaf Desktop's other connections are in Advanced",
+    "ServerWork.svelte | addresses.length > 0 && destinations && (!everyday || computer.place !== 'server')":
+      "this server's own address is in Advanced",
+    'ServerWork.svelte | computer && !everyday': "the cloud's own connection is in Advanced",
+    'ServerWork.svelte | everyday ?': 'Everyday has the picture alone, Advanced also every task',
+    "ServerWork.svelte | studio.length > 0 && (!everyday || computer.place !== 'server')":
+      "this server's own Studio worker is in Advanced",
+    "SystemSettings.svelte | look.isV2 && (key === 'computers' || key === 'queues') ?": "the page's name in 2.0",
+    'WorkPanel.svelte | !everyday && tasks.length > 0': 'the tasks one by one are in Advanced',
     "WhereWorkRuns.svelte | part !== 'advanced'": 'the grid; ComputersSection draws it in both views',
     "WhereWorkRuns.svelte | part !== 'both'": 'both parts share one Save bar at the foot',
     "WhereWorkRuns.svelte | part === 'advanced' || part === 'both'": 'the finer choices',
@@ -430,10 +445,13 @@ describe('settings in Frameleaf 2.0', () => {
       'Overview.svelte',
       'PageHeading.svelte',
       'PreferencesLanding.svelte',
+      'QueuesSection.svelte',
       'RotationSuggestions.svelte',
+      'SectionBody.svelte',
       'SettingsHost.svelte',
       'SettingsNav.svelte',
       'SettingsPages.svelte',
+      'SystemSettings.svelte',
       'ToolsLayout.svelte',
     ]);
   });

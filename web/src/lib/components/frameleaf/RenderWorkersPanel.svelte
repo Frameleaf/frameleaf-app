@@ -37,6 +37,7 @@
     onEnrol,
     onEdit,
     onRevoke,
+    only,
   }: {
     workers: RenderWorkerDto[];
     /** Ticks from the page so health re-derives without the rows changing. */
@@ -44,6 +45,8 @@
     onEnrol: () => void;
     onEdit: (worker: RenderWorkerDto) => void;
     onRevoke: (worker: RenderWorkerDto) => void;
+    /** Just these helpers, without the heading and filters: one computer, beside the picture (FL-2542). */
+    only?: readonly string[];
   } = $props();
 
   let query = $state('');
@@ -52,13 +55,15 @@
   let destination = $state('all');
 
   const rows = $derived(
-    sortWorkers(
-      filterWorkers(workers, {
-        query,
-        filter: filter as RenderWorkerFilter,
-        destination: destination as MediaOperationDestination | 'all',
-      }),
-    ),
+    only
+      ? workers.filter(({ id }) => only.includes(id))
+      : sortWorkers(
+          filterWorkers(workers, {
+            query,
+            filter: filter as RenderWorkerFilter,
+            destination: destination as MediaOperationDestination | 'all',
+          }),
+        ),
   );
 
   const idPrefix = $props.id();
@@ -90,130 +95,134 @@
   };
 </script>
 
-<Pane label={$t('frameleaf_render_workers_title')}>
-  <div class="head">
-    <div>
-      <!-- The page heading already names this section (a section named like its area does not repeat the name). -->
-      <h2 class="sr-only">{$t('frameleaf_render_workers_title')}</h2>
-      <p>{$t('frameleaf_render_workers_subtitle')}</p>
-    </div>
-    <Button variant="primary" onclick={onEnrol}>{$t('frameleaf_render_workers_enrol')}</Button>
-  </div>
+{#if !only || only.length > 0}
+  <Pane label={$t('frameleaf_render_workers_title')}>
+    {#if !only}
+      <div class="head">
+        <div>
+          <!-- The page heading already names this section (a section named like its area does not repeat the name). -->
+          <h2 class="sr-only">{$t('frameleaf_render_workers_title')}</h2>
+          <p>{$t('frameleaf_render_workers_subtitle')}</p>
+        </div>
+        <Button variant="primary" onclick={onEnrol}>{$t('frameleaf_render_workers_enrol')}</Button>
+      </div>
 
-  <div class="toolbar">
-    <label class="field" for={searchId}>
-      <span>{$t('frameleaf_render_workers_search_label')}</span>
-      <input
-        id={searchId}
-        type="search"
-        maxlength={RENDER_WORKER_QUERY_MAX_LENGTH}
-        placeholder={$t('frameleaf_render_workers_search_placeholder')}
-        bind:value={query}
-      />
-    </label>
-    <label class="field" for={filterId}>
-      <span>{$t('frameleaf_render_workers_filter_label')}</span>
-      <select id={filterId} bind:value={filter}>
-        <option value="active">{$t('frameleaf_render_workers_filter_active')}</option>
-        <option value="all">{$t('frameleaf_render_workers_filter_all')}</option>
-        <option value="revoked">{$t('frameleaf_render_workers_filter_revoked')}</option>
-      </select>
-    </label>
-    <label class="field" for={destinationId}>
-      <span>{$t('frameleaf_render_workers_destination_filter_label')}</span>
-      <select id={destinationId} bind:value={destination}>
-        <option value="all">{$t('frameleaf_render_workers_destination_all')}</option>
-        {#each Object.values(MediaOperationDestination) as value (value)}
-          <option {value}>{$t(destinationKey[value])}</option>
-        {/each}
-      </select>
-    </label>
-    <p class="count" aria-live="polite">
-      {$t('frameleaf_render_workers_count', { values: { count: rows.length } })}
-    </p>
-  </div>
-
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrollable region must be reachable by keyboard to scroll it) -->
-  <div class="scroll" role="region" aria-label={$t('frameleaf_render_workers_table_label')} tabindex="0">
-    <table>
-      <thead>
-        <tr>
-          <th scope="col">{$t('frameleaf_render_workers_column_worker')}</th>
-          <th scope="col">{$t('frameleaf_render_workers_column_scopes')}</th>
-          <th scope="col">{$t('frameleaf_render_workers_column_health')}</th>
-          <th scope="col">{$t('frameleaf_render_workers_column_load')}</th>
-          <th scope="col">{$t('frameleaf_render_workers_column_ceilings')}</th>
-          <th scope="col">{$t('frameleaf_render_workers_column_last_seen')}</th>
-          <th scope="col"><span class="sr-only">{$t('frameleaf_render_workers_column_actions')}</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each rows as worker (worker.id)}
-          {@const health = workerHealth(worker, now)}
-          {@const revoked = worker.status === RenderWorkerStatus.Revoked}
-          <tr class:revoked>
-            <th scope="row">
-              <strong>{worker.name}</strong>
-              <small>
-                {$t(destinationKey[worker.destination])}
-                {#if gpu(worker)}
-                  · {gpu(worker)}
-                {/if}
-              </small>
-              <small class="mono">{worker.engineDigest ?? $t('frameleaf_render_workers_engine_any')}</small>
-            </th>
-            <td>
-              <ul class="kinds">
-                {#each worker.kinds as kind (kind)}
-                  <li>{$t(operationKindKey[kind])}</li>
-                {/each}
-              </ul>
-            </td>
-            <td>
-              <Badge
-                value={$t(workerHealthKey[health])}
-                label={$t(workerHealthKey[health])}
-                tone={workerHealthTone[health]}
-              />
-              {#if worker.engineOutdated && !revoked}
-                <small class="outdated" data-testid="render-worker-outdated">
-                  {$t(
-                    worker.destination === MediaOperationDestination.Local
-                      ? 'frameleaf_render_workers_outdated'
-                      : 'frameleaf_render_workers_outdated_desktop',
-                  )}
-                </small>
-              {/if}
-            </td>
-            <td>
-              {$t('frameleaf_render_workers_load', {
-                values: { active: worker.activeOperations, max: worker.maxConcurrentOperations },
-              })}
-            </td>
-            <td>{ceilings(worker)}</td>
-            <td>{seenAt(worker.lastSeenAt)}</td>
-            <td class="actions">
-              <Button variant="quiet" disabled={revoked} onclick={() => onEdit(worker)}>
-                {$t('frameleaf_render_workers_edit')}
-              </Button>
-              <Button variant="quiet" disabled={revoked} onclick={() => onRevoke(worker)}>
-                {$t('frameleaf_render_workers_revoke')}
-              </Button>
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-    {#if rows.length === 0}
-      <EmptyState
-        compact
-        message={workers.length === 0
-          ? $t('frameleaf_render_workers_empty_none')
-          : $t('frameleaf_render_workers_empty')}
-      />
+      <div class="toolbar">
+        <label class="field" for={searchId}>
+          <span>{$t('frameleaf_render_workers_search_label')}</span>
+          <input
+            id={searchId}
+            type="search"
+            maxlength={RENDER_WORKER_QUERY_MAX_LENGTH}
+            placeholder={$t('frameleaf_render_workers_search_placeholder')}
+            bind:value={query}
+          />
+        </label>
+        <label class="field" for={filterId}>
+          <span>{$t('frameleaf_render_workers_filter_label')}</span>
+          <select id={filterId} bind:value={filter}>
+            <option value="active">{$t('frameleaf_render_workers_filter_active')}</option>
+            <option value="all">{$t('frameleaf_render_workers_filter_all')}</option>
+            <option value="revoked">{$t('frameleaf_render_workers_filter_revoked')}</option>
+          </select>
+        </label>
+        <label class="field" for={destinationId}>
+          <span>{$t('frameleaf_render_workers_destination_filter_label')}</span>
+          <select id={destinationId} bind:value={destination}>
+            <option value="all">{$t('frameleaf_render_workers_destination_all')}</option>
+            {#each Object.values(MediaOperationDestination) as value (value)}
+              <option {value}>{$t(destinationKey[value])}</option>
+            {/each}
+          </select>
+        </label>
+        <p class="count" aria-live="polite">
+          {$t('frameleaf_render_workers_count', { values: { count: rows.length } })}
+        </p>
+      </div>
     {/if}
-  </div>
-</Pane>
+
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrollable region must be reachable by keyboard to scroll it) -->
+    <div class="scroll" role="region" aria-label={$t('frameleaf_render_workers_table_label')} tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{$t('frameleaf_render_workers_column_worker')}</th>
+            <th scope="col">{$t('frameleaf_render_workers_column_scopes')}</th>
+            <th scope="col">{$t('frameleaf_render_workers_column_health')}</th>
+            <th scope="col">{$t('frameleaf_render_workers_column_load')}</th>
+            <th scope="col">{$t('frameleaf_render_workers_column_ceilings')}</th>
+            <th scope="col">{$t('frameleaf_render_workers_column_last_seen')}</th>
+            <th scope="col"><span class="sr-only">{$t('frameleaf_render_workers_column_actions')}</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each rows as worker (worker.id)}
+            {@const health = workerHealth(worker, now)}
+            {@const revoked = worker.status === RenderWorkerStatus.Revoked}
+            <tr class:revoked>
+              <th scope="row">
+                <strong>{worker.name}</strong>
+                <small>
+                  {$t(destinationKey[worker.destination])}
+                  {#if gpu(worker)}
+                    · {gpu(worker)}
+                  {/if}
+                </small>
+                <small class="mono">{worker.engineDigest ?? $t('frameleaf_render_workers_engine_any')}</small>
+              </th>
+              <td>
+                <ul class="kinds">
+                  {#each worker.kinds as kind (kind)}
+                    <li>{$t(operationKindKey[kind])}</li>
+                  {/each}
+                </ul>
+              </td>
+              <td>
+                <Badge
+                  value={$t(workerHealthKey[health])}
+                  label={$t(workerHealthKey[health])}
+                  tone={workerHealthTone[health]}
+                />
+                {#if worker.engineOutdated && !revoked}
+                  <small class="outdated" data-testid="render-worker-outdated">
+                    {$t(
+                      worker.destination === MediaOperationDestination.Local
+                        ? 'frameleaf_render_workers_outdated'
+                        : 'frameleaf_render_workers_outdated_desktop',
+                    )}
+                  </small>
+                {/if}
+              </td>
+              <td>
+                {$t('frameleaf_render_workers_load', {
+                  values: { active: worker.activeOperations, max: worker.maxConcurrentOperations },
+                })}
+              </td>
+              <td>{ceilings(worker)}</td>
+              <td>{seenAt(worker.lastSeenAt)}</td>
+              <td class="actions">
+                <Button variant="quiet" disabled={revoked} onclick={() => onEdit(worker)}>
+                  {$t('frameleaf_render_workers_edit')}
+                </Button>
+                <Button variant="quiet" disabled={revoked} onclick={() => onRevoke(worker)}>
+                  {$t('frameleaf_render_workers_revoke')}
+                </Button>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+      {#if rows.length === 0}
+        <EmptyState
+          compact
+          message={workers.length === 0
+            ? $t('frameleaf_render_workers_empty_none')
+            : $t('frameleaf_render_workers_empty')}
+        />
+      {/if}
+    </div>
+  </Pane>
+{/if}
 
 <style>
   .outdated {

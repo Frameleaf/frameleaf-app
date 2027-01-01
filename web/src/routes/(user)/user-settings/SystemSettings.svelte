@@ -33,6 +33,7 @@
 </script>
 
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
   import { CommandPaletteDefaultProvider } from '@frameleaf/ui';
   import {
     mdiAccountMultipleOutline,
@@ -380,13 +381,11 @@
       key: 'configuration',
       icon: mdiSwapVertical,
     },
-    ...HOSTED_SECTION_ENTRIES.map(([key, titleKey, icon]) => ({
-      admin: true,
-      key,
-      title: $t(titleKey),
-      subtitle: $t(`${titleKey}_description` as Translations),
-      icon,
-    })),
+    ...HOSTED_SECTION_ENTRIES.map(([key, name, icon]) => {
+      // 2.0 has one page for the computers and their work (FL-2542)
+      const titleKey = look.isV2 && (key === 'computers' || key === 'queues') ? 'frameleaf_server2_title' : name;
+      return { admin: true, key, title: $t(titleKey), subtitle: $t(`${titleKey}_description` as Translations), icon };
+    }),
   ]);
 
   const combinedSections = $derived([...adminSections, ...personal]);
