@@ -1,6 +1,20 @@
 <script lang="ts" module>
   export type MachineKind =
-    'nas' | 'tower' | 'studio' | 'mini' | 'laptop' | 'crate' | 'cloud' | 'queue' | 'any' | 'ask' | 'off' | 'add';
+    | 'nas'
+    | 'tower'
+    | 'studio'
+    | 'mini'
+    | 'laptop'
+    | 'crate'
+    | 'cloud'
+    | 'queue'
+    | 'any'
+    | 'ask'
+    | 'off'
+    | 'add'
+    | 'phone'
+    | 'folder'
+    | 'house';
   export type MachineState = 'good' | 'busy' | 'warn' | 'bad' | 'off';
 </script>
 
@@ -73,6 +87,20 @@
   {:else if kind === 'cloud'}
     <path class="body" d="M30 62a14 14 0 0 1-2.4-27.8A20 20 0 0 1 66 29.5 16.4 16.4 0 0 1 66.5 62z" />
     <circle class="lamp" cx="48" cy="52" r="2.4" />
+  {:else if kind === 'phone'}
+    <rect class="body" x="52" y="17" width="23" height="44" rx="5" />
+    <rect class="body" x="24" y="8" width="29" height="56" rx="6" />
+    <rect class="dark" x="28" y="14" width="21" height="42" rx="2.5" />
+    <circle class="lamp" cx="38.5" cy="60" r="1.7" />
+  {:else if kind === 'folder'}
+    <path class="body" d="M16 22a5 5 0 0 1 5-5h15l7 7h32a5 5 0 0 1 5 5v29a5 5 0 0 1-5 5H21a5 5 0 0 1-5-5z" />
+    <path class="line" d="M16 33h64" />
+    <circle class="lamp" cx="71" cy="54" r="2.4" />
+  {:else if kind === 'house'}
+    <path class="body" d="M16 34L45.3 9.3a4.2 4.2 0 0 1 5.4 0L80 34v26a5 5 0 0 1-5 5H21a5 5 0 0 1-5-5z" />
+    <rect class="dark" x="35" y="36" width="26" height="22" rx="3" />
+    <path class="line" d="M42 41v12M48 41v12M54 41v12" />
+    <circle class="lamp" cx="27" cy="57" r="2.4" />
   {:else if kind === 'queue' || kind === 'any'}
     <rect class="ghost" x="52" y="24" width="24" height="38" rx="5" />
     <rect class="ghost" x="36" y="18" width="26" height="44" rx="5" />

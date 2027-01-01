@@ -31,6 +31,12 @@ const sdk = vi.hoisted(() => ({
   getLibraryMoveNotice: vi.fn(),
   resumeLibraryMovePause: vi.fn(),
   createJob: vi.fn(),
+  listICloudConnections: vi.fn(),
+  getAllLibraries: vi.fn(),
+  getBuddyBackupStatus: vi.fn(),
+  listDatabaseBackups: vi.fn(),
+  getBackupSchedule: vi.fn(),
+  getQueueJobs: vi.fn(),
 }));
 const cloud = vi.hoisted(() => ({
   listen: () => () => {},
@@ -702,6 +708,30 @@ describe('Overview in Frameleaf 2.0', () => {
   };
   /** What a view of 2.0 leaves out on purpose, and why. */
   const REVIEWED_WORDS: Record<string, string> = {};
+  // FL-2540: Advanced draws the checks as a picture. Each one is a link that carries its own name and answer.
+  const PICTURED = new Set([
+    'the line at the top is built from these. each one opens the page that looks after it.',
+    'open',
+    'storage',
+    'the drive your library is on',
+    'photos, videos and library data',
+    'photos arriving from the frameleaf app',
+    'every original is there and opens',
+    'remote access and cloud backup storage',
+    'search, faces and text in photos',
+    'thumbnails, faces, videos and more',
+    'the clean-up, new photos from folders and icloud, and file checks',
+    'exports, restoration and quick edits',
+    'drive space used',
+    '60 gb used',
+    'of 100 gb · 3 gb free',
+    'of 100 gb · 40 gb free',
+  ]);
+  const pictured = (text: string) =>
+    PICTURED.has(text) ||
+    /^open (backup|storage|your files|search and recognition|background work|this server|frameleaf cloud|phones|overnight work|studio exports)$/.test(
+      text,
+    );
 
   const troubled = () => {
     sdk.getAttention.mockResolvedValue({
@@ -757,7 +787,10 @@ describe('Overview in Frameleaf 2.0', () => {
     for (const view of [LookView.Everyday, LookView.Advanced]) {
       const words = await draw({ design: LookDesign.V2, view });
       expect(
-        [...classic].filter((text) => !words.has(text) && REVIEWED_WORDS[text] === undefined),
+        [...classic].filter(
+          (text) =>
+            !words.has(text) && REVIEWED_WORDS[text] === undefined && !(view === LookView.Advanced && pictured(text)),
+        ),
         view,
       ).toEqual([]);
     }
@@ -778,6 +811,34 @@ describe('Overview in Frameleaf 2.0', () => {
     await look.set({ design: LookDesign.V2, view: LookView.Advanced });
     render(Overview);
     await waitFor(() => expect(sdk.getAnalyticsReport).toHaveBeenCalledTimes(1));
+  });
+
+  it('draws every check in Advanced as a link to its own page, and reads the picture’s answers once', async () => {
+    sdk.listICloudConnections.mockRejectedValue(new Error('offline'));
+    sdk.getAllLibraries.mockResolvedValue([]);
+    await look.set({ design: LookDesign.V2, view: LookView.Advanced });
+    render(Overview);
+    await ready();
+    const picture = document.querySelector('#what-was-checked')! as HTMLElement;
+    for (const name of [
+      /^Phones/,
+      /^Your Files/,
+      /^This Server.*Frameleaf 3\.2\.0/,
+      /^Manage storage/,
+      /^Backup/,
+      /^Frameleaf Cloud/,
+      /^Search and Recognition/,
+      /^Background Work/,
+      /^Overnight Work.*1 step didn’t finish/,
+      /^Studio Exports/,
+    ]) {
+      expect(within(picture).getByRole('link', { name })).toHaveAttribute('href');
+    }
+    expect(await within(picture).findByRole('link', { name: /Your iCloud Photos Couldn’t check/ })).toBeInTheDocument();
+    expect(within(picture).getByRole('link', { name: /Added Folders No folders yet/ })).toBeInTheDocument();
+    expect(sdk.getAllLibraries).toHaveBeenCalledTimes(1);
+    await fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(sdk.getAllLibraries).toHaveBeenCalledTimes(2));
   });
 
   it('says a night that did not finish beside the closed group', async () => {

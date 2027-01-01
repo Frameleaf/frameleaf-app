@@ -297,6 +297,7 @@ describe('settings in Frameleaf 2.0', () => {
     'LibraryAnalytics.svelte | look.isV2 && countedLastNight(report)':
       'one sentence more, before the same date and time',
     "LockedEncryptionPage.svelte | view === 'advanced'": "a step of that page, not the app's view",
+    'Overview.svelte | !pages && look.isV2': 'Advanced draws the checks and the drive as a picture (FL-2540)',
     'Overview.svelte | !pages': 'Everyday draws the same checks and figures in the closed group below its pages',
     'PageHeading.svelte | !look.isV2': 'the way back stands below the title',
     'PageHeading.svelte | look.isV2': 'the way back stands above the title',
@@ -325,6 +326,7 @@ describe('settings in Frameleaf 2.0', () => {
     "LockedEncryptionPage.svelte | view === 'advanced' ?": "a step of that page, not the app's view",
     'Overview.svelte | pages && !failed && (attention || !loading)':
       'the closed group that holds what Advanced lists openly',
+    'Overview.svelte | look.isV2 && !pages ?': 'what the picture says after an item is dismissed',
     'Overview.svelte | look.isV2 ?': 'the same months, written as names in 2.0',
     'PreferencesLanding.svelte | look.isV2 ?': '"Look and Tools": Everyday is the name of a view in 2.0',
     "RenderWorkersSection.svelte | part === 'all'": 'drawn in parts by ComputersSection in every look',

@@ -32,6 +32,7 @@
   import Pill, { type KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import Said from '$lib/components/frameleaf/settings/kit/Said.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
+  import HomePicture from '$lib/components/frameleaf/settings/overview/HomePicture.svelte';
   import {
     byUrgency,
     fileProblemsDismissalId,
@@ -154,6 +155,8 @@
   let upgrade = $state<UpgradeCheckResponseDto | null>(null);
   let resuming = $state(false);
   let loading = $state(true);
+  /** Counts the readings that finished, so the picture reads its own answers again with "Check again". */
+  let turn = $state(0);
   let failed = $state(false);
   let said = $state('');
 
@@ -233,6 +236,7 @@
       return;
     }
     loading = false;
+    turn++;
     // Defer the library summary/growth query until the critical checks have landed so it never
     // competes for browser sockets or Postgres pool connections during initial render.
     if (failed) {
@@ -996,16 +1000,34 @@
   const breakdown = $derived(report?.host.breakdown ?? null);
   const perDay = $derived(report ? growthPerDay(report.series) : null);
   const room = $derived(storage ? roomLeft(storage.diskAvailableRaw, perDay) : null);
+  const roomWords = $derived(
+    !storage
+      ? ''
+      : low
+        ? $t(spaceTight(storage, warnAt) ? 'frameleaf_storage_hero_tight' : 'frameleaf_storage_hero_free', {
+            values: { free: size(storage.diskAvailableRaw) },
+          })
+        : room
+          ? $t(`frameleaf_overview_room_${room.unit}` as Translations, { values: { count: room.count } })
+          : reportLoading
+            ? ''
+            : $t('frameleaf_overview_room_unknown'),
+  );
+  const measured = $derived({
+    photos: report?.summary.physicalBytes,
+    previews:
+      breakdown && breakdown.previewsBytes !== null && breakdown.encodedVideoBytes !== null
+        ? breakdown.previewsBytes + breakdown.encodedVideoBytes
+        : null,
+  });
   const storageFacts = $derived.by(() => {
     if (!storage) {
       return [];
     }
     const previews =
-      breakdown && breakdown.previewsBytes !== null && breakdown.encodedVideoBytes !== null
-        ? size(breakdown.previewsBytes + breakdown.encodedVideoBytes)
-        : reportLoading
-          ? $t('loading')
-          : $t('frameleaf_overview_measured_tonight');
+      measured.previews === null
+        ? $t(reportLoading ? 'loading' : 'frameleaf_overview_measured_tonight')
+        : size(measured.previews);
     return [
       {
         label: $t('frameleaf_overview_your_photos'),
@@ -1045,7 +1067,9 @@
   const dismiss = async (id: string) => {
     try {
       attention = await setAttentionDismissed({ attentionDismissDto: { id, dismissed: true } });
-      said = $t('frameleaf_overview_said_dismissed');
+      said = $t(
+        look.isV2 && !pages ? 'frameleaf_overview_said_dismissed_picture' : 'frameleaf_overview_said_dismissed',
+      );
     } catch {
       said = $t('frameleaf_overview_said_not_dismissed');
       return;
@@ -1103,20 +1127,9 @@
   </ItemList>
 {/snippet}
 
-{#snippet figures()}
+{#snippet space()}
   {#if storage}
-    <Section
-      title={$t('frameleaf_overview_storage_title')}
-      description={low
-        ? $t(spaceTight(storage, warnAt) ? 'frameleaf_storage_hero_tight' : 'frameleaf_storage_hero_free', {
-            values: { free: size(storage.diskAvailableRaw) },
-          })
-        : room
-          ? $t(`frameleaf_overview_room_${room.unit}` as Translations, { values: { count: room.count } })
-          : reportLoading
-            ? ''
-            : $t('frameleaf_overview_room_unknown')}
-    >
+    <Section title={$t('frameleaf_overview_storage_title')} description={roomWords}>
       {#snippet action()}
         <a class="fl-control button" href={commandCenterUrl('storage')}>{$t('frameleaf_overview_manage_storage')}</a>
       {/snippet}
@@ -1132,7 +1145,9 @@
       <p class="hint">{$t('frameleaf_overview_storage_hint')}</p>
     </Section>
   {/if}
+{/snippet}
 
+{#snippet growth()}
   <Section
     title={$t('frameleaf_overview_library_title')}
     description={report
@@ -1260,7 +1275,22 @@
       {/if}
     </Hero>
 
-    {#if !pages}
+    {#if !pages && look.isV2}
+      <div id={CHECKED}>
+        <h2 class="sr-only">{$headingName($t('frameleaf_overview_checked_title'))}</h2>
+        <HomePicture
+          {checks}
+          {storage}
+          {cloudBackup}
+          facts={storageFacts}
+          known={measured}
+          items={report ? report.summary.items.toLocaleString($locale) : ''}
+          room={roomWords}
+          {turn}
+        />
+      </div>
+      {@render growth()}
+    {:else if !pages}
       <Section
         id={CHECKED}
         title={$t('frameleaf_overview_checked_title')}
@@ -1268,7 +1298,8 @@
       >
         {@render checkList()}
       </Section>
-      {@render figures()}
+      {@render space()}
+      {@render growth()}
     {/if}
   {/if}
   <!-- The list of pages is there whatever could not be read. -->
@@ -1282,7 +1313,8 @@
         {/snippet}
         <p>{$t('frameleaf_overview_checked_description')}</p>
         {@render checkList()}
-        {@render figures()}
+        {@render space()}
+        {@render growth()}
       </Advanced>
     </div>
   {/if}
