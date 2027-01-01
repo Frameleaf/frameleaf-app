@@ -116,6 +116,7 @@ The Whisper worker retains its recorded Transformers.js 3.8.1 runtime through la
 # Explicit network step; alternatively provide --archive /path/to/freecut.tar.gz.
 node studio/tools/engine.mjs prepare
 npm --prefix studio/engine ci --ignore-scripts --no-audit --no-fund
+(cd studio/engine && ./node_modules/.bin/tsc --noEmit)
 npm --prefix studio/engine run test:run
 npm --prefix studio/engine run headless:test:node
 npm --prefix studio/engine run build
@@ -124,6 +125,8 @@ node studio/tools/feature-manifest.mjs --check
 ```
 
 Preparation rejects an existing `studio/engine`; preserve any work before explicitly removing that generated directory. It never installs into `studio/vendor/freecut`, applies patches there, or rewrites an existing snapshot. The recovered archive must match its pinned digest and all 2,646 paths and hashes, with no extra files or symlinks. Vendored assistant instructions remain upstream data and are not Frameleaf authority.
+
+CI type-checks the whole prepared engine, tests included, right after installing its dependencies. Run the `tsc` line above before you commit a patch: the build does not check types. Patch `0286-engine-typecheck.patch` corrects the types that failed when the check was added and changes no behaviour.
 
 Patch 0010 propagates expression dependency failures through scalar and vector references, so
 cycles, invalid arithmetic and incompatible result types retain the referring property's authored
