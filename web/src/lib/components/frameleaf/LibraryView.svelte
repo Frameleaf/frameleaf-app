@@ -732,12 +732,6 @@
   });
 
   $effect(() => {
-    if (sortedOptions) {
-      void manager.updateOptions(sortedOptions);
-    }
-  });
-
-  $effect(() => {
     session.destination = destination;
   });
 
@@ -755,6 +749,7 @@
   );
 
   // Restore for each account, context or explicit URL view, including Back within a mounted page.
+  // Kept before `manager.updateOptions` so restored filters/sort apply on the first request without double-firing.
   $effect(() => {
     const urlView = page.url.searchParams.get('fl');
     if (!browser) {
@@ -798,6 +793,12 @@
             : 'frameleaf_library_bridge_link_damaged',
         ),
       );
+    }
+  });
+
+  $effect(() => {
+    if (sortedOptions) {
+      void manager.updateOptions(sortedOptions);
     }
   });
 

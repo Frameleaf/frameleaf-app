@@ -315,6 +315,8 @@ const cloneTimelineHighlights = (items: TimelineHighlightItem[]): TimelineHighli
 // Repository
 // ============================================================================
 
+const TIMELINE_DATES_CHECK_TRUST_MS = 5 * 60_000;
+
 @Injectable()
 export class AssetRepository {
   private readonly smartAlbums: SmartAlbumRepository;
@@ -334,6 +336,7 @@ export class AssetRepository {
       cachedAt: number;
     }
   >();
+  private readonly timelineHighlightsInFlight = new Map<string, Promise<TimelineHighlightItem[]>>();
   private timelinePruneFloor?: { snapshot: string; takenAt: number };
   private readonly timelineSummaryTouchedAt = new Map<string, number>();
 
@@ -2317,9 +2320,9 @@ export class AssetRepository {
       const key = JSON.stringify([auth?.user.id, auth?.sharedLink?.id, options, pages.pageSize]);
       const storedKey =
         auth && !auth.sharedLink ? createHash('sha256').update(rank.toString()).update(key).digest('hex') : undefined;
+      const trustMs = options.datesToCheck ? TIMELINE_DATES_CHECK_TRUST_MS : TIMELINE_SNAPSHOT_TRUST_MS;
       const inMemory = this.calendarPageCache.get(key);
-      const unchangedSince =
-        inMemory && !options.datesToCheck && (await this.timelineUnchangedSince(this.calendarSnapshots.get(key)));
+      const unchangedSince = inMemory && (await this.timelineUnchangedSince(this.calendarSnapshots.get(key), trustMs));
 
       if (unchangedSince) {
         if (this.calendarPageCache.get(key) === inMemory) {
@@ -2339,11 +2342,7 @@ export class AssetRepository {
       const inFlight = this.calendarPageInFlight.get(key);
       if (inFlight) {
         const joined = await inFlight;
-        if (
-          !options.datesToCheck &&
-          joined.snapshot &&
-          (await this.timelineUnchangedSince(joined.snapshot)) !== undefined
-        ) {
+        if (joined.snapshot && (await this.timelineUnchangedSince(joined.snapshot, trustMs)) !== undefined) {
           return joined.items;
         }
       }
@@ -2508,8 +2507,8 @@ export class AssetRepository {
   }
 
   /** The present snapshot when no photo, lock, face, pet, tag or album changed since `known`; otherwise nothing. */
-  async timelineUnchangedSince(known?: { snapshot: string; takenAt: number }) {
-    if (!known || Date.now() - known.takenAt > TIMELINE_SNAPSHOT_TRUST_MS) {
+  async timelineUnchangedSince(known?: { snapshot: string; takenAt: number }, maxTrustMs = TIMELINE_SNAPSHOT_TRUST_MS) {
+    if (!known || Date.now() - known.takenAt > maxTrustMs) {
       return;
     }
     const takenAt = Date.now();
@@ -2521,7 +2520,7 @@ export class AssetRepository {
             and not pg_visible_in_snapshot(xid::text::xid8, ${known.snapshot}::pg_snapshot)
         ) as changed
       `.execute(this.db);
-      if (rows[0].changed || Date.now() - known.takenAt > TIMELINE_SNAPSHOT_TRUST_MS) {
+      if (rows[0].changed || Date.now() - known.takenAt > maxTrustMs) {
         return;
       }
       return { snapshot: rows[0].snapshot, takenAt };
@@ -2624,13 +2623,15 @@ export class AssetRepository {
     highlightOptions: TimelineHighlightOptions,
   ): Promise<TimelineHighlightItem[]> {
     const cacheable =
-      !options.datesToCheck &&
       !options.excludeNsfw &&
       !options.hiddenContent &&
       !options.imageEnrichment &&
       options.withPartners !== false &&
       !auth?.hideNsfwAssets;
 
+    const trustMs = options.datesToCheck
+      ? Math.min(TIMELINE_HIGHLIGHTS_TTL_MS, TIMELINE_DATES_CHECK_TRUST_MS)
+      : TIMELINE_HIGHLIGHTS_TTL_MS;
     const cacheKey = cacheable
       ? JSON.stringify([
           auth?.user.id ?? null,
@@ -2644,8 +2645,8 @@ export class AssetRepository {
 
     if (cacheKey) {
       const cached = this.timelineHighlightsCache.get(cacheKey);
-      if (cached && Date.now() - cached.cachedAt < TIMELINE_HIGHLIGHTS_TTL_MS) {
-        const unchangedSince = await this.timelineUnchangedSince(cached.snapshot);
+      if (cached && Date.now() - cached.cachedAt < trustMs) {
+        const unchangedSince = await this.timelineUnchangedSince(cached.snapshot, trustMs);
         if (unchangedSince) {
           if (this.timelineHighlightsCache.get(cacheKey) === cached) {
             cached.snapshot = unchangedSince;
@@ -2655,29 +2656,45 @@ export class AssetRepository {
           return cloneTimelineHighlights(cached.items);
         }
       }
+      const inFlight = this.timelineHighlightsInFlight.get(cacheKey);
+      if (inFlight) {
+        return cloneTimelineHighlights(await inFlight);
+      }
     }
 
-    const highlightsQuery = buildTimelineHighlightsQuery(this.db, options, auth, highlightOptions);
-    const snapshot = cacheKey ? await this.currentSnapshot().catch(() => {}) : undefined;
-    const { rows } = await highlightsQuery.execute(this.db);
-    const items: TimelineHighlightItem[] = rows.map((row) => ({
-      timeBucket: row.timeBucket,
-      count: Number(row.count),
-      keyAssetId: row.keyAssetId,
-      highlightAssetIds: row.highlightAssetIds ?? [],
-      places: row.places ?? [],
-    }));
+    const load = (async (): Promise<TimelineHighlightItem[]> => {
+      const highlightsQuery = buildTimelineHighlightsQuery(this.db, options, auth, highlightOptions);
+      const snapshot = cacheKey ? await this.currentSnapshot().catch(() => {}) : undefined;
+      const { rows } = await highlightsQuery.execute(this.db);
+      const items: TimelineHighlightItem[] = rows.map((row) => ({
+        timeBucket: row.timeBucket,
+        count: Number(row.count),
+        keyAssetId: row.keyAssetId,
+        highlightAssetIds: row.highlightAssetIds ?? [],
+        places: row.places ?? [],
+      }));
 
-    if (cacheKey && snapshot) {
-      setBoundedLru(
-        this.timelineHighlightsCache,
-        cacheKey,
-        { items, snapshot, cachedAt: Date.now() },
-        TIMELINE_HIGHLIGHTS_CACHE_SIZE,
-      );
+      if (cacheKey && snapshot) {
+        setBoundedLru(
+          this.timelineHighlightsCache,
+          cacheKey,
+          { items, snapshot, cachedAt: Date.now() },
+          TIMELINE_HIGHLIGHTS_CACHE_SIZE,
+        );
+      }
+      return items;
+    })();
+
+    if (cacheKey) {
+      this.timelineHighlightsInFlight.set(cacheKey, load);
     }
-
-    return cloneTimelineHighlights(items);
+    try {
+      return cloneTimelineHighlights(await load);
+    } finally {
+      if (cacheKey && this.timelineHighlightsInFlight.get(cacheKey) === load) {
+        this.timelineHighlightsInFlight.delete(cacheKey);
+      }
+    }
   }
 
   @GenerateSql(
@@ -2706,9 +2723,20 @@ export class AssetRepository {
           : sql`(asset."localDateTime" AT TIME ZONE 'UTC')::date`;
         const timestamp = added ? sql`asset."createdAt"` : sql`asset."fileCreatedAt"`;
         const bucketDate = timelineBucketDateExpr(options);
+        const bucket = timeBucket.replace(/^[+-]/, '');
+        const tz = addedTimeZoneExpr(options);
         const cursor = await buildTimelineAssetsQuery(tx, options, auth, bucketDate)
           .where('asset.id', '=', asUuid(anchorId))
-          .where(bucketDate, '=', sql<Date>`${timeBucket.replace(/^[+-]/, '')}::timestamptz`)
+          .$if(!added, (qb) => qb.where(bucketDate, '=', sql<Date>`${bucket}::timestamptz`))
+          .$if(added, (qb) =>
+            qb
+              .where(
+                sql<boolean>`asset."createdAt" >= (date_trunc('MONTH', ${bucket}::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE ${tz})`,
+              )
+              .where(
+                sql<boolean>`asset."createdAt" < ((date_trunc('MONTH', ${bucket}::timestamptz AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE ${tz})`,
+              ),
+          )
           .where((eb) =>
             eb.exists(
               eb.selectFrom('asset_exif').select('asset_exif.assetId').whereRef('asset_exif.assetId', '=', 'asset.id'),
