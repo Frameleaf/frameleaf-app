@@ -189,7 +189,7 @@ describe('Background Work in 2.0 (FL-2491)', () => {
   it('opens each feature to its tasks in Advanced, and finds one', async () => {
     look.isAdvanced = true;
     await mount();
-    await fireEvent.click(feature('ready').querySelector('.fl2-bw-name > button')!);
+    await fireEvent.click(feature('ready').querySelector(':scope .fl2-bw-name > button')!);
     expect(feature('ready').querySelectorAll('.fl2-bw-task')).toHaveLength(1);
     await fireEvent.click(screen.getByRole('button', { name: 'Show every task' }));
     // the one with nothing to do is named on a line of its own, and still opens
