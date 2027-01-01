@@ -155,6 +155,8 @@ describe('place names in the viewer’s language (FL-987)', () => {
       real: [AssetRepository, ConfigRepository, MapRepository, SystemMetadataRepository, UserRepository],
       mock: [EventRepository, JobRepository, LoggingRepository, StorageRepository],
     });
+    const config = ctx.get(ConfigRepository);
+    vi.spyOn(config, 'getEnv').mockReturnValue({ ...config.getEnv(), environment: FrameleafEnvironment.Testing });
     return { sut, ctx, map: withFixtureGeodata(ctx) };
   };
 
