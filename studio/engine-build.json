@@ -1309,7 +1309,12 @@
       "path": "patches/0282-grade-nodes.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "19af7a726c3e650a0dcc923d301fd4ada465378ff212b8337d7277a577fb4346"
+    },
+    {
+      "path": "patches/0283-sequence-captions.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "5a3acd5a56584097418f574f389fe2724a3a4b569c52bbd8c74fbf6b8bee93c2"
     }
   ],
-  "sourceSha256": "b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5"
+  "sourceSha256": "728bb32d3970dc633c5a4fc33d41d6af5b7ae4615e0ac5b6fd407b35ec141994"
 }

@@ -263,6 +263,8 @@ async function buildFixture() {
     durationInFrames: 90, label: 'Template', src: '', width: 320, height: 180, lottieFps: 30,
     lottieDuration: 3, themeId: 'retained-theme', frameleafFuture: { keep: true },
   } as TimelineItem)
+  const sequenceGraph = await applied(graph, [engineEnvelope('sequence.add', { name: 'Second' })])
+  const sequence = (sequenceGraph.timeline as ProjectTimeline).topLevelSequenceIds![0]!
   // FL-348: a shape the mask command turns into a mask.
   const maskGraph = structuredClone(graph)
   const mask = 'mask-shape'
@@ -271,6 +273,8 @@ async function buildFixture() {
     transform: { x: 0, y: 0, width: 400, height: 300, rotation: 0, opacity: 1 },
   } as unknown as TimelineItem)
   return {
+    sequenceGraph,
+    sequence,
     maskGraph,
     mask,
     lottieGraph,
@@ -403,6 +407,15 @@ const ENGINE_CASES: Record<
   'music.add': () => ({ payload: { musicId: 'ambient-1', at: seconds(0) } }),
   'project.applyTemplate': () => ({ payload: { templateId: 'vertical-9-16' } }),
   'project.setMasterAudio': () => ({ payload: { gainDb: -6, muted: true } }),
+  // FL-1622: the other four act on a second sequence, so each starts from a graph that has one.
+  'sequence.add': () => ({ payload: { name: 'Teaser' } }),
+  'sequence.duplicate': () => ({ payload: { sequenceId: 'main', name: 'Copy' } }),
+  'sequence.remove': (f) => ({ payload: { sequenceId: f.sequence }, graph: async () => f.sequenceGraph }),
+  'sequence.setActive': (f) => ({ payload: { sequenceId: f.sequence }, graph: async () => f.sequenceGraph }),
+  'sequence.setFields': (f) => ({
+    payload: { sequenceId: f.sequence, name: 'Social cut', captionLanguage: 'en', captionsBurnIn: true },
+    graph: async () => f.sequenceGraph,
+  }),
   'sequence.setSettings': () => ({ payload: { sequenceId: 'main', width: 1280, height: 720 } }),
   'title.add': () => ({ payload: { text: 'Second title', at: seconds(5) } }),
   'track.add': () => ({ payload: { kind: 'video', name: 'Added' } }),

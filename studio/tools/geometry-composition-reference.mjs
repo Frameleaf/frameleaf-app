@@ -243,7 +243,11 @@ export function compositionSourcesFor(sourceSha256) {
     }
   // FL-1621/FL-1616/FL-1620: timeline generators, gradient wipe transition, and grade nodes
   // (updates gpu.ts, client-render-engine.ts, effects-pipeline.ts, and distort.ts); raster producer unchanged.
-  if (sourceSha256 === 'b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5')
+  if (
+    sourceSha256 === 'b41c38ba1d3c9b50ff7f56e6fc763cf06de11a3f8f01b8d9909da7d936d76be5' ||
+    // FL-1622: a second sequence keeps its caption settings; changes no composition or raster producer.
+    sourceSha256 === '728bb32d3970dc633c5a4fc33d41d6af5b7ae4615e0ac5b6fd407b35ec141994'
+  )
     return {
       ...COMPOSITION_SOURCES,
       'src/features/export/utils/canvas-item-renderer/gpu.ts':

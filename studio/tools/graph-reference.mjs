@@ -3887,8 +3887,8 @@ Object.assign(commands, {
       height,
       durationInFrames: 0,
       tracks: [
-        { id: videoTrackId, name: 'V1', kind: 'video', height: 80, locked: false, syncLock: true, visible: true, muted: false, solo: false, volume: 0, order: 0, items: [] },
-        { id: audioTrackId, name: 'A1', kind: 'audio', height: 64, locked: false, syncLock: true, visible: true, muted: false, solo: false, volume: 0, order: 1, items: [] },
+        { id: videoTrackId, name: 'V1', kind: 'video', height: 100, locked: false, syncLock: true, visible: true, muted: false, solo: false, volume: 0, order: 0, items: [] },
+        { id: audioTrackId, name: 'A1', kind: 'audio', height: 100, locked: false, syncLock: true, visible: true, muted: false, solo: false, volume: 0, order: 1, items: [] },
       ],
       items: [],
     };

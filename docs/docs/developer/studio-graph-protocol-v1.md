@@ -2688,7 +2688,7 @@ Adds a new empty top-level sequence to the project (FL-1622). Payload: `name`, o
 
 **Refusals:** empty `name`, invalid project frame rate `fps`, or out-of-range `width` (320..7680) / `height` (240..4320): `invalid`.
 
-**Effect.** Draws three ids (sequence, default `V1` video track, default `A1` audio track), appends the `editorKind: "sequence"` composition to `timeline.compositions`, and appends its id to `timeline.topLevelSequenceIds`.
+**Effect.** Draws three ids (sequence, default `V1` video track, default `A1` audio track), appends the `editorKind: "sequence"` composition to `timeline.compositions`, and appends its id to `timeline.topLevelSequenceIds`. Both tracks have `height: 100`, the only height a loaded graph holds.
 
 #### 14.6.4 `sequence.duplicate`
 
@@ -2704,7 +2704,7 @@ Removes a top-level sequence while keeping at least one sequence in the project 
 
 **Refusals:** removing `main` when `topLevelSequenceIds` is empty, or an unknown `sequenceId`: `invalid`.
 
-**Effect.** Removing a secondary sequence removes it from `topLevelSequenceIds` (and from `compositions` if no clip nests it) and resets `activeSequenceId` to `main` if it was active. Removing `main` promotes the first entry of `topLevelSequenceIds` to become the main timeline.
+**Effect.** Removing a secondary sequence removes it from `topLevelSequenceIds` (and from `compositions` if no clip nests it) and resets `activeSequenceId` to `main` if it was active. Removing `main` promotes the first entry of `topLevelSequenceIds` to become the main timeline; `timeline.mainSequenceName`, `timeline.captionLanguage` and `timeline.captionsBurnIn` take its `name`, `captionLanguage` and `captionsBurnIn`, and a caption field it does not have is removed.
 
 #### 14.6.6 `sequence.setActive`
 
