@@ -89,10 +89,6 @@ class RailSession {
    */
   refreshAlbums(scope?: LibraryViewScope): Promise<void> {
     const key = scope ?? '';
-    const existing = this.#activeRead.get(key);
-    if (existing) {
-      return existing;
-    }
     const read = this.#readAlbums(scope);
     this.#newestRead.set(key, read);
     this.#activeRead.set(key, read);

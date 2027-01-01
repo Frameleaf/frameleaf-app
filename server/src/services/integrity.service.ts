@@ -295,7 +295,8 @@ export class IntegrityService extends BaseService {
       }
     }
 
-    return this.getIntegrityOverview();
+    this.overviewInFlight = undefined;
+    return this.loadIntegrityOverview();
   }
 
   async getIntegrityReport(dto: IntegrityGetReportDto, auth?: AuthDto): Promise<IntegrityReportResponseDto> {

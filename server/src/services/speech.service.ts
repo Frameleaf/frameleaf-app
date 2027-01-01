@@ -367,9 +367,20 @@ export class SpeechService {
       return null;
     }
     if (settings.enabled && settings.modelFingerprint !== identity.fingerprint) {
-      await this.repository.setModel(ownerId, settings.generation, identity.fingerprint);
-      this.changed(ownerId);
-      this.wakeDue();
+      if (options.cached) {
+        // Confirm a cached mismatch against the live worker before rewriting the stored fingerprint.
+        try {
+          identity = await this.indexIdentity(settings.destinationId, modelName);
+          this.identityCache.set(`${settings.destinationId}/${modelName}`, { at: Date.now(), identity });
+        } catch {
+          return null;
+        }
+      }
+      if (settings.modelFingerprint !== identity.fingerprint) {
+        await this.repository.setModel(ownerId, settings.generation, identity.fingerprint);
+        this.changed(ownerId);
+        this.wakeDue();
+      }
     }
     return this.repository.settings(ownerId);
   }
@@ -514,6 +525,7 @@ export class SpeechService {
       for (const settings of due) {
         try {
           const identity = await this.indexIdentity(settings.destinationId!, speechModel);
+          this.identityCache.set(`${settings.destinationId!}/${speechModel}`, { at: Date.now(), identity });
           if (settings.modelFingerprint !== identity.fingerprint) {
             await this.repository.setModel(settings.ownerId, settings.generation, identity.fingerprint);
             this.changed(settings.ownerId);

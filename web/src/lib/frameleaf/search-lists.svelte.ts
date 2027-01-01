@@ -13,6 +13,7 @@ import {
   paletteSearchBody,
   type PaletteFacets,
 } from '$lib/frameleaf/search-palette';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 
 const SEARCH_LISTS_FRESH_MS = 5 * 60_000;
 
@@ -45,6 +46,15 @@ class SearchLists {
         this.refresh();
       }
     });
+    const invalidateFreshness = () => {
+      this.#loadedAt = 0;
+    };
+    eventManager.on({
+      AlbumCreate: invalidateFreshness,
+      AlbumUpdate: invalidateFreshness,
+      AlbumDelete: invalidateFreshness,
+      PersonUpdate: invalidateFreshness,
+    });
   }
 
   ensure() {
@@ -64,7 +74,10 @@ class SearchLists {
       void work
         .then((value) => !signal.aborted && apply(value))
         .catch(() => {
-          // The box and its labels work without this list; the next opening asks again.
+          // Allow the next opening to retry failed sections once the connection recovers.
+          if (!signal.aborted && this.#request === request) {
+            this.#loadedAt = 0;
+          }
         });
     settle(loadFilterPanelOptions(signal), (options) => {
       this.options = options;

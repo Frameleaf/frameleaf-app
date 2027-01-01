@@ -257,7 +257,6 @@ const SINGLE_ASSET_QUEUES: readonly QueueName[] = [
 const SIMPLE_DEDUP_JOBS = new Set<JobName>([
   JobName.ImageDescriptionQueueAll,
   JobName.DescriptionFillerTagCleanup,
-  JobName.AutomaticTagCleanup,
   JobName.VersionCheck,
   JobName.FrameleafHeartbeat,
   JobName.FrameleafLicenseRefresh,
@@ -274,7 +273,6 @@ const KEEP_LAST_DEDUP_JOBS = new Set<JobName>([
   JobName.LegacyClaimRelease,
   JobName.PrintOrderSync,
   JobName.VideoUnderstandingQueueAll,
-  JobName.PlaceNameBackfill,
   JobName.IdenticalFilesCheck,
   JobName.LibraryScanRun,
   JobName.PhotographyCampaignSend,
@@ -358,6 +356,13 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
       const { id, ownerId, personGroupId } = item.data;
       return {
         deduplication: { id: `${JobName.VideoUnderstandingRematch}:${id ?? ownerId}:${personGroupId}` },
+      };
+    }
+    case JobName.AutomaticTagCleanup:
+    case JobName.PlaceNameBackfill: {
+      return {
+        deduplication: { id: item.name, keepLastIfActive: true },
+        ...(item.data?.delay ? { delay: item.data.delay } : {}),
       };
     }
     case JobName.ContentCredentialsBackfill: {

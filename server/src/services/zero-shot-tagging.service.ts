@@ -233,7 +233,13 @@ export class ZeroShotTaggingService extends BaseService {
         // queues may wait for the whole job to succeed.
         await queueExecution.exit(async () => {
           for (const assetId of changedAssetIds) {
-            await this.eventRepository.emit('AssetUntag', { assetId });
+            try {
+              await this.eventRepository.emit('AssetUntag', { assetId });
+            } catch (error) {
+              this.logger.warn(
+                `Failed to notify untag for asset ${assetId}: ${error instanceof Error ? error.message : String(error)}`,
+              );
+            }
           }
         });
       }

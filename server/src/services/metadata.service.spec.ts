@@ -349,7 +349,10 @@ describe('MetadataService', () => {
   });
 
   describe('handlePlaceNameBackfill', () => {
-    beforeEach(() => mocks.map.linkAssetGeonames.mockResolvedValue({ count: 0 }));
+    beforeEach(() => {
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ environment: FrameleafEnvironment.Testing }));
+      mocks.map.linkAssetGeonames.mockResolvedValue({ count: 0 });
+    });
 
     it('goes on finding communities where the last pass stopped, and says when it is done', async () => {
       const state = { lastUpdate: '2026-01-01', after: 'photo-1' };

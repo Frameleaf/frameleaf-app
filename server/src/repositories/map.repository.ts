@@ -399,11 +399,19 @@ export class MapRepository {
 
   /**
    * FL-2487: matches one page of located photos against the communities, for the photos taken before this place data
-   * arrived; triggers keep every later change. Only rows that differ are written; avoiding FOR SHARE keeps
-   * concurrent EXIF updates and interactive reads unblocked during large post-upgrade backfills.
+   * arrived; triggers keep every later change. Computes spatial matches lock-free, then applies writes only for rows
+   * whose current EXIF location/city still matches the snapshot read, so concurrent EXIF updates are neither blocked
+   * nor overwritten with stale communities.
    */
   async matchCommunities(after: string, limit: number): Promise<{ count: number; changed: number; last?: string }> {
-    const { rows } = await sql<{ count: number; changed: number; last: string | null }>`
+    const { rows: matched } = await sql<{
+      assetId: string;
+      latitude: number;
+      longitude: number;
+      city: string;
+      communityId: number | null;
+      name: string | null;
+    }>`
       with page as materialized (
         select "assetId", latitude, longitude, city from asset_exif
         where "assetId" > ${after || ZERO_UUID}::uuid
@@ -411,25 +419,55 @@ export class MapRepository {
         order by "assetId"
         limit ${limit}
       ), found as materialized (
-        select "assetId", community_at(latitude, longitude, city) as id from page
-      ), matched as materialized (
-        select found."assetId", g.id, g.name from found left join geodata_community g on g.id = found.id
+        select "assetId", latitude, longitude, city, community_at(latitude, longitude, city) as id from page
+      )
+      select found."assetId", found.latitude, found.longitude, found.city, g.id as "communityId", g.name
+      from found left join geodata_community g on g.id = found.id
+      order by found."assetId"
+    `.execute(this.db);
+
+    if (matched.length === 0) {
+      return { count: 0, changed: 0, last: undefined };
+    }
+
+    const payload = JSON.stringify(matched);
+    const { rows } = await sql<{ changed: number }>`
+      with m as materialized (
+        select * from jsonb_to_recordset(${payload}::text::jsonb) as m(
+          "assetId" uuid,
+          latitude double precision,
+          longitude double precision,
+          city text,
+          "communityId" int,
+          name text
+        )
+      ), unchanged as materialized (
+        select m."assetId", m."communityId", m.name
+        from m
+        inner join asset_exif e on e."assetId" = m."assetId"
+        where e.latitude is not distinct from m.latitude
+          and e.longitude is not distinct from m.longitude
+          and e.city is not distinct from m.city
       ), removed as (
-        delete from asset_community a using matched m where a."assetId" = m."assetId" and m.id is null returning 1
+        delete from asset_community a using unchanged u
+        where a."assetId" = u."assetId" and u."communityId" is null
+        returning 1
       ), written as (
         insert into asset_community ("assetId", "communityId", name)
-        select "assetId", id, name from matched where id is not null
+        select "assetId", "communityId", name from unchanged where "communityId" is not null
         on conflict ("assetId") do update set "communityId" = excluded."communityId", name = excluded.name
           where (asset_community."communityId", asset_community.name)
             is distinct from (excluded."communityId", excluded.name)
         returning 1
       )
-      select (select count(*)::int from page) as count,
-        ((select count(*) from removed) + (select count(*) from written))::int as changed,
-        (select "assetId" from page order by "assetId" desc limit 1) as last
+      select ((select count(*) from removed) + (select count(*) from written))::int as changed
     `.execute(this.db);
-    const [{ count, changed, last }] = rows;
-    return { count, changed, last: last ?? undefined };
+
+    return {
+      count: matched.length,
+      changed: rows[0]?.changed ?? 0,
+      last: matched.at(-1)?.assetId,
+    };
   }
 
   /** Records how far the matching has come, or that it is done, unless other place data has arrived meanwhile. */
