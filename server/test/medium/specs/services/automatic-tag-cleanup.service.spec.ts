@@ -1,6 +1,6 @@
 import { Kysely } from 'kysely';
 import { CLIP_ZERO_SHOT_PROMPT } from 'src/constants/clip-zero-shot-labels.js';
-import { JobName, JobStatus, SystemMetadataKey } from 'src/enum.js';
+import { FrameleafEnvironment, JobName, JobStatus, SystemMetadataKey } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { QueueExecution } from 'src/queue/types.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -38,6 +38,8 @@ const setup = () => {
     mock: [EventRepository, JobRepository, LoggingRepository, MachineLearningRepository],
   });
   const { ctx } = service;
+  const config = ctx.get(ConfigRepository);
+  vi.spyOn(config, 'getEnv').mockReturnValue({ ...config.getEnv(), environment: FrameleafEnvironment.Testing });
   ctx.getMock(EventRepository).emit.mockResolvedValue();
   ctx.getMock(JobRepository).queue.mockResolvedValue();
   const ml = ctx.getMock(MachineLearningRepository);

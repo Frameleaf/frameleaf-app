@@ -201,38 +201,27 @@ export class ZeroShotTaggingService extends BaseService {
         return JobStatus.Failed;
       }
 
-      const pending: { assetId: string; ownerId: string; tags: string[] }[] = [];
+      const owners = new Set<string>();
       for (const { assetId, ownerId, embedding } of page) {
         jobSignal()?.throwIfAborted();
         const vector = parseEmbedding(embedding);
         if (!vector) {
           continue;
         }
-        pending.push({ assetId, ownerId, tags: chooseTags(vector, vocabulary, machineLearning.clip) });
-      }
-
-      const owners = new Set<string>();
-      const changedAssetIds = await read.publish(async () => {
-        const changed: string[] = [];
-        for (const { assetId, ownerId, tags } of pending) {
-          jobSignal()?.throwIfAborted();
-          if (await this.removeOtherTags(assetId, ownerId, tags)) {
-            changed.push(assetId);
-            owners.add(ownerId);
+        const tags = chooseTags(vector, vocabulary, machineLearning.clip);
+        const changed = await read.publish(async () => {
+          const removed = await this.removeOtherTags(assetId, ownerId, tags);
+          if (removed) {
+            await this.assetRepository.updateTagsForAssets([assetId]);
           }
-        }
-        if (changed.length > 0) {
-          await this.assetRepository.updateTagsForAssets(changed);
-        }
-        return changed;
-      });
-
-      if (changedAssetIds.length > 0) {
-        assets += changedAssetIds.length;
-        // The removal is already committed and a retry will not find it again, so neither this event nor the work it
-        // queues may wait for the whole job to succeed.
-        await queueExecution.exit(async () => {
-          for (const assetId of changedAssetIds) {
+          return removed;
+        });
+        if (changed) {
+          assets++;
+          owners.add(ownerId);
+          // The removal is already committed and a retry will not find it again, so neither this event nor the work it
+          // queues may wait for the whole job to succeed.
+          await queueExecution.exit(async () => {
             try {
               await this.eventRepository.emit('AssetUntag', { assetId });
             } catch (error) {
@@ -240,21 +229,23 @@ export class ZeroShotTaggingService extends BaseService {
                 `Failed to notify untag for asset ${assetId}: ${error instanceof Error ? error.message : String(error)}`,
               );
             }
-          }
-        });
+          });
+        }
       }
+
       for (const ownerId of owners) {
         deletedTags += await this.tagRepository.deleteUnusedTagValues(ownerId, ALL_TAG_VALUES);
       }
+      advanceJobProgress(page.length);
+      if (page.length < CLEANUP_PAGE_SIZE) {
+        break;
+      }
+      jobSignal()?.throwIfAborted();
       await this.systemMetadataRepository.set(SystemMetadataKey.AutomaticTagCleanup, {
         afterAssetId,
         assets,
         deletedTags,
       });
-      advanceJobProgress(page.length);
-      if (page.length < CLEANUP_PAGE_SIZE) {
-        break;
-      }
       if (this.configRepository.getEnv().environment !== FrameleafEnvironment.Testing) {
         await sleep(CLEANUP_PAUSE_MS);
       }

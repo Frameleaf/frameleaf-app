@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 import type { AssetResponseDto } from 'src/dtos/asset-response.dto.js';
-import { SharedLinkType, SystemMetadataKey, UserMetadataKey } from 'src/enum.js';
+import { FrameleafEnvironment, SharedLinkType, SystemMetadataKey, UserMetadataKey } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetEditRepository } from 'src/repositories/asset-edit.repository.js';
@@ -136,6 +136,7 @@ describe('place names in the viewer’s language (FL-987)', () => {
     const env = config.getEnv();
     vi.spyOn(config, 'getEnv').mockReturnValue({
       ...env,
+      environment: FrameleafEnvironment.Testing,
       resourcePaths: {
         ...env.resourcePaths,
         geodata: {
