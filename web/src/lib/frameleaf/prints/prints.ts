@@ -253,3 +253,6 @@ export const stoppedNotice = (
     ? { title, detail: failure }
     : { title, text: 'frameleaf_prints_fulfilment_failed_text' };
 };
+
+/** The year the server's lists of holidays are for. */
+export const HOLIDAY_YEAR = 2027;

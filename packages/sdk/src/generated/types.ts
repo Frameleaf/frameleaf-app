@@ -24912,7 +24912,7 @@ export type PrintProjectResponseDto = {
   left: number;
   /** 0 for a design: a quote has its price */
   price: number;
-  /** The book or calendar size, or a design’s product */
+  /** The book or calendar size; the store product of a design, or of a book or calendar shown as one */
   productId: string;
   /** 0 while Locked photos are left out because the PIN was not entered; such a draft cannot be saved */
   revision: number;

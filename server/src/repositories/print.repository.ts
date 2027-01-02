@@ -387,10 +387,10 @@ export class PrintRepository {
   async updateProject(
     id: string,
     revision: number,
-    patch: Pick<PrintProjectRow, 'title' | 'productId' | 'pages'>,
+    patch: Pick<PrintProjectRow, 'title' | 'productId' | 'pages'> & Partial<Pick<PrintProjectRow, 'kind'>>,
   ): Promise<PrintProjectRow | undefined> {
     const { rows } = await sql<PrintProjectRow>`
-      UPDATE print_project SET title = ${patch.title}, "productId" = ${patch.productId}, pages = ${json(patch.pages)},
+      UPDATE print_project SET kind = COALESCE(${patch.kind ?? null}::text, kind), title = ${patch.title}, "productId" = ${patch.productId}, pages = ${json(patch.pages)},
         revision = revision + 1, "updatedAt" = clock_timestamp()
       WHERE id = ${id}::uuid AND revision = ${revision} AND "trashedAt" IS NULL
       RETURNING *`.execute(this.db);

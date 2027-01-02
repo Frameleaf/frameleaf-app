@@ -10,9 +10,9 @@ import { printErrorCode, type PrintProject, type PrintProjectUpdate } from '$lib
 export type AutosaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'failed' | 'conflict';
 export type AutosaveBody = Omit<PrintProjectUpdate, 'revision'>;
 
-export type AutosaveOptions = {
+export type AutosaveOptions<Body extends object> = {
   revision: number;
-  save: (body: PrintProjectUpdate) => Promise<PrintProject>;
+  save: (body: NoInfer<Body> & { revision: number }) => Promise<PrintProject>;
   load: () => Promise<PrintProject>;
   /** The server's answer to a save: the new revision, price and warnings. The edited document stays the page's. */
   onSaved?: (project: PrintProject) => void;
@@ -20,15 +20,15 @@ export type AutosaveOptions = {
   delay?: number;
 };
 
-export class ProjectAutosave {
+export class ProjectAutosave<Body extends object = AutosaveBody> {
   #revision: number;
   #status: AutosaveStatus = 'idle';
-  #pending: AutosaveBody | null = null;
+  #pending: Body | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #running: Promise<void> | null = null;
-  #options: AutosaveOptions;
+  #options: AutosaveOptions<Body>;
 
-  constructor(options: AutosaveOptions) {
+  constructor(options: AutosaveOptions<Body>) {
     this.#options = options;
     this.#revision = options.revision;
   }
@@ -50,7 +50,7 @@ export class ProjectAutosave {
   }
 
   /** The document changed: save it after a short pause. While in conflict it is kept, not sent. */
-  schedule(body: AutosaveBody) {
+  schedule(body: Body) {
     this.#pending = body;
     clearTimeout(this.#timer);
     if (this.#status === 'conflict') {
@@ -80,7 +80,7 @@ export class ProjectAutosave {
     }
   }
 
-  async #send(body: AutosaveBody) {
+  async #send(body: Body) {
     try {
       const project = await this.#options.save({ revision: this.#revision, ...body });
       this.#revision = project.revision;

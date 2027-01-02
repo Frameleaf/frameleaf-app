@@ -46,6 +46,9 @@ export function printPhoto(asset: AssetResponseDto): PrintPhoto {
   };
 }
 
+/** Whether a photo may be in a design: the server refuses Locked ones, their owner's too. */
+export const mayDesign = ({ secret, partnerLocked }: PrintPhoto) => !secret && !partnerLocked;
+
 /** A photo matches a search by its name, its place or its month ("July"). */
 export function matchesPhoto(photo: PrintPhoto, query: string, monthNames: string[]): boolean {
   const words = query.trim().toLowerCase();

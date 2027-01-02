@@ -12,13 +12,15 @@
     busy = false,
     onLoadNewer,
     onKeepMine,
-  }: { kind: 'book' | 'calendar'; busy?: boolean; onLoadNewer: () => void; onKeepMine: () => void } = $props();
+  }: {
+    kind: 'book' | 'calendar' | 'design';
+    busy?: boolean;
+    onLoadNewer: () => void;
+    onKeepMine: () => void;
+  } = $props();
 </script>
 
-<PrintsNotice
-  tone="danger"
-  title={kind === 'book' ? $t('frameleaf_prints_book_conflict_title') : $t('frameleaf_prints_calendar_conflict_title')}
->
+<PrintsNotice tone="danger" title={$t(`frameleaf_prints_${kind}_conflict_title`)}>
   {$t('frameleaf_prints_conflict_text')}
   {#snippet action()}
     <div class="pb-row">

@@ -18,16 +18,20 @@ describe('reverse-geocoding projections', () => {
     const { db, queries } = scriptedKysely(({ sql }) => ({
       rows: sql.includes('"geodata_places"') ? (place ? [place] : []) : boundary ? [boundary] : [],
     }));
+    const logged: string[] = [];
+    const log = (line: string | (() => string)) => void logged.push(typeof line === 'string' ? line : line());
     const repository = new MapRepository(
       undefined as never,
       undefined as never,
-      { setContext: vi.fn(), debug: vi.fn(), verboseFn: vi.fn(), log: vi.fn() } as never,
+      { setContext: vi.fn(), debug: log, verbose: log, verboseFn: log, log } as never,
       db,
     );
     try {
       await expect(repository.reverseGeocode({ latitude: 45, longitude: -75 })).resolves.toEqual(expected);
       expect(queries[0].sql).toContain('select "countryCode", "name", "admin1Name" from "geodata_places"');
       expect(queries[0].parameters.slice(0, 2)).toEqual([45, -75]);
+      // where someone is stays out of the logs
+      expect(logged.join('\n')).not.toMatch(/Town|State|Canada|CAN|-75|\b45\b/);
       expect(queries).toHaveLength(place ? 1 : 2);
       if (!place) {
         expect(queries[1].sql).toContain('select "id", "admin", "admin_a3", "type" from "naturalearth_countries"');

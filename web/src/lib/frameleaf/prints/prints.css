@@ -369,7 +369,7 @@
   flex: 1 1 0;
   min-width: 88px;
   padding-inline: var(--fl-space-2);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .pb-choice button {
   display: grid;

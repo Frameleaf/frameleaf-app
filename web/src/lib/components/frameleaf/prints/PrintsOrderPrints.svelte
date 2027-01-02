@@ -57,14 +57,25 @@
 
   const step = $derived(route.step === 'crop' ? 'crop' : 'product');
   const money = (cents: number) => formatMoney(cents, catalogue.currency, $locale);
-  const firstAvailable = catalogue.products.find((product) => product.available) ?? catalogue.products[0];
+  const firstAvailable =
+    catalogue.products.find(({ id, available }) => available && id === route.product) ??
+    catalogue.products.find((product) => product.available) ??
+    catalogue.products[0];
+  /** What was chosen in the store, as far as it is sold here. */
+  const [chosenSize, chosenOption] = (route.variant ?? '').split(',', 2);
+  const copies = Math.min(99, Math.max(1, Math.trunc(Number(route.copies)) || 1));
 
   let photos = $state<PrintPhoto[]>();
   let loadFailed = $state(false);
   let missing = $state(0);
   let productId = $state(firstAvailable?.id ?? '');
-  let sizeId = $state(firstAvailable?.sizes[1]?.id ?? firstAvailable?.sizes[0]?.id ?? '');
-  let optionId = $state(firstAvailable?.options[0]?.id ?? '');
+  let sizeId = $state(
+    (firstAvailable?.sizes.find(({ id }) => id === chosenSize) ?? firstAvailable?.sizes[1] ?? firstAvailable?.sizes[0])
+      ?.id ?? '',
+  );
+  let optionId = $state(
+    (firstAvailable?.options.find(({ id }) => id === chosenOption) ?? firstAvailable?.options[0])?.id ?? '',
+  );
   let lines = $state<Line[]>([]);
   let current = $state(0);
 
@@ -117,7 +128,7 @@
         productId: product.id,
         sizeId: size.id,
         optionId,
-        quantity: 1,
+        quantity: copies,
       })),
     });
   });
@@ -159,7 +170,7 @@
       productId,
       sizeId,
       optionId,
-      quantity: 1,
+      quantity: copies,
       crop: { ...DEFAULT_CROP },
     }));
     current = 0;

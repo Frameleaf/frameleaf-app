@@ -6,7 +6,7 @@
   import PrintsProjectCard from '$lib/components/frameleaf/prints/PrintsProjectCard.svelte';
   import { printsApi, type PrintCatalogue, type PrintOrder, type PrintProject } from '$lib/frameleaf/prints/api';
   import { printPhoto, type PrintPhoto } from '$lib/frameleaf/prints/photos';
-  import type { PrintsRoute } from '$lib/frameleaf/prints/route';
+  import { projectRoute, type PrintsRoute } from '$lib/frameleaf/prints/route';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
   import { AssetOrder, AssetTypeEnum, searchAssets } from '@frameleaf/sdk';
@@ -55,12 +55,7 @@
       .catch(() => {});
   });
 
-  const openProject = (project: PrintProject) =>
-    go(
-      project.kind === 'calendar'
-        ? { view: 'calendar', project: project.id, month: '1' }
-        : { view: 'book', project: project.id, step: 'edit', spread: 'cover' },
-    );
+  const openProject = (project: PrintProject) => go(projectRoute(project, false));
 </script>
 
 <section class="pb-starts" aria-label={$t('frameleaf_prints_what_you_can_make')}>

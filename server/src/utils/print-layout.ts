@@ -13,6 +13,14 @@ import {
   CALENDAR_MIN_PHOTO_PIXELS,
   SAMPLE_HOLIDAYS,
 } from 'src/utils/print-catalogue.js';
+import {
+  type DesignImage,
+  type DesignSide,
+  type DesignText,
+  type PrintDesign,
+  type StoreArea,
+  textLines,
+} from 'src/utils/print-design.js';
 
 export type LayoutPhoto = {
   id: string;
@@ -302,3 +310,134 @@ export function calendarMonths(
   }
   return picks;
 }
+
+/* ---------- As a design (FL-2552) ---------- */
+
+const PAPER_INK = '#1d1d1b';
+const designImage = (assetId: string | null, box: number[]): DesignImage => ({
+  t: 'image',
+  assetId,
+  box,
+  zoom: 1,
+  panX: 0.5,
+  panY: 0.5,
+  turn: 0,
+  shape: 'rect',
+});
+const designSide = (
+  areaId: DesignSide['areaId'],
+  page: number,
+  elements: DesignSide['elements'],
+  layout: string | null = null,
+): DesignSide => ({ areaId, page, background: '#ffffff', layout, elements });
+
+/** Words in the serif of the old books, broken into lines of at most `width` (a share of the side), from `top` down. */
+function designWords(
+  text: string,
+  side: StoreArea,
+  { x, top, width, size }: { x: number; top: number; width: number; size: number },
+): DesignText[] {
+  const wide = (line: string) =>
+    textLines({ text: line, font: 'serif' }, size * side.heightMm).width > width * side.widthMm;
+  const lines = text
+    .trim()
+    .split('\n')
+    .flatMap((line) => {
+      const broken = [''];
+      for (const word of line.split(' ')) {
+        const longer = broken.at(-1) ? `${broken.at(-1)} ${word}` : word;
+        if (broken.at(-1) && wide(longer)) broken.push(word);
+        else broken[broken.length - 1] = longer;
+      }
+      return broken;
+    });
+  const words = lines.join('\n');
+  if (!words.trim()) return [];
+  const half = textLines({ text: words, font: 'serif' }, size * side.heightMm).height / 2 / side.heightMm;
+  const lowest = 1 - side.safeMm / side.heightMm - half;
+  return [
+    {
+      t: 'text',
+      text: words,
+      x,
+      y: Math.max(half, Math.min(top + half, lowest)),
+      size,
+      color: PAPER_INK,
+      font: 'serif',
+    },
+  ];
+}
+
+type DesignTarget = { productId: string; areas: StoreArea[] };
+const sideOf = ({ areas }: DesignTarget, id: string) => areas.find((area) => area.id === id)!;
+
+/** A book as a design of `product`, whose areas are the ones to design: every photo and word where it was. */
+export function bookDesign(book: BookDocument, product: DesignTarget, variantId: string): PrintDesign {
+  const pages = Array.from({ length: Math.max(book.spreads.length, Math.ceil(book.pages / 2)) }, (_, page) => {
+    const spread = book.spreads[page];
+    if (!spread) return designSide('page', page, []);
+    const { slots, text } = layoutById(spread.layout);
+    const photos = spread.photoIds.slice(0, slots.length).map((id, slot) =>
+      designImage(
+        id,
+        slots[slot].map((value) => value / 100),
+      ),
+    );
+    const place = text
+      ? { x: 0.25, top: 0.4, width: 0.38, size: 0.03 }
+      : { x: 0.5, top: 0.95, width: 0.92, size: 0.03 };
+    return designSide('page', page, [...photos, ...designWords(spread.caption, sideOf(product, 'page'), place)]);
+  });
+  return {
+    version: 1,
+    productId: product.productId,
+    variantId,
+    turned: false,
+    sides: [
+      designSide('cover', 0, [
+        designImage(book.coverId, [0, 0, 1, 0.78]),
+        ...designWords(book.title, sideOf(product, 'cover'), { x: 0.5, top: 0.83, width: 0.84, size: 0.05 }),
+      ]),
+      ...pages,
+    ],
+  };
+}
+
+/**
+ * A calendar as a design of `product`. Its months' own days are drawn by the product, not the design, which has them
+ * follow each other: null for a calendar where they don't.
+ */
+export function calendarDesign(
+  calendar: CalendarDocument,
+  title: string,
+  product: DesignTarget,
+  variantId: string,
+): PrintDesign | null {
+  const { year, start, region, weekStart, months } = calendar;
+  if (months.some((entry, at) => entry.year * 12 + entry.month !== year * 12 + start + at)) return null;
+  return {
+    version: 1,
+    productId: product.productId,
+    variantId,
+    turned: false,
+    sides: [
+      designSide('cover', 0, [
+        designImage(months[0]?.photoId ?? null, [0, 0, 1, 0.75]),
+        ...designWords(title || String(year), sideOf(product, 'cover'), { x: 0.5, top: 0.82, width: 0.9, size: 0.06 }),
+      ]),
+      ...months.map(({ photoId }, page) => designSide('month', page, [designImage(photoId, [0, 0, 1, 1])])),
+    ],
+    calendar: { year, start, region, weekStart },
+  };
+}
+
+const CALENDAR_PRODUCTS: Record<string, [productId: string, size: string]> = {
+  'wall-a4': ['wallcal', 'a4'],
+  'wall-a3': ['wallcal', 'a3'],
+  desk: ['deskcal', 'std'],
+};
+/** The store product and size that replace an old book's or calendar's. */
+export const replacedBy = (kind: string, pages: BookDocument | CalendarDocument): [productId: string, size: string] =>
+  kind === 'book'
+    ? [(pages as BookDocument).cover === 'soft' ? 'softbook' : 'hardbook', pages.sizeId]
+    : (CALENDAR_PRODUCTS[pages.sizeId] ?? ['wallcal', pages.sizeId]);
