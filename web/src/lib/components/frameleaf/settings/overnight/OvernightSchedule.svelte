@@ -133,7 +133,7 @@
     if (nightly && next.length > 0) {
       nightly.days = [...new Set(next)].sort((a, b) => a - b);
       // The weekly work runs only on a night that runs.
-      if (!nightly.days.includes(nightly.weeklyDay)) {
+      if (!nightly.days.includes(nightly.weeklyDay ?? 0)) {
         nightly.weeklyDay = nightly.days[0];
       }
     }
