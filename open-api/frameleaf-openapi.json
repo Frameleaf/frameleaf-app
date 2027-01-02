@@ -67727,6 +67727,68 @@
         ]
       }
     },
+    "/prints/projects/{id}/design": {
+      "get": {
+        "description": "Opens one made before the designer with its photos and words where they were. Nothing changes until it is saved with `PUT /prints/designs/{id}`. 409 `unavailable` when the store does not have its size.",
+        "operationId": "getPrintProjectDesign",
+        "parameters": [
+          {
+            "name": "country",
+            "required": true,
+            "in": "query",
+            "description": "Delivery country, code or name",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintProjectResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "A photo book or calendar as a design",
+        "tags": [
+          "Prints"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
     "/prints/projects/{id}/permanent": {
       "delete": {
         "description": "Only from the trash; it cannot be restored afterwards.",
@@ -193748,7 +193810,7 @@
             "type": "integer"
           },
           "productId": {
-            "description": "The book or calendar size, or a design’s product",
+            "description": "The book or calendar size; the store product of a design, or of a book or calendar shown as one",
             "type": "string"
           },
           "revision": {

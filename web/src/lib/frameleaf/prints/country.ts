@@ -80,6 +80,15 @@ export function resolveInitialPrintCountry(supportedCodes?: readonly string[]): 
   return allowed.has('US') ? 'US' : ([...allowed][0] ?? 'US');
 }
 
+/** Whether a country was chosen in this browser before, so the store doesn't ask again. */
+export function printCountryChosen(): boolean {
+  try {
+    return !!globalThis.localStorage?.getItem(COUNTRY_STORAGE_KEY);
+  } catch {
+    return false;
+  }
+}
+
 export function savePrintCountry(countryCode: string): void {
   try {
     globalThis.localStorage?.setItem(COUNTRY_STORAGE_KEY, countryCode.toUpperCase());

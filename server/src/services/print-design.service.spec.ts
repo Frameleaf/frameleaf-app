@@ -382,6 +382,136 @@ describe(PrintDesignService.name, () => {
     });
   });
 
+  describe('an old book', () => {
+    const book = { sizeId: '20x20', cover: 'hard', pages: 24, coverId: PHOTO, title: 'Summer', spreads: [] };
+    const openOld = (sizeId = '20x20') => {
+      const at = new Date('2027-01-02T00:00:00Z');
+      row = {
+        id: DESIGN,
+        ownerId: ME,
+        kind: 'book',
+        productId: sizeId,
+        title: 'Summer',
+        source: { kind: 'photos', id: null, name: '', left: 0 },
+        pages: { ...book, sizeId },
+        revision: 3,
+        trashedAt: null,
+        createdAt: at,
+        updatedAt: at,
+      } as PrintProjectRow;
+      const side = (id: 'cover' | 'page', pages: number) => ({ ...area, id, widthMm: 200, heightMm: 200, pages });
+      cloudStore.products.push({
+        ...cloudStore.products[0],
+        id: 'hardbook',
+        name: 'Hard cover photo book',
+        designer: 'book',
+        fileKind: 'pdf',
+        options: [{ id: 'size', label: 'Size', values: [{ id: '20x20', label: '20 × 20 cm' }] }],
+        variants: [
+          {
+            id: 'hardbook-20x20',
+            options: { size: '20x20' },
+            price: 3999,
+            minQuantity: 1,
+            areas: [side('cover', 1), side('page', 28)],
+            pictureId: null,
+          },
+        ],
+      });
+    };
+
+    it('opens as a design and stays a book until it is changed', async () => {
+      openOld();
+      const opened = await sut.draft(auth, DESIGN, { country: 'CA' });
+      expect(opened).toMatchObject({ id: DESIGN, kind: 'book', title: 'Summer', productId: 'hardbook', revision: 3 });
+      expect(opened.design?.document).toMatchObject({ variantId: 'hardbook-20x20', sides: { length: 13 } });
+      expect(row?.kind).toBe('book');
+      expect(prints.updateProject).not.toHaveBeenCalled();
+    });
+
+    it('becomes a design with its first save', async () => {
+      openOld();
+      const { design: state } = await sut.draft(auth, DESIGN, { country: 'CA' });
+      const saved = await sut.update(auth, DESIGN, {
+        country: 'CA',
+        title: 'Summer',
+        design: state!.document,
+        revision: 3,
+      });
+      expect(saved).toMatchObject({ kind: 'design', revision: 4, productId: 'hardbook' });
+      expect(row?.kind).toBe('design');
+    });
+
+    it('says so when its size is not in the store', async () => {
+      openOld('30x30');
+      await expect(sut.draft(auth, DESIGN, { country: 'CA' })).rejects.toEqual(code('unavailable'));
+      await expect(sut.draft(authOf(STRANGER), DESIGN, { country: 'CA' })).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('leaves a product with nothing to buy out of the store', async () => {
+      cloudStore.products.push({ ...cloudStore.products[0], id: 'empty', variants: [] });
+      const { products } = await sut.getStore(auth, { country: 'CA' });
+      expect(products.map(({ id }) => id)).not.toContain('empty');
+    });
+
+    it('stays in its own editor while one of its photos can’t be printed, so that none is lost', async () => {
+      openOld();
+      prints.getAssetFacts.mockResolvedValue([facts({ trashed: true })]);
+      await expect(sut.draft(auth, DESIGN, { country: 'CA' })).rejects.toEqual(code('unavailable'));
+    });
+
+    it.each([1, 2, 3])('never hands out a design without a photo trashed after %i looks at it', async (looks) => {
+      openOld();
+      for (let look = 0; look < looks; look++) prints.getAssetFacts.mockResolvedValueOnce([facts()]);
+      prints.getAssetFacts.mockResolvedValue([facts({ trashed: true })]);
+      const outcome = await sut.draft(auth, DESIGN, { country: 'CA' }).catch((error: unknown) => error);
+      if (outcome instanceof Error) expect(outcome).toEqual(code('unavailable'));
+      else expect(JSON.stringify(outcome)).toContain(`"assetId":"${PHOTO}"`);
+    });
+
+    it.each([
+      ['has more words than a design holds', Array.from({ length: 41 }, () => 'a b '.repeat(124))],
+      ['has words taller than its page', [Array.from({ length: 60 }, () => 'a').join('\n')]],
+    ])('stays in its own editor when it %s', async (_, captions) => {
+      openOld();
+      const spreads = captions.map((caption, at) => ({ id: `s${at}`, layout: 'full', photoIds: [], caption }));
+      row!.pages = { ...book, pages: Math.max(24, spreads.length * 2), spreads };
+      await expect(sut.draft(auth, DESIGN, { country: 'CA' })).rejects.toEqual(code('unavailable'));
+    });
+
+    it('opens a calendar as a design only when its months follow each other', async () => {
+      openOld();
+      const side = (id: 'cover' | 'month', pages: number) => ({ ...area, id, widthMm: 210, heightMm: 180, pages });
+      const wallcal = { ...cloudStore.products.at(-1)!, id: 'wallcal', designer: 'calendar' as const };
+      wallcal.variants = [
+        {
+          ...wallcal.variants[0],
+          id: 'wallcal-a4',
+          options: { size: 'a4' },
+          areas: [side('cover', 1), side('month', 12)],
+        },
+      ];
+      cloudStore.products.push(wallcal);
+      const months = Array.from({ length: 12 }, (_, at) => ({
+        month: (at + 6) % 12,
+        year: at < 6 ? 2027 : 2028,
+        photoId: PHOTO,
+      }));
+      const pages = { year: 2027, start: 6, region: 'No holidays', weekStart: 0, sizeId: 'wall-a4', months };
+      row = { ...row!, kind: 'calendar', pages };
+      await expect(sut.draft(auth, DESIGN, { country: 'CA' })).resolves.toMatchObject({ productId: 'wallcal' });
+      row = { ...row, pages: { ...pages, months: [months[1], months[0], ...months.slice(2)] } };
+      await expect(sut.draft(auth, DESIGN, { country: 'CA' })).rejects.toEqual(code('unavailable'));
+    });
+
+    it('needs the PIN when it has a Locked photo', async () => {
+      openOld();
+      prints.getAssetFacts.mockResolvedValue([facts({ locked: true })]);
+      prints.getHiddenFromSession.mockResolvedValue(new Set([PHOTO]));
+      await expect(sut.draft(auth, DESIGN, { country: 'CA' })).rejects.toThrow();
+    });
+  });
+
   describe('proof and approval', () => {
     it('draws the side from the photo', async () => {
       await save();

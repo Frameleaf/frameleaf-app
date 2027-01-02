@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
+import PrintsProjectCard from '$lib/components/frameleaf/prints/PrintsProjectCard.svelte';
 import PrintsProjects from '$lib/components/frameleaf/prints/PrintsProjects.svelte';
 import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import { printsApi, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
+import { storeFixture } from '$lib/frameleaf/prints/design-store.fixture';
 import en from '../../../../../../i18n/en.json';
 
 vi.mock('$lib/frameleaf/prints/api', async (original) => ({
@@ -35,6 +37,20 @@ describe('PrintsProjects trash', () => {
     );
     vi.mocked(printsApi.restoreProject).mockResolvedValue({ ...trashed, trashedAt: null } as PrintProject);
     vi.mocked(printsApi.deleteProject).mockResolvedValue();
+  });
+
+  it('shows a design’s price in the currency of its store', async () => {
+    const [product] = storeFixture().products;
+    const design = {
+      ...trashed,
+      kind: 'design',
+      trashedAt: null,
+      productId: product.id,
+      calendar: null,
+      design: { document: { productId: product.id, variantId: product.variants[0].id, turned: false, sides: [] } },
+    } as unknown as PrintProject;
+    render(PrintsProjectCard, { project: design, store: storeFixture(), catalogue: { ...catalogue, currency: 'EUR' } });
+    expect(screen.getByText(/CA\$65\.00/)).toBeInTheDocument();
   });
 
   const openTrash = async (say = vi.fn()) => {

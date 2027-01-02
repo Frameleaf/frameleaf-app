@@ -8,7 +8,7 @@ import { getFormatter } from '$lib/utils/i18n';
  * Asks before a book or calendar is left with changes that could not be saved (a failed save, or a draft changed
  * somewhere else). A change only waiting for its pause is saved on the way out. Call while the editor is set up.
  */
-export function guardUnsavedDraft(autosave: () => ProjectAutosave | undefined) {
+export function guardUnsavedDraft(autosave: () => Pick<ProjectAutosave, 'unsaved' | 'status' | 'discard'> | undefined) {
   let leaving = false;
   const stuck = () => {
     const draft = autosave();
@@ -18,7 +18,8 @@ export function guardUnsavedDraft(autosave: () => ProjectAutosave | undefined) {
   beforeNavigate(({ cancel, from, to, type }) => {
     const sameDraft =
       from?.url.pathname === to?.url.pathname &&
-      from?.url.searchParams.get('project') === to?.url.searchParams.get('project');
+      // a design that is not stored yet has no project in its address
+      ['view', 'project'].every((key) => from?.url.searchParams.get(key) === to?.url.searchParams.get(key));
     if (leaving || !to || type === 'leave' || sameDraft || !stuck()) {
       return;
     }

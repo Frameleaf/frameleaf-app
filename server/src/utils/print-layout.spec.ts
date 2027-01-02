@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { BOOK_SIZES } from 'src/utils/print-catalogue.js';
+import { type DesignText, PrintDesignSchema, textOutline } from 'src/utils/print-design.js';
 import {
+  type BookDocument,
+  type CalendarDocument,
   type LayoutPhoto,
+  SPREAD_LAYOUTS,
+  type Spread,
   autoLayout,
+  bookDesign,
   bookWarnings,
+  calendarDesign,
   calendarMonths,
   distinctPhotos,
   monthGrid,
@@ -117,6 +124,108 @@ describe('calendarMonths', () => {
     expect(months[4]).toEqual({ month: 6, year: 2027, photoId: 'p003', borrowed: false });
     expect(months[1]).toMatchObject({ month: 3, photoId: 'p001', borrowed: true });
     expect(months[11]).toMatchObject({ month: 1, year: 2028, photoId: null, borrowed: true });
+  });
+});
+
+describe('an old book or calendar as a design', () => {
+  const area = (id: string, widthMm: number, heightMm: number) => ({
+    id,
+    widthMm,
+    heightMm,
+    bleedMm: 3,
+    safeMm: 4,
+    shape: 'rect' as const,
+    pages: 99,
+  });
+  const product = { productId: 'hardbook', areas: [area('cover', 200, 200), area('page', 400, 200)] };
+  const spread = (layout: string, photoIds: string[], caption = '') => ({ id: layout, layout, photoIds, caption });
+  const book = (spreads: Spread[], pages = spreads.length * 2): BookDocument => ({
+    sizeId: '20x20',
+    cover: 'hard',
+    pages,
+    coverId: 'cover',
+    title: 'Summer',
+    spreads,
+  });
+
+  it.each(SPREAD_LAYOUTS.map((layout) => [layout.id, layout] as const))(
+    'puts the photos of “%s” in the same places',
+    (id, layout) => {
+      const ids = layout.slots.map((_, slot) => `p${slot}`);
+      const { sides } = bookDesign(book([spread(id, ids)]), product, 'v1');
+      const page = sides.find(({ areaId }) => areaId === 'page')!;
+      expect(page.elements).toEqual(
+        layout.slots.map((slot, at) =>
+          expect.objectContaining({ t: 'image', assetId: `p${at}`, zoom: 1, panX: 0.5, panY: 0.5, turn: 0 }),
+        ),
+      );
+      for (const [at, slot] of layout.slots.entries()) {
+        const { box } = page.elements[at] as { box: number[] };
+        for (const [edge, value] of slot.entries()) expect(box[edge]).toBeCloseTo(value / 100, 6);
+      }
+    },
+  );
+
+  it('keeps the title, captions, order and blank pages, and is a design its product accepts', () => {
+    const coverId = '11111111-1111-4111-8111-111111111111';
+    const made = bookDesign(
+      {
+        ...book([spread('hero', ['a'], 'By the lake'), spread('text-one', ['b'], 'A long day\nby the water')], 24),
+        coverId,
+      },
+      product,
+      'v1',
+    );
+    expect(() => PrintDesignSchema.parse({ ...made, sides: made.sides.slice(0, 1) })).not.toThrow();
+    expect(made.sides).toHaveLength(13);
+    expect(made.sides.map(({ areaId, page }) => `${areaId}${page}`)).toEqual([
+      'cover0',
+      ...Array.from({ length: 12 }, (_, index) => `page${index}`),
+    ]);
+    expect(made.sides[0].elements[0]).toMatchObject({ assetId: coverId, box: [0, 0, 1, 0.78] });
+    expect(made.sides[0].elements[1]).toMatchObject({ text: 'Summer', x: 0.5, font: 'serif', size: 0.05 });
+    expect(made.sides[1].elements[1]).toMatchObject({ text: 'By the lake', x: 0.5, size: 0.03 });
+    expect(made.sides[2].elements[1]).toMatchObject({ text: 'A long day\nby the water', x: 0.25 });
+    expect(made.sides[3].elements).toEqual([]);
+    expect(made.turned).toBe(false);
+  });
+
+  it('breaks a long caption into lines that stay on its page', () => {
+    const caption = 'We walked to the far end of the lake and back again before breakfast. '.repeat(3).trim();
+    const { sides } = bookDesign(book([spread('text-one', ['b'], caption)]), product, 'v1');
+    const words = sides[1].elements[1] as DesignText;
+    expect(words.text.split('\n').length).toBeGreaterThan(2);
+    expect(words.text.replaceAll('\n', ' ')).toBe(caption);
+    expect(textOutline(words, words.size * 200).width).toBeLessThanOrEqual(200 * 0.76);
+  });
+
+  it('opens a calendar with its months, start, region and week', () => {
+    const calendar: CalendarDocument = {
+      year: 2027,
+      start: 3,
+      region: 'Canada',
+      weekStart: 1,
+      sizeId: 'wall-a4',
+      months: Array.from({ length: 12 }, (_, index) => ({
+        month: (3 + index) % 12,
+        year: 2027 + Math.floor((3 + index) / 12),
+        photoId: index === 4 ? null : `m${index}`,
+      })),
+    };
+    const made = calendarDesign(
+      calendar,
+      'Our year',
+      { productId: 'wallcal', areas: [area('cover', 210, 297), area('month', 210, 184), area('back', 210, 297)] },
+      'v2',
+    )!;
+    expect(made.calendar).toEqual({ year: 2027, start: 3, region: 'Canada', weekStart: 1 });
+    expect(made.sides.map(({ areaId, page }) => `${areaId}${page}`)).toEqual([
+      'cover0',
+      ...Array.from({ length: 12 }, (_, index) => `month${index}`),
+    ]);
+    expect(made.sides[0].elements).toMatchObject([{ assetId: 'm0', box: [0, 0, 1, 0.75] }, { text: 'Our year' }]);
+    expect(made.sides[1].elements).toMatchObject([{ assetId: 'm0', box: [0, 0, 1, 1] }]);
+    expect(made.sides[5].elements).toMatchObject([{ assetId: null }]);
   });
 });
 

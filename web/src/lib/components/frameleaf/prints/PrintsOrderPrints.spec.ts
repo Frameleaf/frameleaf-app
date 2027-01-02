@@ -55,6 +55,30 @@ describe('PrintsOrderPrints', () => {
     expect(screen.getByText(/This is a partner’s Locked photo\./)).toBeInTheDocument();
   });
 
+  it('starts with the size, finish and copies chosen in the store', async () => {
+    const own = assetFactory.build({ type: AssetTypeEnum.Image, width: 6000, height: 4000 });
+    sdkMock.getAssetInfo.mockResolvedValue(own);
+    vi.mocked(printsApi.quote).mockClear();
+    const [prints] = catalogue.products;
+    const products = [
+      {
+        ...prints,
+        sizes: ['10x15', '13x18', '20x25'].map((id) => ({ ...prints.sizes[0], id, label: id })),
+        options: ['lustre', 'matte'].map((id) => ({ ...prints.options[0], id, label: id })),
+      },
+    ];
+    render(PrintsOrderPrints, {
+      catalogue: { ...catalogue, products },
+      route: { view: 'order', step: 'product', photos: own.id, product: 'prints', variant: '20x25,matte', copies: '3' },
+      go: vi.fn(),
+      say: vi.fn(),
+    });
+    await waitFor(() => expect(printsApi.quote).toHaveBeenCalled());
+    expect(vi.mocked(printsApi.quote).mock.calls[0][0].items).toMatchObject([
+      { productId: 'prints', sizeId: '20x25', optionId: 'matte', quantity: 3 },
+    ]);
+  });
+
   it('shows no old price once only a partner’s Locked copy is left (FL-2513)', async () => {
     const photo = { type: AssetTypeEnum.Image, width: 6000, height: 4000, visibility: AssetVisibility.Locked };
     const own = assetFactory.build(photo);

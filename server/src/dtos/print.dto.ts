@@ -573,7 +573,9 @@ export const PrintProjectResponseSchema = z
     id: Id,
     kind: z.string().describe('`book`, `calendar` or `design`'),
     title: z.string(),
-    productId: z.string().describe('The book or calendar size, or a design’s product'),
+    productId: z
+      .string()
+      .describe('The book or calendar size; the store product of a design, or of a book or calendar shown as one'),
     source: z.object({ kind: z.string(), id: Id.nullable(), name: z.string() }).describe('Where it started'),
     book: BookDocumentSchema.nullable(),
     calendar: CalendarDocumentSchema.nullable(),
