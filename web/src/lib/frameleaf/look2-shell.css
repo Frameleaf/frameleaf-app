@@ -525,9 +525,7 @@
   :root[data-look='2'] .frameleaf.fl-rail .fl-heading {
     padding-inline-end: var(--fl-space-half);
   }
-  :root[data-look='2']:not([data-fl-boards-rail])
-    .frameleaf.fl-rail-footer:not(.fl-icon-only)
-    > .fl-link {
+  :root[data-look='2']:not([data-fl-boards-rail]) .frameleaf.fl-rail-footer:not(.fl-icon-only) > .fl-link {
     min-width: 44px;
   }
 }
