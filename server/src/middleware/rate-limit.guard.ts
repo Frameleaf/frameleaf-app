@@ -273,6 +273,14 @@ export const RATE_LIMITS = Object.freeze({
     principal: 'credential',
     principalLimit: 30,
   },
+  /** FL-2551: the proof of one side of a design, `GET prints/designs/:id/proof`; a book has up to a hundred sides. */
+  printProof: {
+    bucket: 'print-proof',
+    limit: 3000,
+    windowSeconds: HOUR,
+    principal: 'credential',
+    principalLimit: 1500,
+  },
   /** FL-876: asking for an account from the sign-in page, `POST auth/account-requests`: five per address an hour. */
   accountRequest: { bucket: 'account-request', limit: 5, windowSeconds: HOUR },
   /** Starting a link to Frameleaf Cloud: `POST admin/cloud/link`. */

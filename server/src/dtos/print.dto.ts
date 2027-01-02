@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { BOOK_PAGES, HOLIDAY_REGIONS } from 'src/utils/print-catalogue.js';
+import { PrintDesignSchema } from 'src/utils/print-design.js';
 import { SPREAD_LAYOUT_IDS } from 'src/utils/print-layout.js';
 import { stringToBool } from 'src/validation.js';
 
@@ -64,7 +65,7 @@ export const PrintCropSchema = z
 const PrintLineSchema = z
   .strictObject({
     assetId: Id.optional().describe('The photo to print (not with projectId)'),
-    projectId: Id.optional().describe('The book or calendar draft to print (not with assetId)'),
+    projectId: Id.optional().describe('The book, calendar or design to print (not with assetId)'),
     productId: Key.describe('`prints`, `canvas`, `metal` or `framed` for a photo; ignored for a project'),
     sizeId: Key.optional().describe('The size; the product’s smallest when left out'),
     optionId: Key.optional().describe('The finish, edge, surface or frame; the product’s first when left out'),
@@ -365,6 +366,7 @@ const PrintQuoteLineResponse = z
     productId: z.string(),
     sizeId: z.string().nullable(),
     optionId: z.string().nullable(),
+    variantId: z.string().nullable().optional().describe('A design’s variant in the print store'),
     quantity: z.int(),
     title: z.string().describe('"Print, 13 × 18 cm" or "Photo book: Summer in the Rockies"'),
     detail: z.string().describe('"Finish: Lustre" or "28 × 21 cm, hard cover, 24 pages"'),
@@ -376,6 +378,10 @@ const PrintQuoteLineResponse = z
     warning: z.string().nullable().describe('The low-resolution warning, in words'),
     unprintableReason: z.string().nullable().describe('Why it can’t be printed at all; it is left out of an order'),
     available: z.boolean().describe('Whether the lab can make this product for the delivery country now'),
+    needsApproval: z
+      .boolean()
+      .optional()
+      .describe('A design whose proof was not approved yet, or that changed since; it can’t be ordered like this'),
   })
   .meta({ id: 'PrintQuoteLineDto' });
 export const PrintTotalsSchema = z
@@ -404,6 +410,7 @@ const PrintOrderItemResponse = z
     productId: z.string(),
     sizeId: z.string().nullable(),
     optionId: z.string().nullable(),
+    variantId: z.string().nullable().optional().describe('A design’s variant in the print store'),
     crop: PrintCropSchema.nullable(),
     quantity: z.int(),
     title: z.string(),
@@ -535,19 +542,46 @@ const PrintProjectListQuerySchema = z
 const PrintWarning = z
   .object({ id: z.string(), spreadId: z.string().nullable(), title: z.string(), text: z.string() })
   .meta({ id: 'PrintProjectWarningDto' });
+
+const PrintDesignStateResponse = z
+  .object({
+    document: PrintDesignSchema.describe('A photo that can’t be printed now has left an empty space'),
+    issues: z
+      .array(
+        z
+          .object({
+            sideIndex: z.int().describe('Its place in the design; -1 for a side that isn’t there'),
+            areaId: z.string(),
+            page: z.int(),
+            level: z.string().describe('`stop` (can’t be approved) or `warn`'),
+            code: z.string().describe('`empty`, `sample-text`, `small-photo`, `near-edge` or `unprintable-text`'),
+            characters: z.string().optional().describe('With `unprintable-text`: what can’t be printed'),
+          })
+          .meta({ id: 'PrintDesignIssueDto' }),
+      )
+      .optional()
+      .describe('Left out of a list, like what follows'),
+    approved: z.boolean().optional().describe('Whether its proof was approved and nothing in it changed since'),
+    version: z
+      .string()
+      .optional()
+      .describe('Stands for the photos as they are now: a proof and an approval are of one version'),
+  })
+  .meta({ id: 'PrintDesignStateDto' });
 export const PrintProjectResponseSchema = z
   .object({
     id: Id,
-    kind: z.string().describe('`book` or `calendar`'),
+    kind: z.string().describe('`book`, `calendar` or `design`'),
     title: z.string(),
-    productId: z.string().describe('The book or calendar size'),
+    productId: z.string().describe('The book or calendar size, or a design’s product'),
     source: z.object({ kind: z.string(), id: Id.nullable(), name: z.string() }).describe('Where it started'),
     book: BookDocumentSchema.nullable(),
     calendar: CalendarDocumentSchema.nullable(),
+    design: PrintDesignStateResponse.nullable().optional(),
     revision: z
       .int()
       .describe('0 while Locked photos are left out because the PIN was not entered; such a draft cannot be saved'),
-    price: Cents,
+    price: Cents.describe('0 for a design: a quote has its price'),
     currency: z.string(),
     left: z.int().describe('Photos from the source that did not fit'),
     warnings: z.array(PrintWarning),
@@ -560,6 +594,118 @@ const PrintProjectListSchema = z
   .object({ projects: z.array(PrintProjectResponseSchema) })
   .meta({ id: 'PrintProjectListResponseDto' });
 
+/* ---------- The print store and its designs (FL-2551) ---------- */
+
+const Country = z.string().trim().min(1).max(100).describe('Delivery country, code or name');
+const Revision = z.int().min(1).describe('The revision that was shown; a newer one answers 409 `revision`');
+const PrintDesignStoreQuerySchema = z.strictObject({ country: Country }).meta({ id: 'PrintDesignStoreQueryDto' });
+const PrintDesignCreateSchema = z
+  .strictObject({
+    country: Country,
+    title: z.string().trim().min(1).max(200).optional().describe('The product’s name when left out'),
+    design: PrintDesignSchema,
+  })
+  .meta({ id: 'PrintDesignCreateDto' });
+const PrintDesignUpdateSchema = z
+  .strictObject({
+    country: Country,
+    title: z.string().trim().min(1).max(200),
+    design: PrintDesignSchema,
+    revision: Revision,
+  })
+  .meta({ id: 'PrintDesignUpdateDto' });
+const Version = z
+  .string()
+  .max(64)
+  .describe('The `version` that was shown; 409 `photos_changed` when a photo was edited since');
+const PrintDesignApproveSchema = z
+  .strictObject({ country: Country, revision: Revision, version: Version })
+  .meta({ id: 'PrintDesignApproveDto' });
+const PrintDesignProofQuerySchema = z
+  .strictObject({
+    side: z.coerce.number().int().min(0).max(199).describe('The side’s place in the design'),
+    revision: z.coerce.number().int().min(1),
+    version: Version,
+  })
+  .meta({ id: 'PrintDesignProofQueryDto' });
+
+const Millimetres = z.number().meta({ format: 'double' });
+const PrintDesignStoreSchema = z
+  .object({
+    countryCode: z.string(),
+    currency: z.string(),
+    unitSystem: z.string(),
+    countries: z.array(PrintCountryOptionResponse),
+    categories: z.array(z.object({ id: z.string(), name: z.string() })),
+    products: z.array(
+      z
+        .object({
+          id: z.string(),
+          category: z.string(),
+          name: z.string(),
+          blurb: z.string(),
+          designer: z.string().describe('`flat`, `wrap`, `free`, `book`, `calendar` or `card`'),
+          fileKind: z.string().describe('`jpeg`, `png` (see-through where nothing is printed) or `pdf`'),
+          canTurn: z.boolean().describe('Whether it can be printed on its side'),
+          options: z.array(
+            z.object({
+              id: z.string(),
+              label: z.string(),
+              values: z.array(
+                z.object({
+                  id: z.string(),
+                  label: z.string(),
+                  imperialLabel: z.string().optional(),
+                  hex: z.string().optional(),
+                }),
+              ),
+            }),
+          ),
+          variants: z.array(
+            z.object({
+              id: z.string(),
+              options: z.record(z.string(), z.string()).describe('One value of each option'),
+              price: Cents.describe('Each, before delivery; a book’s with its fewest pages'),
+              minQuantity: z.int(),
+              areas: z
+                .array(
+                  z
+                    .object({
+                      id: z.string(),
+                      widthMm: Millimetres,
+                      heightMm: Millimetres,
+                      bleedMm: Millimetres.describe('How far the picture runs past the edge'),
+                      safeMm: Millimetres.describe('How far words stay inside it'),
+                      shape: z.string().describe('`rect`, `circle` or `heart`'),
+                      pages: z.int().describe('How many of these sides there are; the most, for a book'),
+                    })
+                    .meta({ id: 'PrintDesignAreaDto' }),
+                )
+                .describe('The sides to design; a book’s `page` is a double page'),
+              pictureId: z.string().nullable(),
+            }),
+          ),
+          pictures: z.array(
+            z.object({
+              id: z.string(),
+              place: z
+                .array(z.object({ x: z.number().meta({ format: 'double' }), y: z.number().meta({ format: 'double' }) }))
+                .nullable()
+                .describe('The four corners where the design sits, as shares of the picture'),
+            }),
+          ),
+        })
+        .meta({ id: 'PrintDesignProductDto' }),
+    ),
+  })
+  .meta({ id: 'PrintDesignStoreResponseDto' });
+
+export class PrintDesignStoreQueryDto extends createZodDto(PrintDesignStoreQuerySchema) {}
+export class PrintDesignStoreResponseDto extends createZodDto(PrintDesignStoreSchema) {}
+export class PrintDesignCreateDto extends createZodDto(PrintDesignCreateSchema) {}
+export class PrintDesignUpdateDto extends createZodDto(PrintDesignUpdateSchema) {}
+export class PrintDesignApproveDto extends createZodDto(PrintDesignApproveSchema) {}
+export class PrintDesignProofQueryDto extends createZodDto(PrintDesignProofQuerySchema) {}
 export class PrintCatalogueQueryDto extends createZodDto(PrintCatalogueQuerySchema) {}
 export class PrintStoreSearchQueryDto extends createZodDto(PrintStoreSearchQuerySchema) {}
 export class PrintStoreSearchResponseDto extends createZodDto(PrintStoreSearchResponseSchema) {}

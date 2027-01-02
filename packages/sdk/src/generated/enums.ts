@@ -5719,20 +5719,36 @@ export enum Covers {
   Hard = "hard",
 }
 
-export enum ProviderId {
-  Walgreens = "walgreens",
+/** `page` is a double page of a book */
+export enum PrintDesignAreaId {
+  Front = "front",
+  Back = "back",
+  Wrap = "wrap",
+  Inside = "inside",
+  Cover = "cover",
+  Page = "page",
+  Month = "month",
 }
 
-/** Delivery to an address or in-store pickup */
-export enum PrintFulfillmentMode {
-  Delivery = "delivery",
-  Pickup = "pickup",
+export enum PrintDesignShape {
+  Rect = "rect",
+  Round = "round",
+  Circle = "circle",
+  Heart = "heart",
 }
 
-/** Fulfillment provider */
-export enum PrintProviderId {
-  Delivery = "delivery",
-  Walgreens = "walgreens",
+export enum T {
+  Image = "image",
+}
+
+export enum PrintDesignFont {
+  Sans = "sans",
+  Serif = "serif",
+  Script = "script",
+}
+
+export enum T2 {
+  Text = "text",
 }
 
 /** Book cover */
@@ -5768,6 +5784,22 @@ export enum PrintHolidayRegion {
   Germany = "Germany",
   France = "France",
   Netherlands = "Netherlands",
+}
+
+export enum ProviderId {
+  Walgreens = "walgreens",
+}
+
+/** Delivery to an address or in-store pickup */
+export enum PrintFulfillmentMode {
+  Delivery = "delivery",
+  Pickup = "pickup",
+}
+
+/** Fulfillment provider */
+export enum PrintProviderId {
+  Delivery = "delivery",
+  Walgreens = "walgreens",
 }
 
 /** Project kind */

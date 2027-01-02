@@ -282,6 +282,7 @@ describe('Frameleaf Cloud client against a fake cloud (FL-159)', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await cloud.close();
     await rm(identityDir, { recursive: true, force: true });
   });
@@ -972,6 +973,18 @@ describe('Frameleaf Cloud client against a fake cloud (FL-159)', () => {
         envelope: { data: { requiredVersion: '2026-09-26.1' } },
       });
     });
+  });
+
+  it('reads a file as its own bytes, and an error answer as an error', async () => {
+    const bytes = Buffer.from([0xff, 0x00, 0xfe, 0x80]);
+    metadata.set(SystemMetadataKey.FrameleafCloudLink, link());
+    await resolveCloudGateway(deps);
+    const request = { url: 'https://api.frameleaf.app/picture', dpop: { signer: identity.currentSigner() } };
+    const answers = [new Response(bytes), new Response('{}', { status: 404 }), new Response(bytes)];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(answers.shift()!));
+    await expect(cloudRepository.requestBytes(request)).resolves.toEqual(bytes);
+    await expect(cloudRepository.requestBytes(request)).rejects.toMatchObject({ status: 404 });
+    await expect(cloudRepository.requestBytes({ ...request, maxBodyBytes: 3 })).rejects.toThrow('too large');
   });
 
   it('refuses when the cloud does not answer', async () => {

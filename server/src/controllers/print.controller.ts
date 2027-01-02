@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Next,
@@ -12,6 +13,7 @@ import {
   Query,
   Req,
   Res,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
@@ -25,6 +27,12 @@ import {
   PrintAddressSearchResponseDto,
   PrintCatalogueQueryDto,
   PrintCatalogueResponseDto,
+  PrintDesignApproveDto,
+  PrintDesignCreateDto,
+  PrintDesignProofQueryDto,
+  PrintDesignStoreQueryDto,
+  PrintDesignStoreResponseDto,
+  PrintDesignUpdateDto,
   PrintOrderCreateDto,
   PrintOrderListResponseDto,
   PrintOrderResponseDto,
@@ -44,6 +52,7 @@ import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js'
 import { PrintsGuard } from 'src/middleware/prints.guard.js';
 import { RATE_LIMITS, RateLimited } from 'src/middleware/rate-limit.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { PrintDesignService } from 'src/services/print-design.service.js';
 import { PrintService } from 'src/services/print.service.js';
 import { sendFile } from 'src/utils/file.js';
 import { UUIDParamDto } from 'src/validation.js';
@@ -57,6 +66,7 @@ const history = () => new HistoryBuilder().added('v3');
 export class PrintController {
   constructor(
     private service: PrintService,
+    private designs: PrintDesignService,
     private logger: LoggingRepository,
   ) {}
 
@@ -69,6 +79,102 @@ export class PrintController {
   })
   getPrintCatalogue(@Auth() auth: AuthDto, @Query() query: PrintCatalogueQueryDto): Promise<PrintCatalogueResponseDto> {
     return this.service.getCatalogue(auth, query?.country);
+  }
+
+  @Get('store')
+  @Authenticated()
+  @Endpoint({
+    summary: 'The products of the print store',
+    description:
+      'What Frameleaf Cloud sells in one country, with the sides of each to design. 409 `cloud_unlinked` when this server is not linked to Frameleaf Cloud.',
+    history: history(),
+  })
+  getPrintDesignStore(
+    @Auth() auth: AuthDto,
+    @Query() query: PrintDesignStoreQueryDto,
+  ): Promise<PrintDesignStoreResponseDto> {
+    return this.designs.getStore(auth, query);
+  }
+
+  @Get('pictures/:id')
+  @Authenticated()
+  @FileResponse()
+  @Header('Cache-Control', 'private, max-age=86400')
+  @Endpoint({
+    summary: 'A picture of a print store product',
+    description: 'A WebP picture of a product, by the `id` the store gives it.',
+    history: history(),
+  })
+  async getPrintProductPicture(
+    @Auth() auth: AuthDto,
+    @Param('id') id: string,
+    @Query() query: PrintDesignStoreQueryDto,
+  ): Promise<StreamableFile> {
+    return new StreamableFile(await this.designs.getPicture(auth, id, query), { type: 'image/webp' });
+  }
+
+  @Post('designs')
+  @Authenticated()
+  @Endpoint({
+    summary: 'Start a design',
+    description:
+      'Saves photos and words on the sides of a print store product as a project of the kind `design`. It is listed, opened, trashed and deleted with the projects.',
+    history: history(),
+  })
+  createPrintDesign(@Auth() auth: AuthDto, @Body() dto: PrintDesignCreateDto): Promise<PrintProjectResponseDto> {
+    return this.designs.create(auth, dto);
+  }
+
+  @Put('designs/:id')
+  @Authenticated()
+  @Endpoint({
+    summary: 'Save a design',
+    description:
+      'Saves an edit made on `revision`; 409 `revision` when it was saved since. Its proof has to be approved again.',
+    history: history(),
+  })
+  updatePrintDesign(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: PrintDesignUpdateDto,
+  ): Promise<PrintProjectResponseDto> {
+    return this.designs.update(auth, id, dto);
+  }
+
+  @Get('designs/:id/proof')
+  @RateLimited(RATE_LIMITS.printProof)
+  @Authenticated()
+  @FileResponse()
+  @Header('Cache-Control', 'private, no-store')
+  @Endpoint({
+    summary: 'The proof of one side of a design',
+    description:
+      'One side as the lab will print it, cut at its edge: a WebP picture 900 pixels long. 409 `photos_changed` or `revision` when what was shown is out of date.',
+    history: history(),
+  })
+  async getPrintDesignProof(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Query() query: PrintDesignProofQueryDto,
+  ): Promise<StreamableFile> {
+    return new StreamableFile(await this.designs.proof(auth, id, query), { type: 'image/webp' });
+  }
+
+  @Post('designs/:id/approve')
+  @HttpCode(HttpStatus.OK)
+  @Authenticated()
+  @Endpoint({
+    summary: 'Approve the proof of a design',
+    description:
+      'Only an approved design can be ordered, and it is printed as it was then. 409 `unprintable` while something stops it, `edit_pending` while a photo’s edit is being made, `photos_changed` or `revision` when what was shown is out of date, or `product_changed` when the design has to be saved again first.',
+    history: history(),
+  })
+  approvePrintDesign(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: PrintDesignApproveDto,
+  ): Promise<PrintProjectResponseDto> {
+    return this.designs.approve(auth, id, dto);
   }
 
   @Get('stores')

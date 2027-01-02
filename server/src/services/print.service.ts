@@ -62,6 +62,7 @@ import {
   type PrintOrderRow,
   type PrintProjectRow,
   PrintRepository,
+  type PrintSource,
 } from 'src/repositories/print.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { PhotographyWorkflowService } from 'src/services/photography-workflow.service.js';
@@ -69,6 +70,7 @@ import {
   type CloudPrintItem,
   type CloudPrintOrderCreated,
   type CloudPrintOrderStatus,
+  type CloudPrintStore,
   type CloudPrintUploadSlot,
   PrintCloudService,
   PrintUploadHttpError,
@@ -80,7 +82,11 @@ import { FrameleafEnvironment } from 'src/utils/environment-values.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
 import { FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
-import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
+import {
+  everyOwnersRules,
+  getHiddenContentQueryOptions,
+  getOthersRulesQueryOptions,
+} from 'src/utils/hidden-content.js';
 import {
   LockedKeyUnavailableError,
   deferForLockedKey,
@@ -109,6 +115,16 @@ import {
   findPrintCountryProfile,
   resolvePrintCountryProfile,
 } from 'src/utils/print-catalogue.js';
+import { renderDesignFile } from 'src/utils/print-design-render.js';
+import {
+  type DesignPages,
+  bookLabPages,
+  checkDesign,
+  designAssetIds,
+  designProduct,
+  isSamePrint,
+  withoutPhotos,
+} from 'src/utils/print-design.js';
 import {
   type CheckoutResult,
   type CloudCheckout,
@@ -159,6 +175,8 @@ export type PricedLine = {
   warning: string | null;
   unprintableReason: string | null;
   available: boolean;
+  /** A design to approve first, or again. */
+  needsApproval?: boolean;
   /** Photos a project prints (for the access check before ordering). */
   photoIds: string[];
 };
@@ -187,7 +205,24 @@ const STATUS_NOTICE: Record<string, PrintNoticeKey | undefined> = {
 };
 
 /** What a draft is called when it was given no name, or its name may not be shown. */
-const PROJECT_NAMES = { book: 'Photo book', calendar: 'Calendar' };
+const PROJECT_NAMES = { book: 'Photo book', calendar: 'Calendar', design: 'Design' };
+/** What the lab is sent for a design, and how its file ends. */
+const DESIGN_FILES = {
+  jpeg: { contentType: 'image/jpeg', extension: 'jpg' },
+  png: { contentType: 'image/png', extension: 'png' },
+  pdf: { contentType: 'application/pdf', extension: 'pdf' },
+};
+const photoVersion = async ({ path: file, revisionId }: PrintSource) => {
+  if (revisionId) return `edit:${revisionId}`;
+  const made = await stat(file).catch(() => null);
+  return `file:${made?.size}:${made?.mtimeMs}`;
+};
+/** An order's line as the project it was made from. */
+const orderedProject = (item: PrintOrderItem): Pick<PrintProjectRow, 'kind' | 'productId' | 'pages'> => ({
+  kind: item.designRevision ? 'design' : (item.productId as 'book' | 'calendar'),
+  productId: item.sizeId ?? '',
+  pages: item.document ?? {},
+});
 const PREVIEW_PPI = 150;
 const DAY_MS = 86_400_000;
 const LIST_SYNC_MS = 5 * 60_000;
@@ -328,6 +363,7 @@ export const mapPrintOrder = (order: PrintOrderRow): PrintOrderResponse => {
       productId: item.productId,
       sizeId: item.sizeId,
       optionId: item.optionId,
+      variantId: item.variantId ?? null,
       crop: item.crop,
       quantity: item.quantity,
       title: item.title,
@@ -388,7 +424,7 @@ export class PrintService extends BaseService {
   lab: PrintLab = new SandboxPrintLab();
   cloudCheckout: CloudCheckout = new SandboxCloudCheckout();
 
-  private requireUser(auth: AuthDto) {
+  requireUser(auth: AuthDto) {
     if (!auth.session || auth.sharedLink || auth.apiKey) {
       throw new ForbiddenException('Prints and books need a signed-in session');
     }
@@ -398,7 +434,7 @@ export class PrintService extends BaseService {
     return this.configRepository.getEnv().environment === FrameleafEnvironment.Production;
   }
 
-  private cloudUnlinkedException() {
+  cloudUnlinkedException() {
     return new ConflictException({
       message: 'Ordering goes through Frameleaf Cloud. Link this server to Frameleaf Cloud to order.',
       code: 'cloud_unlinked',
@@ -445,6 +481,16 @@ export class PrintService extends BaseService {
       bookSizes: stock.bookSizes.filter((size) => bookSizeById(size.id)),
       calendarSizes: stock.calendarSizes.filter((size) => calendarSizeById(size.id)),
     };
+  }
+
+  /** The products of the print store in one country; null when this server is not linked. */
+  async designStore(countryCode: string): Promise<CloudPrintStore | null> {
+    const cloud = await this.linkedCloud();
+    if (!cloud) return null;
+    return cloud.store(countryCode).catch((error) => {
+      this.logger.warn(`Cloud print store failed: ${error}`);
+      throw this.unreachable();
+    });
   }
 
   private async cloudLinked() {
@@ -725,7 +771,10 @@ export class PrintService extends BaseService {
     pickup: boolean,
     speedId = 'standard',
   ): Promise<PricedOrder> {
-    const asked = lines.filter((line) => !line.unprintableReason);
+    // A design Cloud no longer sells here is not asked about: one unknown product would refuse the whole question.
+    const asked = lines.filter(
+      (line) => !line.unprintableReason && (line.available || line.item.designRevision === undefined),
+    );
     const today = new Date().toISOString().slice(0, 10);
     const nothing = {
       currency: resolvePrintCountryProfile(countryCode).currency,
@@ -764,7 +813,13 @@ export class PrintService extends BaseService {
     };
   }
 
-  private cloudItem({ productId, sizeId, optionId, quantity, document }: PrintOrderItem): CloudPrintItem {
+  private cloudItem(item: PrintOrderItem): CloudPrintItem {
+    const { productId, sizeId, optionId, quantity, document, variantId } = item;
+    if (variantId) {
+      const { design, product } = document as DesignPages;
+      const pages = product.designer === 'book' ? { pages: bookLabPages(design) } : {};
+      return { productId, variantId, sizeId, optionId, quantity, ...pages };
+    }
     const pages = productId === 'book' ? (document as BookDocument | undefined)?.pages : undefined;
     return { productId, sizeId, optionId, quantity, ...(pages ? { pages } : {}) };
   }
@@ -775,7 +830,11 @@ export class PrintService extends BaseService {
       ...this.cloudItem(item),
       title: item.title,
       detail: item.detail,
-      contentType: item.projectId ? 'application/pdf' : 'image/jpeg',
+      contentType: item.variantId
+        ? DESIGN_FILES[(item.document as DesignPages).product.fileKind].contentType
+        : item.projectId
+          ? 'application/pdf'
+          : 'image/jpeg',
     }));
   }
 
@@ -791,6 +850,7 @@ export class PrintService extends BaseService {
         productId: line.item.productId,
         sizeId: line.item.sizeId,
         optionId: line.item.optionId,
+        variantId: line.item.variantId ?? null,
         quantity: line.item.quantity,
         title: line.item.title,
         detail: line.item.detail,
@@ -802,6 +862,7 @@ export class PrintService extends BaseService {
         warning: line.warning,
         unprintableReason: line.unprintableReason,
         available: line.available,
+        needsApproval: line.needsApproval ?? false,
       })),
       taxEstimated: true,
     };
@@ -826,7 +887,7 @@ export class PrintService extends BaseService {
     const priced: PricedLine[] = [];
     for (const line of lines) {
       if (line.projectId) {
-        const proj = await this.priceProjectLine(auth, line);
+        const proj = await this.priceProjectLine(auth, line, (profile ?? resolvePrintCountryProfile()).code);
         if (pickup) proj.available = false;
         if (profile && profile.fxFromCad !== 1) proj.item.unitPrice = this.scaleAmount(proj.item.unitPrice, profile);
         priced.push(proj);
@@ -902,15 +963,118 @@ export class PrintService extends BaseService {
     return facts;
   }
 
-  private async ownProject(auth: AuthDto, id: string) {
+  async ownProject(auth: AuthDto, id: string) {
     const project = await this.printRepository.getProject(id);
     if (!project || project.ownerId !== auth.user.id) throw new NotFoundException('Project not found');
     return project;
   }
 
-  private async priceProjectLine(auth: AuthDto, line: PrintLine): Promise<PricedLine> {
+  /** A design as it would be ordered: in the country's store, with the proof that was approved. Cloud has the price. */
+  private async priceDesignLine(
+    auth: AuthDto,
+    line: PrintLine,
+    stored: PrintProjectRow,
+    countryCode: string,
+  ): Promise<PricedLine> {
+    const store = await this.designStore(countryCode);
+    const { project } = await this.forSession(auth, stored);
+    const { design, product } = stored.pages as DesignPages;
+    const sold = store && designProduct(store.products, design.productId, design.variantId);
+    const { approved } = await this.designState(auth, project);
+    const { title, detail, minQuantity } = sold ?? product;
+    return {
+      line,
+      item: {
+        assetId: null,
+        revisionId: null,
+        projectId: stored.id,
+        productId: design.productId,
+        sizeId: null,
+        optionId: null,
+        variantId: design.variantId,
+        designRevision: stored.revision,
+        crop: null,
+        quantity: line.quantity,
+        title: project.title === title ? title : `${title}: ${project.title}`,
+        detail,
+        unitPrice: 0,
+        document: stored.pages,
+      },
+      ppi: null,
+      quality: 'good',
+      largestGoodSizeId: null,
+      warning: null,
+      unprintableReason: line.quantity < minQuantity ? `This is sold in sets of ${minQuantity} or more.` : null,
+      available: !!sold,
+      needsApproval: !!sold && !(approved && isSamePrint(sold, product)),
+      photoIds: designAssetIds(design),
+    };
+  }
+
+  /**
+   * Of these photos, the ones a design may print for this person now. Stricter than a print: nothing Locked, hidden or
+   * matched by anyone's Locked rules, whoever owns it and whether or not the PIN was entered.
+   */
+  async designPhotos(auth: AuthDto, ids: string[]): Promise<Map<string, PrintAssetFacts>> {
+    if (ids.length === 0) return new Map();
+    const facts = await this.printRepository.getAssetFacts(ids);
+    const granted = await this.checkAccess({ auth, permission: Permission.AssetDownload, ids });
+    const hidden = await this.printRepository.getHiddenFromSession(ids, {
+      ...getHiddenContentQueryOptions(auth),
+      ...everyOwnersRules,
+    });
+    return new Map(
+      facts
+        .filter(
+          ({ id, locked, trashed, isVideo }) => !locked && !trashed && !isVideo && granted.has(id) && !hidden.has(id),
+        )
+        .map((fact) => [fact.id, fact]),
+    );
+  }
+
+  /**
+   * The file of each photo a design prints now, and what stands for its content. An edit is a file of its own; a crop
+   * or turn is written over the last one, so that goes by the file's size and time.
+   */
+  async designSources(photos: Map<string, PrintAssetFacts>) {
+    const sources = new Map<string, { path: string; version: string }>();
+    for (const { id, revisionId } of photos.values()) {
+      const source = await this.printRepository.getPrintSource(id, revisionId);
+      if (source) sources.set(id, { path: source.path, version: await photoVersion(source) });
+    }
+    return sources;
+  }
+
+  /** One short name for the photos as they are now. */
+  designVersion(sources: Map<string, { version: string }>) {
+    const all = [...sources].map(([id, { version }]) => `${id} ${version}`).toSorted();
+    return createHash('sha256').update(all.join('\n')).digest('base64url');
+  }
+
+  /** A design with what is wrong with it now, and whether the proof that was approved is still what it would print. */
+  async designState(auth: AuthDto, project: Pick<PrintProjectRow, 'pages' | 'revision'>) {
+    const { design, product, approved } = project.pages as DesignPages;
+    const ids = designAssetIds(design);
+    const photos = await this.designPhotos(auth, ids);
+    const sources = await this.designSources(photos);
+    const issues = checkDesign(design, product, photos);
+    return {
+      document: withoutPhotos(design, photos),
+      issues,
+      photos,
+      sources,
+      version: this.designVersion(sources),
+      approved:
+        approved?.revision === project.revision &&
+        !issues.some(({ level }) => level === 'stop') &&
+        ids.every((id) => !photos.get(id)?.editPending && sources.get(id)?.version === approved.photos[id]),
+    };
+  }
+
+  private async priceProjectLine(auth: AuthDto, line: PrintLine, countryCode: string): Promise<PricedLine> {
     const project = await this.ownProject(auth, line.projectId!);
     if (project.trashedAt) throw new BadRequestException('This project is in the trash');
+    if (project.kind === 'design') return this.priceDesignLine(auth, line, project, countryCode);
     const { unitPrice: price, detail, photoIds, made } = this.projectFacts(project);
     const { title } = (await this.forSession(auth, project)).project;
     return {
@@ -950,6 +1114,10 @@ export class PrintService extends BaseService {
         detail: `${size.label}, ${book.cover} cover, ${book.pages} pages`,
         photoIds: [...new Set([...(book.coverId ? [book.coverId] : []), ...book.spreads.flatMap((s) => s.photoIds)])],
       };
+    }
+    if (project.kind === 'design') {
+      const { design, product } = project.pages as DesignPages;
+      return { unitPrice: 0, made: true, detail: product.detail, photoIds: designAssetIds(design) };
     }
     const calendar = project.pages as CalendarDocument;
     const size = calendarSizeById(calendar.sizeId) ?? CALENDAR_SIZES[0];
@@ -1018,7 +1186,13 @@ export class PrintService extends BaseService {
         throw new BadRequestException('Enter a street address and city for delivery.');
       }
       this.requireOrderable(
-        lines.map((line) => ({ ...line, name: line.item.title })),
+        lines.map((line) => ({
+          ...line,
+          name: line.item.title,
+          unprintableReason:
+            line.unprintableReason ??
+            (line.needsApproval ? 'Check this design and approve its proof before you order it.' : null),
+        })),
         dto.address,
       );
     }
@@ -1449,13 +1623,7 @@ export class PrintService extends BaseService {
    */
   private async showOrder(auth: AuthDto, order: PrintOrderRow): Promise<PrintOrderResponse> {
     const photosOf = (item: PrintOrderItem) =>
-      item.assetId
-        ? [item.assetId]
-        : this.projectFacts({
-            kind: item.productId as PrintProjectRow['kind'],
-            productId: item.sizeId ?? '',
-            pages: item.document!,
-          }).photoIds;
+      item.assetId ? [item.assetId] : this.projectFacts(orderedProject(item)).photoIds;
     const ids = [...new Set(order.items.flatMap((item) => photosOf(item)))];
     const { hidden, own } = await this.secretPhotos(auth, ids);
     let nameless = false;
@@ -1468,7 +1636,7 @@ export class PrintService extends BaseService {
       const secret =
         !auth.session?.hasElevatedPermission &&
         (photosOf(item).some((id) => own.has(id)) || (await this.isFromLockedAlbum(item.projectId!)));
-      items.push(secret ? { ...item, title: PROJECT_NAMES[item.productId as PrintProjectRow['kind']] } : item);
+      items.push(secret ? { ...item, title: PROJECT_NAMES[orderedProject(item).kind] } : item);
       nameless ||= secret;
     }
     const shown = mapPrintOrder({ ...order, items });
@@ -1765,21 +1933,21 @@ export class PrintService extends BaseService {
       if (items.some((item) => !stillPrintable(item))) {
         throw new PrintRefusedError(PHOTO_GONE);
       }
+      for (const item of items) {
+        if (item.designRevision) await this.requireDesignPhotos(order, item);
+      }
       for (const [index, item] of items.entries()) {
         if (item.file && (await exists(item.file))) continue;
-        const file = item.projectId
-          ? await this.renderProjectFile(
-              {
-                kind: item.productId as 'book' | 'calendar',
-                productId: item.sizeId ?? '',
-                title: item.title,
-                pages: item.document ?? {},
-              },
-              order,
-              path.join(folder, `${index + 1}.pdf`),
-              { ppi: this.lab.filePpi(), complete: true, viewerId: null },
-            )
-          : await this.renderPhotoFile(order, item, path.join(folder, `${index + 1}.jpg`));
+        const file = item.designRevision
+          ? await this.renderDesignItem(item, path.join(folder, String(index + 1)))
+          : item.projectId
+            ? await this.renderProjectFile(
+                { ...orderedProject(item), title: item.title },
+                order,
+                path.join(folder, `${index + 1}.pdf`),
+                { ppi: this.lab.filePpi(), complete: true, viewerId: null },
+              )
+            : await this.renderPhotoFile(order, item, path.join(folder, `${index + 1}.jpg`));
         items[index] = { ...item, file };
         await this.printRepository.updateOrder(order.id, { items });
       }
@@ -1964,6 +2132,34 @@ export class PrintService extends BaseService {
     return new Set(ids);
   }
 
+  private async requireDesignPhotos({ ownerId }: Pick<PrintOrderRow, 'ownerId'>, item: PrintOrderItem) {
+    const owner = { user: { id: ownerId }, session: { hasElevatedPermission: true } } as AuthDto;
+    const ids = designAssetIds((item.document as DesignPages).design);
+    const photos = await this.designPhotos(owner, ids);
+    if (photos.size < ids.length) throw new PrintRefusedError(PHOTO_GONE);
+  }
+
+  /** A design as it was ordered, from the version of each photo that was in the approved proof. */
+  private async renderDesignItem(item: PrintOrderItem, base: string) {
+    const { design, product, approved } = item.document as DesignPages;
+    const photos = new Map<string, PrintPicture>();
+    for (const id of designAssetIds(design)) {
+      const version = approved?.photos[id] ?? '';
+      const edit = version.startsWith('edit:') ? version.slice('edit:'.length) : null;
+      const source = await this.printRepository.getPrintSource(id, edit);
+      if (!source) throw new PrintRefusedError('A photo in this order has no file to print from.');
+      if ((await photoVersion(source)) !== version) {
+        throw new PrintRefusedError(
+          'A photo in this order was edited after its proof was approved. Nothing was sent to the print lab.',
+        );
+      }
+      photos.set(id, this.picture(source.path, null));
+    }
+    const out = `${base}.${DESIGN_FILES[product.fileKind].extension}`;
+    await renderDesignFile(design, product, photos, out);
+    return out;
+  }
+
   private async removeOrderFiles(order: Pick<PrintOrderRow, 'id' | 'ownerId'>) {
     await rm(this.orderFolder(order), { recursive: true, force: true }).catch((error) =>
       this.logger.warn(`Print files for order ${order.id} not removed: ${error}`),
@@ -2010,7 +2206,7 @@ export class PrintService extends BaseService {
    * A stored file as something sharp can open: a Locked one decrypted for that long, a RAW one as its picture. An order
    * (no viewer) is never printed from the small picture a camera keeps inside a RAW file nothing here can develop.
    */
-  private picture(source: string, viewerId: string | null): PrintPicture {
+  picture(source: string, viewerId: string | null): PrintPicture {
     return (use) =>
       withPlainCopy(
         source,
@@ -2237,7 +2433,7 @@ export class PrintService extends BaseService {
   async getProjects(auth: AuthDto, dto: PrintProjectListQueryDto) {
     this.requireUser(auth);
     const projects = await this.printRepository.getProjects(auth.user.id, dto.trashed ?? false);
-    return { projects: await Promise.all(projects.map((project) => this.mapProject(auth, project))) };
+    return { projects: await Promise.all(projects.map((project) => this.mapProject(auth, project, true))) };
   }
 
   async getProject(auth: AuthDto, id: string) {
@@ -2250,6 +2446,7 @@ export class PrintService extends BaseService {
     this.requireUser(auth);
     const project = await this.ownProject(auth, id);
     if (project.trashedAt) throw new BadRequestException('This project is in the trash');
+    if (project.kind === 'design') throw new BadRequestException('A design is saved with PUT prints/designs/:id');
     // Without the PIN it was read without its Locked photos: saving that would take them out of the draft.
     const { locked } = await this.forSession(auth, project);
     if (locked) requireElevatedPermission(auth);
@@ -2309,6 +2506,7 @@ export class PrintService extends BaseService {
   async renderProject(auth: AuthDto, id: string): Promise<FileDownloadResponse> {
     this.requireUser(auth);
     const { project, hidden } = await this.forSession(auth, await this.ownProject(auth, id));
+    if (project.kind === 'design') throw new BadRequestException('A design has a proof of each side instead');
     const { photoIds } = this.projectFacts(project);
     const allowed = await this.checkAccess({ auth, permission: Permission.AssetView, ids: photoIds });
     const visible = new Set(photoIds.filter((photoId) => allowed.has(photoId) && !hidden.has(photoId)));
@@ -2345,12 +2543,14 @@ export class PrintService extends BaseService {
    * hide are left out, and so is what else tells of them: how many photos did not fit, and the name of the memory or
    * Locked album the draft was made from. `hidden` also has other people's photos that may not be shown now.
    */
-  private async forSession(auth: AuthDto, project: PrintProjectRow) {
+  async forSession(auth: AuthDto, project: PrintProjectRow) {
     const { photoIds } = this.projectFacts(project);
     const { facts, hidden, own } = await this.secretPhotos(auth, photoIds);
     const elevated = !!auth.session?.hasElevatedPermission;
     const nameless =
-      !elevated && ((await this.hasLockedSource(project)) || (own.size > 0 && project.source.kind === 'memory'));
+      !elevated &&
+      ((await this.hasLockedSource(project)) ||
+        (own.size > 0 && (project.kind === 'design' || project.source.kind === 'memory')));
     if (elevated || (own.size === 0 && !nameless)) return { project, facts, hidden, locked: false };
 
     const pages = this.withoutPhotos(project, new Set(photoIds.filter((id) => !own.has(id))));
@@ -2382,6 +2582,10 @@ export class PrintService extends BaseService {
         ),
       };
     }
+    if (project.kind === 'design') {
+      const { design, product } = project.pages as DesignPages;
+      return { design: withoutPhotos(design, keep, true), product };
+    }
     const calendar = project.pages as CalendarDocument;
     return {
       ...calendar,
@@ -2392,13 +2596,14 @@ export class PrintService extends BaseService {
     };
   }
 
-  private async mapProject(auth: AuthDto, stored: PrintProjectRow): Promise<PrintProjectResponse> {
+  async mapProject(auth: AuthDto, stored: PrintProjectRow, listed = false): Promise<PrintProjectResponse> {
     const { project, facts, hidden, locked } = await this.forSession(auth, stored);
     const { unitPrice: price } = this.projectFacts(project);
     const source = project.source as { kind?: string; id?: string | null; name?: string; left?: number };
     let warnings: PrintProjectResponse['warnings'] = [];
     let book: PrintProjectResponse['book'] = null;
     let calendar: PrintProjectResponse['calendar'] = null;
+    let design: PrintProjectResponse['design'] = null;
     if (project.kind === 'book') {
       const parsed = BookDocumentSchema.safeParse(project.pages);
       book = parsed.success ? parsed.data : null;
@@ -2408,6 +2613,14 @@ export class PrintService extends BaseService {
           bookSizeById(book.sizeId) ?? BOOK_SIZES[0],
           new Map(facts.flatMap((fact) => (hidden.has(fact.id) ? [] : [[fact.id, fact]]))),
         ).map((warning) => ({ ...warning, spreadId: warning.spreadId ?? null }));
+      }
+    } else if (project.kind === 'design') {
+      if (listed) {
+        const { design: document } = project.pages as DesignPages;
+        design = { document: withoutPhotos(document, await this.designPhotos(auth, designAssetIds(document))) };
+      } else {
+        const { document, issues, approved, version } = await this.designState(auth, project);
+        design = { document, issues, approved, version };
       }
     } else {
       const parsed = CalendarDocumentSchema.safeParse(project.pages);
@@ -2421,6 +2634,7 @@ export class PrintService extends BaseService {
       source: { kind: source.kind ?? 'photos', id: source.id ?? null, name: source.name ?? '' },
       book,
       calendar,
+      design,
       // never a stored revision, so this shortened draft can't be saved over the whole one
       revision: locked ? 0 : project.revision,
       price,

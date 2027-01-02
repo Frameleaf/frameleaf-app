@@ -60,6 +60,9 @@ export type PrintOrderItem = {
   unitFee?: number;
   /** Set once the print-ready file is made. */
   file?: string | null;
+  /** Designs: the store's variant, and the revision that was approved. `productId` is then the store's product. */
+  variantId?: string;
+  designRevision?: number;
   /** Projects: the project's document as ordered, so later edits change nothing already ordered. */
   document?: Record<string, unknown> | null;
 };
@@ -98,7 +101,7 @@ export type PrintOrderPatch = Partial<
 export type PrintProjectRow = {
   id: string;
   ownerId: string;
-  kind: 'book' | 'calendar';
+  kind: 'book' | 'calendar' | 'design';
   productId: string;
   title: string;
   source: Record<string, unknown>;
@@ -390,6 +393,19 @@ export class PrintRepository {
       UPDATE print_project SET title = ${patch.title}, "productId" = ${patch.productId}, pages = ${json(patch.pages)},
         revision = revision + 1, "updatedAt" = clock_timestamp()
       WHERE id = ${id}::uuid AND revision = ${revision} AND "trashedAt" IS NULL
+      RETURNING *`.execute(this.db);
+    return rows[0];
+  }
+
+  /** Records that the proof of a design was approved as it was at `revision`; undefined when it was saved since. */
+  async approveDesign(
+    id: string,
+    revision: number,
+    photos: Record<string, string>,
+  ): Promise<PrintProjectRow | undefined> {
+    const { rows } = await sql<PrintProjectRow>`
+      UPDATE print_project SET pages = jsonb_set(pages, '{approved}', ${json({ revision, photos })})
+      WHERE id = ${id}::uuid AND kind = 'design' AND revision = ${revision} AND "trashedAt" IS NULL
       RETURNING *`.execute(this.db);
     return rows[0];
   }

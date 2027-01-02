@@ -66910,6 +66910,261 @@
         ]
       }
     },
+    "/prints/designs": {
+      "post": {
+        "description": "Saves photos and words on the sides of a print store product as a project of the kind `design`. It is listed, opened, trashed and deleted with the projects.",
+        "operationId": "createPrintDesign",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintDesignCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintProjectResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Start a design",
+        "tags": [
+          "Prints"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/designs/{id}": {
+      "put": {
+        "description": "Saves an edit made on `revision`; 409 `revision` when it was saved since. Its proof has to be approved again.",
+        "operationId": "updatePrintDesign",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintDesignUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintProjectResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Save a design",
+        "tags": [
+          "Prints"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/designs/{id}/approve": {
+      "post": {
+        "description": "Only an approved design can be ordered, and it is printed as it was then. 409 `unprintable` while something stops it, `edit_pending` while a photo’s edit is being made, `photos_changed` or `revision` when what was shown is out of date, or `product_changed` when the design has to be saved again first.",
+        "operationId": "approvePrintDesign",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintDesignApproveDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintProjectResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Approve the proof of a design",
+        "tags": [
+          "Prints"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/designs/{id}/proof": {
+      "get": {
+        "description": "One side as the lab will print it, cut at its edge: a WebP picture 900 pixels long. 409 `photos_changed` or `revision` when what was shown is out of date.",
+        "operationId": "getPrintDesignProof",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "side",
+            "required": true,
+            "in": "query",
+            "description": "The side’s place in the design",
+            "schema": {
+              "minimum": 0,
+              "maximum": 199,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "version",
+            "required": true,
+            "in": "query",
+            "description": "The `version` that was shown; 409 `photos_changed` when a photo was edited since",
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "The proof of one side of a design",
+        "tags": [
+          "Prints"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
     "/prints/orders": {
       "get": {
         "description": "Newest first, with where each one is.",
@@ -67150,6 +67405,67 @@
           }
         ],
         "summary": "Report a problem with an order",
+        "tags": [
+          "Prints"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/pictures/{id}": {
+      "get": {
+        "description": "A WebP picture of a product, by the `id` the store gives it.",
+        "operationId": "getPrintProductPicture",
+        "parameters": [
+          {
+            "name": "country",
+            "required": true,
+            "in": "query",
+            "description": "Delivery country, code or name",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "A picture of a print store product",
         "tags": [
           "Prints"
         ],
@@ -67600,6 +67916,58 @@
           }
         ],
         "summary": "Price a basket",
+        "tags": [
+          "Prints"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/store": {
+      "get": {
+        "description": "What Frameleaf Cloud sells in one country, with the sides of each to design. 409 `cloud_unlinked` when this server is not linked to Frameleaf Cloud.",
+        "operationId": "getPrintDesignStore",
+        "parameters": [
+          {
+            "name": "country",
+            "required": true,
+            "in": "query",
+            "description": "Delivery country, code or name",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintDesignStoreResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "The products of the print store",
         "tags": [
           "Prints"
         ],
@@ -191624,6 +191992,778 @@
         ],
         "type": "object"
       },
+      "PrintDesignApproveDto": {
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "description": "Delivery country, code or name",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision that was shown; a newer one answers 409 `revision`",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "version": {
+            "description": "The `version` that was shown; 409 `photos_changed` when a photo was edited since",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "country",
+          "revision",
+          "version"
+        ],
+        "type": "object"
+      },
+      "PrintDesignAreaDto": {
+        "properties": {
+          "bleedMm": {
+            "description": "How far the picture runs past the edge",
+            "format": "double",
+            "type": "number"
+          },
+          "heightMm": {
+            "format": "double",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "pages": {
+            "description": "How many of these sides there are; the most, for a book",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "safeMm": {
+            "description": "How far words stay inside it",
+            "format": "double",
+            "type": "number"
+          },
+          "shape": {
+            "description": "`rect`, `circle` or `heart`",
+            "type": "string"
+          },
+          "widthMm": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "bleedMm",
+          "heightMm",
+          "id",
+          "pages",
+          "safeMm",
+          "shape",
+          "widthMm"
+        ],
+        "type": "object"
+      },
+      "PrintDesignAreaId": {
+        "description": "`page` is a double page of a book",
+        "enum": [
+          "front",
+          "back",
+          "wrap",
+          "inside",
+          "cover",
+          "page",
+          "month"
+        ],
+        "type": "string"
+      },
+      "PrintDesignCreateDto": {
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "description": "Delivery country, code or name",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "design": {
+            "$ref": "#/components/schemas/PrintDesignDto"
+          },
+          "title": {
+            "description": "The product’s name when left out",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "country",
+          "design"
+        ],
+        "type": "object"
+      },
+      "PrintDesignDto": {
+        "additionalProperties": false,
+        "properties": {
+          "calendar": {
+            "additionalProperties": false,
+            "properties": {
+              "region": {
+                "maxLength": 80,
+                "type": "string"
+              },
+              "start": {
+                "description": "The first month, 0 for January",
+                "maximum": 11,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "weekStart": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "enum": [
+                      0
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "enum": [
+                      1
+                    ]
+                  }
+                ],
+                "description": "0 Sunday, 1 Monday"
+              },
+              "year": {
+                "maximum": 2100,
+                "minimum": 2000,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "year",
+              "start",
+              "region",
+              "weekStart"
+            ],
+            "type": "object"
+          },
+          "productId": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sides": {
+            "items": {
+              "$ref": "#/components/schemas/PrintDesignSideDto"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "turned": {
+            "description": "A print or card on its side",
+            "type": "boolean"
+          },
+          "variantId": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "version": {
+            "description": "The form of this document",
+            "maximum": 1,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "productId",
+          "sides",
+          "turned",
+          "variantId",
+          "version"
+        ],
+        "type": "object"
+      },
+      "PrintDesignFont": {
+        "enum": [
+          "sans",
+          "serif",
+          "script"
+        ],
+        "type": "string"
+      },
+      "PrintDesignImageDto": {
+        "additionalProperties": false,
+        "properties": {
+          "assetId": {
+            "description": "Null for an empty photo space",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "box": {
+            "description": "[x, y, width, height]. A box that touches an edge runs on past it, into the part that is cut off",
+            "items": {
+              "format": "double",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "panX": {
+            "description": "Where the photo sits in its box: 0 shows its left edge, 1 its right",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "panY": {
+            "description": "0 shows its top edge, 1 its bottom",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "shape": {
+            "$ref": "#/components/schemas/PrintDesignShape"
+          },
+          "t": {
+            "enum": [
+              "image"
+            ],
+            "type": "string"
+          },
+          "turn": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  0
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  90
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  180
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  270
+                ]
+              }
+            ],
+            "description": "Clockwise"
+          },
+          "zoom": {
+            "description": "1 just covers the box",
+            "format": "double",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "assetId",
+          "box",
+          "panX",
+          "panY",
+          "shape",
+          "t",
+          "turn",
+          "zoom"
+        ],
+        "type": "object"
+      },
+      "PrintDesignIssueDto": {
+        "properties": {
+          "areaId": {
+            "type": "string"
+          },
+          "characters": {
+            "description": "With `unprintable-text`: what can’t be printed",
+            "type": "string"
+          },
+          "code": {
+            "description": "`empty`, `sample-text`, `small-photo`, `near-edge` or `unprintable-text`",
+            "type": "string"
+          },
+          "level": {
+            "description": "`stop` (can’t be approved) or `warn`",
+            "type": "string"
+          },
+          "page": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "sideIndex": {
+            "description": "Its place in the design; -1 for a side that isn’t there",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "areaId",
+          "code",
+          "level",
+          "page",
+          "sideIndex"
+        ],
+        "type": "object"
+      },
+      "PrintDesignProductDto": {
+        "properties": {
+          "blurb": {
+            "type": "string"
+          },
+          "canTurn": {
+            "description": "Whether it can be printed on its side",
+            "type": "boolean"
+          },
+          "category": {
+            "type": "string"
+          },
+          "designer": {
+            "description": "`flat`, `wrap`, `free`, `book`, `calendar` or `card`",
+            "type": "string"
+          },
+          "fileKind": {
+            "description": "`jpeg`, `png` (see-through where nothing is printed) or `pdf`",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "values": {
+                  "items": {
+                    "properties": {
+                      "hex": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "imperialLabel": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "values"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pictures": {
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "place": {
+                  "description": "The four corners where the design sits, as shares of the picture",
+                  "items": {
+                    "properties": {
+                      "x": {
+                        "format": "double",
+                        "type": "number"
+                      },
+                      "y": {
+                        "format": "double",
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ],
+                    "type": "object"
+                  },
+                  "nullable": true,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "id",
+                "place"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "variants": {
+            "items": {
+              "properties": {
+                "areas": {
+                  "description": "The sides to design; a book’s `page` is a double page",
+                  "items": {
+                    "$ref": "#/components/schemas/PrintDesignAreaDto"
+                  },
+                  "type": "array"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "minQuantity": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "options": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "One value of each option",
+                  "type": "object"
+                },
+                "pictureId": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "price": {
+                  "description": "Each, before delivery; a book’s with its fewest pages",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "options",
+                "price",
+                "minQuantity",
+                "areas",
+                "pictureId"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "blurb",
+          "canTurn",
+          "category",
+          "designer",
+          "fileKind",
+          "id",
+          "name",
+          "options",
+          "pictures",
+          "variants"
+        ],
+        "type": "object"
+      },
+      "PrintDesignProofQueryDto": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "side": {
+            "description": "The side’s place in the design",
+            "maximum": 199,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "description": "The `version` that was shown; 409 `photos_changed` when a photo was edited since",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "side",
+          "version"
+        ],
+        "type": "object"
+      },
+      "PrintDesignShape": {
+        "enum": [
+          "rect",
+          "round",
+          "circle",
+          "heart"
+        ],
+        "type": "string"
+      },
+      "PrintDesignSideDto": {
+        "additionalProperties": false,
+        "properties": {
+          "areaId": {
+            "$ref": "#/components/schemas/PrintDesignAreaId"
+          },
+          "background": {
+            "description": "Null leaves the product itself showing, or white paper",
+            "nullable": true,
+            "pattern": "^#[0-9a-f]{6}$",
+            "type": "string"
+          },
+          "elements": {
+            "description": "From the back to the front",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/PrintDesignImageDto"
+                },
+                {
+                  "$ref": "#/components/schemas/PrintDesignTextDto"
+                }
+              ]
+            },
+            "maxItems": 40,
+            "type": "array"
+          },
+          "layout": {
+            "description": "The editor’s name for the arrangement",
+            "maxLength": 60,
+            "nullable": true,
+            "type": "string"
+          },
+          "page": {
+            "description": "Which one, from 0, where a product has several of this side",
+            "maximum": 200,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "areaId",
+          "background",
+          "elements",
+          "layout",
+          "page"
+        ],
+        "type": "object"
+      },
+      "PrintDesignStateDto": {
+        "properties": {
+          "approved": {
+            "description": "Whether its proof was approved and nothing in it changed since",
+            "type": "boolean"
+          },
+          "document": {
+            "$ref": "#/components/schemas/PrintDesignDto",
+            "description": "A photo that can’t be printed now has left an empty space"
+          },
+          "issues": {
+            "description": "Left out of a list, like what follows",
+            "items": {
+              "$ref": "#/components/schemas/PrintDesignIssueDto"
+            },
+            "type": "array"
+          },
+          "version": {
+            "description": "Stands for the photos as they are now: a proof and an approval are of one version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "type": "object"
+      },
+      "PrintDesignStoreQueryDto": {
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "description": "Delivery country, code or name",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "country"
+        ],
+        "type": "object"
+      },
+      "PrintDesignStoreResponseDto": {
+        "properties": {
+          "categories": {
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "countries": {
+            "items": {
+              "$ref": "#/components/schemas/PrintCountryOptionDto"
+            },
+            "type": "array"
+          },
+          "countryCode": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/PrintDesignProductDto"
+            },
+            "type": "array"
+          },
+          "unitSystem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "categories",
+          "countries",
+          "countryCode",
+          "currency",
+          "products",
+          "unitSystem"
+        ],
+        "type": "object"
+      },
+      "PrintDesignTextDto": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "pattern": "^#[0-9a-f]{6}$",
+            "type": "string"
+          },
+          "font": {
+            "$ref": "#/components/schemas/PrintDesignFont"
+          },
+          "sample": {
+            "description": "Words the editor put there as an example, not yet changed",
+            "type": "boolean"
+          },
+          "size": {
+            "description": "The font size, as a share of the height",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "t": {
+            "enum": [
+              "text"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "x": {
+            "description": "The middle of the words",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "y": {
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "color",
+          "font",
+          "size",
+          "t",
+          "text",
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "PrintDesignUpdateDto": {
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "description": "Delivery country, code or name",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "design": {
+            "$ref": "#/components/schemas/PrintDesignDto"
+          },
+          "revision": {
+            "description": "The revision that was shown; a newer one answers 409 `revision`",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "country",
+          "design",
+          "revision",
+          "title"
+        ],
+        "type": "object"
+      },
       "PrintFit": {
         "description": "`fill` covers the paper, cropping the photo; `fit` shows the whole photo",
         "enum": [
@@ -191687,7 +192827,7 @@
             "type": "string"
           },
           "projectId": {
-            "description": "The book or calendar draft to print (not with assetId)",
+            "description": "The book, calendar or design to print (not with assetId)",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
@@ -191863,6 +193003,11 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "variantId": {
+            "description": "A design’s variant in the print store",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
@@ -192569,13 +193714,21 @@
           "currency": {
             "type": "string"
           },
+          "design": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrintDesignStateDto"
+              }
+            ],
+            "nullable": true
+          },
           "id": {
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
           "kind": {
-            "description": "`book` or `calendar`",
+            "description": "`book`, `calendar` or `design`",
             "type": "string"
           },
           "left": {
@@ -192585,12 +193738,13 @@
             "type": "integer"
           },
           "price": {
+            "description": "0 for a design: a quote has its price",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
           "productId": {
-            "description": "The book or calendar size",
+            "description": "The book or calendar size, or a design’s product",
             "type": "string"
           },
           "revision": {
@@ -192809,6 +193963,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "needsApproval": {
+            "description": "A design whose proof was not approved yet, or that changed since; it can’t be ordered like this",
+            "type": "boolean"
+          },
           "optionId": {
             "nullable": true,
             "type": "string"
@@ -192853,6 +194011,11 @@
           },
           "unprintableReason": {
             "description": "Why it can’t be printed at all; it is left out of an order",
+            "nullable": true,
+            "type": "string"
+          },
+          "variantId": {
+            "description": "A design’s variant in the print store",
             "nullable": true,
             "type": "string"
           },

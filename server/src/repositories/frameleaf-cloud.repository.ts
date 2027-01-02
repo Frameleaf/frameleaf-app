@@ -97,6 +97,7 @@ export type FrameleafCloudConditional<T> =
 type Exchange = {
   response: Response;
   text: string;
+  bytes: Buffer;
   nonceChallenge: boolean;
   nonceUsed?: string;
   nonceReceived?: string;
@@ -318,6 +319,13 @@ export class FrameleafCloudRepository {
     return this.exchangeJson(schema, () => request);
   }
 
+  /** One file, such as a picture, as it is; refused like `requestJson` when the answer is an error. */
+  async requestBytes(request: FrameleafCloudRequest): Promise<Buffer> {
+    const { request: sent, exchange } = await this.exchangeWithNonce(() => request);
+    if (!exchange.response.ok) this.parseExchange(z.never(), sent, exchange);
+    return exchange.bytes;
+  }
+
   /** Authenticated server time for short capabilities; never derive their lifetime from the client clock. */
   async requestJsonTimed<T extends z.ZodType>(schema: T, request: FrameleafCloudRequest) {
     const started = performance.now();
@@ -499,7 +507,8 @@ export class FrameleafCloudRepository {
     if (nonceReceived) {
       this.nonces.set(origin, nonceReceived);
     }
-    const text = await this.readBounded(response, request.maxBodyBytes ?? FRAMELEAF_CLOUD_MAX_BODY_BYTES);
+    const bytes = await this.readBounded(response, request.maxBodyBytes ?? FRAMELEAF_CLOUD_MAX_BODY_BYTES);
+    const text = bytes.toString('utf8');
     let nonceChallenge = false;
     if (!response.ok) {
       let code: string | undefined;
@@ -512,13 +521,13 @@ export class FrameleafCloudRepository {
       }
       nonceChallenge = isNonceChallenge(response.status, code, response.headers.get('www-authenticate'));
     }
-    return { response, text, nonceChallenge, nonceUsed, nonceReceived };
+    return { response, text, bytes, nonceChallenge, nonceUsed, nonceReceived };
   }
 
-  private async readBounded(response: Response, maxBytes: number): Promise<string> {
+  private async readBounded(response: Response, maxBytes: number): Promise<Buffer> {
     const reader = response.body?.getReader();
     if (!reader) {
-      return '';
+      return Buffer.alloc(0);
     }
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -548,6 +557,6 @@ export class FrameleafCloudRepository {
     } finally {
       await reader.cancel().catch(() => {});
     }
-    return Buffer.concat(chunks).toString('utf8');
+    return Buffer.concat(chunks);
   }
 }
