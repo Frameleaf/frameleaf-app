@@ -51,19 +51,22 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: var(--fl-space-2h);
-    min-height: 34px;
+    gap: var(--fl-space-3);
+    min-height: 36px;
     margin-inline: var(--fl-space-3);
-    padding: var(--fl-space-1) var(--fl-space-3);
-    border-radius: var(--fl-shape-button);
+    padding: var(--fl-space-1) var(--fl-space-2h);
+    border-radius: var(--fl-shape-leaf);
     color: var(--fl-text);
     font-size: var(--fl-font-size);
-    font-weight: 500;
+    font-weight: 600;
     text-decoration: none;
 
     > svg {
       flex: none;
-      color: var(--fl-muted);
+    }
+    /* A Material icon fills its box; ours leave a margin. */
+    > svg:not(.fl2-page-icon) {
+      padding: 1px; /* fl-tokens-allow: optical size */
     }
     > span {
       min-width: 0;
@@ -77,11 +80,6 @@
   .fl2-set-link[aria-current='page'] {
     background: var(--fl-accent);
     color: var(--fl-accent-text);
-    font-weight: 600;
-
-    > svg {
-      color: inherit;
-    }
   }
   .is-small .fl2-set-link {
     justify-content: center;
@@ -408,7 +406,7 @@
   li > a:hover {
     background: var(--fl-raised);
   }
-  li > a > svg {
+  li > a > svg:not(.fl2-page-icon) {
     color: var(--fl-muted);
   }
   li > a > svg:last-child {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PageIcon from '$lib/components/frameleaf/look2/PageIcon.svelte';
   import ViewSwitch from '$lib/components/frameleaf/look2/ViewSwitch.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
   import {
@@ -85,7 +86,7 @@
     aria-current={here === page.id ? 'page' : undefined}
     onclick={(event) => openHere(event, page, onOpen)}
   >
-    <Icon icon={page.icon} size="18" aria-hidden />
+    <PageIcon name={page.icon} size="22" />
     {#if !small}<span>{name}</span>{/if}
     {#if pending.has(page.id)}<i class="fl2-set-pending" title={$t('unsaved_change')}></i>{/if}
   </a>
@@ -114,11 +115,11 @@
 >
   {#if phone.current}
     <button type="button" class="fl2-set-link" aria-label={$t('frameleaf_settings_search_label')} onclick={find}>
-      <Icon icon={mdiMagnify} size="18" aria-hidden /><span>{$t('search')}</span>
+      <Icon icon={mdiMagnify} size="22" aria-hidden /><span>{$t('search')}</span>
     </button>
   {/if}
   <a class="fl2-set-link" href={Route.photos()} title={$t('frameleaf_cc_back')} aria-label={$t('frameleaf_cc_back')}>
-    <Icon icon={mdiArrowLeft} size="18" aria-hidden />
+    <Icon icon={mdiArrowLeft} size="22" aria-hidden />
     {#if !small}<span>{$t('frameleaf_cc_back')}</span>{/if}
   </a>
   {@render row(settingsPage('home'), homeName)}

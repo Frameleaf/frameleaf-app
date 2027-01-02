@@ -3,30 +3,8 @@
  * belongs to. The addresses, the pages behind them and who may open them stay `settings-areas.ts`'s.
  */
 import { LookView } from '@frameleaf/sdk';
-import {
-  mdiAccountGroupOutline,
-  mdiAccountLockOutline,
-  mdiAccountMultipleOutline,
-  mdiAccountOutline,
-  mdiBackupRestore,
-  mdiBellOutline,
-  mdiChartTimelineVariant,
-  mdiCloudOutline,
-  mdiCogOutline,
-  mdiDesktopTowerMonitor,
-  mdiFolderOutline,
-  mdiHarddisk,
-  mdiHistory,
-  mdiImageSearchOutline,
-  mdiMovieOpenOutline,
-  mdiRobotOutline,
-  mdiServerOutline,
-  mdiShieldCheckOutline,
-  mdiShieldLockOutline,
-  mdiTrayArrowDown,
-  mdiWeatherNight,
-} from '@mdi/js';
 import type { Translations } from 'svelte-i18n';
+import type { PageIconName } from '$lib/frameleaf/page-icons';
 import { commandCenterUrl, isBackupSection, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
 import { isImportTool } from '$lib/frameleaf/utilities';
 import { Route } from '$lib/route';
@@ -58,7 +36,7 @@ export type SettingsPlace = { area: SettingsAreaId; section?: string };
 export type SettingsPage = SettingsPlace & {
   id: SettingsPageId;
   name: Translations;
-  icon: string;
+  icon: PageIconName;
   /** The line under its name in the list Settings opens on. */
   about?: Translations;
   /** Pages of another area that belong with this one, listed at its foot. */
@@ -66,85 +44,85 @@ export type SettingsPage = SettingsPlace & {
 };
 
 const PAGES: Readonly<Record<SettingsPageId, Omit<SettingsPage, 'id'>>> = {
-  home: { area: 'overview', name: 'frameleaf_settings_area_overview', icon: mdiCogOutline },
+  home: { area: 'overview', name: 'frameleaf_settings_area_overview', icon: 'settings' },
   look: {
     area: 'preferences',
     name: 'frameleaf_settings2_page_look',
-    icon: mdiAccountOutline,
+    icon: 'look',
     about: 'frameleaf_settings2_about_look',
   },
   signIn: {
     area: 'privacy',
     name: 'frameleaf_settings2_page_sign_in',
-    icon: mdiAccountLockOutline,
+    icon: 'signIn',
     about: 'frameleaf_settings2_about_sign_in',
   },
   notifications: {
     area: 'notifications',
     name: 'frameleaf_settings_area_notifications',
-    icon: mdiBellOutline,
+    icon: 'notifications',
     about: 'frameleaf_settings2_about_notifications',
   },
   import: {
     area: 'backup',
     name: 'frameleaf_settings2_page_import',
-    icon: mdiTrayArrowDown,
+    icon: 'import',
     about: 'frameleaf_settings2_about_import',
   },
   storage: {
     area: 'storage',
     name: 'frameleaf_settings2_page_storage',
-    icon: mdiHarddisk,
+    icon: 'storage',
     about: 'frameleaf_settings2_about_storage',
   },
-  libraries: { area: 'libraries', name: 'frameleaf_settings_area_libraries', icon: mdiFolderOutline },
+  libraries: { area: 'libraries', name: 'frameleaf_settings_area_libraries', icon: 'libraries' },
   search: {
     area: 'intelligence',
     name: 'frameleaf_settings2_page_search',
-    icon: mdiImageSearchOutline,
+    icon: 'search',
     about: 'frameleaf_settings2_about_search',
     also: [{ area: 'care', section: 'enrichment-care' }],
   },
-  editing: { area: 'editing', name: 'frameleaf_settings2_page_editing', icon: mdiMovieOpenOutline },
-  care: { area: 'care', name: 'frameleaf_library_care', icon: mdiShieldCheckOutline },
+  editing: { area: 'editing', name: 'frameleaf_settings2_page_editing', icon: 'editing' },
+  care: { area: 'care', name: 'frameleaf_library_care', icon: 'libraryCare' },
   // A page of its own (`Route.automations()`), listed here.
-  automations: { area: 'utilities', section: 'workflows', name: 'automation_title', icon: mdiRobotOutline },
-  analytics: { area: 'analytics', name: 'frameleaf_settings_area_analytics', icon: mdiChartTimelineVariant },
+  automations: { area: 'utilities', section: 'workflows', name: 'automation_title', icon: 'automations' },
+  analytics: { area: 'analytics', name: 'frameleaf_settings_area_analytics', icon: 'analytics' },
   sharing: {
     area: 'sharing',
     name: 'frameleaf_cc_group_sharing',
-    icon: mdiAccountMultipleOutline,
+    icon: 'allShared',
     about: 'frameleaf_settings2_about_sharing',
     also: [{ area: 'preferences', section: 'shared-link-defaults' }],
   },
-  users: { area: 'users', name: 'frameleaf_settings_area_users', icon: mdiAccountGroupOutline },
-  who: { area: 'security', name: 'frameleaf_settings_area_security', icon: mdiShieldLockOutline },
+  users: { area: 'users', name: 'frameleaf_settings_area_users', icon: 'users' },
+  who: { area: 'security', name: 'frameleaf_settings_area_security', icon: 'who' },
   backup: {
     area: 'backups',
     name: 'frameleaf_settings_area_backups',
-    icon: mdiBackupRestore,
+    icon: 'backup',
     about: 'frameleaf_settings2_about_backup',
   },
   cloud: {
     area: 'cloud',
     name: 'frameleaf_settings_area_cloud',
-    icon: mdiCloudOutline,
+    icon: 'cloud',
     about: 'frameleaf_settings2_about_cloud',
   },
-  work: { area: 'processing', section: 'queues', name: 'frameleaf_server2_title', icon: mdiDesktopTowerMonitor },
+  work: { area: 'processing', section: 'queues', name: 'frameleaf_server2_title', icon: 'work' },
   night: {
     area: 'processing',
     section: 'nightly-tasks',
     name: 'frameleaf_computers_page_overnight',
-    icon: mdiWeatherNight,
+    icon: 'night',
   },
   server: {
     area: 'server',
     name: 'frameleaf_settings2_page_server',
-    icon: mdiServerOutline,
+    icon: 'server',
     also: [{ area: 'maintenance', section: 'mode' }],
   },
-  history: { area: 'history', name: 'frameleaf_settings_area_history', icon: mdiHistory },
+  history: { area: 'history', name: 'frameleaf_settings_area_history', icon: 'history' },
 };
 
 export const settingsPage = (id: SettingsPageId): SettingsPage => ({ id, ...PAGES[id] });

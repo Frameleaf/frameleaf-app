@@ -910,6 +910,13 @@ describe('LibraryRail in Boards', () => {
       }
     });
 
+    it('lights one icon on Boards, folded (FL-2559)', async () => {
+      sidebarCollapsed.set(true);
+      app.page.url = new URL('http://localhost/pro');
+      const { container } = render(LibraryRail);
+      await vi.waitFor(() => expect(container.querySelectorAll('.fl-rail [aria-current="page"]')).toHaveLength(1));
+    });
+
     it('keeps Connected sites in the sidebar folded to icons', async () => {
       app.page.url = new URL('http://localhost/pro?area=creators');
       sidebarCollapsed.set(true);

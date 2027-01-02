@@ -1163,6 +1163,7 @@
     id: BoardsItemId;
     labelKey: Translations;
     icon: string;
+    page: PageIconName;
     href: string;
     filter: SearchFilter;
     kinds?: LibraryItemSearchKind[];
@@ -1171,6 +1172,7 @@
       id: 'all',
       labelKey: 'frameleaf_boards_all_items',
       icon: mdiViewDashboardOutline,
+      page: 'boards',
       href: withBase('/pro'),
       filter: {},
     },
@@ -1178,6 +1180,7 @@
       id: 'images',
       labelKey: 'frameleaf_boards_images',
       icon: mdiImageOutline,
+      page: 'images',
       href: boardsHref({ type: { eq: AssetTypeEnum.Image } }),
       filter: { type: { eq: AssetTypeEnum.Image } },
       kinds: [LibraryItemSearchKind.Asset],
@@ -1186,6 +1189,7 @@
       id: 'videos',
       labelKey: 'frameleaf_boards_videos',
       icon: mdiVideoOutline,
+      page: 'videos',
       href: boardsHref({ type: { eq: AssetTypeEnum.Video } }),
       filter: { type: { eq: AssetTypeEnum.Video } },
       kinds: [LibraryItemSearchKind.Asset],
@@ -1194,6 +1198,7 @@
       id: 'links',
       labelKey: 'frameleaf_boards_links',
       icon: mdiLinkVariant,
+      page: 'sharedLinks',
       href: withBase(`/pro?${new URLSearchParams({ [BOARDS_KINDS_PARAMETER]: LibraryItemSearchKind.Bookmark })}`),
       filter: {},
       kinds: [LibraryItemSearchKind.Bookmark],
@@ -1203,6 +1208,7 @@
       id: 'fonts',
       labelKey: 'frameleaf_boards_fonts',
       icon: mdiFormatFont,
+      page: 'fonts',
       href: boardsHref({ type: { eq: AssetTypeEnum.Other } }),
       filter: { type: { eq: AssetTypeEnum.Other } },
       kinds: [LibraryItemSearchKind.Asset],
@@ -1211,6 +1217,7 @@
       id: 'unfiled',
       labelKey: 'frameleaf_pro_unfiled',
       icon: mdiInboxOutline,
+      page: 'unfiled',
       href: boardsHref({ hasAlbums: { eq: false } }),
       filter: { hasAlbums: { eq: false } },
     },
@@ -1733,13 +1740,32 @@
   <!-- Boards' two areas (prototype `AreaTabs`): Items is everything Boards had; Creators is FL-1448. -->
   {#if iconOnly}
     <nav class="fl-section" aria-label={$t('frameleaf_creators_areas')}>
-      {@render railLink($t('frameleaf_creators_items'), mdiViewGridOutline, withBase('/pro'), !creatorsArea, false)}
+      <!-- 2.0 lists the kinds of item under this, and All items there is the same page -->
+      {#if !two || creatorsArea}
+        {@render railLink(
+          $t('frameleaf_creators_items'),
+          mdiViewGridOutline,
+          withBase('/pro'),
+          !creatorsArea,
+          false,
+          undefined,
+          '',
+          undefined,
+          undefined,
+          'boards',
+        )}
+      {/if}
       {@render railLink(
         $t('frameleaf_creators_title'),
         mdiAccountGroupOutline,
         creatorsHref(),
         creatorsArea && (!two || (!creatorsWhere.creator && creatorsWhere.view === 'home')),
         false,
+        undefined,
+        '',
+        undefined,
+        undefined,
+        'creators',
       )}
     </nav>
     <div class="fl-heading fl-heading-rule" aria-hidden="true"></div>
@@ -1800,7 +1826,7 @@
     disabled={creatorsStore.status !== 'ready'}
     onclick={() => (creatorsStore.connectionsOpen = true)}
   >
-    <Icon icon={mdiAccountKeyOutline} size="1.25em" aria-hidden={true} class="fl-icon" />
+    {@render rowIcon(mdiAccountKeyOutline, 'connectedSites')}
     {#if !iconOnly}
       <span class="fl-label">{label}</span>
       {#if creatorsStore.connected.length > 0}
@@ -1844,7 +1870,7 @@
       title={iconOnly ? $t('frameleaf_creators_subscriptions') : undefined}
       aria-label={iconOnly ? $t('frameleaf_creators_subscriptions') : undefined}
     >
-      <Icon icon={mdiRss} size="1.25em" aria-hidden={true} class="fl-icon" />
+      {@render rowIcon(mdiRss, 'subscriptions')}
       {#if !iconOnly}
         <span class="fl-label">{$t('frameleaf_creators_subscriptions')}</span>
         <small class="fl-count">{creatorsStore.following.length}</small>
@@ -1858,7 +1884,7 @@
       title={iconOnly ? $t('frameleaf_creators_downloads') : undefined}
       aria-label={iconOnly ? $t('frameleaf_creators_downloads') : undefined}
     >
-      <Icon icon={mdiProgressDownload} size="1.25em" aria-hidden={true} class="fl-icon" />
+      {@render rowIcon(mdiProgressDownload, 'downloads')}
       {#if !iconOnly}
         <span class="fl-label">{$t('frameleaf_creators_downloads')}</span>
         {#if creatorsDownloads.needs > 0}
@@ -1897,7 +1923,7 @@
         aria-label={iconOnly ? $t(item.labelKey) : undefined}
         data-sveltekit-preload-data="hover"
       >
-        <Icon icon={item.icon} size="1.25em" aria-hidden={true} class="fl-icon" />
+        {@render rowIcon(item.icon, item.page)}
         {#if !iconOnly}
           <span class="fl-label">{$t(item.labelKey)}</span>
           {#if boardsCounts[item.id] !== undefined}<small class="fl-count">{boardsCounts[item.id]}</small>{/if}
@@ -1959,12 +1985,7 @@
           title={iconOnly ? smart.name : undefined}
           aria-label={iconOnly ? smart.name : undefined}
         >
-          <Icon
-            icon={smart.color ? mdiPaletteOutline : mdiFilterVariant}
-            size="1.25em"
-            aria-hidden={true}
-            class="fl-icon"
-          />
+          {@render rowIcon(smart.color ? mdiPaletteOutline : mdiFilterVariant, smart.color ? 'create' : 'smart')}
           {#if !iconOnly}<span class="fl-label">{smart.name}</span>{/if}
         </a>
       {/each}
