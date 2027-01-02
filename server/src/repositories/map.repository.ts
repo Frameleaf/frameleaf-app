@@ -892,7 +892,6 @@ export class MapRepository {
       .executeTakeFirst();
 
     if (nearestCity) {
-      this.logger.verboseFn(() => `Raw: ${JSON.stringify(nearestCity, null, 2)}`);
       // eslint-disable-next-line import-x/no-named-as-default-member
       const country = isoCountries.getName(nearestCity.countryCode, 'en') ?? null;
       return { country, state: nearestCity.admin1Name, city: nearestCity.name };
@@ -914,7 +913,6 @@ export class MapRepository {
       return { country: null, state: null, city: null };
     }
 
-    this.logger.verboseFn(() => `Raw: ${JSON.stringify(countryPolygon, ['id', 'admin', 'admin_a3', 'type'], 2)}`);
     // eslint-disable-next-line import-x/no-named-as-default-member
     const country = isoCountries.getName(countryPolygon.admin_a3, 'en') ?? null;
     return { country, state: null, city: null };

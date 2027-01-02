@@ -127,10 +127,12 @@ export class PrintDesignService extends BaseService {
     await this.requirePin(auth, stored);
     if (stored.kind === 'design') return this.print.mapProject(auth, stored);
     const pages = await this.asDesign(stored, country);
-    const ids = designAssetIds(pages.design);
-    if ((await this.print.designPhotos(auth, ids)).size < ids.length) throw this.unavailable();
     const design = { ...stored, kind: 'design' as const, productId: pages.product.productId, pages };
-    return { ...(await this.print.mapProject(auth, design)), kind: stored.kind };
+    const shown = await this.print.mapProject(auth, design);
+    // The answer itself is checked: a photo can be trashed at any moment before it is made.
+    const kept = shown.design ? designAssetIds(shown.design.document as PrintDesign).length : 0;
+    if (kept < designAssetIds(pages.design).length) throw this.unavailable();
+    return { ...shown, kind: stored.kind };
   }
 
   private async asDesign({ kind, pages, title }: PrintProjectRow, country: string): Promise<DesignPages> {

@@ -19,7 +19,7 @@ import {
   type DesignText,
   type PrintDesign,
   type StoreArea,
-  textOutline,
+  textLines,
 } from 'src/utils/print-design.js';
 
 export type LayoutPhoto = {
@@ -338,7 +338,7 @@ function designWords(
   { x, top, width, size }: { x: number; top: number; width: number; size: number },
 ): DesignText[] {
   const wide = (line: string) =>
-    textOutline({ text: line, font: 'serif' }, size * side.heightMm).width > width * side.widthMm;
+    textLines({ text: line, font: 'serif' }, size * side.heightMm).width > width * side.widthMm;
   const lines = text
     .trim()
     .split('\n')
@@ -353,7 +353,7 @@ function designWords(
     });
   const words = lines.join('\n');
   if (!words.trim()) return [];
-  const half = textOutline({ text: words, font: 'serif' }, size * side.heightMm).height / 2 / side.heightMm;
+  const half = textLines({ text: words, font: 'serif' }, size * side.heightMm).height / 2 / side.heightMm;
   const lowest = 1 - side.safeMm / side.heightMm - half;
   return [
     {

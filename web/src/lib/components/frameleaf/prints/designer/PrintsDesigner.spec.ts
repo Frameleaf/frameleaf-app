@@ -383,6 +383,19 @@ describe('PrintsDesigner', () => {
       expect(approve()).toBeEnabled();
     });
 
+    it('gets the pictures of a long book a few at a time, and waits for every one', async () => {
+      const long = { ...design, sides: Array.from({ length: 10 }, () => design.sides[0]) };
+      await openSaved(long, { step: 'check' });
+      const pictures = () => screen.getAllByRole('img');
+      expect(pictures()).toHaveLength(4);
+      for (let at = 0; at < 10; at++) {
+        expect(approve()).toBeDisabled();
+        expect(pictures()).toHaveLength(Math.min(10, at + 4));
+        await fireEvent.load(pictures()[at]);
+      }
+      expect(approve()).toBeEnabled();
+    });
+
     it('can’t be approved while something stops it', async () => {
       await check({ issues: [{ areaId: 'front', page: 0, sideIndex: 0, level: 'stop', code: 'empty' }] });
       expect(approve()).toBeDisabled();

@@ -460,6 +460,15 @@ describe(PrintDesignService.name, () => {
       await expect(sut.draft(auth, DESIGN, { country: 'CA' })).rejects.toEqual(code('unavailable'));
     });
 
+    it.each([1, 2, 3])('never hands out a design without a photo trashed after %i looks at it', async (looks) => {
+      openOld();
+      for (let look = 0; look < looks; look++) prints.getAssetFacts.mockResolvedValueOnce([facts()]);
+      prints.getAssetFacts.mockResolvedValue([facts({ trashed: true })]);
+      const outcome = await sut.draft(auth, DESIGN, { country: 'CA' }).catch((error: unknown) => error);
+      if (outcome instanceof Error) expect(outcome).toEqual(code('unavailable'));
+      else expect(JSON.stringify(outcome)).toContain(`"assetId":"${PHOTO}"`);
+    });
+
     it.each([
       ['has more words than a design holds', Array.from({ length: 41 }, () => 'a b '.repeat(124))],
       ['has words taller than its page', [Array.from({ length: 60 }, () => 'a').join('\n')]],

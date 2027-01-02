@@ -59,7 +59,7 @@
   let problem = $state('');
   /** By version and side: whether its picture came. */
   let seen = $state<Record<string, 'loaded' | 'failed'>>({});
-  /** The pictures of a book further down load when they are scrolled to. */
+  /** A book has up to 100 pictures: the next one is asked for when one has come, to spare the server. */
   const AT_ONCE = 4;
 
   const design = $derived(project.design);
@@ -74,11 +74,9 @@
       revision: String(project.revision),
       version: design.version ?? '',
     })}`;
-  const ready = $derived(
-    document.sides.every(
-      (_, side) => (seen[`${version}-${side}`] ?? (side < AT_ONCE ? 'waiting' : 'loaded')) === 'loaded',
-    ),
-  );
+  const states = $derived(document.sides.map((_, side) => seen[`${version}-${side}`]));
+  const settled = $derived(states.filter(Boolean).length);
+  const ready = $derived(states.every((state) => state === 'loaded'));
   async function again() {
     problem = '';
     try {
@@ -153,14 +151,15 @@
           <div class="pb-proof-failed">
             <InlineError compact message={$t('frameleaf_prints_design_proof_failed')} onRetry={() => void again()} />
           </div>
-        {:else}
+        {:else if seen[key] || index < settled + AT_ONCE}
           <img
             src={proof(index)}
             alt={name(side)}
-            loading={index < AT_ONCE ? 'eager' : 'lazy'}
             onload={() => (seen[key] = 'loaded')}
             onerror={() => (seen[key] = 'failed')}
           />
+        {:else}
+          <div class="pb-proof-failed"></div>
         {/if}
         <figcaption>
           {name(side)}
@@ -203,6 +202,7 @@
       </p>
     {/if}
     {#if problem}<PrintsNotice tone="warning" title={problem} />{/if}
+    {#if settled < states.length}<p class="pb-muted" role="status">{$t('loading')}</p>{/if}
     <label class="pb-approve">
       <input
         type="checkbox"

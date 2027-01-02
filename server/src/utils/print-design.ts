@@ -280,7 +280,8 @@ const unprintable = (text: string, font: DesignText['font']) =>
     )
     .join('');
 
-function textLines({ text, font: name }: Pick<DesignText, 'text' | 'font'>, size: number) {
+/** Words laid out but not drawn: all it takes to know their size. */
+export function textLines({ text, font: name }: Pick<DesignText, 'text' | 'font'>, size: number) {
   const font = fontOf(name);
   const scale = size / font.unitsPerEm;
   const lines = text
