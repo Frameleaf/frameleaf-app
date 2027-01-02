@@ -6,7 +6,7 @@ import {
   type SpeechStatusDto,
 } from '@frameleaf/sdk';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
-import { Turns } from '$lib/frameleaf/turns';
+import { oneAtATime, Turns } from '$lib/frameleaf/turns';
 import type { SpokenWordsWork } from '$lib/frameleaf/work-answer';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -31,6 +31,12 @@ class SpokenWordsSession {
   #turns = new Turns();
   #watching = 0;
   #stop: (() => void) | undefined;
+  /** For news and timers. `refresh` itself asks at once, for when the session's access changed. */
+  #update = oneAtATime(async () => {
+    if (this.#watching > 0) {
+      await this.refresh();
+    }
+  });
 
   /** The viewer's own videos as background work, in the shape the server reports everybody's. */
   own = $derived.by((): SpokenWordsWork | null =>
@@ -101,14 +107,14 @@ class SpokenWordsSession {
   watch(poll = false) {
     this.#watching++;
     if (this.#watching === 1) {
-      const again = () => void this.refresh();
+      const again = () => void this.#update();
       const stops = [
         eventManager.on({ SpeechIndexChange: again, WebsocketConnect: again, UserPreferencesRemoteUpdate: again }),
         onLibraryAccessChange(
           (change) => {
             this.clear();
             if (change !== 'revoked') {
-              again();
+              void this.refresh();
             }
           },
           authManager.authenticated ? authManager.user.id : undefined,
@@ -120,11 +126,11 @@ class SpokenWordsSession {
         }
       };
     }
-    void this.refresh();
+    void this.#update();
     const timer = setInterval(
       () => {
         if ((this.unread || (poll && (this.status?.pending ?? 0) > 0)) && !document.hidden) {
-          void this.refresh();
+          void this.#update();
         }
       },
       poll ? POLL_MS : RETRY_MS,

@@ -235,3 +235,17 @@ it('still reads the hardware check for an administrator (FL-2239)', async () => 
   render(SpokenWordsSettings);
   await waitFor(() => expect(sdkMock.getHardwareCheck).toHaveBeenCalled());
 });
+it('keeps one request open while the index keeps changing', async () => {
+  const answers: ((value: never) => void)[] = [];
+  render(SpokenWordsSettings);
+  await screen.findByRole('switch', { name: 'Search what is said in videos' });
+  sdkMock.getSpeechStatus.mockImplementation(
+    () => new Promise((resolve) => void answers.push(resolve as never)) as never,
+  );
+  for (let i = 0; i < 8; i++) {
+    eventManager.emit('SpeechIndexChange');
+  }
+  expect(answers).toHaveLength(1);
+  answers[0](status as never);
+  await waitFor(() => expect(answers).toHaveLength(2));
+});

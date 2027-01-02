@@ -4,6 +4,7 @@ import { clearPrivateBrowserState } from '$lib/frameleaf/private-browser-state';
 import { sessionAccess, setSessionLockPending, trackSessionUnlock } from '$lib/frameleaf/session-access.svelte';
 import { requestSessionLock } from '$lib/frameleaf/session-lock';
 import { eventManager } from '$lib/managers/event-manager.svelte';
+import { uploadAssetsStore } from '$lib/stores/upload';
 import { discardAuthStatusReads, readAuthStatus } from '$lib/utils/auth-status-read';
 import { revokeSessionView } from '$lib/utils/session-privacy';
 import { watchSessionPrivacy } from '$lib/utils/session-privacy-guard';
@@ -50,6 +51,7 @@ describe('watchSessionPrivacy', () => {
   });
   afterEach(() => {
     guard?.dispose();
+    uploadAssetsStore.reset();
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
@@ -301,6 +303,55 @@ describe('watchSessionPrivacy', () => {
     dispatchEvent(new Event('focus'));
     await vi.advanceTimersByTimeAsync(9000);
     expect(revokeSessionView).toHaveBeenCalledOnce();
+  });
+
+  describe('when the server extended the unlock before the known deadline', () => {
+    const endsIn = (ms: number) => ({ ...status(true), pinExpiresAt: new Date(Date.now() + ms).toISOString() });
+    // the mocked `Date` header has to move with the clock, as the server's does
+    const serverClock = () =>
+      vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(async () => new Response('{}', { headers: { Date: new Date().toUTCString() } }));
+    const startUpload = () => uploadAssetsStore.addItem({ id: 'upload', file: new File(['x'], 'x.jpg') });
+
+    it('keeps the page, and its upload queue, while uploads are running', async () => {
+      serverClock();
+      startUpload();
+      vi.mocked(getAuthStatus).mockImplementationOnce(respond(endsIn(120_000)));
+      guard = watchSessionPrivacy(() => true);
+      await vi.advanceTimersByTimeAsync(0);
+      vi.mocked(getAuthStatus).mockImplementationOnce(respond(endsIn(600_000)));
+      await vi.advanceTimersByTimeAsync(125_000);
+      expect(getAuthStatus).toHaveBeenCalledTimes(2);
+      expect(revokeSessionView).not.toHaveBeenCalled();
+      // once the uploads are done the new deadline is kept as usual
+      uploadAssetsStore.reset();
+      await vi.advanceTimersByTimeAsync(480_000);
+      expect(getAuthStatus).toHaveBeenCalledTimes(2);
+      expect(revokeSessionView).toHaveBeenCalledOnce();
+    });
+
+    it('still clears at the deadline, asking once, when uploads are running but nothing extended it', async () => {
+      serverClock();
+      startUpload();
+      const unchanged = endsIn(120_000);
+      vi.mocked(getAuthStatus).mockImplementation(respond(unchanged));
+      guard = watchSessionPrivacy(() => true);
+      await vi.advanceTimersByTimeAsync(118_000);
+      expect(revokeSessionView).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(getAuthStatus).toHaveBeenCalledTimes(2);
+      expect(revokeSessionView).toHaveBeenCalledOnce();
+    });
+
+    it('still clears an idle page at the deadline without asking', async () => {
+      serverClock();
+      vi.mocked(getAuthStatus).mockImplementation(respond(endsIn(120_000)));
+      guard = watchSessionPrivacy(() => true);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(getAuthStatus).toHaveBeenCalledOnce();
+      expect(revokeSessionView).toHaveBeenCalledOnce();
+    });
   });
 
   it('clears on resume when the deadline elapsed while timers were suspended', async () => {

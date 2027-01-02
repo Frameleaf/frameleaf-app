@@ -1,9 +1,11 @@
 import { isHttpError, lockAuthSession } from '@frameleaf/sdk';
+import { get } from 'svelte/store';
 import { clearPrivateBrowserState } from '$lib/frameleaf/private-browser-state';
 import { hasPendingSessionUnlocks, sessionAccess } from '$lib/frameleaf/session-access.svelte';
 import { requestSessionLock } from '$lib/frameleaf/session-lock';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { Route } from '$lib/route';
+import { uploadAssetsStore } from '$lib/stores/upload';
 import { discardAuthStatusReads, readAuthStatus } from '$lib/utils/auth-status-read';
 import { isFrameleafSignInRequired } from '$lib/utils/handle-error';
 import { revokeSessionView } from '$lib/utils/session-privacy';
@@ -40,6 +42,9 @@ const elevatedTabStorage = () => {
 // a load that starts within this margin of it revalidates its route data.
 const ELEVATED_BROWSER_KEY = 'frameleaf:session:elevated-until';
 const RECENT_ELEVATION_MS = 15 * 60_000;
+
+// How long before the deadline a page that is uploading asks whether the server extended the unlock.
+const UPLOAD_RECHECK_LEAD_MS = 30_000;
 const browserStorage = () => {
   try {
     return localStorage;
@@ -101,6 +106,10 @@ const loadersCouldHaveSeenElevation = (status: { isElevated: boolean; pinExpires
  * - An authoritative 401 from the status read means the authentication itself is gone: sign out
  *   (distinct from an offline error, which only fails closed while elevated).
  *
+ * - Revoking replaces the document, and with it the upload queue. Uploads extend the unlock on the
+ *   server, so while any are left the status is read once more shortly before the deadline. An idle
+ *   page is not asked about, so background requests never keep it open.
+ *
  * Event-driven: the expiry deadline never waits for a network response.
  */
 export const watchSessionPrivacy = (
@@ -118,10 +127,16 @@ export const watchSessionPrivacy = (
   let deadline: number | undefined;
   let wallDeadline: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let uploadRecheckTimer: ReturnType<typeof setTimeout> | undefined;
   let inFlight: Promise<void> | undefined;
   // the route data was loaded under other access: a lock still settling when this view loaded (the
   // session was unlocked while its loaders ran), or a sign-in here since (they ran signed out)
   let loadedUnderOtherAccess = false;
+
+  const clearTimers = () => {
+    clearTimeout(timer);
+    clearTimeout(uploadRecheckTimer);
+  };
 
   const revoke = () => {
     if (stopped) {
@@ -134,7 +149,7 @@ export const watchSessionPrivacy = (
     if (sessionAccess.lockPending) {
       // The persisted local barrier owns this revocation until the unlock and lock settle.
       generation++;
-      clearTimeout(timer);
+      clearTimers();
       elevated = false;
       elevationRequested = false;
       deadline = undefined;
@@ -143,7 +158,7 @@ export const watchSessionPrivacy = (
     }
     stopped = true;
     generation++;
-    clearTimeout(timer);
+    clearTimers();
     revokeSessionView(destination());
   };
 
@@ -159,7 +174,7 @@ export const watchSessionPrivacy = (
     }
     stopped = true;
     generation++;
-    clearTimeout(timer);
+    clearTimers();
     // Invalidate a pending PIN callback even when full navigation or its response stalls.
     sessionAccess.revision++;
     sessionAccess.isElevated = false;
@@ -276,11 +291,21 @@ export const watchSessionPrivacy = (
           // a tab that cannot record it leaves other tabs to their own checks
         }
       }
-      clearTimeout(timer);
+      clearTimers();
       if (active) {
         // Other requests can extend the server deadline. A conservative full
         // reload at our last confirmed deadline reauthorizes all displayed data.
         timer = setTimeout(revoke, Math.min(remaining, 2_147_483_647));
+        if (remaining > UPLOAD_RECHECK_LEAD_MS) {
+          uploadRecheckTimer = setTimeout(
+            () => {
+              if (get(uploadAssetsStore.remainingUploads) > 0) {
+                void refresh();
+              }
+            },
+            Math.min(remaining - UPLOAD_RECHECK_LEAD_MS, 2_147_483_647),
+          );
+        }
       }
       if (!verified && !active && revalidateLoaders) {
         // Layout loaders can have completed while the session was elevated.
@@ -322,7 +347,7 @@ export const watchSessionPrivacy = (
     },
     AuthLogout: () => {
       generation++;
-      clearTimeout(timer);
+      clearTimers();
       elevated = false;
       elevationRequested = false;
       verified = false;
@@ -356,7 +381,7 @@ export const watchSessionPrivacy = (
     dispose: () => {
       stopped = true;
       generation++;
-      clearTimeout(timer);
+      clearTimers();
       unsubscribe();
       removeEventListener('focus', onRefresh);
       removeEventListener('pageshow', onRefresh);

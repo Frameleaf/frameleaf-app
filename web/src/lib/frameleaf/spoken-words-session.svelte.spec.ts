@@ -1,6 +1,7 @@
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { spokenWordsSession } from '$lib/frameleaf/spoken-words-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
@@ -44,6 +45,28 @@ describe('the viewer’s own spoken words (FL-2491)', () => {
     expect(spokenWordsSession.own?.waiting).toBe(0);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(sdkMock.getSpeechStatus).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('keeps one request open however often the index changes, then asks once more', async () => {
+    // every uploaded photo changes the index; six slow answers at once left the browser no connection to upload on
+    const answers: ((value: never) => void)[] = [];
+    sdkMock.getSpeechStatus.mockImplementation(
+      () => new Promise((resolve) => void answers.push(resolve as never)) as never,
+    );
+    const stop = spokenWordsSession.watch();
+    for (let i = 0; i < 10; i++) {
+      eventManager.emit('SpeechIndexChange');
+    }
+    expect(answers).toHaveLength(1);
+    answers[0](status(5));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(spokenWordsSession.own?.waiting).toBe(5);
+    expect(answers).toHaveLength(2);
+    answers[1](status(0));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(spokenWordsSession.own?.waiting).toBe(0);
+    expect(answers).toHaveLength(2);
     stop();
   });
 });
