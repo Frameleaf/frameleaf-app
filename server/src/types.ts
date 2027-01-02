@@ -1010,7 +1010,10 @@ type CloudAndNotificationsJobItem =
   | OptionalJobEntry<JobName.MemoryGenerate>
   | JobEntry<JobName.HolidayMessagePrepare, { id?: string; force?: boolean }>
   | OptionalJobEntry<JobName.LandmarkMatchAll>
-  | OptionalJobEntry<JobName.LandmarkInfer, IBaseJob & { id?: string; trigger?: 'metadata' | 'embedding' }>
+  | OptionalJobEntry<
+      JobName.LandmarkInfer,
+      IBaseJob & { id?: string; trigger?: 'metadata' | 'embedding'; delay?: number }
+    >
   | OptionalJobEntry<JobName.PlaceNameBackfill, IBaseJob & { delay?: number }>
   | OptionalJobEntry<JobName.ContentCredentialsBackfill, IBaseJob & { delay?: number; cameraDetails?: true }>
   | JobEntry<JobName.AlbumSuggestionAutoAdd, IEntityJob>

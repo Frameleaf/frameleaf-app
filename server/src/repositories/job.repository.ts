@@ -318,7 +318,12 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
 
   switch (item.name) {
     case JobName.LandmarkInfer: {
-      return item.data?.id ? null : { deduplication: { id: JobName.LandmarkInfer, keepLastIfActive: true } };
+      return item.data?.id
+        ? null
+        : {
+            deduplication: { id: JobName.LandmarkInfer, keepLastIfActive: true },
+            ...(item.data?.delay ? { delay: item.data.delay } : {}),
+          };
     }
     case JobName.SidecarWrite: {
       if (item.data.releaseDateLock) {

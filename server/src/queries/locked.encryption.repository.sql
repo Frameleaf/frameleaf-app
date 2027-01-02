@@ -252,6 +252,118 @@ order by
   "asset_lock"."lockedAt" asc,
   "asset"."id" asc
 
+-- LockedEncryptionRepository.getLockedAssets (changed)
+select
+  "asset"."id",
+  "asset"."originalPath",
+  "asset_lock"."pendingUnlockAt",
+  "asset"."libraryId" is null as "encryptable"
+from
+  "asset"
+  inner join "asset_lock" on "asset_lock"."assetId" = "asset"."id"
+where
+  "asset"."ownerId" = $1::uuid
+  and not exists (
+    select
+      1
+    from
+      public.asset_origin o
+    where
+      o."assetId" = "asset"."id"
+  )
+  and (
+    "asset_lock"."pendingUnlockAt" is not null
+    or "asset"."id" = any ($2::uuid[])
+    or "asset"."id" in (
+      select
+        id
+      from
+        public.asset
+      where
+        "updateId" >= $3::uuid
+      union all
+      select
+        "assetId"
+      from
+        public.asset_file
+      where
+        "updateId" >= $4::uuid
+      union all
+      select
+        "assetId"
+      from
+        public.asset_lock
+      where
+        "lockedAt" >= $5
+      union all
+      select
+        "assetId"
+      from
+        public.asset_develop_revision
+      where
+        greatest("createdAt", "updatedAt", "renderedAt") >= $6::timestamptz - interval '7 days'
+      union all
+      select
+        "assetId"
+      from
+        public.video_edit_version
+      where
+        "createdAt" >= $7::timestamptz - interval '7 days'
+      union all
+      select
+        "assetId"
+      from
+        public.asset_develop_artifact
+      where
+        "createdAt" >= $8
+      union all
+      select
+        "assetId"
+      from
+        public.studio_hdr_intermediate
+      where
+        "createdAt" >= $9
+      union all
+      select
+        "assetId"
+      from
+        public.asset_restoration
+      where
+        "updatedAt" >= $10
+      union all
+      select
+        "assetId"
+      from
+        public.video_moment_frame
+      where
+        "updatedAt" >= $11
+      union all
+      select
+        "assetId"
+      from
+        public.asset_companion_file
+      where
+        "createdAt" >= $12
+      union all
+      select
+        "assetId"
+      from
+        public.asset_health
+      where
+        "updatedAt" >= $13
+      union all
+      select
+        "assetId"
+      from
+        public.asset_health_step
+      where
+        at >= $14
+    )
+  )
+order by
+  "asset_lock"."lockedAt" asc,
+  "asset"."id" asc
+
 -- LockedEncryptionRepository.countPlainPartnerCopies
 select
   count(*) as "count"

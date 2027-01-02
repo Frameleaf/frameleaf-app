@@ -20,6 +20,7 @@ import {
   CONTENT_CREDENTIALS_BACKFILL_PAUSE_MS,
   CONTENT_CREDENTIALS_BACKFILL_SLICE,
   LANDMARK_ICON_PACK,
+  LANDMARK_PASS_PAUSE_MS,
   PLACE_NAME_BACKFILL_PAUSE_MS,
   PLACE_NAME_BACKFILL_SLICE,
   PLACE_NAME_PACK,
@@ -65,6 +66,7 @@ import {
   type CameraDetailsCandidate,
   type CameraDetailsRead,
 } from 'src/repositories/internal/camera-details.js';
+import { LANDMARK_INFERENCE_RULES } from 'src/repositories/landmark-inference.js';
 import { ReverseGeocodeResult } from 'src/repositories/map.repository.js';
 import { ImmichTags, SidecarTags } from 'src/repositories/metadata.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -107,8 +109,6 @@ import { detectVideoProjection, isStitchedVideoProjection, planVideoStitch } fro
 
 /** FL-1284: videos the nightly capture-kind rescan processes per run. */
 const MEDIA_KIND_RESCAN_BATCH = 2000;
-/** FL-2473: how far before the last landmark pass began the next one looks for changed photos (clocks, open transactions). */
-const LANDMARK_PASS_OVERLAP_MS = 300_000;
 
 /** Time-zone sources inferred by exiftool-vendored rather than explicitly recorded in the file. */
 const INFERRED_ZONE_SOURCES = new Set(['GeolocationTimeZone', 'GPSLatitude/GPSLongitude', 'defaultVideosToUTC']);
@@ -784,6 +784,18 @@ export class MetadataService extends BaseService {
     }
   }
 
+  /** Whether quiet hours hold the pass over the whole library; then it is asked for again when they end. */
+  private async landmarkPassHeld(): Promise<boolean> {
+    const delay = await this.quietHoursDelayMs();
+    if (delay === null) {
+      return false;
+    }
+    if (delay > 0) {
+      await this.jobRepository.queue({ name: JobName.LandmarkInfer, data: { delay } });
+    }
+    return true;
+  }
+
   @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
   async onNightlyLandmarkInference(): Promise<void> {
     await this.queueLandmarkInference();
@@ -815,38 +827,48 @@ export class MetadataService extends BaseService {
       await this.mapRepository.inferLandmarks(id);
       return JobStatus.Success;
     }
-    // FL-2473: the pass over the whole library is asked for at every start and every night. It took two days on
-    // 890,000 photos and always began again at the first, so it never finished and never stopped. It now looks at
-    // every photo only when a located photo has changed since the last pass, goes on from where it was stopped, and
-    // otherwise looks only at photos that changed themselves since the last pass began.
     const places = await this.systemMetadataRepository.get(SystemMetadataKey.ReverseGeocodingState);
     if (places?.restoring) {
       // every landmark is being matched again, or is about to be: what a pass finds now may be removed, and the
       // matching asks for a pass itself when it ends
       return JobStatus.Skipped;
     }
-    const signature = await this.mapRepository.landmarkDonorSignature();
-    const last = await this.mapRepository.landmarkPassState();
-    const same = last?.signature === signature;
-    const began = new Date().toISOString();
-    if (same && last.after === undefined && last.since) {
-      await this.mapRepository.inferLandmarks(undefined, {
-        changedSince: new Date(new Date(last.since).getTime() - LANDMARK_PASS_OVERLAP_MS),
-        onPage: () => Promise.resolve(),
-      });
-      await this.mapRepository.advanceLandmarkPass({ signature, since: last.since }, { signature, since: began });
+    // FL-2529: the whole library is looked at once. From then on a photo is looked at when it is new, its metadata or
+    // its location changes, or it gets an embedding. A changed located photo used to start the whole pass again, so
+    // in a library that grows it never ended. The job is still asked for at every start and every night, to go on with
+    // a pass that was stopped.
+    const state = await this.mapRepository.landmarkPassState();
+    // before FL-2529 a fingerprint of the located photos followed the version
+    const last = state?.signature.split(':', 1)[0] === `${LANDMARK_INFERENCE_RULES}` ? state : undefined;
+    if (last && last.after === undefined) {
       return JobStatus.Success;
     }
-    const resumed = same && last.after !== undefined && !!last.since;
-    const pass = { signature, since: resumed ? last.since! : began };
+    if (await this.landmarkPassHeld()) {
+      return JobStatus.Skipped;
+    }
+    let held = false;
+    const resumed = last?.after !== undefined && !!last.since;
+    const pass = resumed
+      ? { signature: last.signature, since: last.since! }
+      : { signature: `${LANDMARK_INFERENCE_RULES}`, since: new Date().toISOString() };
     const after = resumed ? last.after! : '';
     if (!resumed) {
       await this.mapRepository.setLandmarkPassState({ ...pass, after });
     }
     await this.mapRepository.inferLandmarks(undefined, {
       after,
-      onPage: (after) => this.mapRepository.advanceLandmarkPass(pass, { ...pass, after }),
+      onPage: async (after) => {
+        await this.mapRepository.advanceLandmarkPass(pass, { ...pass, after });
+        held = await this.landmarkPassHeld();
+        if (!held) {
+          await sleep(LANDMARK_PASS_PAUSE_MS);
+        }
+        return !held;
+      },
     });
+    if (held) {
+      return JobStatus.Skipped;
+    }
     await this.mapRepository.advanceLandmarkPass(pass, pass);
     return JobStatus.Success;
   }

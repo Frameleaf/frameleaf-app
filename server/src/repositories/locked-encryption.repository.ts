@@ -11,6 +11,7 @@ import { LockedEncryptionTable } from 'src/schema/tables/locked-encryption.table
 import { asUuid } from 'src/utils/database.js';
 import { holdsEncryptedOriginal } from 'src/utils/locked-encryption-set.js';
 import { isPathWithin } from 'src/utils/media-health-roots.js';
+import { uuidV7Floor } from 'src/utils/video-understanding.js';
 
 /** One of the person's own Locked items, as the settings API counts and queues them. */
 export interface LockedEncryptionAsset {
@@ -221,9 +222,33 @@ export class LockedEncryptionRepository {
   /**
    * The person's own Locked items, oldest lock first, trashed ones included (their files are still on
    * disk). A partner's copy is left out: its files are the partner's (spec §6.1).
+   *
+   * `only` (FL-2529) keeps those being unlocked, those in `ids`, and, with `since`, those locked since or with a
+   * file added or changed since. Every table `LockedFileRepository.filesOf` reads is looked at here too. A develop
+   * revision and a video version are made before their files and don't all record when those land, so both are
+   * looked at for a week.
    */
-  @GenerateSql({ params: [DummyValue.UUID] })
-  getLockedAssets(ownerId: string): Promise<LockedEncryptionAsset[]> {
+  @GenerateSql(
+    { params: [DummyValue.UUID] },
+    { name: 'changed', params: [DummyValue.UUID, { since: DummyValue.DATE, ids: [DummyValue.UUID] }] },
+  )
+  getLockedAssets(ownerId: string, only?: { since: Date | null; ids: string[] }): Promise<LockedEncryptionAsset[]> {
+    const changedSince = (since: Date) => sql<boolean>`"asset"."id" in (
+      select id from public.asset where "updateId" >= ${uuidV7Floor(since)}::uuid
+      union all select "assetId" from public.asset_file where "updateId" >= ${uuidV7Floor(since)}::uuid
+      union all select "assetId" from public.asset_lock where "lockedAt" >= ${since}
+      union all select "assetId" from public.asset_develop_revision
+        where greatest("createdAt", "updatedAt", "renderedAt") >= ${since}::timestamptz - interval '7 days'
+      union all select "assetId" from public.video_edit_version
+        where "createdAt" >= ${since}::timestamptz - interval '7 days'
+      union all select "assetId" from public.asset_develop_artifact where "createdAt" >= ${since}
+      union all select "assetId" from public.studio_hdr_intermediate where "createdAt" >= ${since}
+      union all select "assetId" from public.asset_restoration where "updatedAt" >= ${since}
+      union all select "assetId" from public.video_moment_frame where "updatedAt" >= ${since}
+      union all select "assetId" from public.asset_companion_file where "createdAt" >= ${since}
+      union all select "assetId" from public.asset_health where "updatedAt" >= ${since}
+      union all select "assetId" from public.asset_health_step where at >= ${since}
+    )`;
     return this.db
       .selectFrom('asset')
       .innerJoin('asset_lock', 'asset_lock.assetId', 'asset.id')
@@ -231,6 +256,15 @@ export class LockedEncryptionRepository {
       .select((eb) => eb('asset.libraryId', 'is', null).$castTo<boolean>().as('encryptable'))
       .where('asset.ownerId', '=', asUuid(ownerId))
       .where(sql<boolean>`not exists (select 1 from public.asset_origin o where o."assetId" = "asset"."id")`)
+      .$if(only !== undefined, (qb) =>
+        qb.where((eb) =>
+          eb.or([
+            eb('asset_lock.pendingUnlockAt', 'is not', null),
+            sql<boolean>`"asset"."id" = any(${only!.ids}::uuid[])`,
+            ...(only!.since ? [changedSince(only!.since)] : []),
+          ]),
+        ),
+      )
       .orderBy('asset_lock.lockedAt', 'asc')
       .orderBy('asset.id', 'asc')
       .execute() as Promise<LockedEncryptionAsset[]>;

@@ -34,7 +34,6 @@ import {
   LandmarkPassState,
   advanceLandmarkPass,
   inferLandmarks,
-  landmarkDonorSignature,
   landmarkPassState,
   setLandmarkPassState,
 } from 'src/repositories/landmark-inference.js';
@@ -650,11 +649,6 @@ export class MapRepository {
   /** Runs local landmark inference for one asset or a bounded background slice. */
   inferLandmarks(assetId?: string, pass?: Parameters<typeof inferLandmarks>[2]): Promise<void> {
     return inferLandmarks(this.db, assetId, pass);
-  }
-
-  /** Changes when a located photo that may lend its place to others does: see `landmarkDonorSignature`. */
-  landmarkDonorSignature(): Promise<string> {
-    return landmarkDonorSignature(this.db);
   }
 
   /** What the last pass over the whole library was run against, and the photo an unfinished one reached. */

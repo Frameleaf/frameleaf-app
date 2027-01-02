@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
+import { chunk } from 'lodash-es';
 import { dirname, join, parse } from 'node:path';
 import type { ArgOf } from 'src/repositories/event.repository.js';
-import type { AutoStackPairCandidate } from 'src/repositories/stack.repository.js';
+import type { AutoStackPairCandidate, AutoStackScope, AutoStackScores } from 'src/repositories/stack.repository.js';
 import type { JobOf } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
-import { JobName, JobStatus, QueueName } from 'src/enum.js';
+import { JobName, JobStatus, QueueName, type SystemMetadataKey } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { MAX_ADJUSTMENT_DATA_BYTES, keepAdjustmentCompanion } from 'src/utils/asset-companion.js';
 import { ASSISTANT_BURST_GAP_MS } from 'src/utils/assistant-action.js';
@@ -23,11 +24,21 @@ import {
 } from 'src/utils/auto-stack.js';
 import { getPreferences } from 'src/utils/preferences.js';
 
+/** FL-2529: under `users`, by account, what the last whole run covered. */
+export const AUTO_STACK_STATE_KEY = 'auto-stack-state' as SystemMetadataKey;
+type AutoStackState = { at: string; options: string; retryIds: string[] };
+/** Reaches back before the last run, for changes that were still being written when it looked. */
+const SINCE_MARGIN_MS = 60 * 60_000;
+const SCORE_CHUNK = 5000;
+
 /**
  * FL-953: bursts, quick retakes, RAW+JPEG pairs and filename-suffix variants stack themselves. Each account's
  * run pairs RAW+JPEG and suffix variants first (respecting the owner's cover preference), then stacks bursts
  * and quick retakes with the best frame on top, updates automatic stacks whose top the owner has not chosen,
  * or, with the setting off, removes the automatic stacks and nothing else.
+ *
+ * FL-2529: the first run, and one after the settings changed, looks at every photo. The ones after it look only
+ * around photos added or changed since, and around those that could not be stacked.
  */
 @Injectable()
 export class AutoStackService extends BaseService {
@@ -57,6 +68,7 @@ export class AutoStackService extends BaseService {
       return autoStack.enabled ? this.pairJustAdded(userId, assetId, autoStack) : JobStatus.Skipped;
     }
     if (!autoStack.enabled) {
+      await this.systemMetadataRepository.deleteEntry(AUTO_STACK_STATE_KEY, 'users', userId);
       const ids = await this.stackRepository.getAutomaticStackIds(userId);
       let failed = 0;
       for (const id of ids) {
@@ -83,11 +95,45 @@ export class AutoStackService extends BaseService {
       preferSuffixOnTop: autoStack.preferSuffixOnTop,
     };
 
-    // FL-2188: Apple Photos edits (`IMG_E1234`, `FullSizeRender`) pair with their original whatever these options say
-    const candidates = await this.stackRepository.getAutoStackPairCandidates(userId);
-    await this.createPairStacks(userId, candidates, groupAutoStackPairs(candidates, pairOptions));
+    const startedAt = new Date();
+    const options = JSON.stringify({ ...pairOptions, versions: [AUTO_STACK_VERSION, AUTO_STACK_PAIR_VERSION] });
+    const stored = (await this.systemMetadataRepository.get(AUTO_STACK_STATE_KEY)) as {
+      users?: Record<string, AutoStackState>;
+    } | null;
+    const last = stored?.users?.[userId];
+    const scope =
+      last?.options === options
+        ? await this.stackRepository.getAutoStackScope(
+            userId,
+            new Date(new Date(last.at).getTime() - SINCE_MARGIN_MS),
+            last.retryIds,
+          )
+        : undefined;
+    const retryIds: string[] = [];
+    if (!scope || scope.hours.length > 0) {
+      retryIds.push(...(await this.stackChanged(userId, pairOptions, scope)));
+    }
+    await this.pickBurstTops(userId, pairOptions);
 
-    for (const stack of await this.stackRepository.getAutoPairStacks(userId)) {
+    await this.systemMetadataRepository.setEntry(AUTO_STACK_STATE_KEY, 'users', userId, {
+      at: startedAt.toISOString(),
+      options,
+      retryIds,
+    } satisfies AutoStackState);
+    return JobStatus.Success;
+  }
+
+  /** Makes the stacks of the photos in `scope` (left out: of every photo). Returns photos to look at again next time. */
+  private async stackChanged(
+    userId: string,
+    pairOptions: AutoStackPairOptions,
+    scope?: AutoStackScope,
+  ): Promise<string[]> {
+    // FL-2188: Apple Photos edits (`IMG_E1234`, `FullSizeRender`) pair with their original whatever these options say
+    const candidates = await this.stackRepository.getAutoStackPairCandidates(userId, scope);
+    const retryIds = await this.createPairStacks(userId, candidates, groupAutoStackPairs(candidates, pairOptions));
+
+    for (const stack of await this.stackRepository.getAutoPairStacks(userId, scope)) {
       if (stack.assets.length < 2) continue;
       try {
         const primary = pickPairPrimary(stack.assets, pairOptions);
@@ -98,13 +144,16 @@ export class AutoStackService extends BaseService {
           );
         }
       } catch (error) {
+        retryIds.push(stack.primaryAssetId);
         this.logger.warn(
           `Automatic pair pick skipped for ${stack.id}: ${error instanceof Error ? error.message : error}`,
         );
       }
     }
 
-    const groups = groupAutoStacks(await this.stackRepository.getAutoStackCandidates(userId, ASSISTANT_BURST_GAP_MS));
+    const groups = groupAutoStacks(
+      await this.stackRepository.getAutoStackCandidates(userId, ASSISTANT_BURST_GAP_MS, scope),
+    );
     for (const assetIds of groups) {
       // one burst that cannot be stacked (the owner changed it meanwhile) never stops the rest
       try {
@@ -122,13 +171,34 @@ export class AutoStackService extends BaseService {
           () => this.announce(userId, stack),
         );
       } catch (error) {
+        retryIds.push(assetIds[0]);
         this.logger.warn(`Automatic stack skipped for ${userId}: ${error instanceof Error ? error.message : error}`);
       }
     }
 
-    for (const stack of await this.stackRepository.getAutoPickedStacks(userId)) {
+    return retryIds;
+  }
+
+  /**
+   * Every automatic burst's top photo, weighed again each time: scores and eyes arrive long after the photo, and
+   * nothing records when. The scores are read for thousands of photos at once, not burst by burst.
+   */
+  private async pickBurstTops(userId: string, pairOptions: AutoStackPairOptions) {
+    const stacks = await this.stackRepository.getAutoPickedStacks(userId);
+    const scores = new Map<string, AutoStackScores>();
+    for (const ids of chunk(
+      stacks.flatMap(({ assetIds }) => assetIds),
+      SCORE_CHUNK,
+    )) {
+      for (const score of await this.stackRepository.getAutoStackScores(ids)) {
+        scores.set(score.id, score);
+      }
+    }
+    for (const stack of stacks) {
       try {
-        const best = pickBurstPrimary(await this.stackRepository.getAutoStackScores(stack.assetIds), pairOptions);
+        const frames = stack.assetIds.map((id) => scores.get(id)).filter((score) => score !== undefined);
+        if (frames.length === 0) continue;
+        const best = pickBurstPrimary(frames, pairOptions);
         if (best !== stack.primaryAssetId) {
           await this.write(
             (capture) => this.stackRepository.setAutoPrimary(stack.id, userId, best, capture),
@@ -139,7 +209,6 @@ export class AutoStackService extends BaseService {
         this.logger.warn(`Automatic pick skipped for ${stack.id}: ${error instanceof Error ? error.message : error}`);
       }
     }
-    return JobStatus.Success;
   }
 
   /** FL-2188: the pair stack of one Apple-named asset just added, from its counterparts alone. */
@@ -153,7 +222,13 @@ export class AutoStackService extends BaseService {
     return JobStatus.Success;
   }
 
-  private async createPairStacks(userId: string, candidates: AutoStackPairCandidate[], groups: AutoStackPairGroup[]) {
+  /** Returns a photo of each group that could not be stacked. */
+  private async createPairStacks(
+    userId: string,
+    candidates: AutoStackPairCandidate[],
+    groups: AutoStackPairGroup[],
+  ): Promise<string[]> {
+    const failed: string[] = [];
     const stackIds = new Map(candidates.map(({ id, stackId }) => [id, stackId]));
     for (const { assetIds } of groups) {
       // stacked together already
@@ -169,11 +244,13 @@ export class AutoStackService extends BaseService {
         );
         if (stack) await this.keepAppleAdjustment(userId, candidates, assetIds);
       } catch (error) {
+        failed.push(assetIds[0]);
         this.logger.warn(
           `Automatic pair stack skipped for ${userId}: ${error instanceof Error ? error.message : error}`,
         );
       }
     }
+    return failed;
   }
 
   /**

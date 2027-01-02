@@ -324,6 +324,64 @@ describe(AutoStackService.name, () => {
     });
   });
 
+  describe('after the first run (FL-2529)', () => {
+    let users: Record<string, any>;
+    const scope = { hours: [at(0)], folders: [] };
+
+    beforeEach(() => {
+      users = {};
+      mocks.systemMetadata.get.mockImplementation((() => Promise.resolve({ users })) as never);
+      mocks.systemMetadata.setEntry.mockImplementation((_key, _field, id, value) => {
+        users[id] = value;
+        return Promise.resolve();
+      });
+      mocks.stack.getAutoStackScope.mockResolvedValue(scope);
+      setting(true);
+    });
+
+    it('looks at every photo once, then only around those changed', async () => {
+      await sut.handleAutoStack({ userId });
+      expect(mocks.stack.getAutoStackPairCandidates).toHaveBeenLastCalledWith(userId, undefined);
+
+      await sut.handleAutoStack({ userId });
+      expect(mocks.stack.getAutoStackPairCandidates).toHaveBeenLastCalledWith(userId, scope);
+      expect(mocks.stack.getAutoStackCandidates).toHaveBeenLastCalledWith(userId, expect.any(Number), scope);
+      expect(mocks.stack.getAutoPairStacks).toHaveBeenLastCalledWith(userId, scope);
+    });
+
+    it('looks for no new stacks when nothing changed', async () => {
+      await sut.handleAutoStack({ userId });
+      mocks.stack.getAutoStackPairCandidates.mockClear();
+      mocks.stack.getAutoStackScope.mockResolvedValue({ hours: [], folders: [] });
+      await sut.handleAutoStack({ userId });
+      expect(mocks.stack.getAutoStackPairCandidates).not.toHaveBeenCalled();
+      expect(mocks.stack.getAutoPickedStacks).toHaveBeenCalledTimes(2);
+    });
+
+    it('looks at every photo again when the settings changed', async () => {
+      await sut.handleAutoStack({ userId });
+      setting(true, { filenameSuffixes: ['_new'] });
+      await sut.handleAutoStack({ userId });
+      expect(mocks.stack.getAutoStackPairCandidates).toHaveBeenLastCalledWith(userId, undefined);
+    });
+
+    it('looks again around a burst that could not be stacked', async () => {
+      mocks.stack.getAutoStackCandidates.mockResolvedValue(
+        ['a', 'b'].map((id, index) => ({
+          id,
+          fileCreatedAt: at(index),
+          autoStackId: null,
+          partitionKey: 'Canon:R5',
+          prevSimilarity: 0.97,
+        })),
+      );
+      mocks.stack.getAutoStackScores.mockRejectedValue(new Error('connection lost'));
+      await sut.handleAutoStack({ userId });
+      await sut.handleAutoStack({ userId });
+      expect(mocks.stack.getAutoStackScope).toHaveBeenCalledWith(userId, expect.any(Date), ['a']);
+    });
+  });
+
   it('removes the other automatic stacks when one may not be changed', async () => {
     setting(false);
     mocks.stack.getAutomaticStackIds.mockResolvedValue(['auto-1', 'auto-2']);
