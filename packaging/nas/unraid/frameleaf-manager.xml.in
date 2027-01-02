@@ -10,11 +10,14 @@
   <Support>https://frameleaf.app/help/</Support>
   <Overview>Frameleaf is your own photo and video library, running on your Unraid server. Bring a lifetime of photos home, find any moment by describing it, edit it, and enjoy it on your phone, in any browser and on the TV. Your originals stay as ordinary files on your disks, faces and search run on your own hardware, and there's no subscription or telemetry.
 
-• Library — a fast timeline for every photo and video, with albums, folders, RAW, Live Photos and your best shots picked out.
+New: Frameleaf 2.0, a whole new design that starts with your photos. Everyday keeps things simple, Advanced adds every tool, and you can switch at any time.
+
+• Library — every photo and video in one continuous wall, with albums, folders, RAW, Live Photos and your best shots picked out.
 • Search — describe what you remember: people and pets, places and landmarks, text in photos, even words spoken in videos.
 • Memories — on this day, trips and years in review, played as shows on Apple TV and Android TV.
+• Automations — templates that sort your library for you, and ask first when you want them to.
 • Create — a photo editor; Studio, a real video editor that can make a movie from an album in one step; Boards for references and design files; and Clients for photography studios.
-• Share — a library for each person, partner sharing, shared albums and protected links.
+• Share — a library for each person, partner sharing, a family feed, shared albums and protected links.
 • Apps — iPhone, iPad and Android with camera-roll backup, plus Apple TV and Android TV.
 • Keep it safe — duplicate review, locked content and backups. Optional Frameleaf Cloud adds remote access and off-site backup.
 
@@ -48,7 +51,7 @@ This is the official way to install Frameleaf on Unraid. Frameleaf Manager sets 
   <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-command-center.jpg</Screenshot>
   <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-apple-tv.jpg</Screenshot>
   <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/manager-overview.jpg</Screenshot>
-  <Video>https://www.youtube.com/watch?v=rNgyZZoZoEg</Video>
+  <Video>https://www.youtube.com/watch?v=UAYo7UPxsWw</Video>
   <Video>https://www.youtube.com/watch?v=INeVz9NFzOM</Video>
   <Video>https://www.youtube.com/watch?v=bTfFBDHc6OE</Video>
   <TemplateURL>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/templates/frameleaf-manager.xml</TemplateURL>

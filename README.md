@@ -34,8 +34,35 @@
 > **Frameleaf is in BETA testing and under heavy development.** Expect bugs, breaking changes and incomplete features. Keep independent backups of your photos and videos, and don't rely on Frameleaf as the only copy of your library.
 
 <p align="center">
-  <img src="https://frameleaf.app/web/library-grid.webp?v=2026-12-31-3" alt="Frameleaf library timeline in the web app" width="100%">
+  <img src="https://frameleaf.app/web/library-grid.webp?v=2026-12-31-3" alt="The Frameleaf 2.0 library, opening on the newest day" width="100%">
 </p>
+
+## Meet Frameleaf 2.0
+
+Frameleaf has a whole new design, and it starts with your photos. Your library opens on your newest day, with its best photo across the top and everything else in one continuous wall below.
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=UAYo7UPxsWw"><img src="https://i.ytimg.com/vi/UAYo7UPxsWw/maxresdefault.jpg" alt="Watch the video: Meet Frameleaf 2.0, and everything new in December 2026" width="100%"></a><br>
+  <sub>▶ <a href="https://www.youtube.com/watch?v=UAYo7UPxsWw"><b>Meet Frameleaf 2.0, and everything new in December 2026</b></a> (12½ minutes)</sub>
+</p>
+
+- **Everyday and Advanced** — Everyday keeps the sidebar short and the photos large. Advanced adds every tool, with ratings and photo details beside the grid. It's the same library either way, and you can switch at any time.
+- **Your own sidebar** — put the tools you use where you want them, in **Settings → Tools and Sidebar**.
+- **A page for everything** — albums, people, pets and places each open on one of their own photos.
+- **One search box** — photos, people, places, albums and settings together, with labels you can change and a note of where each match was found.
+- **A new editor and Studio** — Auto and four simple sliders first, with curves, a color mixer and masks when you want them. Studio opens as a storyboard, and becomes a full timeline in Advanced.
+- **Light, dark, and the look you know** — the new look works on any screen size, and **Use the Classic Look** brings the earlier design back.
+
+<table>
+  <tr>
+    <td width="50%"><a href="https://frameleaf.app/apps/web/"><img src="https://frameleaf.app/web/best-photos.webp?v=2026-12-31-3" alt="Best Photos in the Frameleaf 2.0 look"></a><br><sub><b>Everyday</b> — your photos first, and a short sidebar</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/apps/web/"><img src="https://frameleaf.app/web/search-palette-typing.webp?v=2026-12-31-3" alt="The Frameleaf 2.0 library in Advanced, with the search box open"></a><br><sub><b>Advanced</b> — every tool, and the details beside the grid</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/people/"><img src="https://frameleaf.app/web/people.webp?v=2026-12-31-3" alt="People and pets in Frameleaf 2.0"></a><br><sub><b>People and pets</b> — together on one page</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/studio/"><img src="https://frameleaf.app/studio/edit-timeline-clip-selected.webp?v=2026-12-31-3" alt="Studio in Frameleaf 2.0"></a><br><sub><b>Studio</b> — a storyboard or a full timeline, on the same project</sub></td>
+  </tr>
+</table>
 
 ## What's new in Frameleaf
 
@@ -43,6 +70,21 @@
 
 > [!IMPORTANT]
 > **Update Frameleaf Manager before the server.** The latest Frameleaf server needs the latest Manager to upgrade, and the iPhone, Android and Desktop apps should be updated at the same time. After the upgrade, the web app asks you to sign in once more. See [Upgrading](https://frameleaf.app/docs/admin/upgrading/).
+
+### A library that does the work
+
+- **[Automations](https://frameleaf.app/docs/admin/workflows/)** — about a hundred templates to start from, suggestions picked for your library, and a test run that shows what would happen before anything changes. **Ask me first** holds each photo until you say yes.
+- **[Tidy](https://frameleaf.app/docs/using/tidy/)** — look back at photos from this date in earlier years, then clear large videos, blurry shots and screenshots in piles. Nothing is chosen for you.
+- **[Frameleaf Assistant](https://frameleaf.app/docs/using/frameleaf-assistant/)** *(beta)* — ask for an album or a movie. It shows you the plan, and waits for your yes.
+- **[Library Care](https://frameleaf.app/features/library-care/)** — puts missing photos back when their files turn up on your drive, and finds sideways photos.
+
+### Family, frames and prints
+
+- **[Family Feed, groups and Family Tree](https://frameleaf.app/features/sharing/)** — new photos, comments and reactions from the people who share with you, groups to share with at once, and a tree you can print or import from a GEDCOM file.
+- **Accounts for everyone** — children's accounts with a guardian, guest accounts that end on a date, and a legacy contact who can ask for your library one day.
+- **Upload-only links** — guests add their photos to an album without seeing what's in it.
+- **[Photo frames](https://frameleaf.app/docs/using/frames/)** — turn an old tablet, or any browser, into a photo frame that dims at night. Locked photos are never sent to a frame.
+- **[Prints, photo books and calendars](https://frameleaf.app/docs/using/prints-and-books/)** — order prints, canvas and framed photos, or a book or calendar that lays itself out. Needs a linked Frameleaf account.
 
 ### Family Archive
 
@@ -76,6 +118,11 @@ Bring the shoebox home. Split a flatbed scan into separate photos, keep the writ
 
 ### Also new
 
+- **[Local HTTPS](https://frameleaf.app/docs/admin/local-https/)** — a free, secure address for your server on your home network. No license, plan or account needed.
+- **[More ways in](https://frameleaf.app/switch/)** — imports from Nextcloud, WebDAV, Flickr, SmugMug, WhatsApp and Telegram, and from Dropbox, OneDrive and Google Drive when your server is linked to Frameleaf Cloud.
+- **[iCloud Photos sync](https://frameleaf.app/docs/migrate/icloud-photos-sync/)** — now brings titles, captions, places, keywords and ratings, and keeps albums in their folders, in order.
+- **Redact** — cover faces, license plates or writing in the photo editor, and save it as a new version.
+- **Studio** — multicam with up to sixteen angles, text on a path, HDR transitions, and **Through the years**, a film of one person growing up.
 - **[Frameleaf on Synology](https://frameleaf.app/synology/)** — install from Package Center on DSM, with guides for storage and backups, HTTPS and remote access, upgrades and DSM integrations, and a way to [move from Synology Photos](https://frameleaf.app/docs/migrate/from-synology-photos/).
 - **[Lightroom Classic](https://frameleaf.app/integrations/lightroom/)** — publish into albums named after your folders and collection sets, with ratings and comments going both ways, and only what changed sent again. [Docs](https://frameleaf.app/docs/using/lightroom/)
 - **HDR for everyone** — iPhone HDR photos, Ultra HDR JPEGs and HDR AVIFs show, edit and export in HDR on every server, with nothing to turn on.
@@ -87,7 +134,7 @@ Bring the shoebox home. Split a flatbed scan into separate photos, keep the writ
 - **Sharing** — share an album with its sub-albums, add whole albums to a shared space, and find everything shared in one Shared section. Partner sharing keeps your album collections, icons and colours.
 - **Faster and lighter** — new photos need fewer passes to prepare, servers with little memory load fewer models at once, and overnight checks read your disks once.
 - **Safer with missing drives** — if a drive or network folder drops out during a scan, its photos stay where they are instead of going to the Trash.
-- **Eleven languages** — English, French, Spanish, German, Italian, Portuguese, Dutch, Polish, Swedish, Danish and Norwegian, across the web app, emails and notifications.
+- **Thirty-one languages** — across the web app, emails and notifications, up from eleven. You can [help improve a translation](https://frameleaf.app/help/translate/).
 - **Server Backup** — Frameleaf Manager backs up the whole server to Frameleaf Cloud, encrypted before it leaves, and restores it on a new machine. [Docs](https://frameleaf.app/docs/cloud/server-backup/)
 - **Generate in the photo editor** — describe a change, extend the frame, change the light or bring someone in from another photo, as a new version beside the original. [Docs](https://frameleaf.app/docs/using/editing/#generate)
 
@@ -190,7 +237,7 @@ Light, colour, crop, masks, looks, RAW development, generative edits and Redact,
 <table>
   <tr>
     <td width="50%"><a href="https://frameleaf.app/docs/using/editing/"><img src="https://frameleaf.app/web/editor-adjust.webp?v=2026-12-31-3" alt="Light and colour adjustments with a histogram"></a><br><sub><b>Adjust</b> — light, colour and detail</sub></td>
-    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/"><img src="https://frameleaf.app/web/editor-masks.webp?v=2026-12-31-3" alt="Enhance, upscale and repair in the photo editor"></a><br><sub><b>Enhance and repair</b> — sharper, larger and scratch-free, in one click</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/"><img src="https://frameleaf.app/web/editor-masks.webp?v=2026-12-31-3" alt="Masks in the photo editor"></a><br><sub><b>Masks</b> — change only the part of the photo you choose</sub></td>
   </tr>
   <tr>
     <td width="50%"><a href="https://frameleaf.app/docs/using/editing/#generate"><img src="https://frameleaf.app/web/editor-generate-describe.webp?v=2026-12-31-3" alt="Describing a change in a few words"></a><br><sub><b>Describe</b> — "make it warmer, like late afternoon"</sub></td>
@@ -294,7 +341,7 @@ Photos are a forty-year project. Frameleaf looks after the files and the people 
   </tr>
   <tr>
     <td width="50%"><img src="https://frameleaf.app/shots/docs/library-care-2026-12.jpg?v=2026-12-31-3" alt="The Library care page"><br><sub><b>Library care</b> — file checks, things to fix, tidy up and duplicates in one place</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/shots/docs/date-and-time-doctor-2026-12.jpg?v=2026-12-31-3" alt="Date and Time Doctor"><br><sub><b>Date & Time Doctor</b> — the old time crossed out, the right one below</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/shots/docs/date-and-time-doctor-2026-12.jpg?v=2026-12-31-3" alt="Date and Time Doctor"><br><sub><b>Date & Time Doctor</b> — finds wrong dates, and says when every date looks right</sub></td>
   </tr>
 </table>
 
@@ -325,7 +372,7 @@ A server that looks after itself, with settings written for people, not operator
   </tr>
   <tr>
     <td width="50%"><img src="https://frameleaf.app/shots/docs/background-work-2026-12.jpg?v=2026-12-31-3" alt="The Background work page"><br><sub><b>Background work</b> — pace, overnight work and each feature's state</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/shots/docs/activity-log-2026-12.jpg?v=2026-12-31-3" alt="The Activity log for administrators"><br><sub><b>Activity log</b> — sign-ins, sharing and connected apps for every account</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/shots/docs/activity-log-2026-12.jpg?v=2026-12-31-3" alt="The Change History page for administrators"><br><sub><b>Change History</b> — who changed what, and when</sub></td>
   </tr>
 </table>
 
