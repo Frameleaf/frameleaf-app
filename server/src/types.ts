@@ -1872,6 +1872,8 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
 export const LOOK_DESIGNS = ['classic', 'v2'] as const;
 /** The two views of Frameleaf 2.0. */
 export const LOOK_VIEWS = ['everyday', 'advanced'] as const;
+/** How large the photo at the top of Everyday's pages is. */
+export const LIBRARY_COVERS = ['full', 'compact', 'off'] as const;
 /** The workspaces that join the Everyday menu once they have been opened. */
 export const LOOK_WORKSPACES = ['boards', 'studio', 'clients'] as const;
 
@@ -2061,6 +2063,7 @@ export type UserPreferences = {
     quickFilters: boolean;
     quickFilterButtons: string[];
     highlights: boolean;
+    cover: (typeof LIBRARY_COVERS)[number];
   };
   pets: {
     sidebarWeb: boolean;

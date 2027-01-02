@@ -3,7 +3,14 @@ import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { HistoryBuilder } from 'src/decorators.js';
 import { AssetOrderSchema, DownloadFormatSchema, UserAvatarColorSchema } from 'src/enum.js';
-import { LOOK_DESIGNS, LOOK_FEATURES, LOOK_VIEWS, LOOK_WORKSPACES, SIDEBAR_SECTIONS } from 'src/types.js';
+import {
+  LIBRARY_COVERS,
+  LOOK_DESIGNS,
+  LOOK_FEATURES,
+  LOOK_VIEWS,
+  LOOK_WORKSPACES,
+  SIDEBAR_SECTIONS,
+} from 'src/types.js';
 import {
   AUTO_STACK_RAW_JPEG_PRIMARIES,
   MAX_AUTO_STACK_SUFFIXES,
@@ -64,6 +71,11 @@ const LookDesignSchema = z
   .enum(LOOK_DESIGNS)
   .describe('The web app design: classic, or v2 for Frameleaf 2.0')
   .meta({ id: 'LookDesign' });
+
+const LibraryCoverSchema = z
+  .enum(LIBRARY_COVERS)
+  .describe("How large the photo at the top of Everyday's pages is: full (default), compact, or off")
+  .meta({ id: 'LibraryCover' });
 
 const LookViewSchema = z
   .enum(LOOK_VIEWS)
@@ -620,6 +632,7 @@ const LibraryViewUpdateSchema = z
       .boolean()
       .optional()
       .describe('Whether the library shows the Highlights & Memories strip above photos'),
+    cover: LibraryCoverSchema.optional(),
   })
   .optional()
   .describe('Library View menu choices')
@@ -1058,6 +1071,7 @@ const LibraryViewResponseSchema = z
       .boolean()
       .optional()
       .describe('Whether the library shows the Highlights & Memories strip above photos'),
+    cover: LibraryCoverSchema.optional(),
   })
   .describe('Library View menu choices')
   .meta({ id: 'LibraryViewResponse' });

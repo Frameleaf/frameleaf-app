@@ -1,5 +1,7 @@
+import { LookView } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { look } from '$lib/frameleaf/look.svelte';
+import { librarySession } from '$lib/frameleaf/library-session.svelte';
+import { ADVANCED_OPENED_KEY, look } from '$lib/frameleaf/look.svelte';
 import NewLookNote from './NewLookNote.svelte';
 
 describe('NewLookNote (FL-2499)', () => {
@@ -13,19 +15,33 @@ describe('NewLookNote (FL-2499)', () => {
     ({ unmount } = render(NewLookNote));
   });
 
-  it('is a named dialog that starts on keeping the new look', () => {
+  const pick = (name: string) => fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${name}`) }));
+  const proceed = () => fireEvent.click(screen.getByRole('button', { name: 'continue' }));
+
+  it('is a named dialog that starts on the view the account has', () => {
     expect(screen.getByRole('dialog', { name: 'frameleaf_look_note_title' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'frameleaf_look_note_keep' })).toHaveFocus();
+    expect(screen.getByRole('radio', { name: /^frameleaf_look_everyday/ })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'continue' })).toHaveFocus();
     expect(set).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['frameleaf_look_note_keep', 'v2'],
-    ['frameleaf_look_use_classic', 'classic'],
-  ])('%s saves one choice', async (name, design) => {
-    await fireEvent.click(screen.getByRole('button', { name }));
-    await waitFor(() => expect(set).toHaveBeenCalledExactlyOnceWith({ design }));
+    ['frameleaf_look_everyday', { design: 'v2', view: 'everyday' }, 'browse'],
+    ['frameleaf_look_advanced', { design: 'v2', view: 'advanced' }, 'timeline'],
+    ['frameleaf_look_classic', { design: 'classic' }, 'browse'],
+  ])('%s saves one choice', async (name, saved, layout) => {
+    localStorage.clear();
+    librarySession.setLayout('browse');
+    librarySession.patchView({ grouping: 'all' });
+    await pick(name);
+    expect(set).not.toHaveBeenCalled();
+    await proceed();
+    await waitFor(() => expect(set).toHaveBeenCalledExactlyOnceWith(saved));
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(librarySession.layout).toBe(layout);
+    // Otherwise the Library opens Advanced in Work the first time.
+    expect(localStorage.getItem(ADVANCED_OPENED_KEY)).toBe(layout === 'timeline' ? 'true' : null);
+    expect(librarySession.state.grouping).toBe(layout === 'timeline' ? 'days' : 'all');
   });
 
   it('saves nothing when it is taken away without an answer', () => {
@@ -35,7 +51,8 @@ describe('NewLookNote (FL-2499)', () => {
   });
 
   it('saves the choice once when it is taken away while it closes', async () => {
-    void fireEvent.click(screen.getByRole('button', { name: 'frameleaf_look_use_classic' }));
+    await pick('frameleaf_look_classic');
+    void proceed();
     unmount();
     expect(set).toHaveBeenCalledExactlyOnceWith({ design: 'classic' });
     expect(dismiss).not.toHaveBeenCalled();
@@ -51,15 +68,9 @@ describe('NewLookNote (FL-2499)', () => {
   });
 });
 
-describe('the view the note names', () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it.each([
-    [false, 'frameleaf_look_note_everyday'],
-    [true, 'frameleaf_look_note_advanced'],
-  ])('advanced: %s', (advanced, words) => {
-    vi.spyOn(look, 'isAdvanced', 'get').mockReturnValue(advanced);
-    render(NewLookNote);
-    expect(screen.getByText(words)).toBeInTheDocument();
-  });
+it('starts on Advanced for an account already in it', () => {
+  vi.spyOn(look, 'view', 'get').mockReturnValue(LookView.Advanced);
+  render(NewLookNote);
+  expect(screen.getByRole('radio', { name: /^frameleaf_look_advanced/ })).toBeChecked();
+  vi.restoreAllMocks();
 });

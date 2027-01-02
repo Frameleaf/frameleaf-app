@@ -1642,7 +1642,7 @@ describe('the 2.0 Library (FL-2482)', () => {
     sessionAccess.isElevated = false;
   });
 
-  it('shows Everyday as one wall without a heading', async () => {
+  it('groups the Everyday Library by day until another grouping is chosen', async () => {
     const day = fromISODateTimeUTCToObject('2024-03-05T12:00:00.000Z');
     sdkMock.getTimeBucket.mockResolvedValue(
       toResponseDto(timelineAssetFactory.build({ localDateTime: day, fileCreatedAt: day })),
@@ -1650,21 +1650,28 @@ describe('the 2.0 Library (FL-2482)', () => {
     const subscribe = vi.spyOn(TimelineManager.prototype, 'onRemoved');
     await show(LookView.Everyday, { options: { visibility: AssetVisibility.Timeline } });
     const manager = subscribe.mock.contexts.at(-1) as TimelineManager;
+    await waitFor(() => expect(manager.grouping).toBe('days'));
+    expect(everydayGrouping.current).toBeNull();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_library_view' }));
+    const group = await screen.findByRole('combobox', { name: 'frameleaf_library_view_group_by' });
+    expect(group).toHaveValue('days');
+    await fireEvent.change(group, { target: { value: 'all' } });
     await waitFor(() => expect(manager.plainAll).toBe(true));
     expect(screen.queryByTestId('frameleaf-group')).toBeNull();
+    expect(everydayGrouping.current).toBe('all');
     // Advanced and the classic look turn the session to days by themselves: Everyday keeps its own.
     showLibraryLayout(librarySession, 'timeline');
     await tick();
     expect(librarySession.state.grouping).toBe('days');
     expect(manager.plainAll).toBe(true);
+    everydayGrouping.current = null;
+  });
 
-    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_library_view' }));
-    const group = await screen.findByRole('combobox', { name: 'frameleaf_library_view_group_by' });
-    expect(within(group).getByRole('option', { name: 'none' })).toBeInTheDocument();
-    await fireEvent.change(group, { target: { value: 'days' } });
-    await waitFor(() => expect(manager.grouping).toBe('days'));
-    expect(everydayGrouping.current).toBe('days');
-    everydayGrouping.current = 'all';
+  it('keeps every other Everyday page one wall', async () => {
+    const subscribe = vi.spyOn(TimelineManager.prototype, 'onRemoved');
+    await show(LookView.Everyday, { destination: { kind: 'favorites' }, options: { isFavorite: true } });
+    await waitFor(() => expect((subscribe.mock.contexts.at(-1) as TimelineManager).plainAll).toBe(true));
   });
 
   it('has Fix dates in the menu of Everyday, and no notice over the photos', async () => {

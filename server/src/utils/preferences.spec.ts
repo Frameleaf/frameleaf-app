@@ -645,7 +645,13 @@ describe('Library View menu choices (FL-1398)', () => {
       quickFilters: true,
       quickFilterButtons: ['favorites', 'topRated', 'videos', 'ask'],
       highlights: true,
+      cover: 'full',
     });
+  });
+
+  it('keeps the size of the photo at the top of Everyday (FL-2558)', () => {
+    const updated = mergePreferences(getPreferences([]), { libraryView: { cover: 'compact' } }, 'user');
+    expect(getPreferencesPartial(updated)).toEqual({ libraryView: { cover: 'compact' } });
   });
 
   it('defaults memories.autoMovies to true and persists toggling it off', () => {

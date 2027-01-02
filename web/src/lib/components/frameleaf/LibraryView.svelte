@@ -78,7 +78,7 @@
     writeAlbumViewSort,
   } from '$lib/frameleaf/album-view-sort';
   import type { TileLayout } from '$lib/frameleaf/library-grid';
-  import { look } from '$lib/frameleaf/look.svelte';
+  import { ADVANCED_OPENED_KEY, look } from '$lib/frameleaf/look.svelte';
   import { libraryGridPreferences } from '$lib/frameleaf/library-grid-preferences.svelte';
   import {
     captionsFor,
@@ -134,6 +134,7 @@
     AssetOrder,
     AssetVisibility,
     AssetOrderBy,
+    LibraryCover,
     getAssetInfo,
     TimeBucketDateType,
     TimelineOrderedSort,
@@ -420,7 +421,9 @@
             : 'timeline'
           : session.layout,
   );
-  const grouping = $derived(everyday ? everydayGrouping.current : session.state.grouping);
+  const grouping = $derived(
+    everyday ? (everydayGrouping.current ?? (libraryRoot ? 'days' : 'all')) : session.state.grouping,
+  );
   const setGrouping = (value: LibraryGrouping) => {
     if (everyday) {
       everydayGrouping.current = value;
@@ -1350,7 +1353,6 @@
   const LOOK2_GROUPING_IN_ROW = 960;
   /** With a page's own name and buttons in the row (an album's), Years, Months, Days and All wait in View for longer. */
   const OWN_HEAD_GROUPING_IN_ROW = 1200;
-  const ADVANCED_OPENED_KEY = 'frameleaf-advanced-opened';
   let mainWidth = $state(0);
   const tabsInToolbar = $derived(mainWidth >= TABS_IN_TOOLBAR);
   // 2.0's photos run from edge to edge; only a list, and the Timeline with its scrubber, keep the gutter.
@@ -2457,6 +2459,7 @@
                     libraryRoot: libraryRoot && !selectionMode,
                     marks: gridLayout !== 'work',
                     look2: look2 && (everyday ? 'everyday' : 'advanced'),
+                    cover: everyday && !!title && !bare && !lockedView,
                   }}
                   {sorts}
                   sort={shownSort}
@@ -2624,6 +2627,8 @@
       count={bare ? null : resultCount}
       named={ownTimeline}
       picture={!bare && !lockedView}
+      size={bare || lockedView ? LibraryCover.Full : view.cover}
+      newestFirst={shownSort !== 'captured-asc'}
     />
   {:else if title && bare}
     <h1 class="fl2-page-title">{title}</h1>

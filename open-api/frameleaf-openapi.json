@@ -150781,6 +150781,15 @@
         ],
         "type": "string"
       },
+      "LibraryCover": {
+        "description": "How large the photo at the top of Everyday's pages is: full (default), compact, or off",
+        "enum": [
+          "full",
+          "compact",
+          "off"
+        ],
+        "type": "string"
+      },
       "LibraryFeatureProgressDto": {
         "properties": {
           "done": {
@@ -152224,6 +152233,9 @@
             "description": "Browse: whether photos show the time taken",
             "type": "boolean"
           },
+          "cover": {
+            "$ref": "#/components/schemas/LibraryCover"
+          },
           "crop": {
             "description": "Whether Browse and Work crop each photo to fill its tile; off shows the whole photo",
             "type": "boolean"
@@ -152330,6 +152342,9 @@
           "browseTime": {
             "description": "Browse: whether photos show the time taken",
             "type": "boolean"
+          },
+          "cover": {
+            "$ref": "#/components/schemas/LibraryCover"
           },
           "crop": {
             "description": "Whether Browse and Work crop each photo to fill its tile; off shows the whole photo",

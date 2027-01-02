@@ -1,4 +1,4 @@
-import { AssetVisibility } from '@frameleaf/sdk';
+import { AssetVisibility, LibraryCover as CoverSize } from '@frameleaf/sdk';
 import { render } from '@testing-library/svelte';
 import LibraryCover from '$lib/components/frameleaf/look2/LibraryCover.svelte';
 import type { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
@@ -31,6 +31,26 @@ describe('LibraryCover', () => {
     await rerender({ ...props, manager: managerWith(...after) });
     return container;
   };
+
+  const loaded = () => managerWith({ viewId: '2024-3', isLoaded: true, photos: [photo] });
+
+  it('says that the day is the latest one, only when the newest photos come first', async () => {
+    const props = { title: 'Library', count: 9, named: true, picture: true, manager: loaded() };
+    const { rerender, container } = render(LibraryCover, props);
+    expect(container).toHaveTextContent('frameleaf_library_cover_latest');
+    await rerender({ ...props, newestFirst: false });
+    expect(container).not.toHaveTextContent('frameleaf_library_cover_latest');
+  });
+
+  it('is shorter in Compact, and only the name of the page when it is off (FL-2558)', async () => {
+    const props = { title: 'Library', count: 9, named: true, picture: true, manager: loaded() };
+    const { rerender, container } = render(LibraryCover, { ...props, size: CoverSize.Compact });
+    expect(document.querySelector('.fl2-cover')).toHaveAttribute('data-size', 'compact');
+    await rerender({ ...props, size: CoverSize.Off });
+    expect(picture()).toBeNull();
+    expect(container.querySelector('h1')).toHaveTextContent('Library');
+    expect(container).not.toHaveTextContent('frameleaf_library_cover_latest');
+  });
 
   it('ends where the photos begin', () => {
     const manager = { ...managerWith({ viewId: '2024-3', isLoaded: true, photos: [photo] }), topSectionHeight: 376 };

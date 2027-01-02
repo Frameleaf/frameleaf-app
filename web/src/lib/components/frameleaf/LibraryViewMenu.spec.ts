@@ -1,4 +1,5 @@
 import type { UserPreferencesResponseDto } from '@frameleaf/sdk';
+import { LibraryCover } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -6,6 +7,7 @@ import LibraryViewMenu from '$lib/components/frameleaf/LibraryViewMenu.svelte';
 import { LibraryGridPreferences } from '$lib/frameleaf/library-grid-preferences.svelte';
 import type { LibraryViewMenuOptions } from '$lib/frameleaf/library-view';
 import { LibraryViewStore } from '$lib/frameleaf/library-view.svelte';
+import { everydayGrouping } from '$lib/frameleaf/look2-grouping.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 
 const library: LibraryViewMenuOptions = {
@@ -179,5 +181,24 @@ describe(LibraryViewMenu.name, () => {
     await fireEvent.click(quickFiltersSwitch);
     await fireEvent.click(highlightsSwitch);
     expect(view.value).toMatchObject({ quickFilters: false, highlights: false });
+  });
+
+  it('sets the size of the photo at the top of an Everyday page, and Reset view puts it back (FL-2558)', async () => {
+    const { view } = setup({ ...library, look2: 'everyday', cover: true });
+    everydayGrouping.current = 'all';
+    expect(screen.getByRole('button', { name: 'frameleaf_library_view_cover_full' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_library_view_cover_compact' }));
+    expect(view.value.cover).toBe(LibraryCover.Compact);
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_library_view_reset' }));
+    expect(view.value.cover).toBe(LibraryCover.Full);
+    expect(everydayGrouping.current).toBeNull();
+  });
+
+  it('offers no size on a page without the photo', () => {
+    setup();
+    expect(screen.queryByRole('button', { name: 'frameleaf_library_view_cover_compact' })).toBeNull();
   });
 });

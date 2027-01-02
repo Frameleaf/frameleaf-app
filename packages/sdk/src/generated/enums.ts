@@ -1681,6 +1681,13 @@ export enum DisplayHourCycle {
   H23 = "h23",
 }
 
+/** How large the photo at the top of Everyday's pages is: full (default), compact, or off */
+export enum LibraryCover {
+  Full = "full",
+  Compact = "compact",
+  Off = "off",
+}
+
 /** The web app design: classic, or v2 for Frameleaf 2.0 */
 export enum LookDesign {
   Classic = "classic",

@@ -394,6 +394,7 @@ import type {
   Level,
   LibraryAssetItemKind,
   LibraryBookmarkItemKind,
+  LibraryCover,
   LibraryImportPathReason,
   LibraryItemKind,
   LibraryItemSearchKind,
@@ -6317,6 +6318,7 @@ export type LibraryViewResponse = {
   browseNames: boolean;
   /** Browse: whether photos show the time taken */
   browseTime: boolean;
+  cover?: LibraryCover;
   /** Whether Browse and Work crop each photo to fill its tile; off shows the whole photo */
   crop: boolean;
   /** Whether favorite photos show a heart */
@@ -6736,6 +6738,7 @@ export type LibraryViewUpdate = {
   browseNames?: boolean;
   /** Browse: whether photos show the time taken */
   browseTime?: boolean;
+  cover?: LibraryCover;
   /** Whether Browse and Work crop each photo to fill its tile; off shows the whole photo */
   crop?: boolean;
   /** Whether favorite photos show a heart */

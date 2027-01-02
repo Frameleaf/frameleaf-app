@@ -2246,6 +2246,12 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     evidence: 'browseTime',
   },
   {
+    pattern: 'libraryView.cover',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/LibraryViewMenu.svelte',
+    evidence: 'cover',
+  },
+  {
     pattern: 'libraryView.crop',
     kind: 'control',
     file: 'src/lib/components/frameleaf/LibraryViewMenu.svelte',

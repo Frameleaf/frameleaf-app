@@ -32,13 +32,13 @@
   const rtl = $derived(moving !== undefined && document.documentElement.dir === 'rtl');
 </script>
 
-{#snippet still(icon: string | undefined, label: string)}
-  <li class="still">
+{#snippet still(icon: string | undefined, label: string, iconOnly = false)}
+  <li class="still" title={iconOnly ? label : undefined}>
     {#if icon && Object.hasOwn(PAGE_ICONS, icon)}<PageIcon name={icon as PageIconName} size="20" />{:else if icon}<Icon
         {icon}
         size="20"
         aria-hidden={true}
-      />{/if}<span>{label}</span>
+      />{/if}<span class:sr-only={iconOnly}>{label}</span>
   </li>
 {/snippet}
 
@@ -163,7 +163,7 @@
     {/each}
   </div>
   <ul class="foot" aria-label={$t('frameleaf_look_spot_foot')} {...places.spotAttrs('foot')}>
-    {@render still('settings', $t('settings'))}
+    {@render still('settings', $t('settings'), true)}
     {@render inSpot('foot')}
   </ul>
   <p>{$t('frameleaf_look_preview_hint')}</p>

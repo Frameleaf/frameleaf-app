@@ -1433,6 +1433,14 @@
   "preferences.libraryView.browseTime": {
     "type": "boolean"
   },
+  "preferences.libraryView.cover": {
+    "type": "string",
+    "enum": [
+      "full",
+      "compact",
+      "off"
+    ]
+  },
   "preferences.libraryView.crop": {
     "type": "boolean"
   },

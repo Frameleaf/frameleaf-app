@@ -11,7 +11,7 @@
   import type { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
   import { getAssetMediaUrl } from '$lib/utils';
   import { fromTimelinePlainDate } from '$lib/utils/timeline-util';
-  import { AssetMediaSize } from '@frameleaf/sdk';
+  import { AssetMediaSize, LibraryCover as CoverSize } from '@frameleaf/sdk';
   import { locale, t } from 'svelte-i18n';
 
   type Props = {
@@ -24,15 +24,19 @@
     named: boolean;
     /** False where no photo may stand at the top (the Locked page). Elsewhere `libraryCover` leaves Locked ones out. */
     picture: boolean;
+    /** View > Top of the Page (FL-2558). Off is the page's name alone. */
+    size?: CoverSize;
+    /** The photos start with the newest, so the day over the picture is the latest one. */
+    newestFirst?: boolean;
   };
 
-  let { title, count, manager, root, named, picture }: Props = $props();
+  let { title, count, manager, root, named, picture, size = CoverSize.Full, newestFirst = true }: Props = $props();
 
   let cover = $state.raw<LibraryCover | null>(null);
   let coverMonth: string | undefined;
   $effect(() => {
     // ponytail: the first day in the page's own order; sorted oldest first that is the oldest day.
-    const month = picture ? manager.months[0] : undefined;
+    const month = picture && size !== CoverSize.Off ? manager.months[0] : undefined;
     const day = month?.timelineDays[0];
     const next = day && libraryCover(day.viewerAssets.flatMap(({ asset }) => asset ?? []));
     // Kept only while its own month is scrolled away and let go of. A month that is there without a photo for
@@ -97,7 +101,9 @@
   });
 </script>
 
-<div class="fl2-cover-title" class:has-picture={!!cover}>
+<div class="fl2-cover-title" class:has-picture={!!cover} data-size={size}>
+  <!-- A weekday alone was read as today's (FL-2558). -->
+  {#if day && newestFirst}<p class="fl2-cover-label">{$t('frameleaf_library_cover_latest')}</p>{/if}
   <!-- The page's name first for a screen reader: "Sunday" alone says nothing about where it is. -->
   <h1>
     {#if day}<span class="fl2-sr">{title}, </span>{day.toFormat('cccc')}{:else}{title}{/if}
@@ -110,6 +116,7 @@
     <!-- It ends where the photos begin: with nothing between the title and them it stood out below the first date. -->
     <div
       class="fl2-cover"
+      data-size={size}
       bind:this={art}
       style:max-height={manager.topSectionHeight > 0
         ? `calc(var(--fl-topbar-height-phone) + ${manager.topSectionHeight}px)`
