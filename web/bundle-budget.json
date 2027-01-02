@@ -1426,11 +1426,11 @@
       }
     },
     {
-      "date": "2027-01-02",
-      "reason": "FL-2552: 191 strings for the print store and its designer, in every language",
-      "raised": 1,
-      "bytes": 3710,
       "added": 0,
+      "bytes": 3710,
+      "date": "2027-01-02",
+      "raised": 1,
+      "reason": "FL-2552: 191 strings for the print store and its designer, in every language",
       "removed": 0,
       "routes": {
         "messages/prints": 3710

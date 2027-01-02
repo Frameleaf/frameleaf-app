@@ -193806,7 +193806,7 @@
             "type": "integer"
           },
           "productId": {
-            "description": "The book or calendar size, or a design’s product",
+            "description": "The book or calendar size; the store product of a design, or of a book or calendar shown as one",
             "type": "string"
           },
           "revision": {

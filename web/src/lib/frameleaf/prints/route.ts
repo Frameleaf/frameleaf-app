@@ -7,7 +7,7 @@
  *   product:  product=<store product>
  *   design:   project=<id>, or a new one: product=<store product>  variant=<id>  photos=<asset ids>  copies=<n>
  *             step=check
- *   order:    step=product|crop  photos=<asset ids>
+ *   order:    step=product|crop  photos=<asset ids>  product=<catalogue product>  variant=<size>,<finish>  copies=<n>
  *   checkout: step=address|shipping|payment|done  order=<placed order id>
  *   orders:   order=<id>  dialog=problem
  *   book:     source=album:<id>|memory:<id> (starts a new book, then becomes project=<id>)

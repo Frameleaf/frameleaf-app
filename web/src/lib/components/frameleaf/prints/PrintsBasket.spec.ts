@@ -136,6 +136,37 @@ describe('PrintsBasket', () => {
     expect(await screen.findByText('The price changed from CA$15.00 to CA$18.00.')).toBeInTheDocument();
   });
 
+  it('never shows an old price change in another currency', async () => {
+    printBasket().update(printBasket().lines[0].id, { seen: { price: 1000, currency: 'CAD' } });
+    quote([{}, {}]);
+    const { rerender } = render(PrintsBasket, { ...props, catalogue: catalogue('CA') });
+    await screen.findByText('The price changed from CA$10.00 to CA$15.00.');
+    quote([{ unitPrice: 800, lineTotal: 800 }, {}], 'EUR');
+    await rerender({ catalogue: catalogue('DE') });
+    await screen.findByText(/now match Germany/);
+    expect(screen.queryByText(/The price changed/)).toBeNull();
+  });
+
+  it('drops the note about the country once the basket changes', async () => {
+    quote([{}, {}]);
+    const { rerender } = render(PrintsBasket, { ...props, catalogue: catalogue('CA') });
+    await screen.findByText('CA$30.00');
+    quote([{}, {}], 'EUR');
+    await rerender({ catalogue: catalogue('DE') });
+    await screen.findByText(/now match Germany/);
+    await fireEvent.click(screen.getAllByRole('button', { name: en.frameleaf_prints_one_more })[0]);
+    await waitFor(() => expect(screen.queryByText(/now match Germany/)).toBeNull());
+  });
+
+  it('takes nothing out while the prices of another country are on their way', async () => {
+    quote([{}, { available: false, lineTotal: 0 }]);
+    const { rerender } = render(PrintsBasket, { ...props, catalogue: catalogue('CA') });
+    expect(await screen.findByRole('button', { name: 'Remove it' })).toBeEnabled();
+    vi.mocked(printsApi.quote).mockReturnValue(new Promise(() => {}));
+    await rerender({ catalogue: catalogue('DE') });
+    expect(screen.getByRole('button', { name: 'Remove it' })).toBeDisabled();
+  });
+
   it('opens a design for editing', async () => {
     quote([{}, {}]);
     render(PrintsBasket, { ...props, catalogue: catalogue('CA') });

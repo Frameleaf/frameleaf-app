@@ -37,4 +37,32 @@ describe('DesignView', () => {
     expect(container).toHaveTextContent('February 2028');
     expect(container).toHaveTextContent('29');
   });
+
+  it('colours holidays only in the year they are listed for', () => {
+    const calendar = { year: 2027, start: 0, region: 'Canada', weekStart: 1 as const };
+    const red = (page: number) => {
+      const view = render(DesignView, {
+        side: side({ areaId: 'month', page }),
+        area,
+        photos,
+        calendar,
+        holidays: { '01-01': 'New Year' },
+      });
+      const days = [...view.container.querySelectorAll('text[fill="#b3261e"]')].map((day) => day.textContent);
+      view.unmount();
+      return days;
+    };
+    expect(red(0)).toContain('1');
+    expect(red(12)).not.toContain('1');
+    expect(red(12)).toContain('2');
+  });
+
+  it('keeps every space between words, as the print does', () => {
+    const { container } = render(DesignView, {
+      side: side({ elements: [textElement('A  B', 0.5, 0.5)] }),
+      area,
+      photos,
+    });
+    expect(container.querySelector('tspan')).toHaveStyle({ 'white-space': 'pre' });
+  });
 });

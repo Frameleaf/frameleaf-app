@@ -10,7 +10,7 @@
     type PrintDesign,
   } from '$lib/frameleaf/prints/design';
   import type { DesignArea } from '$lib/frameleaf/prints/design-store';
-  import { holidayKey, monthGrid, monthNames } from '$lib/frameleaf/prints/prints';
+  import { HOLIDAY_YEAR, holidayKey, monthGrid, monthNames } from '$lib/frameleaf/prints/prints';
 
   /**
    * One side of a design as it will be printed (FL-2552), in millimetres. With `calendar`, a month also gets its days,
@@ -35,7 +35,6 @@
     empty?: string;
   } = $props();
 
-  const holidayKeys = $derived(Object.keys(holidays));
   const id = $props.id();
   const days = $derived(side.areaId === 'month' ? calendar : undefined);
   // The picture is this share of a month's page; its days are below it, or beside it on a desk calendar.
@@ -62,6 +61,7 @@
     return {
       weeks,
       at: at % 12,
+      holidays: shown === HOLIDAY_YEAR ? Object.keys(holidays) : [],
       left,
       top,
       row,
@@ -140,6 +140,7 @@
         >
           {#each lines as words, at (at)}
             <tspan
+              style:white-space="pre"
               x={element.x * area.widthMm}
               y={element.y * area.heightMm + ((at - (lines.length - 1) / 2) * LINE_HEIGHT + font.middle) * size}
               >{words}</tspan
@@ -174,7 +175,7 @@
               x={left + column * (at + 0.5)}
               y={top + row * (down + 2.7) + size * 0.34}
               font-size={size}
-              fill={at === month.sunday || holidayKeys.includes(holidayKey(month.at, day)) ? '#b3261e' : INK}
+              fill={at === month.sunday || month.holidays.includes(holidayKey(month.at, day)) ? '#b3261e' : INK}
               >{day}</text
             >
           {/if}

@@ -24,6 +24,7 @@
   import { pinAsker, refusedWithoutPin } from '$lib/frameleaf/prints/draft';
   import { guardUnsavedDraft } from '$lib/frameleaf/prints/leave-guard';
   import { mayDesign, type PrintPhoto } from '$lib/frameleaf/prints/photos';
+  import { HOLIDAY_YEAR } from '$lib/frameleaf/prints/prints';
   import { loadPhotosById, loadSourcePhotos } from '$lib/frameleaf/prints/pool';
   import { ProjectAutosave, type AutosaveStatus } from '$lib/frameleaf/prints/project-autosave';
   import { projectRoute, type PrintsRoute } from '$lib/frameleaf/prints/route';
@@ -154,7 +155,9 @@
     phase = 'ready';
   }
 
+  let loads = 0;
   async function load() {
+    const mine = ++loads;
     phase = 'loading';
     if (!route.project) {
       const product = store.products.find(({ id }) => id === route.product);
@@ -165,6 +168,9 @@
       }
       const ids = (route.photos ?? '').split(',').filter(Boolean);
       await loadPhotos(ids);
+      if (mine !== loads) {
+        return;
+      }
       const chosen = ids.flatMap((id) => photos[id] ?? []).filter((photo) => mayDesign(photo));
       editor = new DesignEditor(
         product!,
@@ -176,9 +182,15 @@
     }
     try {
       const next = await printsApi.design(route.project, country);
+      if (mine !== loads) {
+        return;
+      }
       keep(next.revision);
       open(next);
     } catch (error) {
+      if (mine !== loads) {
+        return;
+      }
       phase = 'failed';
       if (refusedWithoutPin(error)) {
         asked();
@@ -202,6 +214,28 @@
   }
 
   onMount(() => void load());
+  /** The design the address names. Its first save puts it there, and a step of it changes nothing. */
+  const named = $derived(route.project ?? `new ${route.product}`);
+  let shown = untrack(() => named);
+  $effect(() => {
+    if (named === shown) {
+      return;
+    }
+    shown = named;
+    untrack(() => {
+      if (route.project && route.project === project?.id) {
+        return;
+      }
+      // Back went straight to another design
+      autosave?.dispose();
+      autosave = undefined;
+      project = undefined;
+      editor = undefined;
+      pool = [];
+      resized = false;
+      void load();
+    });
+  });
   onDestroy(() => {
     left = true;
     autosave?.dispose();
@@ -273,7 +307,7 @@
 
   function onkeydown(event: KeyboardEvent) {
     const typing = (event.target as HTMLElement).closest('input:not([type="range"]), textarea, select, dialog');
-    if (!editor || typing || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') {
+    if (!editor || resolving || typing || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') {
       return;
     }
     event.preventDefault();
@@ -302,8 +336,6 @@
     const [none = 'No holidays', ...rest] = catalogue.holidayRegions ?? [];
     return editor?.design.calendar?.year === HOLIDAY_YEAR ? [none, ...rest] : [none];
   });
-  /** The year the server's lists of holidays are for. */
-  const HOLIDAY_YEAR = 2027;
   const unprintable = $derived(
     (project?.design?.issues ?? [])
       .filter((issue) => issue.code === 'unprintable-text' && issue.sideIndex === editor?.sideIndex)
@@ -372,10 +404,16 @@
       <p class="pb-muted">{detail}</p>
     </div>
     <div class="pb-row">
-      <Button disabled={!editor.canUndo} onclick={() => editor?.undo()}>{$t('frameleaf_prints_design_undo')}</Button>
-      <Button disabled={!editor.canRedo} onclick={() => editor?.redo()}>{$t('frameleaf_prints_design_redo')}</Button>
-      <Button onclick={() => void keepForLater()}>{$t('frameleaf_prints_design_save_later')}</Button>
-      <Button variant="primary" disabled={checking} onclick={() => void check()}
+      <Button disabled={resolving || !editor.canUndo} onclick={() => editor?.undo()}
+        >{$t('frameleaf_prints_design_undo')}</Button
+      >
+      <Button disabled={resolving || !editor.canRedo} onclick={() => editor?.redo()}
+        >{$t('frameleaf_prints_design_redo')}</Button
+      >
+      <Button disabled={resolving} onclick={() => void keepForLater()}
+        >{$t('frameleaf_prints_design_save_later')}</Button
+      >
+      <Button variant="primary" disabled={checking || resolving} onclick={() => void check()}
         >{$t('frameleaf_prints_design_check')}</Button
       >
     </div>
@@ -402,7 +440,7 @@
       >{$t('frameleaf_prints_design_show_preview')}</button
     >
   </div>
-  <div class="pb-designer" class:is-preview={previewing}>
+  <div class="pb-designer" class:is-preview={previewing} inert={resolving}>
     <DesignTools
       {editor}
       photos={choices}

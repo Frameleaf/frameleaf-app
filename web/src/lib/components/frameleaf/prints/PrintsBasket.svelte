@@ -84,12 +84,13 @@
     untrack(() => {
       const code = catalogue.countryCode ?? '';
       const total = money(value.totals.subtotal, value.currency);
-      if (last && last.code !== code) {
-        const left = value.lines.filter(({ available }) => !available).length;
-        moved = { code: last.code, before: last.total, after: total, left };
-      }
+      const left = value.lines.filter(({ available }) => !available).length;
+      moved = last && last.code !== code ? { code: last.code, before: last.total, after: total, left } : undefined;
       last = { code, total };
       for (const [index, line] of basket.lines.entries()) {
+        if (line.seen?.currency !== value.currency) {
+          changed.delete(line.id);
+        }
         const { available, unitPrice, unprintableReason } = value.lines[index] ?? { available: false, unitPrice: 0 };
         if (!available || unprintableReason) {
           continue;
@@ -129,6 +130,9 @@
   const thumb = (id: string) => getAssetMediaUrl({ id, size: AssetMediaSize.Thumbnail });
 
   function removeBlocked() {
+    if (!quote.current) {
+      return;
+    }
     for (const { id } of blocked) {
       basket.remove(id);
     }
@@ -377,7 +381,7 @@
           <p class="pb-warn">
             {$t('frameleaf_prints_store_blocked', { values: { count: blocked.length, country } })}
           </p>
-          <Button onclick={removeBlocked}
+          <Button disabled={!quote.current} onclick={removeBlocked}
             >{$t('frameleaf_prints_store_remove_blocked', { values: { count: blocked.length } })}</Button
           >
         {/if}

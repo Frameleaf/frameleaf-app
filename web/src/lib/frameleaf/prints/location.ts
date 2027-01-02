@@ -3,9 +3,10 @@ import { reverseGeocode } from '@frameleaf/sdk';
 /** The server's own offline map names these differently from the store. */
 const ALSO: Record<string, string> = { US: 'United States of America' };
 
+const TIMEOUT = 10_000;
 const position = () =>
   new Promise<GeolocationPosition>((resolve, reject) =>
-    navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10_000, maximumAge: 600_000 }),
+    navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: TIMEOUT, maximumAge: 600_000 }),
   );
 const roughly = (degrees: number) => Math.round(degrees * 10) / 10;
 
@@ -20,7 +21,10 @@ export async function locateCountry(countries: { code: string; name: string }[])
   }
   try {
     const { coords } = await position();
-    const [place] = await reverseGeocode({ lat: roughly(coords.latitude), lon: roughly(coords.longitude) });
+    const [place] = await reverseGeocode(
+      { lat: roughly(coords.latitude), lon: roughly(coords.longitude) },
+      { signal: AbortSignal.timeout(TIMEOUT) },
+    );
     if (!place?.country) {
       return 'unknown';
     }

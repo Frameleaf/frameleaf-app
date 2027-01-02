@@ -33,6 +33,12 @@
     const tall = lines.length * LINE_HEIGHT * element.size;
     return [element.x - wide / 2, element.y - tall / 2, wide, tall];
   }
+  /** The part of it on the side: long words must not cover the tools beside it. */
+  function onSide(element: DesignElement) {
+    const [x, y, wide, tall] = frameOf(element);
+    const [left, top] = [Math.max(0, x), Math.max(0, y)];
+    return [left, top, Math.min(1, x + wide) - left, Math.min(1, y + tall) - top];
+  }
   const photoOf = (element: DesignElement | undefined) =>
     element?.t === 'image' && element.assetId ? photos[element.assetId] : undefined;
   function nameOf(element: DesignElement) {
@@ -90,7 +96,12 @@
       );
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
+      const at = editor.index;
       editor.remove();
+      // this button now stands for what came after it
+      if (editor.index === -1 && editor.side.elements[at]) {
+        editor.select(at);
+      }
     }
   }
 </script>
@@ -115,7 +126,7 @@
       {/if}
     </svg>
     {#each editor.side.elements as element, index (index)}
-      {@const [x, y, w, h] = frameOf(element)}
+      {@const [x, y, w, h] = onSide(element)}
       {@const on = editor.index === index}
       <button
         type="button"

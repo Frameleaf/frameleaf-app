@@ -265,10 +265,13 @@ export class DesignEditor {
     });
   }
 
-  /** The space the layout gives the selected photo. */
+  /** The space of a photo that was fitted where the layout doesn't say, by the box it has now. */
+  #spaces = new Map<string, number[]>();
+  /** The space the layout gives the selected photo; where the layout has none for it, its own. */
   get #space() {
     const boxes = LAYOUTS[this.layoutKind].find(([id]) => id === this.side.layout)?.[1];
-    return boxes?.[this.index] ?? [0, 0, 1, 1];
+    const box = this.element?.t === 'image' ? [...this.element.box] : [0, 0, 1, 1];
+    return boxes?.[this.index] ?? this.#spaces.get(String(box)) ?? box;
   }
   /** Whether the selected photo is shown whole, in less than its space. */
   get whole() {
@@ -290,6 +293,7 @@ export class DesignEditor {
       const shape = (size.width / size.height) * (area.heightMm / area.widthMm);
       const [w, h] = width / height > shape ? [height * shape, height] : [width, width / shape];
       image.box = whole ? [...space] : [left + (width - w) / 2, top + (height - h) / 2, w, h];
+      this.#spaces.set(String([...image.box]), space);
       image.zoom = 1;
     });
   }

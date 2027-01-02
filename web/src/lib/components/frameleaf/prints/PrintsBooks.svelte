@@ -72,7 +72,8 @@
       next.view === route.view &&
       (next.step ?? '') === (route.step ?? '') &&
       (next.order ?? '') === (route.order ?? '') &&
-      (next.project ?? '') === (route.project ?? '');
+      (next.project ?? '') === (route.project ?? '') &&
+      (next.product ?? '') === (route.product ?? '');
     // Kit 3 refuses `noScroll`/`keepFocus`; `reset: false` keeps scroll and focus.
     void goto(Route.prints(next), { replace: quiet, reset: !quiet });
     if (!quiet) {
@@ -141,9 +142,10 @@
     const name = countries.find(({ code }) => code === nextCode)?.name ?? nextCode;
     say($t('frameleaf_prints_store_now_delivering', { values: { country: name } }));
   }
+  let storeKnown: Promise<void> | undefined;
   onMount(() => {
     void loadCatalogue(countryCode);
-    void loadStore(countryCode);
+    storeKnown = loadStore(countryCode);
     void loadPhotos();
     return () => {
       catalogueRequestId += 1;
@@ -222,6 +224,8 @@
     starting = $t('frameleaf_prints_laying_out', { values: { name: source.name } });
     startFailed = null;
     try {
+      // it decides which editor the book opens in
+      await storeKnown;
       const project = await printsApi.createProject({
         kind: 'book',
         title: source.name || undefined,
@@ -396,6 +400,8 @@
       {:catch}
         {@render notOpened()}
       {/await}
+    {:else if route.view === 'design'}
+      <InlineError message={$t('frameleaf_prints_design_load_failed')} onRetry={() => void loadStore()} />
     {:else if shop && route.view === 'product'}
       {#key route.product}
         <PrintsProduct

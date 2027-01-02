@@ -21,7 +21,7 @@ describe('locateCountry', () => {
   it('asks this server, with a position rounded to about 10 km', async () => {
     at('Germany');
     await expect(locateCountry(COUNTRIES)).resolves.toBe('DE');
-    expect(sdkMock.reverseGeocode).toHaveBeenCalledWith({ lat: 52.5, lon: 13.4 });
+    expect(sdkMock.reverseGeocode).toHaveBeenCalledWith({ lat: 52.5, lon: 13.4 }, { signal: expect.any(AbortSignal) });
   });
 
   it('knows the United States by its long name', async () => {

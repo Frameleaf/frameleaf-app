@@ -168,6 +168,53 @@ describe('PrintsDesigner', () => {
     await waitFor(() => expect(screen.queryByText(en.frameleaf_prints_design_conflict_title)).toBeNull());
   });
 
+  it('takes no edits while the newer version is on its way', async () => {
+    const { container } = await openSaved(startDesign(canvas, canvas.variants[0], photos));
+    vi.mocked(printsApi.saveDesign).mockRejectedValue(new PrintError('revision', 409));
+    await fireEvent.click(button(en.frameleaf_prints_design_turn));
+    await flush();
+    await screen.findByText(en.frameleaf_prints_design_conflict_title);
+    vi.mocked(printsApi.design).mockReturnValue(new Promise(() => {}));
+    await fireEvent.click(button(en.frameleaf_prints_conflict_load_newer));
+    expect(button(en.frameleaf_prints_design_undo)).toBeDisabled();
+    expect(container.querySelector('.pb-designer')).toHaveAttribute('inert');
+    await fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    expect(button(en.frameleaf_prints_design_redo)).toBeDisabled();
+  });
+
+  it('shows the design its address names when Back goes straight to another', async () => {
+    const { rerender } = await openSaved(startDesign(canvas, canvas.variants[0], photos));
+    const other = { ...saved(startDesign(mug, mug.variants[0], photos)), id: 'p2' };
+    vi.mocked(printsApi.design).mockResolvedValue(other);
+    await rerender({ route: { view: 'design', project: 'p2' } });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Photo mug' })).toBeInTheDocument();
+    vi.mocked(printsApi.design).mockClear();
+    await rerender({ route: { view: 'design', project: 'p2', step: 'check' } });
+    expect(printsApi.design).not.toHaveBeenCalled();
+  });
+
+  it('keeps the choice of direction when it is chosen again', async () => {
+    await startNew('canvas');
+    await fireEvent.click(screen.getByRole('tab', { name: en.frameleaf_prints_design_tab_layout }));
+    await fireEvent.click(screen.getByRole('radio', { checked: true }));
+    expect(button(en.frameleaf_prints_design_undo)).toBeDisabled();
+  });
+
+  it('keeps the button of long words inside the side', async () => {
+    const design = startDesign(canvas, canvas.variants[0], []);
+    design.sides[0].elements = [textElement('m'.repeat(100), 0.5, 0.5)];
+    await openSaved(design);
+    expect(button(/^m{100}/)).toHaveStyle({ left: '0%', width: '100%' });
+  });
+
+  it('selects what takes the place of deleted words, so the keyboard goes on', async () => {
+    const design = startDesign(canvas, canvas.variants[0], []);
+    design.sides[0].elements = [textElement('One', 0.5, 0.3), textElement('Two', 0.5, 0.6)];
+    await openSaved(design);
+    await fireEvent.keyDown(button(/^One/), { key: 'Delete' });
+    expect(button(/^Two/)).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('opens with an empty space where a photo can no longer be printed', async () => {
     const design = startDesign(canvas, canvas.variants[0], photos);
     (design.sides[0].elements[0] as DesignImage).assetId = null;
@@ -287,7 +334,15 @@ describe('PrintsDesigner', () => {
 
   describe('Check your design', () => {
     const design = startDesign(canvas, canvas.variants[0], photos);
-    const check = (extra = {}) => openSaved(design, { step: 'check' }, extra);
+    const loaded = async () => {
+      for (const proof of screen.getAllByRole('img')) {
+        await fireEvent.load(proof);
+      }
+    };
+    const check = async (extra = {}) => {
+      await openSaved(design, { step: 'check' }, extra);
+      await loaded();
+    };
     const approve = () => screen.getByRole('checkbox', { name: en.frameleaf_prints_design_approve });
     const add = () => button(en.frameleaf_prints_add_to_basket);
 
@@ -313,6 +368,19 @@ describe('PrintsDesigner', () => {
       await waitFor(() => expect(go).toHaveBeenCalledWith({ view: 'basket' }));
       expect(printsApi.approveDesign).toHaveBeenCalledWith('p1', { country: 'CA', revision: 4, version: 'v4' });
       expect(printBasket().lines).toMatchObject([{ projectId: 'p1', productId: 'canvas', quantity: 1 }]);
+    });
+
+    it('can’t be approved before its picture was seen, and makes a failed one again', async () => {
+      await openSaved(design, { step: 'check' });
+      expect(approve()).toBeDisabled();
+      await fireEvent.error(screen.getByRole('img'));
+      expect(approve()).toBeDisabled();
+      vi.mocked(printsApi.design).mockResolvedValue(saved(design, 5));
+      await fireEvent.click(button(en.frameleaf_error_retry));
+      const proof = await screen.findByRole('img');
+      expect(proof).toHaveAttribute('src', expect.stringContaining('revision=5'));
+      await fireEvent.load(proof);
+      expect(approve()).toBeEnabled();
     });
 
     it('can’t be approved while something stops it', async () => {

@@ -27,6 +27,7 @@ import {
   type DesignPages,
   type DesignProduct,
   type PrintDesign,
+  PrintDesignSchema,
   designAreas,
   designAssetIds,
   designProblem,
@@ -68,23 +69,26 @@ export class PrintDesignService extends BaseService {
     const store = await this.store(country);
     return {
       ...store,
-      products: store.products.map(({ pictures, variants, ...product }) => ({
-        ...product,
-        canTurn: ['flat', 'card'].includes(product.designer),
-        variants: variants.map((variant) => ({
-          ...variant,
-          areas: designAreas(
-            {
-              productId: product.id,
-              designer: product.designer,
-              fileKind: product.fileKind,
-              areas: variant.areas,
-            },
-            false,
-          ),
+      // one with nothing to buy has no price or size to show
+      products: store.products
+        .filter(({ variants }) => variants.length > 0)
+        .map(({ pictures, variants, ...product }) => ({
+          ...product,
+          canTurn: ['flat', 'card'].includes(product.designer),
+          variants: variants.map((variant) => ({
+            ...variant,
+            areas: designAreas(
+              {
+                productId: product.id,
+                designer: product.designer,
+                fileKind: product.fileKind,
+                areas: variant.areas,
+              },
+              false,
+            ),
+          })),
+          pictures: pictures.map(({ id, place }) => ({ id, place })),
         })),
-        pictures: pictures.map(({ id, place }) => ({ id, place })),
-      })),
     };
   }
 
@@ -113,7 +117,8 @@ export class PrintDesignService extends BaseService {
 
   /**
    * FL-2552: a book or calendar made before the designer, as a design. Nothing is stored until it is saved, so one that
-   * is only looked at stays what it was, and `kind` says what is stored. 409 `unavailable` when its size is not in the store.
+   * is only looked at stays what it was, and `kind` says what is stored. 409 `unavailable` when its size is not in the
+   * store, or when a photo, word or date of it would be lost: it is then kept in its own editor.
    */
   async draft(auth: AuthDto, id: string, { country }: PrintDesignStoreQueryDto): Promise<PrintProjectResponse> {
     this.print.requireUser(auth);
@@ -122,6 +127,8 @@ export class PrintDesignService extends BaseService {
     await this.requirePin(auth, stored);
     if (stored.kind === 'design') return this.print.mapProject(auth, stored);
     const pages = await this.asDesign(stored, country);
+    const ids = designAssetIds(pages.design);
+    if ((await this.print.designPhotos(auth, ids)).size < ids.length) throw this.unavailable();
     const design = { ...stored, kind: 'design' as const, productId: pages.product.productId, pages };
     return { ...(await this.print.mapProject(auth, design)), kind: stored.kind };
   }
@@ -140,6 +147,8 @@ export class PrintDesignService extends BaseService {
       kind === 'book'
         ? bookDesign(old as BookDocument, target, variant.id)
         : calendarDesign(old as CalendarDocument, title, target, variant.id);
+    // An old document may hold more words than a design does.
+    if (!design || !PrintDesignSchema.safeParse(design).success) throw this.unavailable();
     return { design, product };
   }
 

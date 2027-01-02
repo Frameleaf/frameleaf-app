@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import PrintsNotice from '$lib/components/frameleaf/prints/PrintsNotice.svelte';
   import PrintsQty from '$lib/components/frameleaf/prints/PrintsQty.svelte';
   import { sideName } from '$lib/components/frameleaf/prints/designer/side-names';
@@ -56,7 +57,10 @@
   let ticked = $state('');
   let busy = $state(false);
   let problem = $state('');
-  let failed = $state<Record<string, boolean>>({});
+  /** By version and side: whether its picture came. */
+  let seen = $state<Record<string, boolean>>({});
+  /** The pictures of a book further down load when they are scrolled to. */
+  const AT_ONCE = 4;
 
   const design = $derived(project.design);
   const document = $derived(design.document as PrintDesign);
@@ -70,6 +74,16 @@
       revision: String(project.revision),
       version: design.version ?? '',
     })}`;
+  const ready = $derived(document.sides.every((_, side) => seen[`${version}-${side}`] ?? side >= AT_ONCE));
+  async function again() {
+    problem = '';
+    try {
+      await onChanged(false);
+      seen = Object.fromEntries(Object.entries(seen).filter(([, came]) => came));
+    } catch {
+      problem = $t('frameleaf_prints_design_load_failed');
+    }
+  }
   const ISSUES = {
     empty: 'frameleaf_prints_design_issue_empty',
     'sample-text': 'frameleaf_prints_design_issue_sample',
@@ -131,10 +145,18 @@
     {#each document.sides as side, index (index)}
       {@const key = `${version}-${index}`}
       <figure>
-        {#if failed[key]}
-          <p class="pb-proof-failed">{$t('frameleaf_prints_design_proof_failed')}</p>
+        {#if seen[key] === false}
+          <div class="pb-proof-failed">
+            <InlineError compact message={$t('frameleaf_prints_design_proof_failed')} onRetry={() => void again()} />
+          </div>
         {:else}
-          <img src={proof(index)} alt={name(side)} loading="lazy" onerror={() => (failed[key] = true)} />
+          <img
+            src={proof(index)}
+            alt={name(side)}
+            loading={index < AT_ONCE ? 'eager' : 'lazy'}
+            onload={() => (seen[key] = true)}
+            onerror={() => (seen[key] = false)}
+          />
         {/if}
         <figcaption>
           {name(side)}
@@ -181,7 +203,7 @@
       <input
         type="checkbox"
         checked={ticked === version}
-        disabled={stopped || busy}
+        disabled={stopped || busy || !ready}
         onchange={(event) => (ticked = event.currentTarget.checked ? version : '')}
       />
       {$t('frameleaf_prints_design_approve')}
@@ -196,7 +218,7 @@
       />
       <span class="pb-price">{formatMoney(variant.price * quantity, currency, $locale)}</span>
     </div>
-    <Button variant="primary" disabled={stopped || busy || ticked !== version} onclick={() => void done()}
+    <Button variant="primary" disabled={stopped || busy || !ready || ticked !== version} onclick={() => void done()}
       >{line ? $t('frameleaf_prints_design_save_changes') : $t('frameleaf_prints_add_to_basket')}</Button
     >
     <p class="pb-muted">{$t('frameleaf_prints_design_made_to_order')}</p>

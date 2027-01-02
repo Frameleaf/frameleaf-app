@@ -20680,7 +20680,7 @@
   "frameleaf_prints_store_price_changed": "Цена изменилась с {before} на {after}.",
   "frameleaf_prints_store_prices_in": "Цены в {currency} ({code})",
   "frameleaf_prints_store_redirect_note": "Вы безопасно завершите оплату в едином Frameleaf Store и автоматически вернётесь сюда после оплаты.",
-  "frameleaf_prints_store_remove_blocked": "{count, plural, one {Удалить его} few {Удалить # товара} many {Удалить # товаров} other {Удалить # товара}}",
+  "frameleaf_prints_store_remove_blocked": "{count, plural, =1 {Удалить его} one {Удалить # товар} few {Удалить # товара} many {Удалить # товаров} other {Удалить # товара}}",
   "frameleaf_prints_store_search": "Поиск товаров",
   "frameleaf_prints_store_search_countries": "Поиск стран",
   "frameleaf_prints_store_see_all": "Смотреть все ({count})",

@@ -51,6 +51,22 @@ describe('a new design', () => {
   });
 });
 
+describe('a photo in a space the layouts don’t know', () => {
+  it('goes back to its own space, never over the photo beside it', () => {
+    const made = startDesign(canvas, canvas.variants[0], [photo]);
+    const box = [0.03, 0.06, 0.44, 0.88];
+    made.sides[0].layout = null;
+    made.sides[0].elements = [{ ...(made.sides[0].elements[0] as DesignImage), box }];
+    const editor = new DesignEditor(canvas, made);
+    expect(editor.whole).toBe(false);
+    editor.showWhole(photo);
+    expect(image(editor).box).not.toEqual(box);
+    expect(editor.whole).toBe(true);
+    editor.showWhole(photo);
+    expect(image(editor).box).toEqual(box);
+  });
+});
+
 describe('where a photo sits', () => {
   // The same sums as `fitPhoto` and `bleedBox` on the server, which draws the proof and the print.
   it('covers its box, and runs on through the bleed at an edge', () => {

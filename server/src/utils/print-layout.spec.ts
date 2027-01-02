@@ -217,7 +217,7 @@ describe('an old book or calendar as a design', () => {
       'Our year',
       { productId: 'wallcal', areas: [area('cover', 210, 297), area('month', 210, 184), area('back', 210, 297)] },
       'v2',
-    );
+    )!;
     expect(made.calendar).toEqual({ year: 2027, start: 3, region: 'Canada', weekStart: 1 });
     expect(made.sides.map(({ areaId, page }) => `${areaId}${page}`)).toEqual([
       'cover0',

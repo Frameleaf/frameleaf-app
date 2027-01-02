@@ -111,16 +111,17 @@
         {/each}
       </div>
       {#if canTurn}
+        {@const direction = editor.area.widthMm > editor.area.heightMm ? 'sideways' : 'upright'}
         <div class="pb-pick">
           <b>{$t('frameleaf_prints_design_direction')}</b>
           <PrintsChoice
             label={$t('frameleaf_prints_design_direction')}
-            value={editor.area.widthMm > editor.area.heightMm ? 'sideways' : 'upright'}
+            value={direction}
             options={[
               { value: 'upright', label: $t('frameleaf_prints_design_upright') },
               { value: 'sideways', label: $t('frameleaf_prints_design_sideways') },
             ]}
-            onChange={() => editor.setTurned(!editor.design.turned)}
+            onChange={(next) => next !== direction && editor.setTurned(!editor.design.turned)}
           />
         </div>
       {/if}

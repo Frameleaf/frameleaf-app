@@ -46,6 +46,8 @@
           : null
         : (catalogue.calendarSizes.find((entry) => entry.id === project.calendar?.sizeId)?.price ?? null),
   );
+  /** The shop's price is in its own currency, which may change a moment before or after the catalogue's. */
+  const currency = $derived(project.kind === 'design' && store ? store.currency : catalogue.currency);
   const detail = $derived.by(() => {
     if (project.kind === 'design') {
       if (!product) {
@@ -103,7 +105,7 @@
       >{$t('frameleaf_prints_project_edited', { values: { date: formatDay(project.updatedAt, $locale) } })}{price ===
       null
         ? ''
-        : ` · ${formatMoney(price, catalogue.currency, $locale)}`}</small
+        : ` · ${formatMoney(price, currency, $locale)}`}</small
     >
   </div>
   <div class="pb-row">

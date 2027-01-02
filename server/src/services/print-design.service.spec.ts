@@ -448,6 +448,53 @@ describe(PrintDesignService.name, () => {
       await expect(sut.draft(authOf(STRANGER), DESIGN, { country: 'CA' })).rejects.toBeInstanceOf(NotFoundException);
     });
 
+    it('leaves a product with nothing to buy out of the store', async () => {
+      cloudStore.products.push({ ...cloudStore.products[0], id: 'empty', variants: [] });
+      const { products } = await sut.getStore(auth, { country: 'CA' });
+      expect(products.map(({ id }) => id)).not.toContain('empty');
+    });
+
+    it('stays in its own editor while one of its photos can’t be printed, so that none is lost', async () => {
+      openOld();
+      prints.getAssetFacts.mockResolvedValue([facts({ trashed: true })]);
+      await expect(sut.draft(auth, DESIGN, { country: 'CA' })).rejects.toEqual(code('unavailable'));
+    });
+
+    it.each([
+      ['has more words than a design holds', Array.from({ length: 41 }, () => 'a b '.repeat(124))],
+      ['has words taller than its page', [Array.from({ length: 60 }, () => 'a').join('\n')]],
+    ])('stays in its own editor when it %s', async (_, captions) => {
+      openOld();
+      const spreads = captions.map((caption, at) => ({ id: `s${at}`, layout: 'full', photoIds: [], caption }));
+      row!.pages = { ...book, pages: Math.max(24, spreads.length * 2), spreads };
+      await expect(sut.draft(auth, DESIGN, { country: 'CA' })).rejects.toEqual(code('unavailable'));
+    });
+
+    it('opens a calendar as a design only when its months follow each other', async () => {
+      openOld();
+      const side = (id: 'cover' | 'month', pages: number) => ({ ...area, id, widthMm: 210, heightMm: 180, pages });
+      const wallcal = { ...cloudStore.products.at(-1)!, id: 'wallcal', designer: 'calendar' as const };
+      wallcal.variants = [
+        {
+          ...wallcal.variants[0],
+          id: 'wallcal-a4',
+          options: { size: 'a4' },
+          areas: [side('cover', 1), side('month', 12)],
+        },
+      ];
+      cloudStore.products.push(wallcal);
+      const months = Array.from({ length: 12 }, (_, at) => ({
+        month: (at + 6) % 12,
+        year: at < 6 ? 2027 : 2028,
+        photoId: PHOTO,
+      }));
+      const pages = { year: 2027, start: 6, region: 'No holidays', weekStart: 0, sizeId: 'wall-a4', months };
+      row = { ...row!, kind: 'calendar', pages };
+      await expect(sut.draft(auth, DESIGN, { country: 'CA' })).resolves.toMatchObject({ productId: 'wallcal' });
+      row = { ...row, pages: { ...pages, months: [months[1], months[0], ...months.slice(2)] } };
+      await expect(sut.draft(auth, DESIGN, { country: 'CA' })).rejects.toEqual(code('unavailable'));
+    });
+
     it('needs the PIN when it has a Locked photo', async () => {
       openOld();
       prints.getAssetFacts.mockResolvedValue([facts({ locked: true })]);

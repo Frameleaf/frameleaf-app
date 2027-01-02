@@ -16,6 +16,7 @@
   import type { PrintsRoute } from '$lib/frameleaf/prints/route';
   import { Icon } from '@frameleaf/ui';
   import { mdiCrosshairsGps, mdiMagnify } from '@mdi/js';
+  import { onDestroy } from 'svelte';
 
   /** The Shop tab (mock `shop`): everything that ships to this country, by category, with search and sorting. */
   let {
@@ -52,10 +53,17 @@
       .map((entry) => ({ ...entry, products: store.products.filter((product) => product.category === entry.id) })),
   );
 
+  let asking = 0;
+  onDestroy(() => asking++);
   async function locate() {
+    const mine = ++asking;
     looking = true;
     const place = await locateCountry(store.countries);
     looking = false;
+    // one that was picked meanwhile stays
+    if (mine !== asking || printCountryChosen()) {
+      return;
+    }
     if (store.countries.some(({ code }) => code === place)) {
       onCountry(place);
     } else {
@@ -88,7 +96,7 @@
       <Button variant="primary" disabled={looking} onclick={() => void locate()}
         >{$t('frameleaf_prints_store_use_location')}</Button
       >
-      <Button onclick={() => onPickCountry()}>{$t('frameleaf_prints_store_choose_country')}</Button>
+      <Button onclick={() => (asking++, onPickCountry())}>{$t('frameleaf_prints_store_choose_country')}</Button>
     </div>
   </section>
 {/if}

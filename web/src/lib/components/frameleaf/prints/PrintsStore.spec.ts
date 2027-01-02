@@ -10,6 +10,9 @@ import type { PrintPhoto } from '$lib/frameleaf/prints/photos';
 import en from '../../../../../../i18n/en.json';
 
 vi.mock('$lib/frameleaf/prints/location', () => ({ locateCountry: vi.fn() }));
+vi.mock('$lib/components/frameleaf/prints/PrintsPhotoPicker.svelte', async () => ({
+  default: (await import('./designer/PickerStub.svelte')).default,
+}));
 
 const photos = ['a', 'b'].map((id) => ({
   id,
@@ -99,6 +102,62 @@ describe('the print store pages', () => {
     await fireEvent.input(search, { target: { value: 'can' } });
     await fireEvent.click(list.getByRole('button', { name: /Canada/ }));
     expect(onCountry).toHaveBeenCalledWith('CA');
+  });
+
+  it('explains the location in the list of countries too', () => {
+    render(PrintsCountry, { countries: store.countries, current: 'CA', onCountry, onClose: vi.fn() });
+    expect(screen.getByText(en.frameleaf_prints_store_where_text)).toBeInTheDocument();
+  });
+
+  it('never lets a late location replace a country that was picked', async () => {
+    let found = (_: string) => {};
+    vi.mocked(locateCountry).mockImplementation(() => new Promise((resolve) => (found = resolve)));
+    onCountry.mockClear();
+    render(PrintsCountry, { countries: store.countries, current: 'DE', onCountry, onClose: vi.fn() });
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_store_use_location }));
+    await fireEvent.click(screen.getByRole('button', { name: /Canada/ }));
+    found('DE');
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(onCountry.mock.calls).toEqual([['CA']]);
+    onCountry.mockClear();
+    onPickCountry.mockClear();
+    shop();
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_store_use_location }));
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_store_choose_country }));
+    found('DE');
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(onCountry).not.toHaveBeenCalled();
+  });
+
+  it('adds to and takes from the photos that show as chosen, and keeps the size and copies', async () => {
+    const go = vi.fn();
+    render(PrintsProduct, { ...base, go, route: { view: 'product', product: 'prints' }, onMakeBook: vi.fn() });
+    const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+    await fireEvent.click(screen.getByRole('button', { name: 'b' }));
+    expect([pressed('a'), pressed('b')]).toEqual(['true', 'true']);
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_one_more }));
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_store_design_prints }));
+    expect(go).toHaveBeenCalledWith({
+      view: 'order',
+      step: 'product',
+      photos: 'a,b',
+      product: 'prints',
+      variant: '20x25,',
+      copies: '2',
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'a' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'b' }));
+    expect([pressed('a'), pressed('b')]).toEqual(['false', 'false']);
+  });
+
+  it('shows a photo picked twice once', async () => {
+    render(PrintsProduct, { ...base, route: { view: 'product', product: 'prints' }, onMakeBook: vi.fn() });
+    for (let times = 0; times < 2; times++) {
+      await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_store_open_library }));
+      await fireEvent.click(screen.getByRole('button', { name: 'pick three' }));
+    }
+    const own = within(screen.getByRole('group', { name: en.frameleaf_prints_store_your_photos }));
+    expect(own.getAllByRole('button')).toHaveLength(4);
   });
 
   it('prices the chosen size and colour, and starts a design of them', async () => {

@@ -877,8 +877,6 @@ export class MapRepository {
   }
 
   async reverseGeocode(point: GeoPoint): Promise<ReverseGeocodeResult> {
-    this.logger.debug(`Request: ${point.latitude},${point.longitude}`);
-
     const nearestCity = await this.db
       .selectFrom('geodata_places')
       .select(['countryCode', 'name', 'admin1Name'])

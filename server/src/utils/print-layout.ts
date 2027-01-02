@@ -403,14 +403,18 @@ export function bookDesign(book: BookDocument, product: DesignTarget, variantId:
   };
 }
 
-/** A calendar as a design of `product`. Its months' own days are drawn by the product, not the design. */
+/**
+ * A calendar as a design of `product`. Its months' own days are drawn by the product, not the design, which has them
+ * follow each other: null for a calendar where they don't.
+ */
 export function calendarDesign(
   calendar: CalendarDocument,
   title: string,
   product: DesignTarget,
   variantId: string,
-): PrintDesign {
+): PrintDesign | null {
   const { year, start, region, weekStart, months } = calendar;
+  if (months.some((entry, at) => entry.year * 12 + entry.month !== year * 12 + start + at)) return null;
   return {
     version: 1,
     productId: product.productId,

@@ -35,14 +35,20 @@
       .sort((a, b) => Number(b.code === current) - Number(a.code === current) || a.name.localeCompare(b.name)),
   );
 
+  let asking = 0;
   function choose(code: string) {
+    asking++;
     onCountry(code);
     open = false;
   }
   async function locate() {
     looking = true;
+    const mine = ++asking;
     const found = await locateCountry(countries);
     looking = false;
+    if (mine !== asking) {
+      return;
+    }
     if (countries.some(({ code }) => code === found)) {
       choose(found);
     } else {
@@ -51,13 +57,19 @@
   }
 </script>
 
-<Dialog bind:open title={$t('frameleaf_prints_store_deliver_to')} closeLabel={$t('close')} onClosed={onClose}>
+<Dialog
+  bind:open
+  title={$t('frameleaf_prints_store_deliver_to')}
+  closeLabel={$t('close')}
+  onClosed={() => (asking++, onClose())}
+>
   <div class="pb-countries">
     {#if place}
       <p class="pb-muted" role="status">
         {place === 'elsewhere' ? $t('frameleaf_prints_store_elsewhere') : $t('frameleaf_prints_store_unknown_place')}
       </p>
     {/if}
+    <p class="pb-muted">{$t('frameleaf_prints_store_where_text')}</p>
     <Button disabled={looking} onclick={() => void locate()}
       ><Icon icon={mdiCrosshairsGps} size="18" aria-hidden={true} />{$t('frameleaf_prints_store_use_location')}</Button
     >

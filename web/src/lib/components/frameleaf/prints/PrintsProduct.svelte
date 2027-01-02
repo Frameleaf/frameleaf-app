@@ -38,7 +38,8 @@
   const product = $derived(store.products.find(({ id }) => id === route.product));
   let variantId = $derived(product && route.variant);
   let copies = $state(1);
-  let chosen = $state<string[]>([]);
+  /** Undefined until something is picked: the first photo is shown. */
+  let chosen = $state<string[]>();
 
   const country = $derived(store.countries.find(({ code }) => code === store.countryCode)?.name ?? store.countryCode);
   const category = $derived(store.categories.find(({ id }) => id === product?.category));
@@ -48,7 +49,7 @@
       mayDesign(photo),
     ),
   );
-  const shown = $derived(chosen.length > 0 ? strip.filter(({ id }) => chosen.includes(id)) : strip.slice(0, 1));
+  const shown = $derived(strip.filter(({ id }, at) => chosen?.includes(id) ?? at === 0));
   const photo = $derived(shown.at(-1));
   /** Prints are ordered by the photo; everything else is one design. */
   const many = $derived(product?.id === 'prints');
@@ -63,7 +64,8 @@
 
   function toggle(id: string) {
     if (many) {
-      chosen = chosen.includes(id) ? chosen.filter((entry) => entry !== id) : [...chosen, id];
+      const now = shown.map((entry) => entry.id);
+      chosen = now.includes(id) ? now.filter((entry) => entry !== id) : [...now, id];
     } else {
       chosen = [id];
     }
@@ -79,7 +81,14 @@
     const ids = shown.map(({ id }) => id).join(',');
     go(
       many && shown.length > 1
-        ? { view: 'order', step: 'product', photos: ids }
+        ? {
+            view: 'order',
+            step: 'product',
+            photos: ids,
+            product: product.id,
+            variant: [variant.options.size, variant.options.finish].join(','),
+            ...(quantity > 1 && { copies: String(quantity) }),
+          }
         : {
             view: 'design',
             product: product.id,
@@ -198,7 +207,7 @@
     title={$t('frameleaf_prints_choose_photos')}
     multiple={many}
     onPick={(picked) => {
-      opened = [...picked, ...opened];
+      opened = [...picked, ...opened.filter(({ id }) => picked.every((photo) => photo.id !== id))];
       chosen = picked.map(({ id }) => id);
     }}
     onClose={() => (picking = false)}
