@@ -2,6 +2,7 @@
   import AlbumIcon from '$lib/components/frameleaf/AlbumIcon.svelte';
   import { defaultIconFor } from '$lib/frameleaf/album-directory';
   import { albumColorSpec } from '$lib/frameleaf/album-tree';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { Icon } from '@frameleaf/ui';
   import { mdiAccountGroupOutline } from '@mdi/js';
 
@@ -22,6 +23,7 @@
 
   let { icon, color, kind, hasChildren = false, size = '1.25em', class: className = '' }: Props = $props();
 
+  const shell = $derived(look.shell);
   const spec = $derived(albumColorSpec(color));
   // Without a kind the icon's own default (the plain folder) shows, as the rail always drew it.
   const name = $derived(icon ?? (hasChildren ? 'mdiFolderMultipleOutline' : kind ? defaultIconFor(kind) : null));
@@ -34,7 +36,13 @@
   style={spec ? `--mark-light: ${spec.light}; --mark-dark: ${spec.dark};` : undefined}
   aria-hidden="true"
 >
-  {#if !icon && kind === 'space'}
+  {#if !icon && shell}
+    <shell.PageIcon
+      name={shell.albumPageIcon(kind ?? (hasChildren ? 'collection' : undefined))}
+      {size}
+      plain={!!spec}
+    />
+  {:else if !icon && kind === 'space'}
     <!-- Drawn at once: the catalogue's geometry is only read for an icon somebody chose. -->
     <Icon icon={mdiAccountGroupOutline} size={String(size)} aria-hidden={true} />
   {:else}

@@ -5,6 +5,7 @@
   import { page } from '$app/state';
   import { currentTab, isTrashPage, showsTabBar, type TabBarId } from '$lib/frameleaf/navigation';
   import { look } from '$lib/frameleaf/look.svelte';
+  import type { PageIconName } from '$lib/frameleaf/page-icons';
   import { SEARCH_SHORTCUT_EVENT } from '$lib/frameleaf/search-shortcuts';
   import '$lib/frameleaf/tokens.css';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -36,14 +37,14 @@
 
   let { theme }: { theme: 'dark' | 'light' } = $props();
 
-  type Tab = { id: TabBarId; labelKey: Translations; icon: string; href?: string };
+  type Tab = { id: TabBarId; labelKey: Translations; icon: string; page?: PageIconName; href?: string };
 
   const ALL_TABS: Tab[] = [
-    { id: 'library', labelKey: 'library', icon: mdiImageMultipleOutline, href: Route.photos() },
-    { id: 'memories', labelKey: 'memories', icon: mdiHistory, href: Route.memories() },
-    { id: 'albums', labelKey: 'albums', icon: mdiFolderMultipleOutline, href: Route.albums() },
+    { id: 'library', labelKey: 'library', icon: mdiImageMultipleOutline, page: 'library', href: Route.photos() },
+    { id: 'memories', labelKey: 'memories', icon: mdiHistory, page: 'memories', href: Route.memories() },
+    { id: 'albums', labelKey: 'albums', icon: mdiFolderMultipleOutline, page: 'allAlbums', href: Route.albums() },
     // FL-2069: shared spaces had no way in from the bar.
-    { id: 'shared', labelKey: 'shared', icon: mdiAccountGroupOutline, href: Route.sharing() },
+    { id: 'shared', labelKey: 'shared', icon: mdiAccountGroupOutline, page: 'allShared', href: Route.sharing() },
     { id: 'search', labelKey: 'search', icon: mdiMagnify },
   ];
 
@@ -81,7 +82,11 @@
     {#each TABS as tab (tab.id)}
       {#if tab.href}
         <a href={tab.href} aria-current={current === tab.id ? 'page' : undefined} data-sveltekit-preload-data="hover">
-          <Icon icon={tab.icon} size="24" aria-hidden={true} />
+          {#if look.shell && tab.page}
+            <look.shell.PageIcon name={tab.page} />
+          {:else}
+            <Icon icon={tab.icon} size="24" aria-hidden={true} />
+          {/if}
           {$t(tab.labelKey)}
         </a>
       {:else}

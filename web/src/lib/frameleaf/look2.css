@@ -201,6 +201,8 @@
   /* The Frameleaf leaf: one tight corner, bottom left. Buttons, chips, cards and small choices. */
   --fl-shape-button: 999px 999px 999px 8px;
   --fl-shape-chip: 999px 999px 999px 5px;
+  /* The logo's own frame: two round corners, two tight ones. The sidebar's rows and its switch. */
+  --fl-shape-leaf: 16px 5px 16px 5px;
   --fl-shape-card: 24px 24px 24px 6px;
   --fl-shape-choice: 14px 14px 14px 5px;
   --fl-font-size: 15px;

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PageIcon from '$lib/components/frameleaf/look2/PageIcon.svelte';
+  import { commandPageIcon, type PageIconName } from '$lib/frameleaf/page-icons';
   import { beforeNavigate, goto } from '$app/navigation';
   import {
     discoveryUrl,
@@ -375,6 +377,8 @@
     key: string;
     section: 'page' | 'first' | 'library' | 'pick' | 'hit' | 'go' | 'recent' | 'saved' | 'ask';
     icon?: string;
+    /** A page of ours, or an album: drawn with our own icon. */
+    page?: PageIconName;
     label: string;
     note?: string;
     person?: PersonResponseDto;
@@ -612,6 +616,7 @@
         key: `go-${item.id}`,
         section: 'go',
         icon: item.icon || mdiArrowRight,
+        page: item.icon === mdiImageAlbum ? 'allAlbums' : commandPageIcon(item.id),
         label: item.title,
         note: item.subtitle,
         run: () => {
@@ -846,6 +851,8 @@
   >
     {#if row.person}
       <PersonAvatar person={row.person} size={24} />
+    {:else if row.page}
+      <PageIcon name={row.page} size="18" />
     {:else if row.icon}
       <Icon icon={row.icon} size="18" aria-hidden />
     {/if}

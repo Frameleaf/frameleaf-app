@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PageIcon from '$lib/components/frameleaf/look2/PageIcon.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import ToolsPreview from '$lib/components/frameleaf/look2/ToolsPreview.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
@@ -149,7 +150,7 @@
             {@const name = $t(page.labelKey)}
             {@const spot = spotOf(layout, id)}
             <div class="row" class:selected={selected === id}>
-              <Icon icon={page.icon} size="20" aria-hidden={true} />
+              <PageIcon name={page.id} size="22" />
               <span>{name}</span>
               {#if places.pages.has(id)}
                 <select
