@@ -35,6 +35,7 @@
     empty?: string;
   } = $props();
 
+  const holidayKeys = $derived(Object.keys(holidays));
   const id = $props.id();
   const days = $derived(side.areaId === 'month' ? calendar : undefined);
   // The picture is this share of a month's page; its days are below it, or beside it on a desk calendar.
@@ -173,7 +174,8 @@
               x={left + column * (at + 0.5)}
               y={top + row * (down + 2.7) + size * 0.34}
               font-size={size}
-              fill={at === month.sunday || holidays[holidayKey(month.at, day)] ? '#b3261e' : INK}>{day}</text
+              fill={at === month.sunday || holidayKeys.includes(holidayKey(month.at, day)) ? '#b3261e' : INK}
+              >{day}</text
             >
           {/if}
         {/each}

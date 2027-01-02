@@ -21,6 +21,7 @@ const PINNED_ON_PURPOSE: Record<string, string> = {
   'src/lib/frameleaf/cloud-ml.ts': 'prices: fixed US dollar format in every language (owner decision)',
   'src/lib/frameleaf/viewer-date.ts': 'parses the UTC offset out of a time zone name, not shown as is',
   'src/lib/frameleaf/time-zones.ts': 'only checks that a time zone exists',
+  'src/lib/frameleaf/prints/location.ts': 'the server names countries in English, so they are matched in English',
   'src/lib/frameleaf/search-palette.ts': 'lower-cases text for matching, not display',
 };
 
