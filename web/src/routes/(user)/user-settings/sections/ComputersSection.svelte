@@ -144,6 +144,7 @@
   const TONES: Record<Computer['state'], KitTone> = {
     ready: 'good',
     'not-answering': 'warn',
+    'needs-models': 'off',
     unchecked: 'off',
     off: 'off',
   };
@@ -168,9 +169,11 @@
       note:
         computer.state === 'not-answering'
           ? $t('frameleaf_computers_state_not_answering_note')
-          : computer.state === 'unchecked'
-            ? $t('frameleaf_computers_state_unchecked_note')
-            : undefined,
+          : computer.state === 'needs-models'
+            ? $t('frameleaf_computers_state_needs_models_note')
+            : computer.state === 'unchecked'
+              ? $t('frameleaf_computers_state_unchecked_note')
+              : undefined,
     };
   };
   /** A computer known only through its Frameleaf Desktop app: the app is managed on the computer itself unless v3 telemetry is present. */

@@ -165344,6 +165344,10 @@
       },
       "OvernightResponseDto": {
         "properties": {
+          "due": {
+            "description": "A run is asked for and waits for its turn",
+            "type": "boolean"
+          },
           "nextRunAt": {
             "description": "When the next run starts",
             "format": "date-time",
@@ -165393,6 +165397,7 @@
           }
         },
         "required": [
+          "due",
           "nextRunAt",
           "nights",
           "redo",

@@ -874,7 +874,7 @@
   const performOne = async ({ command, name, manual, kind }: Review): Promise<string | undefined> => {
     if (command === 'resume-all' || command === 'pause-all') {
       await setAllWorkPaused(command === 'pause-all');
-      return;
+      return $t(command === 'pause-all' ? 'frameleaf_bgwork_all_paused' : 'frameleaf_jobs_notice_resumed_all');
     }
     if (command === 'manual') {
       if (manual) {

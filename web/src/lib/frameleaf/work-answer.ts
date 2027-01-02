@@ -57,6 +57,12 @@ export const spokenWordsRow = ({
   tonight: { startsAt: resumesAt ?? null },
 });
 
+/** FL-2543: no time left is said while part of the work stands still: the rest finishes long before all of it does. */
+const etaUnlessHeld = (summary: DurableRunningJobs, now?: number) =>
+  summary.queues.some((queue) => (queue.isPaused || queue.heldForNight) && queue.active + queue.waiting > 0)
+    ? null
+    : workEtaSeconds(summary, now);
+
 /** Seconds until these tasks are done at the pace so far; null when there is no honest answer yet. */
 export const queuesEtaSeconds = (
   summary: DurableRunningJobs | null | undefined,
@@ -64,7 +70,7 @@ export const queuesEtaSeconds = (
   now?: number,
 ) =>
   summary
-    ? workEtaSeconds({ ...summary, queues: summary.queues.filter(({ name }) => names.includes(name)) }, now)
+    ? etaUnlessHeld({ ...summary, queues: summary.queues.filter(({ name }) => names.includes(name)) }, now)
     : null;
 
 export const spokenWordsEtaSeconds = ({ waiting, perHour, isPaused, heldForNight }: SpokenWordsWork) =>
@@ -220,7 +226,7 @@ export const buildWorkAnswer = (
         };
       }
       case 'working': {
-        const queues = workEtaSeconds(summary);
+        const queues = etaUnlessHeld(summary);
         const busyQueues = features.some((row) => row.state === 'running' && row.feature.id !== 'spoken');
         const spoken = features.some((row) => row.state === 'running' && row.feature.id === 'spoken');
         const spokenEta = spoken && spokenWords ? spokenWordsEtaSeconds(spokenWords) : null;

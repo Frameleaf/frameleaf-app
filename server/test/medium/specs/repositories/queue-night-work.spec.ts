@@ -48,4 +48,14 @@ describe('night work', () => {
     await store.enqueue([intent({ id: 'in-run' }, run)]);
     expect(await store.nightHasLiveWork(queue, night)).toBe(true);
   });
+
+  it('does not wait for a job that waits for a computer (FL-2543)', async () => {
+    await store.enqueue([intent({ id: 'tags', _night: { startedAt: night, manual: false } })]);
+    const waitsFor = (reason: string) =>
+      sql`update job set "dependencyReason" = ${reason} where queue = ${queue}`.execute(db);
+    await waitsFor('destination-capacity');
+    expect(await store.nightHasLiveWork(queue, night)).toBe(false);
+    await waitsFor('local-capacity');
+    expect(await store.nightHasLiveWork(queue, night)).toBe(true);
+  });
 });

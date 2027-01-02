@@ -5,6 +5,12 @@ export const DESKTOP_LEASE_SECONDS = 120;
  * desktop that holds a valid lease is never treated as gone before that lease ends.
  */
 export const DESKTOP_PRESENCE_SECONDS = DESKTOP_LEASE_SECONDS + 30;
+/** Without AI models a desktop holds no lease and only asks every five minutes whether it needs any (FL-2543). */
+export const DESKTOP_IDLE_PRESENCE_SECONDS = 6 * 60;
+/** Whether a desktop still checks in, so that it is awake, with or without AI models. */
+export const desktopChecksIn = (lastSeenAt: Date | string | null, hasModels: boolean, now = Date.now()) =>
+  !!lastSeenAt &&
+  now - new Date(lastSeenAt).getTime() < (hasModels ? DESKTOP_PRESENCE_SECONDS : DESKTOP_IDLE_PRESENCE_SECONDS) * 1000;
 /** Failures in a row, for one model, after which a desktop loses that model and must qualify again. */
 export const DESKTOP_FAILURES_BEFORE_WITHDRAWAL = 3;
 /**

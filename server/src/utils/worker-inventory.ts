@@ -95,7 +95,7 @@ type CanTake = { workload: MlWorkload; reason: WorkerWorkReason | null };
 export const desktopCanTake = (
   desktop: Pick<
     DesktopHelperRow,
-    'ready' | 'household' | 'withdrawnWorkloads' | 'categorySwitches' | 'proGpuPack' | 'qualifiedWorkloads'
+    'ready' | 'sleeping' | 'household' | 'withdrawnWorkloads' | 'categorySwitches' | 'proGpuPack' | 'qualifiedWorkloads'
   >,
 ): CanTake[] => {
   const reasonFor = (workload: MlWorkload): WorkerWorkReason | null => {
@@ -104,7 +104,7 @@ export const desktopCanTake = (
     const on = keys.filter((key) => isDesktopWorkloadCategoryEnabled(desktop.categorySwitches, key));
     if (on.length === 0) return 'turned-off';
     // its models are only known while it is connected
-    if (!desktop.ready) return 'not-answering';
+    if (!desktop.ready) return desktop.sleeping === false ? 'no-model' : 'not-answering';
     const held = new Set(desktop.withdrawnWorkloads?.map((entry) => entry.workload));
     if (!on.some((key) => desktop.qualifiedWorkloads?.includes(key) && !held.has(key))) {
       if (on.some((key) => held.has(key))) return 'held-back';

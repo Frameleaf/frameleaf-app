@@ -61,7 +61,7 @@ Each ingested asset generates three derivatives: a blurred `thumbhash`, a small 
 
 ## Background Job Concurrency {#job-settings}
 
-Tune per-queue concurrency in **Settings → Computers and Work → Every task**. Increasing concurrency raises batch processing throughput on multi-core servers with fast storage, though it does not shorten single-query latency.
+Tune per-queue concurrency in **Settings → Computers and Work → Every Task**. Increasing concurrency raises batch processing throughput on multi-core servers with fast storage, though it does not shorten single-query latency.
 
 Heavy queues—Smart Search, Face Detection, Facial Recognition, and Video Transcoding—consume substantial CPU and I/O; keep concurrency conservative to avoid starving web and mobile requests.
 

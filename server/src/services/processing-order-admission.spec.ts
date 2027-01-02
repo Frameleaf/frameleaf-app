@@ -336,6 +336,23 @@ describe('admission follows the processing order (FL-456)', () => {
         await run(() => sut.select({ workload: MlWorkload.Ocr })).catch(() => {});
         expect(mocks.notification.create).toHaveBeenCalled();
       });
+
+      it('says to download the AI models when the chosen Desktop is connected without them (FL-2543)', async () => {
+        none();
+        desktopOnly();
+        mocks.mlDestination.getDesktopCounts.mockResolvedValue({ approved: 1, ready: 0 });
+        mocks.mlDestination.getDesktopChoices.mockResolvedValue({ ocr: { deviceId: 'den' } } as never);
+        const den = { id: 'den', name: 'Den', ready: false };
+        order(candidate(local.id, MlProcessingSource.Local), { ...helpers, available: false });
+        for (const [sleeping, title] of [
+          [false, 'Den needs its AI models'],
+          [true, 'Den isn’t answering'],
+        ] as const) {
+          mocks.mlDestination.getDesktopHelpers.mockResolvedValue([{ ...den, sleeping }] as never);
+          await run(() => sut.select({ workload: MlWorkload.Ocr })).catch(() => {});
+          expect(mocks.notification.create).toHaveBeenLastCalledWith(expect.objectContaining({ title }));
+        }
+      });
     });
 
     it('hand the job to the next place when none is ready', async () => {

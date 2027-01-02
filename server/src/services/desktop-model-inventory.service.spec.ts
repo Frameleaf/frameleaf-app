@@ -114,6 +114,7 @@ it('only serves workloads explicitly routed to computers when processing order r
       overrides: {
         [MlWorkload.Clip]: [MlProcessingSource.Desktops],
         [MlWorkload.Face]: [MlProcessingSource.Desktops],
+        [MlWorkload.Ocr]: [MlProcessingSource.Desktops],
       },
     }),
     getAll: vi.fn().mockResolvedValue([
@@ -123,8 +124,10 @@ it('only serves workloads explicitly routed to computers when processing order r
         enabled: true,
         workloads: Object.values(MlWorkload),
       },
+      { id: 'lan-1', kind: MlDestinationKind.Lan, enabled: true, workloads: [MlWorkload.Ocr] },
     ]),
-    getRouteStates: vi.fn().mockResolvedValue([]),
+    // FL-2543: text in photos was given to one computer added by address
+    getRouteStates: vi.fn().mockResolvedValue([{ workload: MlWorkload.Ocr, destinationId: 'lan-1', origin: 'pinned' }]),
   };
   const routedService = new DesktopQualificationService(
     auth as never,

@@ -121,6 +121,11 @@ export class WorkerInventoryService {
 
     const backlog = libraryAnalysisBacklog(queues);
     const routedTo = new Map(routes.map((route) => [route.workload, route.destinationId]));
+    // FL-2543: work a Frameleaf Desktop does is handed out by this server, and is not this server's own
+    const ownWork = (id: string) =>
+      LIBRARY_ML_WORKLOADS.filter((workload) =>
+        routes.some((route) => route.workload === workload && route.destinationId === id && !route.desktopPool),
+      );
     const loadByDestination = new Map(restorationLoad.map((row) => [row.destinationId, row]));
     const queueByName = new Map(queues.map((entry) => [entry.queue, entry]));
     const configuredUrls = [...config.machineLearning.urls];
@@ -139,22 +144,18 @@ export class WorkerInventoryService {
           backlog,
           restorationLoad: loadByDestination.get(row.id),
           libraryLoad: sumQueueLoad(
-            LIBRARY_ML_WORKLOADS.filter((workload) => routedTo.get(workload) === row.id).flatMap(
-              (workload) => LIBRARY_ANALYSIS_QUEUES[workload],
-            ),
+            ownWork(row.id).flatMap((workload) => LIBRARY_ANALYSIS_QUEUES[workload]),
             queueByName,
           ),
-          libraryWorking: LIBRARY_ML_WORKLOADS.filter((workload) => routedTo.get(workload) === row.id).map(
-            (workload) => ({
-              workload,
-              // a job a desktop is doing is still active on the queue: it is that desktop's work, not this computer's
-              active: Math.max(
-                0,
-                sumQueueLoad(LIBRARY_ANALYSIS_QUEUES[workload], queueByName).active -
-                  (onDesktops.find((entry) => entry.workload === workload)?.active ?? 0),
-              ),
-            }),
-          ),
+          libraryWorking: ownWork(row.id).map((workload) => ({
+            workload,
+            // a job a desktop is doing is still active on the queue: it is that desktop's work, not this computer's
+            active: Math.max(
+              0,
+              sumQueueLoad(LIBRARY_ANALYSIS_QUEUES[workload], queueByName).active -
+                (onDesktops.find((entry) => entry.workload === workload)?.active ?? 0),
+            ),
+          })),
         }),
       );
     }

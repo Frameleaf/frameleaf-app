@@ -65,7 +65,7 @@ To force all inference strictly onto the remote machine, replace the default URL
 
 <ComposeBuilder query="machineLearning.external=true" />
 
-When the remote host is your sole ML worker and goes offline, newly started visual-search and face-detection jobs pause until it returns, whereas in-flight jobs fail immediately (blocking downstream duplicate detection and facial recognition for those assets). Once the remote worker is back online, open **Settings → Computers and Work → Every task** and run **Catch up** on **Visual search** and **Face detection** to process only the assets still missing results.
+When the remote host is your sole ML worker and goes offline, newly started visual-search and face-detection jobs pause until it returns, whereas in-flight jobs fail immediately (blocking downstream duplicate detection and facial recognition for those assets). Once the remote worker is back online, open **Settings → Computers and Work → Every Task** and run **Catch up** on **Visual search** and **Face detection** to process only the assets still missing results.
 
 ## Load balancing and sharing one worker
 

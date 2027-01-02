@@ -87,6 +87,7 @@ export async function coordinate({
   // front queues take turns too, on their own cursor: during an import nearly every queue is a front queue
   let nextFront = 0;
   let earlierClaims = 0;
+  let frontClaims = 0;
   let laterVideoFirst = false;
   let reconciliationDue = true;
   // An idle server reconciles every queue less often: the 5 s scan doubles up to 30 s while full
@@ -326,14 +327,27 @@ export async function coordinate({
                 : [...mlBacklog, ...videoBacklog]
               : [];
           let laterTurnOpen = laterTurn.length > 0;
-          for (const index of [...laterTurn, ...frontIndices, ...primaryBacklog, ...videoBacklog, ...mlBacklog]) {
+          // FL-2543: a large import's faces and search are arrivals too, and kept clean-ups, file checks and sidecars
+          // waiting for days. After as many jobs from the front of the line, one job of the other queues goes first.
+          const backlogTurn = frontClaims >= LATER_STAGE_TURN && frontIndices.length > 0 ? primaryBacklog : [];
+          let backlogTurnOpen = true;
+          const visits = [
+            ...laterTurn.map((index) => ({ index, backlog: false })),
+            ...backlogTurn.map((index) => ({ index, backlog: true })),
+            ...[...frontIndices, ...primaryBacklog, ...videoBacklog, ...mlBacklog].map((index) => ({
+              index,
+              backlog: false,
+            })),
+          ];
+          for (const { index, backlog } of visits) {
             const free = executionCapacity - active.size;
             if (stopping || free <= 0) break;
+            if (backlog && !backlogTurnOpen) continue;
             const queue = queues[index];
             if (outstanding && !outstanding.has(queue)) continue;
             const isLater = ML_STAGE_RANK.has(queue) || VIDEO_STAGE_QUEUES.has(queue);
             const ownTurn = laterTurnOpen && isLater;
-            const capacity = ownTurn ? 1 : free;
+            const capacity = ownTurn || backlog ? 1 : free;
             // Resume at the next queue after filling the shared budget, so a deep queue cannot starve others.
             // ML backlog queues intentionally drain in fixed stage order to avoid model-cache thrashing.
             if (front.has(queue)) nextFront = (index + 1) % queues.length;
@@ -341,6 +355,12 @@ export async function coordinate({
               nextQueue = (index + 1) % queues.length;
             const claims = await store.claim(queue, workerId, capacity);
             claimed += claims.length;
+            if (front.has(queue)) {
+              frontClaims += claims.length;
+            } else if (!isLater && claims.length > 0) {
+              frontClaims = 0;
+              backlogTurnOpen = false;
+            }
             if (ownTurn && claims.length > 0) {
               laterTurnOpen = false;
               earlierClaims = 0;

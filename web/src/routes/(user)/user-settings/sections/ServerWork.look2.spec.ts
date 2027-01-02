@@ -124,6 +124,18 @@ describe('Computers and Work', () => {
   });
   afterEach(() => look.set({ design: LookDesign.Classic, view: LookView.Everyday }));
 
+  it('says how a Desktop without AI models gets them, and never calls it asleep (FL-2543)', async () => {
+    const canTake = takes(WorkerWorkReason.NoModel);
+    sdkMock.getWorkerInventory.mockResolvedValue(
+      inventory([{ ...mac, ready: false, sleeping: false, canTake }]) as never,
+    );
+    draw();
+    await fireEvent.click(await screen.findByRole('button', { name: /Studio Mac/ }));
+    expect(screen.getAllByText('No AI models yet').length).toBeGreaterThan(0);
+    expect(screen.getByText(/gets its AI models when you give it work/)).toBeVisible();
+    expect(screen.queryByText('Asleep')).toBeNull();
+  });
+
   it('puts the work of a home with one computer on that computer', async () => {
     draw();
     expect(await on('This server')).toEqual(expect.arrayContaining(['Visual search', 'Faces & identity', 'Upkeep']));

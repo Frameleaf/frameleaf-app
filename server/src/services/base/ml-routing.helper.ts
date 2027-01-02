@@ -200,6 +200,10 @@ async function handleDesktopDestinationUnavailable(
   const chosen = chosenId && (await deps.mlDestinationRepository.getDesktopHelpers()).find(({ id }) => id === chosenId);
   const displayName = (chosen ? chosen.name : destination?.name) ?? 'A computer at home';
 
+  // FL-2543: it is connected, and somebody has to download its models there
+  const needsModels = !!chosen && !chosen.ready && chosen.sleeping === false;
+  const problem = needsModels ? `${displayName} needs its AI models` : `${displayName} isn’t answering`;
+
   const awayId = chosen ? chosen.id : destinationId;
 
   const recentlyNotified = (state: typeof stored): boolean => {
@@ -227,14 +231,16 @@ async function handleDesktopDestinationUnavailable(
       const description =
         whenUnavailable === 'stop'
           ? 'Work sent to it has stopped. Choose another place for it in Computers, then retry it.'
-          : 'Work sent to it waits, and starts when it is back.';
+          : needsModels
+            ? 'Work sent to it waits. Open Frameleaf Desktop on that computer to download them.'
+            : 'Work sent to it waits, and starts when it is back.';
 
       for (const admin of admins) {
         await deps.notificationRepository.create({
           userId: admin.id,
           type: NotificationType.Custom,
           level: NotificationLevel.Warning,
-          title: `${displayName} isn’t answering`,
+          title: problem,
           description,
           data: JSON.stringify({ link: '/user-settings?area=processing&section=computers' }),
         });
@@ -249,7 +255,7 @@ async function handleDesktopDestinationUnavailable(
     if (execution) {
       execution.dependencyReason = undefined;
     }
-    return new Error(`${displayName} isn’t answering; its work stops until it is sent elsewhere`);
+    return new Error(`${problem}; its work stops until it is sent elsewhere`);
   }
 
   return error;

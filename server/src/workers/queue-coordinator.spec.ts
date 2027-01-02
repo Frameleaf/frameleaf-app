@@ -614,6 +614,44 @@ describe('coordinator capacity admission', () => {
     expect(order[17]).toBe(QueueName.SmartSearch);
   });
 
+  it('lets one other job in after eight arrivals, so a large import cannot hold up the night (FL-2543)', async () => {
+    const queues = [QueueName.FaceDetection, QueueName.BackgroundTask, QueueName.Sidecar];
+    const dispatched: QueueClaim[] = [];
+    const remaining: Record<string, number> = {
+      [QueueName.FaceDetection]: 100,
+      [QueueName.BackgroundTask]: 5,
+      [QueueName.Sidecar]: 5,
+    };
+    fixture.port!.postMessage = (message) => {
+      if (message.type === 'execute') dispatched.push(message.claim);
+    };
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValue(queues);
+    fixture.store.queuesWithFrontWork.mockResolvedValue([QueueName.FaceDetection]);
+    fixture.store.claim.mockImplementation((queue: string, workerId: string, capacity: number) => {
+      const take = Math.min(remaining[queue], capacity);
+      remaining[queue] -= take;
+      return Promise.resolve(
+        Array.from({ length: take }, (_, index) => ({
+          id: `${queue}-${dispatched.length + index}`,
+          queue,
+          workerId,
+          deadlineMs: 60_000,
+        })),
+      );
+    });
+    await coordinate({ ...coordinatorData, queues, capacity: 1 });
+    while (dispatched.length < 18) {
+      fixture.port!.emit('message', { type: 'settled', id: dispatched.at(-1)!.id });
+      const target = dispatched.length + 1;
+      await vi.waitFor(() => expect(dispatched.length).toBeGreaterThanOrEqual(target));
+    }
+    const order = dispatched.map(({ queue }) => queue);
+    const arrivals = Array.from({ length: 8 }, () => QueueName.FaceDetection);
+    expect(order.slice(0, 8)).toEqual(arrivals);
+    expect(order.slice(9, 17)).toEqual(arrivals);
+    expect([order[8], order[17]].toSorted()).toEqual([QueueName.BackgroundTask, QueueName.Sidecar]);
+  });
+
   it('advances past a paused ML stage without stalling and lets front-of-line ML preempt backlogs', async () => {
     const pipelineQueues = [QueueName.ImageDescription, QueueName.SmartSearch, QueueName.FaceDetection];
     fixture.store.queuesWithUnfinishedWork.mockResolvedValue(pipelineQueues);

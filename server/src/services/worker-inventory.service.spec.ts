@@ -421,6 +421,31 @@ describe(WorkerInventoryService.name, () => {
       ]);
     });
 
+    it("leaves work a desktop was given out of this server's own (FL-2543)", async () => {
+      mocks.job.getJobCounts.mockImplementation((queue) =>
+        Promise.resolve(queue === QueueName.FaceDetection ? counts(5, 9) : counts(0, 0)),
+      );
+      mocks.mlDestination.getRoutes.mockResolvedValue([
+        {
+          workload: MlWorkload.Face,
+          destinationId: mlDestinationStub.local.id,
+          modelId: null,
+          updatedAt: new Date(),
+          desktopPool: true,
+        },
+      ]);
+      const { entries } = await sut.getInventory();
+      const local = entries.find(({ id }) => id === mlDestinationStub.local.id)!;
+      expect(local.working).toEqual([]);
+      expect(local.routedWorkloads).toEqual([MlWorkload.Face]);
+    });
+
+    it('asks for the models of a desktop that answers without any (FL-2543)', async () => {
+      await expect(reasons({ ready: false, sleeping: false, qualifiedWorkloads: [] })).resolves.toMatchObject({
+        [MlWorkload.Face]: 'no-model',
+      });
+    });
+
     it('gives one reason for each kind of work a desktop cannot take', async () => {
       await expect(reasons()).resolves.toEqual({
         [MlWorkload.Clip]: null,

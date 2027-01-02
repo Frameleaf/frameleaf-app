@@ -121,6 +121,33 @@ describe('Overnight schedule (FL-363)', () => {
     expect(screen.getAllByText(/^Waits for the backups to finish, then starts ·/).length).toBeGreaterThan(0);
   });
 
+  it('claims nothing about the night before the server answers, and says when one is due (FL-2543)', async () => {
+    const night = await sdk.getOvernight();
+    let answer: (status: unknown) => void = () => {};
+    sdk.getOvernight.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(OvernightSchedule);
+    expect(screen.queryByText('The first night is still to come')).toBeNull();
+    answer({ ...night, nights: [], due: true });
+    expect(await screen.findByText('Tonight’s work is about to start')).toBeVisible();
+    expect(screen.queryByText('The first night is still to come')).toBeNull();
+  });
+
+  it('counts only the steps that are part of the night (FL-2543)', async () => {
+    const night = await sdk.getOvernight();
+    sdk.getOvernight.mockResolvedValue({
+      ...night,
+      run: {
+        startedAt: '2026-10-21T00:00:00.000Z',
+        manual: false,
+        step: 'fileChecks',
+        results: {},
+        waitingForBackupSince: null,
+      },
+    });
+    render(OvernightSchedule);
+    expect(await screen.findByText(/step 3 of 3/)).toBeVisible();
+  });
+
   it('says what each night removed and found (FL-518)', async () => {
     render(OvernightSchedule);
     expect(await screen.findByText(/12 items left Trash for good · 214 new files/)).toBeInTheDocument();

@@ -4,7 +4,9 @@ Frameleaf sends machine-learning work to **destinations**: the machine-learning 
 
 - **Move work** by dragging it to another computer, or by opening it and choosing under **Runs On**. While you drag, each computer says whether it can take the work, and if not, why. Every move can be undone.
 - **Choose a computer** to open its settings beside the picture: its address, access token and limits, and what it is allowed to do. **Add a computer** connects a new one.
-- **Every task** lists the queues themselves, with what is running, waiting and failed.
+- **First One Free** holds the work that follows your list of places. Frameleaf Desktop joins in there only when your computers come before this server on the list; to use one for a kind of work whatever the list says, move the work to it.
+- **No AI models yet** on a computer means Frameleaf Desktop is connected there but has no AI models, because no work is meant for it. Move work to it, then open Frameleaf Desktop on that computer to download them.
+- **Every Task** lists the queues themselves, with what is running, waiting and failed.
 - **For Every Computer** holds what is not tied to one of them: what happens when a computer stops answering, limits for each person, and **Checks and Model Downloads**, which has the inventory below.
 
 In the classic look, the same things are under **Computers & background work**, on the pages **Computers** and **Background work**.
@@ -69,7 +71,7 @@ Then add a home-network destination at `http://frameleaf-restoration:3004`, allo
 
 - **Separate GPUs.** Set `FRAMELEAF_RESTORATION_GPU` to a GPU the machine-learning container does not use, and pin that container to its own GPU with `device_ids` in `hwaccel.ml.yml`.
 - **One GPU for both.** Tick **This worker shares a GPU with library analysis** on the restoration destination. Full restorations bound to it then stay queued while face, search, text and description jobs have work, and start when that work is done. Previews still run, because someone is waiting for them and they are short. A paused library queue does not hold restoration back.
-- **On the server.** Restoration jobs are not in the library-analysis queues. Each server process runs at most one restoration at a time on its own loop, so a restoration never takes a queue's concurrency slot; queue concurrency is set under **Settings → Computers and Work → Every task**.
+- **On the server.** Restoration jobs are not in the library-analysis queues. Each server process runs at most one restoration at a time on its own loop, so a restoration never takes a queue's concurrency slot; queue concurrency is set under **Settings → Computers and Work → Every Task**.
 
 ## Smart search and faces on Frameleaf Cloud
 

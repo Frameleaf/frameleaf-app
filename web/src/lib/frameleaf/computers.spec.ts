@@ -105,6 +105,28 @@ describe('computersFrom', () => {
     expect(notAnswering([office])).toEqual([office]);
   });
 
+  it('tells a Desktop that still needs its AI models from one that is asleep (FL-2543)', () => {
+    const state = (sleeping: boolean) =>
+      computersFrom({
+        ...inventory([]),
+        desktopHelpers: [{ id: 'pc', name: 'Den', ready: false, sleeping } as never],
+      })[1].state;
+    expect(state(false)).toBe('needs-models');
+    expect(state(true)).toBe('not-answering');
+  });
+
+  it('is not "not checked yet" once one of its records answered (FL-2543)', () => {
+    const studio = entry({
+      name: 'Den',
+      kind: MlDestinationKind.Lan,
+      source: WorkerInventorySource.RenderWorker,
+      readiness: MlWorkerReadiness.Unknown,
+    });
+    const desktop = { id: 'pc', name: 'Den', ready: true } as never;
+    expect(computersFrom({ ...inventory([studio]), desktopHelpers: [desktop] })[1].state).toBe('ready');
+    expect(computersFrom(inventory([studio]))[1].state).toBe('unchecked');
+  });
+
   it('tells switched off, not asked yet and not answering apart', () => {
     const states = (readiness: MlWorkerReadiness, enabled = true) =>
       computersFrom(inventory([entry({ name: 'Den', kind: MlDestinationKind.Lan, readiness, enabled })]))[1].state;
