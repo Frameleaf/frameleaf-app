@@ -1,4 +1,5 @@
 import type { Translations } from 'svelte-i18n';
+import type { PageIconName } from '$lib/frameleaf/page-icons';
 import type { ClientsSection, OrdersPart, StudioSection } from '$lib/frameleaf/photography/pages';
 
 /** How 2.0 groups the Clients pages in its sidebar. Every page about the business is in exactly one group. */
@@ -13,6 +14,24 @@ export const clientsGroups: { name: Translations | null; pages: ('shoots' | Stud
     pages: ['website', 'branding', 'watermarks', 'campaigns', 'publishing', 'settings'],
   },
 ];
+
+/** Each page's icon in that sidebar. */
+export const clientsIcons: Record<'shoots' | StudioSection, PageIconName> = {
+  shoots: 'clients',
+  'booking-types': 'bookings',
+  inquiries: 'inquiries',
+  contracts: 'contracts',
+  invoices: 'invoices',
+  'payment-links': 'sharedLinks',
+  payments: 'payments',
+  'print-store': 'printStore',
+  website: 'website',
+  branding: 'create',
+  watermarks: 'watermarks',
+  campaigns: 'campaigns',
+  publishing: 'publishing',
+  settings: 'settings',
+};
 
 type StepPage = { section: Exclude<ClientsSection, StudioSection>; name: Translations };
 export type ShootStep = { id: string; name: Translations; part?: OrdersPart; pages: StepPage[] };

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page as location } from '$app/state';
+  import PageIcon from '$lib/components/frameleaf/look2/PageIcon.svelte';
   import type { KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
   import {
@@ -42,7 +43,7 @@
           {@const state = status[page.id]}
           <li>
             <a href={settingsPageUrl(page, location.url)} onclick={(event) => openHere(event, page, onOpen)}>
-              <Icon icon={page.icon} size="22" aria-hidden />
+              <PageIcon name={page.icon} />
               <span>
                 <strong>{$menuName(page.name)}</strong>
                 {#if page.about}<small>{$t(page.about)}</small>{/if}

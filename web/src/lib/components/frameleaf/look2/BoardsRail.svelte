@@ -16,6 +16,7 @@
   import { openMenuHere } from '$lib/frameleaf/boards2-menu';
   import { look } from '$lib/frameleaf/look.svelte';
   import { menuName } from '$lib/frameleaf/menu-name';
+  import type { PageIconName } from '$lib/frameleaf/page-icons';
   import type { MediaCreatorResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
@@ -33,7 +34,7 @@
   import type { Translations } from 'svelte-i18n';
 
   type Attrs = Record<string, unknown>;
-  type Item = { id: string; labelKey: Translations; icon: string; href: string };
+  type Item = { id: string; labelKey: Translations; icon: string; page: PageIconName; href: string };
 
   /**
    * Boards' sidebar in 2.0 (prototype `BoardsSidebar`): the order of things and their headings. Every row is the
@@ -57,7 +58,18 @@
     smartCurrent,
   }: {
     link: Snippet<
-      [string, string, string, boolean, boolean, Attrs | undefined, string | undefined, string | undefined, string?]
+      [
+        string,
+        string,
+        string,
+        boolean,
+        boolean,
+        Attrs | undefined,
+        string,
+        string | undefined,
+        string | undefined,
+        PageIconName,
+      ]
     >;
     branch: Snippet<[FrameleafAlbumNode]>;
     creatorRow: Snippet<[MediaCreatorResponseDto]>;
@@ -148,6 +160,8 @@
     undefined,
     '',
     everyday ? undefined : creatorsStore.following.length.toString(),
+    undefined,
+    'subscriptions',
   )}
   {@render link(
     $menuName('frameleaf_creators_downloads'),
@@ -158,6 +172,8 @@
     undefined,
     '',
     needs,
+    undefined,
+    'downloads',
   )}
   {@render connected($menuName('frameleaf_boards_media_connections'))}
 {/snippet}
@@ -183,6 +199,8 @@
       { title: $t('frameleaf_boards_free_hint') },
       '',
       undefined,
+      undefined,
+      'boards',
     )}
     {#if unfiled}
       {@render link(
@@ -194,6 +212,8 @@
         opensKind,
         '',
         count('unfiled'),
+        undefined,
+        unfiled.page,
       )}
     {/if}
     {@render link(
@@ -205,6 +225,8 @@
       { 'data-creator-menu': '' },
       '',
       newCount,
+      undefined,
+      'creators',
     )}
     {#if creatorsArea}
       {@render creatorPages(true)}
@@ -221,6 +243,8 @@
         { ...opensKind, ...(item.id === 'all' && { title: $t('frameleaf_boards_free_hint') }) },
         '',
         count(item.id),
+        undefined,
+        item.page,
       )}
     {/each}
     {@render heading('creators', $t('frameleaf_creators_title'))}
@@ -234,6 +258,8 @@
         { 'data-creator-menu': '' },
         '',
         newCount,
+        undefined,
+        'creators',
       )}
       {@render creatorPages(false)}
       {#if creatorsArea}{@render people()}{/if}
@@ -267,6 +293,8 @@
             { title: item.name, onclick: () => (openedSmart.name = item.name) },
             '',
             undefined,
+            undefined,
+            item.color ? 'create' : 'smart',
           )}
           <button
             type="button"
