@@ -34,7 +34,7 @@ const DesignImageSchema = z
       .array(Share)
       .length(4)
       .refine(([x, y, width, height]) => x + width <= 1.0001 && y + height <= 1.0001, 'The box runs past the edge')
-      .refine(([, , width, height]) => width > 0 && height > 0, 'The box has no size')
+      .refine((box) => box[2] > 0 && box[3] > 0, 'The box has no size')
       .describe('[x, y, width, height]. A box that touches an edge runs on past it, into the part that is cut off'),
     zoom: z.number().meta({ format: 'double' }).min(1).max(10).describe('1 just covers the box'),
     panX: Share.describe('Where the photo sits in its box: 0 shows its left edge, 1 its right'),
@@ -268,9 +268,9 @@ function fontOf(name: DesignText['font']): fontkit.Font {
 }
 
 /** Right-to-left words would come out in the wrong order, so they count as missing even where a font has them. */
-const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const RIGHT_TO_LEFT = /[\u{590}-\u{8FF}\u{FB1D}-\u{FDFF}\u{FE70}-\u{FEFF}]/u;
 /** Draw nothing of their own: joiners and the marks that choose how an emoji looks. */
-const INVISIBLE = /[\u200B-\u200D\uFE00-\uFE0F\n]/;
+const INVISIBLE = /\p{Variation_Selector}|\p{Join_Control}|\u{200B}|\n/u;
 const unprintable = (text: string, font: DesignText['font']) =>
   [...new Set(text)]
     .filter(
@@ -284,7 +284,7 @@ function textLines({ text, font: name }: Pick<DesignText, 'text' | 'font'>, size
   const font = fontOf(name);
   const scale = size / font.unitsPerEm;
   const lines = text
-    .replaceAll(/[\u200B-\u200D\uFE00-\uFE0F\r]/g, '')
+    .replaceAll(/\p{Variation_Selector}|\p{Join_Control}|\u{200B}|\r/gu, '')
     .split('\n')
     .map((line) => font.layout(line));
   const width = Math.max(...lines.map((line) => line.advanceWidth)) * scale;
@@ -333,7 +333,8 @@ const NEEDED = new Set(['front', 'wrap', 'cover', 'month']);
 export function checkDesign(design: PrintDesign, product: StoreProductFacts, photos: Map<string, Size>): DesignIssue[] {
   const issues: DesignIssue[] = [];
   const areas = designAreas(product, design.turned);
-  for (const area of areas.filter(({ id }) => NEEDED.has(id))) {
+  for (const area of areas) {
+    if (!NEEDED.has(area.id)) continue;
     for (let page = 0; page < area.pages; page++) {
       if (!design.sides.some((side) => side.areaId === area.id && side.page === page)) {
         issues.push({ sideIndex: -1, areaId: area.id, page, level: 'stop', code: 'empty' });

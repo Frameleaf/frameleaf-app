@@ -246,7 +246,7 @@ describe(PrintCloudService.name, () => {
     };
 
     it('keeps a country’s store, without the kinds of product this version can’t make', async () => {
-      frameleafCloudRepository.requestJson.mockImplementation((schema) => Promise.resolve(schema.parse(shop)));
+      frameleafCloudRepository.requestJson.mockImplementation((schema) => Promise.resolve(schema.parse(shop)) as never);
       const store = await sut.store('CA');
       expect(store.products).toEqual([mug]);
       await sut.store('CA');

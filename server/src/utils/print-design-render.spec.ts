@@ -4,19 +4,19 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  type DesignImage,
-  type DesignSide,
-  type PrintDesign,
-  type StoreArea,
-  type StoreProductFacts,
-} from 'src/utils/print-design.js';
-import {
   designFilePpi,
   encodeWithin,
   renderDesignFile,
   renderProof,
   renderSide,
 } from 'src/utils/print-design-render.js';
+import {
+  type DesignImage,
+  type DesignSide,
+  type PrintDesign,
+  type StoreArea,
+  type StoreProductFacts,
+} from 'src/utils/print-design.js';
 import { type PrintPicture } from 'src/utils/print-render.js';
 
 const PHOTO = '5b1c0d2e-0000-4000-8000-0000000000a1';
@@ -82,10 +82,11 @@ const near = (actual: number[], expected: number[]) =>
   expect(expected.every((value, index) => Math.abs(value - actual[index]) < 12) || actual).toBe(true);
 /** Each page's size in points, from the file itself. */
 const pdfPages = (pdf: Buffer) =>
-  [...pdf.toString('latin1').matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map(([, w, h]) => [
-    Math.round((Number(w) / 72) * 25.4),
-    Math.round((Number(h) / 72) * 25.4),
-  ]);
+  pdf
+    .toString('latin1')
+    .matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)
+    .map(([, w, h]) => [Math.round((Number(w) / 72) * 25.4), Math.round((Number(h) / 72) * 25.4)])
+    .toArray();
 
 beforeAll(async () => {
   const block = (rgb: number[]) =>

@@ -115,14 +115,6 @@ import {
   findPrintCountryProfile,
   resolvePrintCountryProfile,
 } from 'src/utils/print-catalogue.js';
-import {
-  type CheckoutResult,
-  type CloudCheckout,
-  type PrintLab,
-  type PrintPickupStore,
-  SandboxCloudCheckout,
-  SandboxPrintLab,
-} from 'src/utils/print-lab.js';
 import { renderDesignFile } from 'src/utils/print-design-render.js';
 import {
   type DesignPages,
@@ -133,6 +125,14 @@ import {
   isSamePrint,
   withoutPhotos,
 } from 'src/utils/print-design.js';
+import {
+  type CheckoutResult,
+  type CloudCheckout,
+  type PrintLab,
+  type PrintPickupStore,
+  SandboxCloudCheckout,
+  SandboxPrintLab,
+} from 'src/utils/print-lab.js';
 import {
   type BookDocument,
   type CalendarDocument,
