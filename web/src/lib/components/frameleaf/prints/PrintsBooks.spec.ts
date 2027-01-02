@@ -3,6 +3,7 @@ import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import PrintsBooks from '$lib/components/frameleaf/prints/PrintsBooks.svelte';
 import { printsApi, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
+import { storeFixture } from '$lib/frameleaf/prints/design-store.fixture';
 import en from '../../../../../../i18n/en.json';
 
 const app = vi.hoisted(() => ({ page: { url: new URL('http://localhost/prints') } }));
@@ -11,6 +12,8 @@ vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
 vi.mock('$lib/frameleaf/prints/api', async (original) => ({
   ...(await original<typeof import('$lib/frameleaf/prints/api')>()),
   printsApi: {
+    store: vi.fn(() => Promise.reject(new Error('no store'))),
+    design: vi.fn(),
     catalogue: vi.fn(),
     projects: vi.fn(() => Promise.resolve({ projects: [] })),
     orders: vi.fn(() => Promise.resolve({ orders: [] })),
@@ -68,5 +71,37 @@ describe('PrintsBooks', () => {
     await waitFor(() => expect(printsApi.project).toHaveBeenCalledWith('cal-1'));
     expect(printsApi.trashProject).not.toHaveBeenCalled();
     expect(printsApi.deleteProject).not.toHaveBeenCalled();
+  });
+
+  describe('with a print store', () => {
+    beforeEach(() => {
+      localStorage.clear();
+      vi.mocked(printsApi.store).mockImplementation((code) => Promise.resolve(storeFixture({ countryCode: code })));
+      vi.mocked(printsApi.catalogue).mockImplementation((code) =>
+        Promise.resolve({ ...catalogue, countryCode: code } as PrintCatalogue),
+      );
+    });
+
+    it('opens on the shop, and the old home stays where there is none', async () => {
+      const { unmount } = render(PrintsBooks);
+      expect(await screen.findByRole('button', { name: /Photo mug/ })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: en.frameleaf_prints_make_calendar })).toBeNull();
+      unmount();
+      vi.mocked(printsApi.store).mockResolvedValue(storeFixture({ products: [] }));
+      render(PrintsBooks);
+      expect(await screen.findByRole('button', { name: en.frameleaf_prints_make_calendar })).toBeInTheDocument();
+    });
+
+    it('changes the country everywhere and remembers it', async () => {
+      localStorage.setItem('frameleaf-prints-country', 'CA');
+      render(PrintsBooks);
+      await screen.findByRole('button', { name: /Photo mug/ });
+      await fireEvent.click(screen.getByRole('button', { name: /^Deliver to: Canada/ }));
+      await fireEvent.click(await screen.findByRole('button', { name: /Germany/ }));
+      await waitFor(() => expect(printsApi.store).toHaveBeenLastCalledWith('DE'));
+      expect(printsApi.catalogue).toHaveBeenLastCalledWith('DE');
+      expect(localStorage.getItem('frameleaf-prints-country')).toBe('DE');
+      expect(await screen.findByRole('button', { name: /^Deliver to: Germany/ })).toBeInTheDocument();
+    });
   });
 });

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import DesignThumb from '$lib/components/frameleaf/prints/DesignThumb.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import PrintsCropTools from '$lib/components/frameleaf/prints/PrintsCropTools.svelte';
@@ -9,15 +10,18 @@
   import PrintThumb from '$lib/components/frameleaf/prints/PrintThumb.svelte';
   import { printsApi, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
   import { printBasket, toPrintLine, type BasketLine } from '$lib/frameleaf/prints/basket.svelte';
+  import type { DesignStore } from '$lib/frameleaf/prints/design-store';
   import { DEFAULT_CROP } from '$lib/frameleaf/prints/prints';
   import { QuoteRequest } from '$lib/frameleaf/prints/quote.svelte';
-  import type { PrintsRoute } from '$lib/frameleaf/prints/route';
+  import { projectRoute, type PrintsRoute } from '$lib/frameleaf/prints/route';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl } from '$lib/utils';
   import { AssetMediaSize } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiAlertOutline, mdiCartOutline } from '@mdi/js';
+  import { untrack } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import { t } from '$lib/frameleaf/american';
 
   /** The basket (mock `Basket`): kept in this browser until checkout; prices are the server's quote. */
@@ -26,12 +30,24 @@
     go,
     say,
     unlinked,
-  }: { catalogue: PrintCatalogue; go: (route: PrintsRoute) => void; say: (text: string) => void; unlinked: boolean } =
-    $props();
+    store,
+    onPickCountry,
+    onCountry,
+  }: {
+    catalogue: PrintCatalogue;
+    go: (route: PrintsRoute) => void;
+    say: (text: string) => void;
+    unlinked: boolean;
+    /** The print store of this country, when there is one. */
+    store?: DesignStore;
+    onPickCountry?: () => void;
+    onCountry?: (code: string) => void;
+  } = $props();
 
   const basket = printBasket();
   const quote = new QuoteRequest();
-  const money = (cents: number) => formatMoney(cents, catalogue.currency, $locale);
+  const money = (cents: number, currency = quote.value?.currency ?? catalogue.currency) =>
+    formatMoney(cents, currency, $locale);
   let projects = $state<Record<string, PrintProject>>({});
   let editing = $state<string | null>(null);
 
@@ -50,10 +66,50 @@
     }
   });
 
+  const countryName = (code: string | undefined) =>
+    catalogue.countryList?.find((entry) => entry.code === code)?.name ?? code ?? '';
+  const country = $derived(countryName(catalogue.countryCode));
+  const currencyName = $derived(
+    new Intl.DisplayNames($locale ?? undefined, { type: 'currency' }).of(catalogue.currency) ?? catalogue.currency,
+  );
+  /** What the basket came to in the country before this one, until something else changes. */
+  let moved = $state<{ code: string; before: string; after: string; left: number }>();
+  let last: { code: string; total: string } | undefined;
+  const changed = new SvelteMap<string, { before: number; after: number }>();
+  $effect(() => {
+    const { current, value } = quote;
+    if (!current || !value) {
+      return;
+    }
+    untrack(() => {
+      const code = catalogue.countryCode ?? '';
+      const total = money(value.totals.subtotal, value.currency);
+      if (last && last.code !== code) {
+        const left = value.lines.filter(({ available }) => !available).length;
+        moved = { code: last.code, before: last.total, after: total, left };
+      }
+      last = { code, total };
+      for (const [index, line] of basket.lines.entries()) {
+        const { available, unitPrice } = value.lines[index] ?? { available: false, unitPrice: 0 };
+        if (!available) {
+          continue;
+        }
+        if (line.seen?.currency === value.currency && line.seen.price !== unitPrice) {
+          changed.set(line.id, { before: line.seen.price, after: unitPrice });
+        }
+        if (line.seen?.currency !== value.currency || line.seen.price !== unitPrice) {
+          basket.update(line.id, { seen: { price: unitPrice, currency: value.currency } });
+        }
+      }
+    });
+  });
+
   const quoteFor = (index: number) => quote.value?.lines[index];
   const photoLines = $derived(basket.lines.filter((line) => !line.projectId));
   const projectLines = $derived(basket.lines.filter((line) => line.projectId));
   const indexOf = (line: BasketLine) => basket.lines.indexOf(line);
+  const blocked = $derived(basket.lines.filter((_, index) => quoteFor(index)?.available === false));
+  const unchecked = $derived(basket.lines.filter((_, index) => quoteFor(index)?.needsApproval));
   const edited = $derived(basket.lines.find((line) => line.id === editing));
   const editedProduct = $derived(catalogue.products.find((product) => product.id === edited?.productId));
   const paperFor = (line: BasketLine) =>
@@ -62,7 +118,15 @@
     project?.book?.coverId ?? project?.calendar?.months.find((month) => month.photoId)?.photoId ?? null;
   const thumb = (id: string) => getAssetMediaUrl({ id, size: AssetMediaSize.Thumbnail });
 
+  function removeBlocked() {
+    for (const { id } of blocked) {
+      basket.remove(id);
+    }
+    moved = undefined;
+  }
+
   function remove(line: BasketLine) {
+    moved = undefined;
     const title = quoteFor(indexOf(line))?.title ?? line.name ?? '';
     basket.remove(line.id);
     say(
@@ -73,6 +137,61 @@
   }
 </script>
 
+{#snippet notes(line: BasketLine)}
+  {@const lineQuote = quoteFor(indexOf(line))}
+  {@const price = changed.get(line.id)}
+  {#if lineQuote && !lineQuote.available}
+    <small class="pb-warn"
+      ><Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+      {$t('frameleaf_prints_store_not_shipped', { values: { country } })}</small
+    >
+  {:else if price}
+    <small class="pb-warn"
+      ><Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+      {$t('frameleaf_prints_store_price_changed', {
+        values: { before: money(price.before), after: money(price.after) },
+      })}</small
+    >
+  {/if}
+{/snippet}
+{#snippet amount(line: BasketLine)}
+  {@const lineQuote = quoteFor(indexOf(line))}
+  <b class="pb-line-price"
+    >{#if !lineQuote}…{:else if lineQuote.available}{money(lineQuote.lineTotal)}{:else}{$t(
+        'frameleaf_prints_store_not_included',
+      )}{/if}</b
+  >
+{/snippet}
+
+{#if onPickCountry && catalogue.countryList?.length}
+  <div class="pb-ship">
+    <span class="pb-code" aria-hidden="true">{catalogue.countryCode}</span>
+    <div>
+      <small>{$t('frameleaf_prints_store_delivering_to')}</small>
+      <strong>{country}</strong>
+      <small
+        >{$t('frameleaf_prints_store_prices_in', {
+          values: { currency: currencyName, code: catalogue.currency },
+        })}</small
+      >
+    </div>
+    <Button onclick={() => onPickCountry()}>{$t('frameleaf_prints_store_change_country')}</Button>
+  </div>
+{/if}
+{#if moved}
+  {@const from = moved.code}
+  {@const values = { country, before: moved.before, after: moved.after, count: moved.left }}
+  <div class="pb-moved">
+    <span role="status"
+      >{moved.left > 0
+        ? $t('frameleaf_prints_store_moved_without', { values })
+        : $t('frameleaf_prints_store_moved', { values })}</span
+    >
+    <button type="button" class="pb-link" onclick={() => onCountry?.(from)}
+      >{$t('frameleaf_prints_store_go_back', { values: { country: countryName(from) } })}</button
+    >
+  </div>
+{/if}
 {#if basket.lines.length === 0}
   <PrintsEmpty
     icon={mdiCartOutline}
@@ -94,31 +213,55 @@
           {@const project = projects[line.projectId!]}
           {@const lineQuote = quoteFor(indexOf(line))}
           {@const cover = coverOf(project)}
-          <li class="pb-line">
-            <span class="pb-project-cover is-small" class:is-calendar={project?.kind === 'calendar'} aria-hidden="true">
-              {#if cover}<img src={thumb(cover)} alt="" />{/if}
-              {#if project?.kind === 'calendar'}<i></i>{:else}<b>{project?.title ?? ''}</b>{/if}
-            </span>
+          {@const category = store?.products.find((product) => product.id === line.productId)?.category}
+          <li class="pb-line" class:is-off={lineQuote?.available === false}>
+            {#if project?.kind === 'design'}
+              <span class="pb-wall is-small"><DesignThumb {project} {store} /></span>
+            {:else}
+              <span
+                class="pb-project-cover is-small"
+                class:is-calendar={project?.kind === 'calendar'}
+                aria-hidden="true"
+              >
+                {#if cover}<img src={thumb(cover)} alt="" />{/if}
+                {#if project?.kind === 'calendar'}<i></i>{:else}<b>{project?.title ?? ''}</b>{/if}
+              </span>
+            {/if}
             <div class="pb-line-text">
               <strong>{lineQuote?.title ?? project?.title ?? ''}</strong>
               <small>{lineQuote?.detail ?? ''}</small>
-              {#if lineQuote && !lineQuote.available}
+              {@render notes(line)}
+              {#if lineQuote?.available && lineQuote.needsApproval}
                 <small class="pb-warn"
                   ><Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
-                  {$t('frameleaf_prints_not_delivered')}</small
+                  {$t('frameleaf_prints_store_needs_approval')}</small
                 >
               {/if}
               <div class="pb-row">
-                <button
-                  type="button"
-                  class="pb-link"
-                  onclick={() =>
-                    go(
-                      project?.kind === 'calendar'
-                        ? { view: 'calendar', project: line.projectId, month: '1' }
-                        : { view: 'book', project: line.projectId, step: 'edit', spread: 'cover' },
-                    )}>{$t('frameleaf_prints_edit')}</button
-                >
+                {#if lineQuote?.available === false && store}
+                  <button
+                    type="button"
+                    class="pb-link"
+                    onclick={() => go({ view: 'home', ...(category && { category }) })}
+                    >{$t('frameleaf_prints_store_see_similar')}</button
+                  >
+                {:else if lineQuote?.needsApproval}
+                  <button
+                    type="button"
+                    class="pb-link"
+                    onclick={() => go({ view: 'design', project: line.projectId, step: 'check' })}
+                    >{$t('frameleaf_prints_store_check_design')}</button
+                  >
+                {:else}
+                  <button
+                    type="button"
+                    class="pb-link"
+                    onclick={() => go(projectRoute({ id: line.projectId!, kind: project?.kind }, !!store))}
+                    >{project?.kind === 'design'
+                      ? $t('frameleaf_prints_store_edit_design')
+                      : $t('frameleaf_prints_edit')}</button
+                  >
+                {/if}
                 <button type="button" class="pb-link" onclick={() => remove(line)}
                   >{$t('frameleaf_prints_remove')}</button
                 >
@@ -129,12 +272,12 @@
               onChange={(quantity) => basket.update(line.id, { quantity })}
               label={$t('frameleaf_prints_copies_of', { values: { name: project?.title ?? lineQuote?.title ?? '' } })}
             />
-            <b class="pb-line-price">{lineQuote ? money(lineQuote.lineTotal) : '…'}</b>
+            {@render amount(line)}
           </li>
         {/each}
         {#each photoLines as line (line.id)}
           {@const lineQuote = quoteFor(indexOf(line))}
-          <li class="pb-line">
+          <li class="pb-line" class:is-off={lineQuote?.available === false}>
             <span class="pb-line-thumb">
               <PrintThumb
                 src={thumb(line.assetId!)}
@@ -155,12 +298,11 @@
                   {$t('frameleaf_prints_may_look_soft')}</small
                 >
               {/if}
-              {#if lineQuote && (lineQuote.unprintableReason || !lineQuote.available)}
+              {@render notes(line)}
+              {#if lineQuote?.available && lineQuote.unprintableReason}
                 <small class="pb-warn"
                   ><Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
-                  {lineQuote.available
-                    ? $t('frameleaf_prints_unprintable_small')
-                    : $t('frameleaf_prints_not_delivered')}</small
+                  {$t('frameleaf_prints_unprintable_small')}</small
                 >
               {/if}
               <div class="pb-row">
@@ -177,7 +319,7 @@
               onChange={(quantity) => basket.update(line.id, { quantity })}
               label={$t('frameleaf_prints_copies_of', { values: { name: line.name ?? lineQuote?.title ?? '' } })}
             />
-            <b class="pb-line-price">{lineQuote ? money(lineQuote.lineTotal) : '…'}</b>
+            {@render amount(line)}
           </li>
         {/each}
       </ul>
@@ -214,8 +356,23 @@
             <dd>{$t('frameleaf_prints_tax_at_checkout')}</dd>
           </div>
         </dl>
-        <Button variant="primary" disabled={unlinked} onclick={() => go({ view: 'checkout', step: 'address' })}
-          >{$t('frameleaf_prints_check_out')}</Button
+        {#if blocked.length > 0}
+          <p class="pb-warn">
+            {$t('frameleaf_prints_store_blocked', { values: { count: blocked.length, country } })}
+          </p>
+          <Button onclick={removeBlocked}
+            >{$t('frameleaf_prints_store_remove_blocked', { values: { count: blocked.length } })}</Button
+          >
+        {/if}
+        {#if unchecked.length > 0}
+          <p class="pb-warn">
+            {$t('frameleaf_prints_store_needs_approval_side', { values: { count: unchecked.length } })}
+          </p>
+        {/if}
+        <Button
+          variant="primary"
+          disabled={unlinked || blocked.length > 0 || unchecked.length > 0}
+          onclick={() => go({ view: 'checkout', step: 'address' })}>{$t('frameleaf_prints_check_out')}</Button
         >
         <p class="pb-muted">
           {unlinked ? $t('frameleaf_prints_basket_unlinked') : $t('frameleaf_prints_reprint_promise')}

@@ -1,6 +1,6 @@
 <script lang="ts" generics="T extends string">
   /** One choice out of a few, as a row of radio buttons (mock `Choice`). Arrow keys move between them. */
-  type Option = { value: T; label: string; detail?: string; disabled?: boolean };
+  type Option = { value: T; label: string; detail?: string; hex?: string; disabled?: boolean };
   let {
     label,
     value,
@@ -58,6 +58,7 @@
       disabled={option.disabled}
       onclick={() => onChange(option.value)}
     >
+      {#if option.hex}<i style:background={option.hex} aria-hidden="true"></i>{/if}
       <span>{option.label}</span>
       {#if option.detail}<small>{option.detail}</small>{/if}
     </button>

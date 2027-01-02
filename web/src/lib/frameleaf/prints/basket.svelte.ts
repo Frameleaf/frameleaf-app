@@ -4,8 +4,8 @@ import { authManager } from '$lib/managers/auth-manager.svelte';
 
 /**
  * The Prints & books basket (FL-1066). Kept in this browser's local storage until checkout, as the
- * approved mock says ("Nothing is ordered until checkout"). Prices are never stored: the basket asks
- * the server for a quote whenever it is shown.
+ * approved mock says ("Nothing is ordered until checkout"). The basket asks the server for a quote whenever
+ * it is shown; the price it gave last is kept only to say when it changed.
  */
 export type BasketLine = {
   id: string;
@@ -23,6 +23,8 @@ export type BasketLine = {
   height?: number;
   /** The photo's name, for the line: never a Locked photo's or a project's, since this browser keeps it. */
   name?: string;
+  /** What one cost when it was shown last. */
+  seen?: { price: number; currency: string };
 };
 
 export const BASKET_KEY = 'frameleaf-prints-basket';

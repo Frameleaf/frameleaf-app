@@ -1,5 +1,7 @@
 import {
+  approvePrintDesign,
   createGalleryPrintOrder,
+  createPrintDesign,
   createPrintOrder,
   createPrintPriceList,
   createPrintProject,
@@ -7,9 +9,11 @@ import {
   deletePrintProject,
   getGalleryPrintProducts,
   getPrintCatalogue,
+  getPrintDesignStore,
   getPrintOrder,
   getPrintOrders,
   getPrintProject,
+  getPrintProjectDesign,
   getPrintProjects,
   getPrintStore,
   getPrintStoreOrders,
@@ -23,6 +27,7 @@ import {
   searchPrintAddresses,
   searchPrintStores,
   trashPrintProject,
+  updatePrintDesign,
   updatePrintPriceList,
   updatePrintProject,
   updatePrintStore,
@@ -34,6 +39,8 @@ import {
   type PrintAddressLookupDto,
   type PrintAddressSearchDto,
   type PrintCatalogueResponseDto,
+  type PrintDesignCreateDto,
+  type PrintDesignUpdateDto,
   type PrintOrderCreateDto,
   type PrintOrderItemDto,
   type PrintOrderNoteDto,
@@ -58,6 +65,8 @@ import {
   type PrintTimelineStepDto,
   type PrintTotalsDto,
 } from '@frameleaf/sdk';
+import type { PrintDesign } from '$lib/frameleaf/prints/design';
+import type { DesignStore } from '$lib/frameleaf/prints/design-store';
 
 /*
  * Prints, books and calendars (FL-1065, FL-1067), the Clients print store and gallery orders (FL-1069),
@@ -276,6 +285,19 @@ export const printsApi = {
   /** FL-2332: only from the trash; it cannot be restored afterwards. */
   deleteProject: (id: string): Promise<void> => call(deletePrintProject({ id })),
   restoreProject: (id: string): Promise<PrintProject> => call(restorePrintProject({ id })),
+  /** The products of the print store in one country (FL-2552). */
+  store: (country: string): Promise<DesignStore> => call(getPrintDesignStore({ country })),
+  createDesign: (body: { country: string; title?: string; design: PrintDesign }): Promise<PrintProject> =>
+    call(createPrintDesign({ printDesignCreateDto: sdkBody<PrintDesignCreateDto>(body) })),
+  saveDesign: (
+    id: string,
+    body: { country: string; revision: number; title: string; design: PrintDesign },
+  ): Promise<PrintProject> =>
+    call(updatePrintDesign({ id, printDesignUpdateDto: sdkBody<PrintDesignUpdateDto>(body) })),
+  /** A design, or a book or calendar made before the designer as one; nothing changes until it is saved. */
+  design: (id: string, country: string): Promise<PrintProject> => call(getPrintProjectDesign({ id, country })),
+  approveDesign: (id: string, body: { country: string; revision: number; version: string }): Promise<PrintProject> =>
+    call(approvePrintDesign({ id, printDesignApproveDto: body })),
   renderProject: (id: string): Promise<Blob> =>
     call(renderPrintProject({ id }, { headers: { Accept: 'application/pdf' } })) as Promise<Blob>,
 };

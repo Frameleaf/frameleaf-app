@@ -6,7 +6,8 @@
   import PrintsProjectCard from '$lib/components/frameleaf/prints/PrintsProjectCard.svelte';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { printsApi, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
-  import type { PrintsRoute } from '$lib/frameleaf/prints/route';
+  import type { DesignStore } from '$lib/frameleaf/prints/design-store';
+  import { projectRoute, type PrintsRoute } from '$lib/frameleaf/prints/route';
   import { Icon } from '@frameleaf/ui';
   import { mdiBookOpenPageVariantOutline, mdiDeleteOutline } from '@mdi/js';
   import { onMount } from 'svelte';
@@ -21,8 +22,10 @@
     go,
     say,
     onAddToBasket,
+    store,
   }: {
     catalogue: PrintCatalogue;
+    store?: DesignStore;
     go: (route: PrintsRoute) => void;
     say: (text: string) => void;
     onAddToBasket: (project: PrintProject, quantity: number) => void;
@@ -93,12 +96,7 @@
     }
   }
 
-  const open = (project: PrintProject) =>
-    go(
-      project.kind === 'calendar'
-        ? { view: 'calendar', project: project.id, month: '1' }
-        : { view: 'book', project: project.id, step: 'edit', spread: 'cover' },
-    );
+  const open = (project: PrintProject) => go(projectRoute(project, !!store));
 </script>
 
 {#if showTrash}
@@ -116,7 +114,7 @@
       <p class="pb-muted">{$t('frameleaf_prints_trash_note')}</p>
       <div class="pb-projects">
         {#each projects as project (project.id)}
-          <PrintsProjectCard {project} {catalogue}>
+          <PrintsProjectCard {project} {catalogue} {store}>
             {#snippet menu()}
               <Button onclick={() => void restore(project)}>{$t('restore')}</Button>
               <Button variant="danger" onclick={() => void remove(project)}>{$t('delete_permanently')}</Button>
@@ -153,9 +151,15 @@
     </div>
     <div class="pb-projects">
       {#each projects as project (project.id)}
-        <PrintsProjectCard {project} {catalogue} onOpen={() => open(project)}>
+        <PrintsProjectCard {project} {catalogue} {store} onOpen={() => open(project)}>
           {#snippet menu()}
-            <Button onclick={() => onAddToBasket(project, 1)}>{$t('frameleaf_prints_add_to_basket')}</Button>
+            {#if project.kind === 'design'}
+              <Button onclick={() => go({ view: 'design', project: project.id, step: 'check' })}
+                >{$t('frameleaf_prints_store_check_design')}</Button
+              >
+            {:else}
+              <Button onclick={() => onAddToBasket(project, 1)}>{$t('frameleaf_prints_add_to_basket')}</Button>
+            {/if}
             <Button
               label={$t('frameleaf_prints_move_project_to_trash', { values: { title: project.title } })}
               onclick={() => void trash(project)}><Icon icon={mdiDeleteOutline} size="18" aria-hidden={true} /></Button
