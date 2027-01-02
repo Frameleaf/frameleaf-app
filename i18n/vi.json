@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "Thiết bị OpenVINO",
     "maintenance_delete_error": "Không thể xóa bản sao lưu.",
     "maintenance_integrity_checksum_mismatch": "Tổng kiểm tra không khớp",
-    "maintenance_integrity_checksum_mismatch_description": "Các tệp có tổng kiểm tra trên ổ đĩa không khớp với tổng kiểm tra mà Frameleaf đã lưu trong cơ sở dữ liệu.",
+    "maintenance_integrity_checksum_mismatch_description": "Các tệp đã thay đổi trên ổ đĩa kể từ khi Frameleaf thêm chúng.",
     "maintenance_integrity_missing_file": "Tệp bị thiếu",
     "maintenance_integrity_missing_file_description": "Các tệp được Frameleaf theo dõi trong cơ sở dữ liệu nhưng không tồn tại trên hệ thống tệp.",
     "maintenance_integrity_untracked_file": "Tệp chưa được theo dõi",

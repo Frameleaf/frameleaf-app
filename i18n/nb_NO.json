@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "OpenVINO-enhet",
     "maintenance_delete_error": "Kunne ikke slette sikkerhetskopien.",
     "maintenance_integrity_checksum_mismatch": "Sjekksum er feil",
-    "maintenance_integrity_checksum_mismatch_description": "Filer med en sjekksum på disken som ikke stemmer overens med sjekksummen Frameleaf har lagret i databasen sin.",
+    "maintenance_integrity_checksum_mismatch_description": "Filer som er endret på disken siden Frameleaf la dem til.",
     "maintenance_integrity_missing_file": "Manglende filer",
     "maintenance_integrity_missing_file_description": "Filer som Frameleaf har sporet i databasen sin, men som ikke eksisterer i filsystemet.",
     "maintenance_integrity_untracked_file": "Usporede filer",

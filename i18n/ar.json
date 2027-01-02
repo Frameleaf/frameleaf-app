@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "جهاز OpenVINO",
     "maintenance_delete_error": "تعذر حذف النسخة الاحتياطية.",
     "maintenance_integrity_checksum_mismatch": "عدم تطابق المجموع الاختباري",
-    "maintenance_integrity_checksum_mismatch_description": "الملفات التي لا يتطابق مجموعها الاختباري على القرص مع المجموع الاختباري الذي يخزنه Frameleaf في قاعدة بياناته.",
+    "maintenance_integrity_checksum_mismatch_description": "الملفات التي تغيّرت على القرص منذ أن أضافها Frameleaf.",
     "maintenance_integrity_missing_file": "ملفات مفقودة",
     "maintenance_integrity_missing_file_description": "ملفات يتتبعها Frameleaf في قاعدة بياناته ولكنها غير موجودة في نظام الملفات.",
     "maintenance_integrity_untracked_file": "ملفات غير متتبعة",

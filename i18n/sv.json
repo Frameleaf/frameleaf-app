@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "OpenVINO-enhet",
     "maintenance_delete_error": "Kunde inte ta bort säkerhetskopian.",
     "maintenance_integrity_checksum_mismatch": "Kontrollsummeavvikelse",
-    "maintenance_integrity_checksum_mismatch_description": "Filer vars kontrollsumma på disken inte stämmer överens med den kontrollsumma som Frameleaf har lagrat i sin databas.",
+    "maintenance_integrity_checksum_mismatch_description": "Filer som har ändrats på disken sedan Frameleaf lade till dem.",
     "maintenance_integrity_missing_file": "Filer saknas",
     "maintenance_integrity_missing_file_description": "Filer som har registrerats i Frameleafs databas men som saknas i filsystemet.",
     "maintenance_integrity_untracked_file": "Ospårade filer",

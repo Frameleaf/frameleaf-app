@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "دستگاه OpenVINO",
     "maintenance_delete_error": "حذف نسخه پشتیبان امکان‌پذیر نبود.",
     "maintenance_integrity_checksum_mismatch": "عدم تطابق چکسام",
-    "maintenance_integrity_checksum_mismatch_description": "فایل‌هایی که چکسام آن‌ها روی دیسک با چکسام ذخیره‌شده توسط Frameleaf در پایگاه داده مطابقت ندارد.",
+    "maintenance_integrity_checksum_mismatch_description": "فایل‌هایی که از زمان افزوده شدن توسط Frameleaf روی دیسک تغییر کرده‌اند.",
     "maintenance_integrity_missing_file": "فایل‌های گمشده",
     "maintenance_integrity_missing_file_description": "فایل‌هایی که Frameleaf در پایگاه داده خود ثبت کرده اما در سیستم فایل وجود ندارند.",
     "maintenance_integrity_untracked_file": "فایل‌های ردیابی‌نشده",

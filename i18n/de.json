@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "OpenVINO-Gerät",
     "maintenance_delete_error": "Sicherung konnte nicht gelöscht werden.",
     "maintenance_integrity_checksum_mismatch": "Prüfsummenfehler",
-    "maintenance_integrity_checksum_mismatch_description": "Dateien, deren Prüfsumme auf dem Datenträger nicht mit der übereinstimmt, die Frameleaf in seiner Datenbank gespeichert hat.",
+    "maintenance_integrity_checksum_mismatch_description": "Dateien, die sich auf dem Datenträger geändert haben, seit Frameleaf sie hinzugefügt hat.",
     "maintenance_integrity_missing_file": "Fehlende Dateien",
     "maintenance_integrity_missing_file_description": "Dateien, die Frameleaf in seiner Datenbank erfasst hat, die aber im Dateisystem nicht vorhanden sind.",
     "maintenance_integrity_untracked_file": "Nicht getrackte Dateien",

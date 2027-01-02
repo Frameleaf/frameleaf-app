@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "OpenVINO डिव्हाइस",
     "maintenance_delete_error": "बॅकअप हटवता आला नाही.",
     "maintenance_integrity_checksum_mismatch": "चेकसम जुळत नाही",
-    "maintenance_integrity_checksum_mismatch_description": "ज्या फाइल्सचा डिस्कवरील चेकसम Frameleaf ने आपल्या डेटाबेसमध्ये जतन केलेल्या चेकसमशी जुळत नाही.",
+    "maintenance_integrity_checksum_mismatch_description": "Frameleaf ने जोडल्यानंतर डिस्कवर बदललेल्या फाइल्स.",
     "maintenance_integrity_missing_file": "गहाळ फाइल्स",
     "maintenance_integrity_missing_file_description": "ज्या फाइल्स Frameleaf ने आपल्या डेटाबेसमध्ये नोंदवल्या आहेत पण फाइल सिस्टमवर अस्तित्वात नाहीत.",
     "maintenance_integrity_untracked_file": "नोंद नसलेल्या फाइल्स",

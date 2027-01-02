@@ -132,6 +132,10 @@
   const setDays = (next: number[]) => {
     if (nightly && next.length > 0) {
       nightly.days = [...new Set(next)].sort((a, b) => a - b);
+      // The weekly work runs only on a night that runs.
+      if (!nightly.days.includes(nightly.weeklyDay)) {
+        nightly.weeklyDay = nightly.days[0];
+      }
     }
   };
   const setEvery = (every: string) => setDays(every === 'night' ? [...WEEK_DAYS] : [0, 3]);
@@ -572,7 +576,7 @@
       {disabled}
       onchange={(event) => nightly && (nightly.weeklyDay = Number(event.currentTarget.value))}
     >
-      {#each WEEK_DAYS as day (day)}
+      {#each WEEK_DAYS.filter((day) => days.includes(day) || day === nightly?.weeklyDay) as day (day)}
         <option value={String(day)}>{dayName(day, $locale)}</option>
       {/each}
     </select>

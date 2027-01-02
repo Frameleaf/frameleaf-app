@@ -120,6 +120,13 @@ test('an update waits for the administrator only when Manager will not install i
     assert.equal(operations.updateWaiting(), false, 'no installation');
     store.set('installation', { release: 'frameleaf-v1.1.0' });
     assert.equal(operations.updateWaiting(), false, 'Manager installs it');
+    const { operation: backup } = store.start('backup', 'failed-backup', {});
+    backup.state = 'failed';
+    store.save(backup);
+    assert.equal(operations.updateWaiting(), true, 'a failed backup keeps automatic updates from starting');
+    backup.state = 'complete';
+    store.save(backup);
+    assert.equal(operations.updateWaiting(), false, 'that backup is settled');
     store.set('auto-update-failure', { code: 'operation_failed', at: '' });
     assert.equal(operations.updateWaiting(), true, 'the automatic update could not start');
     store.delete('auto-update-failure');

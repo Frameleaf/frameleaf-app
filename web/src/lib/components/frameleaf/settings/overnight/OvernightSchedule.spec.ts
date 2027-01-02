@@ -310,6 +310,19 @@ describe('the night as a line (FL-2541)', () => {
     expect(usualMinutes([took(80), took(300), took(70)])).toBe(80);
   });
 
+  it('keeps the once-a-week day on a night that runs (FL-2555)', async () => {
+    const settings = { draft: config(), baseline: config() };
+    settings.draft.nightlyTasks.days = [0, 3];
+    draft.store = settings;
+    await look.set({ design: LookDesign.V2, view: LookView.Advanced });
+    render(OvernightSchedule);
+    const weekly = await screen.findByRole('combobox', { name: 'Once-a-week day' });
+    expect([...weekly.querySelectorAll('option')].map(({ value }) => value)).toEqual(['0', '3']);
+    await fireEvent.click(screen.getByRole('button', { name: 'Sunday' }));
+    expect(settings.draft.nightlyTasks.days).toEqual([3]);
+    expect(settings.draft.nightlyTasks.weeklyDay).toBe(3);
+  });
+
   it('sets the schedule from the handles and each step’s timing from its own row', async () => {
     const settings = { draft: config(), baseline: config() };
     draft.store = settings;

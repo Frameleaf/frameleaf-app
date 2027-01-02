@@ -2721,9 +2721,10 @@ export class Operations {
   /** FL-2555: a newer release the administrator has to install: automatic updates are off, or can't go on alone. */
   updateWaiting(): boolean {
     const current = this.installation();
-    // An update that is running is not waiting for anyone.
-    if (!current || this.store.locked()?.state === 'running') return false;
-    if (this.store.get<boolean>('auto-update') !== false && !this.store.get('auto-update-failure') && !this.lastUpdateStopped())
+    const holder = this.store.locked();
+    // Work that is running is not waiting for anyone; anything else that holds the lock stops automatic updates too.
+    if (!current || holder?.state === 'running') return false;
+    if (this.store.get<boolean>('auto-update') !== false && !this.store.get('auto-update-failure') && !holder && !this.lastUpdateStopped())
       return false;
     const rolledBack = new Set(this.store.get<string[]>('rolled-back-releases') ?? []);
     return this.releases.known().some(({ tag }) => isNewerRelease(tag, current.release) && !rolledBack.has(tag));

@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "OpenVINO ڈیوائس",
     "maintenance_delete_error": "بیک اپ حذف نہیں کیا جا سکا۔",
     "maintenance_integrity_checksum_mismatch": "چیک سم میں عدم مطابقت",
-    "maintenance_integrity_checksum_mismatch_description": "وہ فائلیں جن کا ڈسک پر موجود چیک سم Frameleaf کے ڈیٹا بیس میں محفوظ چیک سم سے مطابقت نہیں رکھتا۔",
+    "maintenance_integrity_checksum_mismatch_description": "وہ فائلیں جو Frameleaf کے شامل کرنے کے بعد سے ڈسک پر بدل گئی ہیں۔",
     "maintenance_integrity_missing_file": "گمشدہ فائلیں",
     "maintenance_integrity_missing_file_description": "وہ فائلیں جنہیں Frameleaf نے اپنے ڈیٹا بیس میں ٹریک کیا ہے لیکن وہ فائل سسٹم پر موجود نہیں ہیں۔",
     "maintenance_integrity_untracked_file": "غیر ٹریک شدہ فائلیں",

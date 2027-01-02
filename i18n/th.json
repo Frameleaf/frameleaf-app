@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "อุปกรณ์ OpenVINO",
     "maintenance_delete_error": "ไม่สามารถลบข้อมูลสำรองได้",
     "maintenance_integrity_checksum_mismatch": "Checksum ไม่ตรงกัน",
-    "maintenance_integrity_checksum_mismatch_description": "ไฟล์ที่มีค่า Checksum บนดิสก์ไม่ตรงกับค่า Checksum ที่ Frameleaf เก็บไว้ในฐานข้อมูล",
+    "maintenance_integrity_checksum_mismatch_description": "ไฟล์ที่มีการเปลี่ยนแปลงบนดิสก์หลังจากที่ Frameleaf เพิ่มเข้ามา",
     "maintenance_integrity_missing_file": "ไฟล์ที่สูญหาย",
     "maintenance_integrity_missing_file_description": "ไฟล์ที่ Frameleaf บันทึกไว้ในฐานข้อมูลแต่ไม่พบอยู่ในระบบไฟล์",
     "maintenance_integrity_untracked_file": "ไฟล์ที่ไม่ได้ติดตาม",

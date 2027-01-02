@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "OpenVINO デバイス",
     "maintenance_delete_error": "バックアップを削除できませんでした。",
     "maintenance_integrity_checksum_mismatch": "チェックサムの不一致",
-    "maintenance_integrity_checksum_mismatch_description": "ディスク上のチェックサムが、Frameleaf のデータベースに保存されているチェックサムと一致しないファイルです。",
+    "maintenance_integrity_checksum_mismatch_description": "Frameleaf が追加した後に、ディスク上で内容が変わったファイルです。",
     "maintenance_integrity_missing_file": "見つからないファイル",
     "maintenance_integrity_missing_file_description": "Frameleaf のデータベースで追跡されていますが、ファイルシステム上に存在しないファイルです。",
     "maintenance_integrity_untracked_file": "未追跡のファイル",

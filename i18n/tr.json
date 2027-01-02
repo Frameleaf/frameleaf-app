@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "OpenVINO aygıtı",
     "maintenance_delete_error": "Yedek silinemedi.",
     "maintenance_integrity_checksum_mismatch": "Sağlama Toplamı Uyuşmazlığı",
-    "maintenance_integrity_checksum_mismatch_description": "Diskteki sağlama toplamı Frameleaf veritabanında saklanan sağlama toplamıyla uyuşmayan dosyalar.",
+    "maintenance_integrity_checksum_mismatch_description": "Frameleaf ekledikten sonra diskte değişen dosyalar.",
     "maintenance_integrity_missing_file": "Eksik Dosyalar",
     "maintenance_integrity_missing_file_description": "Frameleaf tarafından veritabanında izlenen ancak dosya sisteminde bulunmayan dosyalar.",
     "maintenance_integrity_untracked_file": "İzlenmeyen Dosyalar",

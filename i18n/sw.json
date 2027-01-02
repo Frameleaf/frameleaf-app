@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "Kifaa cha OpenVINO",
     "maintenance_delete_error": "Haikuweza kufuta nakala rudufu.",
     "maintenance_integrity_checksum_mismatch": "Kutolingana kwa Checksum",
-    "maintenance_integrity_checksum_mismatch_description": "Faili ambazo checksum yake kwenye diski hailingani na checksum ambayo Frameleaf imehifadhi kwenye hifadhidata yake.",
+    "maintenance_integrity_checksum_mismatch_description": "Faili ambazo zimebadilika kwenye diski tangu Frameleaf ilipoziongeza.",
     "maintenance_integrity_missing_file": "Faili Zinazokosekana",
     "maintenance_integrity_missing_file_description": "Faili ambazo Frameleaf imefuatilia kwenye hifadhidata yake lakini hazipo kwenye mfumo wa faili.",
     "maintenance_integrity_untracked_file": "Faili Zisizofuatiliwa",

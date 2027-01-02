@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "Périphérique OpenVINO",
     "maintenance_delete_error": "Impossible de supprimer la sauvegarde.",
     "maintenance_integrity_checksum_mismatch": "Non correspondance de la somme de contrôle",
-    "maintenance_integrity_checksum_mismatch_description": "Fichiers dont la somme de contrôle sur le disque ne correspond pas à celle stockée dans la base de données de Frameleaf.",
+    "maintenance_integrity_checksum_mismatch_description": "Fichiers qui ont changé sur le disque depuis que Frameleaf les a ajoutés.",
     "maintenance_integrity_missing_file": "Fichiers manquants",
     "maintenance_integrity_missing_file_description": "Fichiers suivis dans la base de données de Frameleaf mais inexistants sur le système de fichiers.",
     "maintenance_integrity_untracked_file": "Fichiers non suivis",

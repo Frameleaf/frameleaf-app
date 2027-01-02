@@ -1401,10 +1401,10 @@
         <PhotographyCampaigns shoots={workspace.shoots} />
       {:else if section === 'payments'}
         <PhotographyPayments studioName={studio?.name ?? ''} />
-      {:else if section === 'print-store' && printStoreOffered}
+      {:else if section === 'print-store' && featureFlagsManager.value.prints}
         <!-- FL-1070: loaded when opened, like Bookings (bundle budget). -->
         {#await import('$lib/components/frameleaf/prints/PrintStore.svelte') then { default: PrintStore }}
-          <PrintStore />
+          <PrintStore available={featureFlagsManager.value.printStore} />
         {/await}
       {:else if section === 'inquiries'}
         <!-- FL-2116: loaded when opened, like Bookings (bundle budget). -->

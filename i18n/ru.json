@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "Устройство OpenVINO",
     "maintenance_delete_error": "Не удалось удалить резервную копию.",
     "maintenance_integrity_checksum_mismatch": "Несовпадение контрольной суммы",
-    "maintenance_integrity_checksum_mismatch_description": "Файлы, чья контрольная сумма на диске не совпадает с контрольной суммой, сохранённой в базе данных Frameleaf.",
+    "maintenance_integrity_checksum_mismatch_description": "Файлы, которые изменились на диске с тех пор, как Frameleaf их добавил.",
     "maintenance_integrity_missing_file": "Отсутствующие файлы",
     "maintenance_integrity_missing_file_description": "Файлы, учтённые в базе данных Frameleaf, но отсутствующие в файловой системе.",
     "maintenance_integrity_untracked_file": "Неотслеживаемые файлы",

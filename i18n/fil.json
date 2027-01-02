@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "Device ng OpenVINO",
     "maintenance_delete_error": "Hindi matanggal ang backup.",
     "maintenance_integrity_checksum_mismatch": "Hindi Tugma ang Checksum",
-    "maintenance_integrity_checksum_mismatch_description": "Mga file na ang checksum sa disk ay hindi tugma sa checksum na nakaimbak sa database ng Frameleaf.",
+    "maintenance_integrity_checksum_mismatch_description": "Mga file na nagbago sa disk mula nang idagdag ng Frameleaf ang mga ito.",
     "maintenance_integrity_missing_file": "Mga Nawawalang File",
     "maintenance_integrity_missing_file_description": "Mga file na sinusubaybayan ng Frameleaf sa database nito ngunit wala sa file system.",
     "maintenance_integrity_untracked_file": "Mga Hindi Sinusubaybayang File",

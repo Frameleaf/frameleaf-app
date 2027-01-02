@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "OpenVINO పరికరం",
     "maintenance_delete_error": "బ్యాకప్‌ను తొలగించడం సాధ్యం కాలేదు.",
     "maintenance_integrity_checksum_mismatch": "చెక్‌సమ్ సరిపోలలేదు",
-    "maintenance_integrity_checksum_mismatch_description": "డిస్క్‌లోని చెక్‌సమ్, Frameleaf తన డేటాబేస్‌లో నిల్వ చేసిన చెక్‌సమ్‌తో సరిపోలని ఫైల్‌లు.",
+    "maintenance_integrity_checksum_mismatch_description": "Frameleaf జోడించిన తర్వాత డిస్క్‌లో మారిన ఫైల్‌లు.",
     "maintenance_integrity_missing_file": "తప్పిపోయిన ఫైల్‌లు",
     "maintenance_integrity_missing_file_description": "Frameleaf తన డేటాబేస్‌లో ట్రాక్ చేసినప్పటికీ ఫైల్ సిస్టమ్‌లో లేని ఫైల్‌లు.",
     "maintenance_integrity_untracked_file": "ట్రాక్ చేయని ఫైల్‌లు",

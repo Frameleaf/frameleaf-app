@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "Perangkat OpenVINO",
     "maintenance_delete_error": "Tidak dapat menghapus cadangan.",
     "maintenance_integrity_checksum_mismatch": "Checksum Tidak Cocok",
-    "maintenance_integrity_checksum_mismatch_description": "File yang checksum di disknya tidak cocok dengan checksum yang disimpan Frameleaf dalam basis datanya.",
+    "maintenance_integrity_checksum_mismatch_description": "File yang telah berubah di disk sejak Frameleaf menambahkannya.",
     "maintenance_integrity_missing_file": "File Hilang",
     "maintenance_integrity_missing_file_description": "File yang tercatat oleh Frameleaf di basis datanya tetapi tidak ditemukan di sistem file.",
     "maintenance_integrity_untracked_file": "File Tidak Terlacak",

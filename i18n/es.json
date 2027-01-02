@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "Dispositivo OpenVINO",
     "maintenance_delete_error": "No se pudo eliminar la copia de seguridad.",
     "maintenance_integrity_checksum_mismatch": "Discrepancia de checksum",
-    "maintenance_integrity_checksum_mismatch_description": "Archivos cuya suma de verificación en disco no coincide con la suma de verificación que Frameleaf tiene almacenada en su base de datos.",
+    "maintenance_integrity_checksum_mismatch_description": "Archivos que han cambiado en el disco desde que Frameleaf los añadió.",
     "maintenance_integrity_missing_file": "Archivos faltantes",
     "maintenance_integrity_missing_file_description": "Archivos que Frameleaf ha rastreado en su base de datos pero que no existen en el sistema de archivos.",
     "maintenance_integrity_untracked_file": "Archivos no rastreados",

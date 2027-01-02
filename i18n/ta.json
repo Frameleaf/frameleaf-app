@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "OpenVINO சாதனம்",
     "maintenance_delete_error": "காப்புப்பிரதியை நீக்க முடியவில்லை.",
     "maintenance_integrity_checksum_mismatch": "செக்சம் பொருந்தவில்லை",
-    "maintenance_integrity_checksum_mismatch_description": "வட்டில் உள்ள செக்சம், Frameleaf தனது தரவுத்தளத்தில் சேமித்துள்ள செக்சம் உடன் பொருந்தாத கோப்புகள்.",
+    "maintenance_integrity_checksum_mismatch_description": "Frameleaf சேர்த்த பிறகு வட்டில் மாறிய கோப்புகள்.",
     "maintenance_integrity_missing_file": "காணப்படாத கோப்புகள்",
     "maintenance_integrity_missing_file_description": "Frameleaf தனது தரவுத்தளத்தில் கண்காணித்துள்ள, ஆனால் கோப்பு முறைமையில் இல்லாத கோப்புகள்.",
     "maintenance_integrity_untracked_file": "கண்காணிக்கப்படாத கோப்புகள்",

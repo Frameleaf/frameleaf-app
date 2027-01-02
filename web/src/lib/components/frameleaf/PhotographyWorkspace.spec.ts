@@ -102,6 +102,11 @@ describe('PhotographyWorkspace', () => {
     expect(screen.queryByRole('button', { name: 'Print Store' })).not.toBeInTheDocument();
   });
 
+  it('says so when a saved Print Store address is opened before the server offers it', async () => {
+    render(PhotographyWorkspace, { initialSection: 'print-store' });
+    expect(await screen.findByText('The print store isn’t available yet', {}, { timeout: 10_000 })).toBeInTheDocument();
+  }, 15_000);
+
   it('adds no main landmark of its own: the page layout has the one main (FL-2258)', async () => {
     const { container } = render(PhotographyWorkspace);
     await card();

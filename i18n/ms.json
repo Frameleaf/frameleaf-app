@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "Peranti OpenVINO",
     "maintenance_delete_error": "Tidak dapat memadamkan sandaran.",
     "maintenance_integrity_checksum_mismatch": "Ketidakpadanan Checksum",
-    "maintenance_integrity_checksum_mismatch_description": "Fail yang checksum pada cakeranya tidak sepadan dengan checksum yang disimpan oleh Frameleaf dalam pangkalan datanya.",
+    "maintenance_integrity_checksum_mismatch_description": "Fail yang telah berubah pada cakera sejak Frameleaf menambahkannya.",
     "maintenance_integrity_missing_file": "Fail Hilang",
     "maintenance_integrity_missing_file_description": "Fail yang dijejaki oleh Frameleaf dalam pangkalan datanya tetapi tidak wujud pada sistem fail.",
     "maintenance_integrity_untracked_file": "Fail Tidak Dijejak",

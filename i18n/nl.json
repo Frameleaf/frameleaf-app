@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "OpenVINO-apparaat",
     "maintenance_delete_error": "Kan back-up niet verwijderen.",
     "maintenance_integrity_checksum_mismatch": "Controlegetalafwijking",
-    "maintenance_integrity_checksum_mismatch_description": "Bestanden waarvan het controlegetal afwijkt van het getal dat Frameleaf in de database heeft opgeslagen.",
+    "maintenance_integrity_checksum_mismatch_description": "Bestanden die op de schijf zijn gewijzigd sinds Frameleaf ze heeft toegevoegd.",
     "maintenance_integrity_missing_file": "Ontbrekende bestanden",
     "maintenance_integrity_missing_file_description": "Bestanden die in de database zijn opgeslagen, maar in het bestandssysteem niet bestaan.",
     "maintenance_integrity_untracked_file": "Zwerfbestanden",

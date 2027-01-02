@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "Urządzenie OpenVINO",
     "maintenance_delete_error": "Nie udało się usunąć kopii zapasowej.",
     "maintenance_integrity_checksum_mismatch": "Niezgodność sumy kontrolnej",
-    "maintenance_integrity_checksum_mismatch_description": "Pliki, których suma kontrolna na dysku nie zgadza się z sumą kontrolną przechowywaną przez Frameleaf w bazie danych.",
+    "maintenance_integrity_checksum_mismatch_description": "Pliki, które zmieniły się na dysku od czasu dodania ich przez Frameleaf.",
     "maintenance_integrity_missing_file": "Brakujące pliki",
     "maintenance_integrity_missing_file_description": "Pliki, które Frameleaf zlokalizował w swojej bazie danych, ale które nie istnieją w systemie plików.",
     "maintenance_integrity_untracked_file": "Pliki nieśledzone",

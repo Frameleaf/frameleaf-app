@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "OpenVINO 裝置",
     "maintenance_delete_error": "無法刪除備份。",
     "maintenance_integrity_checksum_mismatch": "總和檢查碼不符",
-    "maintenance_integrity_checksum_mismatch_description": "磁碟上的總和檢查碼與 Frameleaf 資料庫中所儲存總和檢查碼不相符的檔案。",
+    "maintenance_integrity_checksum_mismatch_description": "自 Frameleaf 加入後，在磁碟上已變更的檔案。",
     "maintenance_integrity_missing_file": "遺失的檔案",
     "maintenance_integrity_missing_file_description": "Frameleaf 資料庫中已有追蹤記錄，但在檔案系統上找不到的檔案。",
     "maintenance_integrity_untracked_file": "未追蹤的檔案",

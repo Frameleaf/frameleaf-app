@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "OpenVINO设备",
     "maintenance_delete_error": "无法删除该备份。",
     "maintenance_integrity_checksum_mismatch": "校验和不匹配",
-    "maintenance_integrity_checksum_mismatch_description": "磁盘上的文件校验和与Frameleaf数据库中存储的校验和不一致的文件。",
+    "maintenance_integrity_checksum_mismatch_description": "自Frameleaf添加以来在磁盘上发生更改的文件。",
     "maintenance_integrity_missing_file": "缺失文件",
     "maintenance_integrity_missing_file_description": "Frameleaf数据库中已记录但文件系统中不存在的文件。",
     "maintenance_integrity_untracked_file": "未跟踪文件",

@@ -893,7 +893,7 @@
     "machine_learning_openvino_device": "OpenVINO ডিভাইস",
     "maintenance_delete_error": "ব্যাকআপটি মুছে ফেলা যায়নি।",
     "maintenance_integrity_checksum_mismatch": "চেকসাম অমিল",
-    "maintenance_integrity_checksum_mismatch_description": "যে ফাইলগুলোর ডিস্কের চেকসাম Frameleaf-এর ডেটাবেসে সংরক্ষিত চেকসামের সাথে মেলে না।",
+    "maintenance_integrity_checksum_mismatch_description": "Frameleaf যোগ করার পর থেকে ডিস্কে যে ফাইলগুলো বদলে গেছে।",
     "maintenance_integrity_missing_file": "অনুপস্থিত ফাইল",
     "maintenance_integrity_missing_file_description": "যে ফাইলগুলো Frameleaf তার ডেটাবেসে ট্র্যাক করেছে কিন্তু ফাইল সিস্টেমে নেই।",
     "maintenance_integrity_untracked_file": "অ-ট্র্যাককৃত ফাইল",
