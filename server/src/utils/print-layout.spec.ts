@@ -167,8 +167,12 @@ describe('an old book or calendar as a design', () => {
   );
 
   it('keeps the title, captions, order and blank pages, and is a design its product accepts', () => {
+    const coverId = '11111111-1111-4111-8111-111111111111';
     const made = bookDesign(
-      book([spread('hero', ['a'], 'By the lake'), spread('text-one', ['b'], 'A long day\nby the water')], 24),
+      {
+        ...book([spread('hero', ['a'], 'By the lake'), spread('text-one', ['b'], 'A long day\nby the water')], 24),
+        coverId,
+      },
       product,
       'v1',
     );
@@ -178,7 +182,7 @@ describe('an old book or calendar as a design', () => {
       'cover0',
       ...Array.from({ length: 12 }, (_, index) => `page${index}`),
     ]);
-    expect(made.sides[0].elements[0]).toMatchObject({ assetId: 'cover', box: [0, 0, 1, 0.78] });
+    expect(made.sides[0].elements[0]).toMatchObject({ assetId: coverId, box: [0, 0, 1, 0.78] });
     expect(made.sides[0].elements[1]).toMatchObject({ text: 'Summer', x: 0.5, font: 'serif', size: 0.05 });
     expect(made.sides[1].elements[1]).toMatchObject({ text: 'By the lake', x: 0.5, size: 0.03 });
     expect(made.sides[2].elements[1]).toMatchObject({ text: 'A long day\nby the water', x: 0.25 });
