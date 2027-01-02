@@ -117,7 +117,7 @@ describe('the print store pages', () => {
     await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_store_use_location }));
     await fireEvent.click(screen.getByRole('button', { name: /Canada/ }));
     found('DE');
-    await new Promise((resolve) => setTimeout(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(onCountry.mock.calls).toEqual([['CA']]);
     onCountry.mockClear();
     onPickCountry.mockClear();
@@ -125,7 +125,7 @@ describe('the print store pages', () => {
     await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_store_use_location }));
     await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_store_choose_country }));
     found('DE');
-    await new Promise((resolve) => setTimeout(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(onCountry).not.toHaveBeenCalled();
   });
 

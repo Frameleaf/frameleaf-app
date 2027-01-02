@@ -99,7 +99,7 @@
       const at = editor.index;
       editor.remove();
       // this button now stands for what came after it
-      if (editor.index === -1 && editor.side.elements[at]) {
+      if (editor.index === -1 && at < editor.side.elements.length) {
         editor.select(at);
       }
     }

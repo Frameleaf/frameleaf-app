@@ -58,7 +58,7 @@
   let busy = $state(false);
   let problem = $state('');
   /** By version and side: whether its picture came. */
-  let seen = $state<Record<string, boolean>>({});
+  let seen = $state<Record<string, 'loaded' | 'failed'>>({});
   /** The pictures of a book further down load when they are scrolled to. */
   const AT_ONCE = 4;
 
@@ -74,12 +74,16 @@
       revision: String(project.revision),
       version: design.version ?? '',
     })}`;
-  const ready = $derived(document.sides.every((_, side) => seen[`${version}-${side}`] ?? side >= AT_ONCE));
+  const ready = $derived(
+    document.sides.every(
+      (_, side) => (seen[`${version}-${side}`] ?? (side < AT_ONCE ? 'waiting' : 'loaded')) === 'loaded',
+    ),
+  );
   async function again() {
     problem = '';
     try {
       await onChanged(false);
-      seen = Object.fromEntries(Object.entries(seen).filter(([, came]) => came));
+      seen = Object.fromEntries(Object.entries(seen).filter(([, state]) => state === 'loaded'));
     } catch {
       problem = $t('frameleaf_prints_design_load_failed');
     }
@@ -145,7 +149,7 @@
     {#each document.sides as side, index (index)}
       {@const key = `${version}-${index}`}
       <figure>
-        {#if seen[key] === false}
+        {#if seen[key] === 'failed'}
           <div class="pb-proof-failed">
             <InlineError compact message={$t('frameleaf_prints_design_proof_failed')} onRetry={() => void again()} />
           </div>
@@ -154,8 +158,8 @@
             src={proof(index)}
             alt={name(side)}
             loading={index < AT_ONCE ? 'eager' : 'lazy'}
-            onload={() => (seen[key] = true)}
-            onerror={() => (seen[key] = false)}
+            onload={() => (seen[key] = 'loaded')}
+            onerror={() => (seen[key] = 'failed')}
           />
         {/if}
         <figcaption>

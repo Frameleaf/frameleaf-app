@@ -62,7 +62,7 @@
     catalogue.products.find((product) => product.available) ??
     catalogue.products[0];
   /** What was chosen in the store, as far as it is sold here. */
-  const [chosenSize, chosenOption] = (route.variant ?? '').split(',');
+  const [chosenSize, chosenOption] = (route.variant ?? '').split(',', 2);
   const copies = Math.min(99, Math.max(1, Math.trunc(Number(route.copies)) || 1));
 
   let photos = $state<PrintPhoto[]>();
