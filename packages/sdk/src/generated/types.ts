@@ -602,6 +602,9 @@ import type {
   Pricing,
   Primaries,
   PrintBookCover,
+  PrintDesignAreaId,
+  PrintDesignFont,
+  PrintDesignShape,
   PrintFit,
   PrintFulfillmentMode,
   PrintHolidayRegion,
@@ -794,6 +797,8 @@ import type {
   SystemConfigHistoryCredentialChange,
   SystemConfigHistoryKind,
   SystemConfigHistorySource,
+  T,
+  T2,
   TakeoutAction,
   TakeoutControlAction,
   TakeoutFormat,
@@ -24821,6 +24826,176 @@ export type PrintShippingSpeedDto = {
   price: number;
 };
 
+export type PrintDesignCreateDto = {
+  /** Delivery country, code or name */
+  country: string;
+  design: PrintDesignDto;
+  /** The product’s name when left out */
+  title?: string;
+};
+
+export type PrintDesignDto = {
+  calendar?: {
+    region: string;
+    /** The first month, 0 for January */
+    start: number;
+    /** 0 Sunday, 1 Monday */
+    weekStart: 0 | 1;
+    year: number;
+  };
+  productId: string;
+  sides: PrintDesignSideDto[];
+  /** A print or card on its side */
+  turned: boolean;
+  variantId: string;
+  /** The form of this document */
+  version: number;
+};
+
+export type PrintDesignSideDto = {
+  areaId: PrintDesignAreaId;
+  /** Null leaves the product itself showing, or white paper */
+  background: string | null;
+  /** From the back to the front */
+  elements: (PrintDesignImageDto | PrintDesignTextDto)[];
+  /** The editor’s name for the arrangement */
+  layout: string | null;
+  /** Which one, from 0, where a product has several of this side */
+  page: number;
+};
+
+export type PrintDesignImageDto = {
+  /** Null for an empty photo space */
+  assetId: string | null;
+  /** [x, y, width, height]. A box that touches an edge runs on past it, into the part that is cut off */
+  box: number[];
+  /** Where the photo sits in its box: 0 shows its left edge, 1 its right */
+  panX: number;
+  /** 0 shows its top edge, 1 its bottom */
+  panY: number;
+  shape: PrintDesignShape;
+  t: T;
+  /** Clockwise */
+  turn: 0 | 90 | 180 | 270;
+  /** 1 just covers the box */
+  zoom: number;
+};
+
+export type PrintDesignTextDto = {
+  color: string;
+  font: PrintDesignFont;
+  /** Words the editor put there as an example, not yet changed */
+  sample?: boolean;
+  /** The font size, as a share of the height */
+  size: number;
+  t: T2;
+  text: string;
+  /** The middle of the words */
+  x: number;
+  y: number;
+};
+
+export type PrintProjectResponseDto = {
+  book: PrintBookDocumentDto | null;
+  calendar: PrintCalendarDocumentDto | null;
+  createdAt: string;
+  currency: string;
+  design?: PrintDesignStateDto | null;
+  id: string;
+  /** `book`, `calendar` or `design` */
+  kind: string;
+  /** Photos from the source that did not fit */
+  left: number;
+  /** 0 for a design: a quote has its price */
+  price: number;
+  /** The book or calendar size, or a design’s product */
+  productId: string;
+  /** 0 while Locked photos are left out because the PIN was not entered; such a draft cannot be saved */
+  revision: number;
+  /** Where it started */
+  source: {
+    id: string | null;
+    kind: string;
+    name: string;
+  };
+  title: string;
+  trashedAt: string | null;
+  updatedAt: string;
+  warnings: PrintProjectWarningDto[];
+};
+
+export type PrintBookDocumentDto = {
+  cover: PrintBookCover;
+  coverId: string | null;
+  pages: number;
+  sizeId: string;
+  spreads: ({
+    caption: string;
+    id: string;
+    layout: PrintSpreadLayout;
+    photoIds: string[];
+  })[];
+  title: string;
+};
+
+export type PrintCalendarDocumentDto = {
+  months: ({
+    borrowed?: boolean;
+    month: number;
+    photoId: string | null;
+    year: number;
+  })[];
+  region: PrintHolidayRegion;
+  sizeId: string;
+  /** The first month, 0 for January */
+  start: number;
+  /** 0 Sunday, 1 Monday */
+  weekStart: 0 | 1;
+  year: number;
+};
+
+export type PrintDesignStateDto = {
+  /** Whether its proof was approved and nothing in it changed since */
+  approved: boolean;
+  /** A photo that can’t be printed now has left an empty space */
+  document: PrintDesignDto;
+  issues: PrintDesignIssueDto[];
+};
+
+export type PrintDesignIssueDto = {
+  areaId: string;
+  /** With `unprintable-text`: what can’t be printed */
+  characters?: string;
+  /** `empty`, `sample-text`, `small-photo`, `near-edge` or `unprintable-text` */
+  code: string;
+  /** `stop` (can’t be approved) or `warn` */
+  level: string;
+  page: number;
+  /** Its place in the design; -1 for a side that isn’t there */
+  sideIndex: number;
+};
+
+export type PrintProjectWarningDto = {
+  id: string;
+  spreadId: string | null;
+  text: string;
+  title: string;
+};
+
+export type PrintDesignUpdateDto = {
+  /** Delivery country, code or name */
+  country: string;
+  design: PrintDesignDto;
+  /** The revision that was shown; a newer one answers 409 `revision` */
+  revision: number;
+  title: string;
+};
+
+export type PrintDesignApproveDto = {
+  /** The revision that was shown; a newer one answers 409 `revision` */
+  revision: number;
+};
+
 export type PrintOrderListResponseDto = {
   orders: PrintOrderResponseDto[];
 };
@@ -24873,6 +25048,8 @@ export type PrintOrderItemDto = {
   sizeId: string | null;
   title: string;
   unitPrice: number;
+  /** A design’s variant in the print store */
+  variantId?: string | null;
 };
 
 export type PrintPickupStoreDto = {
@@ -24934,7 +25111,7 @@ export type PrintLineDto = {
   optionId?: string;
   /** `prints`, `canvas`, `metal` or `framed` for a photo; ignored for a project */
   productId: string;
-  /** The book or calendar draft to print (not with assetId) */
+  /** The book, calendar or design to print (not with assetId) */
   projectId?: string;
   /** Copies */
   quantity: number;
@@ -24966,6 +25143,8 @@ export type PrintQuoteLineDto = {
   /** The largest size of this product that will look good */
   largestGoodSizeId: string | null;
   lineTotal: number;
+  /** A design whose proof was not approved yet, or that changed since; it can’t be ordered like this */
+  needsApproval?: boolean;
   optionId: string | null;
   /** Pixels per inch of the photo on paper, after the crop */
   ppi: number | null;
@@ -24980,6 +25159,8 @@ export type PrintQuoteLineDto = {
   unitPrice: number;
   /** Why it can’t be printed at all; it is left out of an order */
   unprintableReason: string | null;
+  /** A design’s variant in the print store */
+  variantId?: string | null;
   /** The low-resolution warning, in words */
   warning: string | null;
 };
@@ -24991,70 +25172,6 @@ export type PrintProblemDto = {
 
 export type PrintProjectListResponseDto = {
   projects: PrintProjectResponseDto[];
-};
-
-export type PrintProjectResponseDto = {
-  book: PrintBookDocumentDto | null;
-  calendar: PrintCalendarDocumentDto | null;
-  createdAt: string;
-  currency: string;
-  id: string;
-  /** `book` or `calendar` */
-  kind: string;
-  /** Photos from the source that did not fit */
-  left: number;
-  price: number;
-  /** The book or calendar size */
-  productId: string;
-  /** 0 while Locked photos are left out because the PIN was not entered; such a draft cannot be saved */
-  revision: number;
-  /** Where it started */
-  source: {
-    id: string | null;
-    kind: string;
-    name: string;
-  };
-  title: string;
-  trashedAt: string | null;
-  updatedAt: string;
-  warnings: PrintProjectWarningDto[];
-};
-
-export type PrintBookDocumentDto = {
-  cover: PrintBookCover;
-  coverId: string | null;
-  pages: number;
-  sizeId: string;
-  spreads: ({
-    caption: string;
-    id: string;
-    layout: PrintSpreadLayout;
-    photoIds: string[];
-  })[];
-  title: string;
-};
-
-export type PrintCalendarDocumentDto = {
-  months: ({
-    borrowed?: boolean;
-    month: number;
-    photoId: string | null;
-    year: number;
-  })[];
-  region: PrintHolidayRegion;
-  sizeId: string;
-  /** The first month, 0 for January */
-  start: number;
-  /** 0 Sunday, 1 Monday */
-  weekStart: 0 | 1;
-  year: number;
-};
-
-export type PrintProjectWarningDto = {
-  id: string;
-  spreadId: string | null;
-  text: string;
-  title: string;
 };
 
 export type PrintProjectCreateDto = {
@@ -25093,6 +25210,76 @@ export type PrintQuoteDto = {
   providerId?: PrintProviderId;
   /** Delivery or pickup speed; standard when left out */
   speedId?: PrintSpeed;
+};
+
+export type PrintDesignStoreResponseDto = {
+  categories: ({
+    id: string;
+    name: string;
+  })[];
+  countries: PrintCountryOptionDto[];
+  countryCode: string;
+  currency: string;
+  products: PrintDesignProductDto[];
+  unitSystem: string;
+};
+
+export type PrintDesignProductDto = {
+  blurb: string;
+  /** Whether it can be printed on its side */
+  canTurn: boolean;
+  category: string;
+  /** `flat`, `wrap`, `free`, `book`, `calendar` or `card` */
+  designer: string;
+  /** `jpeg`, `png` (see-through where nothing is printed) or `pdf` */
+  fileKind: string;
+  id: string;
+  name: string;
+  options: ({
+    id: string;
+    label: string;
+    values: ({
+      hex?: string;
+      id: string;
+      imperialLabel?: string;
+      label: string;
+    })[];
+  })[];
+  pictures: ({
+    id: string;
+    /** The four corners where the design sits, as shares of the picture */
+    place: ({
+      x: number;
+      y: number;
+    })[] | null;
+  })[];
+  variants: ({
+    /** The sides to design; a book’s `page` is a double page */
+    areas: PrintDesignAreaDto[];
+    id: string;
+    minQuantity: number;
+    /** One value of each option */
+    options: {
+      [key: string]: string;
+    };
+    pictureId: string | null;
+    /** Each, before delivery; a book’s with its fewest pages */
+    price: number;
+  })[];
+};
+
+export type PrintDesignAreaDto = {
+  /** How far the picture runs past the edge */
+  bleedMm: number;
+  heightMm: number;
+  id: string;
+  /** How many of these sides there are; the most, for a book */
+  pages: number;
+  /** How far words stay inside it */
+  safeMm: number;
+  /** `rect`, `circle` or `heart` */
+  shape: string;
+  widthMm: number;
 };
 
 export type PrintStoreSearchResponseDto = {
@@ -33489,6 +33676,17 @@ export type PreservationRestoreItemsQueryDto = {
 export type PrintCatalogueQueryDto = {
   /** Country code or name (e.g. US, CA, DE) for regional providers, currency and units */
   country?: string;
+};
+
+export type PrintDesignProofQueryDto = {
+  revision: number;
+  /** The side’s place in the design */
+  side: number;
+};
+
+export type PrintDesignStoreQueryDto = {
+  /** Delivery country, code or name */
+  country: string;
 };
 
 export type PrintProjectListQueryDto = {

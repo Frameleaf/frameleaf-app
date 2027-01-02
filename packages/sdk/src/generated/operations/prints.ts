@@ -20,6 +20,10 @@ import type {
   PrintAddressSearchDto,
   PrintAddressSearchResponseDto,
   PrintCatalogueResponseDto,
+  PrintDesignApproveDto,
+  PrintDesignCreateDto,
+  PrintDesignStoreResponseDto,
+  PrintDesignUpdateDto,
   PrintOrderCreateDto,
   PrintOrderListResponseDto,
   PrintOrderResponseDto,
@@ -224,6 +228,75 @@ export function getPrintCatalogue({
   }));
 }
 
+/** Start a design */
+export function createPrintDesign({
+  printDesignCreateDto,
+}: {
+  printDesignCreateDto: PrintDesignCreateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 201;
+    data: PrintProjectResponseDto;
+  }>("/prints/designs", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: printDesignCreateDto,
+  })));
+}
+
+/** Save a design */
+export function updatePrintDesign({
+  id, printDesignUpdateDto,
+}: {
+  id: string;
+  printDesignUpdateDto: PrintDesignUpdateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: PrintProjectResponseDto;
+  }>(`/prints/designs/${encodeURIComponent(id)}`, jsonRequest({
+    ...opts,
+    method: "PUT",
+    body: printDesignUpdateDto,
+  })));
+}
+
+/** Approve the proof of a design */
+export function approvePrintDesign({
+  id, printDesignApproveDto,
+}: {
+  id: string;
+  printDesignApproveDto: PrintDesignApproveDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: PrintProjectResponseDto;
+  }>(`/prints/designs/${encodeURIComponent(id)}/approve`, jsonRequest({
+    ...opts,
+    method: "POST",
+    body: printDesignApproveDto,
+  })));
+}
+
+/** The proof of one side of a design */
+export function getPrintDesignProof({
+  id, revision, side,
+}: {
+  id: string;
+  revision: number;
+  side: number;
+}, opts?: RequestOpts) {
+  return unwrap(fetchBlob<{
+    status: 200;
+    data: Blob;
+  }>(`/prints/designs/${encodeURIComponent(id)}/proof${encodeQuery({
+      revision,
+      side,
+    })}`, {
+    ...opts,
+  }));
+}
+
 /** Your print orders */
 export function getPrintOrders(opts?: RequestOpts) {
   return unwrap(fetchJson<{
@@ -294,6 +367,23 @@ export function reportPrintProblem({
     method: "POST",
     body: printProblemDto,
   })));
+}
+
+/** A picture of a print store product */
+export function getPrintProductPicture({
+  country, id,
+}: {
+  country: string;
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchBlob<{
+    status: 200;
+    data: Blob;
+  }>(`/prints/pictures/${encodeURIComponent(id)}${encodeQuery({
+      country,
+    })}`, {
+    ...opts,
+  }));
 }
 
 /** Your photo books and calendars */
@@ -429,6 +519,22 @@ export function quotePrints({
     method: "POST",
     body: printQuoteDto,
   })));
+}
+
+/** The products of the print store */
+export function getPrintDesignStore({
+  country,
+}: {
+  country: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: PrintDesignStoreResponseDto;
+  }>(`/prints/store${encodeQuery({
+      country,
+    })}`, {
+    ...opts,
+  }));
 }
 
 /** Search nearby US Walgreens pickup stores */

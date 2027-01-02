@@ -72,7 +72,7 @@ const DesignSideSchema = z
   .meta({ id: 'PrintDesignSideDto' });
 export const PrintDesignSchema = z
   .strictObject({
-    version: z.literal(1),
+    version: z.int().min(1).max(1).describe('The form of this document'),
     productId: z.string().min(1).max(40),
     variantId: z.string().min(1).max(40),
     turned: z.boolean().describe('A print or card on its side'),
