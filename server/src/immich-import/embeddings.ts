@@ -19,7 +19,7 @@ export const inspectEmbeddingAdmission = async (
       FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
       JOIN pg_type t ON t.oid=a.atttypid
       WHERE n.nspname='public' AND c.relname IN ('smart_search','face_search')
-        AND a.attname='embedding' AND NOT a.attisdropped AND t.typname='vector'`);
+        AND a.attname='embedding' AND NOT a.attisdropped AND t.typname IN ('vector','halfvec')`);
     const [config] = await db.query(`SELECT value #>> '{machineLearning,clip,modelName}' AS clip,
       value #>> '{machineLearning,facialRecognition,modelName}' AS face
       FROM public.system_metadata WHERE key='system-config'`);
@@ -36,7 +36,7 @@ export const inspectEmbeddingAdmission = async (
     destinationDimensions: dimension(to.dimensions, table),
     sourceConfiguredModel: model(from.config?.[key]),
     destinationConfiguredModel: model(to.config?.[key]),
-    // None of the frozen Immich 3.0–3.2.4 schemas stores per-row producer identity. Never elevate an
+    // No Immich schema through 4.0 stores per-row producer identity (4.0 also rescales rows to unit length). Never elevate an
     // operator assertion or a selected config (which can be overridden by a file) into that evidence.
     producingModel: null,
   });

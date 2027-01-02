@@ -345,6 +345,10 @@ const refusals: Record<string, string> = {
     'The copied database counts did not match your existing Frameleaf server. Your original photos and database were kept, and the original app remains stopped. Cancel this operation to restore its restart settings, then start it again from Docker.',
   use_adopt_for_frameleaf_server:
     'This container is already a Frameleaf server. Use Add to Manager instead of Import.',
+  import_source_version_unsupported:
+    'Frameleaf can’t import the version this app runs. Nothing was stopped. If it’s older than version 2, update it first. Otherwise update Manager, then look for apps again.',
+  import_release_too_old:
+    'This Frameleaf release can’t import from Immich 4. Nothing was stopped. Choose Frameleaf 2.0.2 or newer.',
   not_a_frameleaf_server: 'Select an existing Frameleaf server to add to Manager.',
   source_changed_review_again:
     'The original installation changed after it was reviewed. Review the import again so Manager works from its current settings.',

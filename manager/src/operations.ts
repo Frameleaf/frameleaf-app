@@ -338,6 +338,15 @@ const ORIGINALS_PAGE = 20_000;
  * with something in it. Files are looked up, never read.
  */
 const UNREADABLE_ORIGINALS = `const fs=require('node:fs/promises');(async()=>{let s='';for await(const c of process.stdin.setEncoding('utf8'))s+=c;const q=s.split('\\n').filter(Boolean).map(l=>JSON.parse(l)),out=[];await Promise.all(Array.from({length:16},async()=>{for(let e;(e=q.pop());){const ok=e[1]!==null&&await fs.stat(e[1]).then(async t=>t.isFile()&&t.size>0&&(await fs.access(e[1],fs.constants.R_OK),true)).catch(()=>false);if(!ok)out.push(e[0]);}}));process.stdout.write(out.join('\\n'));})().catch(()=>process.exit(1));`;
+/** The first Frameleaf release whose importer reads Immich 4.0's column types. */
+export const IMMICH4_RELEASE = 'frameleaf-v2.0.2';
+/** Why this release cannot import the source, found before anything is stopped. Absent: it can, or the shape could not be read. */
+export const importShapeRefusal = (source: Pick<Source, 'importShape'>, tag: string): string | undefined =>
+  source.importShape === 'unknown'
+    ? 'import_source_version_unsupported'
+    : source.importShape === 'immich4' && compareReleases(tag, IMMICH4_RELEASE) < 0
+      ? 'import_release_too_old'
+      : undefined;
 export class Operations {
   private mediaMove: LibraryMove;
   /** FL-1322: host paths resolved as the host sees them, before a retained database folder is removed. */
@@ -1326,6 +1335,8 @@ export class Operations {
       // The source was reviewed on the earlier steps; one that changed since is not a server problem.
       ({ source, backup } = await this.reviewedSource(input.sourceId ?? ''));
       if (source.product === 'Frameleaf') throw new Refusal('use_adopt_for_frameleaf_server');
+      const refused = importShapeRefusal(source, input.tag);
+      if (refused) throw new Refusal(refused);
     } else if (input.kind === 'adopt') {
       ({ source } = await this.reviewedSource(input.sourceId ?? ''));
       if (source.product !== 'Frameleaf') throw new Refusal('not_a_frameleaf_server');

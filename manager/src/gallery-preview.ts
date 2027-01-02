@@ -6,7 +6,7 @@ import {
   galleryReads,
   type GalleryRead,
 } from './gallery-reads.js';
-import { GALLERY_REQUIRED_TABLES, galleryColumnType, galleryRequiredColumns } from './gallery-required.js';
+import { GALLERY_REQUIRED_TABLES, columnShape, galleryRequiredColumns, type ImportShape } from './gallery-required.js';
 
 /** Rows each Gallery read yields; null where this release's tables cannot be read. */
 export type GalleryCounts = {
@@ -62,17 +62,20 @@ SELECT json_build_object(
 
 type GalleryStructure = { tables: Record<string, Record<string, string>>; migrations: string[]; frameleaf: boolean };
 
-/** The importer's preflight for a Gallery source: its ledger names a frozen release and every frozen column is there. */
-const importerAccepts = ({ tables, migrations, frameleaf }: GalleryStructure): boolean => {
+/** The importer's preflight: the source's ledger names a frozen release and every frozen column is there. */
+const importShape = ({ tables, migrations, frameleaf }: GalleryStructure): ImportShape => {
   const required = frameleaf ? undefined : galleryRequiredColumns(migrations);
-  if (!required) return false;
-  return Object.entries(required).every(([table, columns]) =>
-    Object.entries(columns).every(([column, type]) => {
-      const found = tables[table]?.[column];
-      return found !== undefined && galleryColumnType(table, column, found) === type;
-    }),
+  if (!required) return 'unknown';
+  const shapes = Object.entries(required).flatMap(([table, columns]) =>
+    Object.entries(columns).map(([column, type]) => columnShape(table, column, tables[table]?.[column], type)),
   );
+  return shapes.includes('unknown') ? 'unknown' : shapes.includes('immich4') ? 'immich4' : 'frozen';
 };
+const readStructure = async (sql: (statement: string) => Promise<string>) =>
+  JSON.parse(lastLine(await sql(GALLERY_STRUCTURE_SQL))) as GalleryStructure;
+/** FL-2556: one read-only statement against the running source. Rejects when the structure cannot be read. */
+export const readImportShape = async (sql: (statement: string) => Promise<string>): Promise<ImportShape> =>
+  importShape(await readStructure(sql));
 
 /** One read-only statement: a count over each read the source can answer, the first Spaces, and which Gallery-only tables hold rows. */
 export const galleryCountSql = (structure: Record<string, string[]>): string => {
@@ -119,8 +122,8 @@ const NO_COUNTS: GalleryCounts = {
  * the structure cannot be read. A failed count keeps the structure's verdict, because that is what guards the stop.
  */
 export async function readGalleryPreview(sql: (statement: string) => Promise<string>): Promise<GalleryPreview> {
-  const shape = JSON.parse(lastLine(await sql(GALLERY_STRUCTURE_SQL))) as GalleryStructure;
-  if (!importerAccepts(shape)) return { readable: false, counts: NO_COUNTS, spaces: [], notImported: [] };
+  const shape = await readStructure(sql);
+  if (importShape(shape) === 'unknown') return { readable: false, counts: NO_COUNTS, spaces: [], notImported: [] };
   const structure = Object.fromEntries(
     Object.entries(shape.tables).map(([table, columns]) => [table, Object.keys(columns)]),
   );

@@ -73,6 +73,8 @@ const groupRowsByColumns = (
   }
   return groups;
 };
+/** Source bigints arrive as text; magnitude is enough here, so Number's rounding past 2^53 cannot change the answer. */
+const fitsInteger = (value: unknown): boolean => Math.abs(Number(value)) <= 2_147_483_647;
 const LOST_REASON_TEXT: Record<LostOriginalReason, string> = {
   missing: 'already missing in the source library',
   changed: 'changed since the source library recorded them',
@@ -688,6 +690,15 @@ export class ImmichImportService {
       (table === 'smart_search' || table === 'face_search') &&
       !vectorCompatible(row.embedding, this.embeddingAdmission?.[table])
     ) {
+      return null;
+    }
+    // Immich 4.0 widened these to bigint; here they are integers. Both follow Frameleaf's own probe (media-probe.ts):
+    // a bitrate that does not fit is unknown (0), and a keyframe index with an impossible packet duration is not kept.
+    // The metadata job queued for every imported asset reads both from the file again.
+    if (table === 'asset_video' && !fitsInteger(row.bitrate)) {
+      row.bitrate = 0;
+    }
+    if (table === 'asset_keyframe' && !(row.ownDuration as unknown[]).every((value) => fitsInteger(value))) {
       return null;
     }
     for (const column of PATH_COLUMNS[table] ?? []) {

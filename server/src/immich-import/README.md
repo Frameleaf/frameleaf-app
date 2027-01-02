@@ -1,6 +1,6 @@
 # One-time offline Immich import
 
-This reader accepts Immich 2.0.0 or later. Stable 3.0.0–3.0.3, 3.1.0 and
+This reader accepts Immich 2.0.0 or later, including 4.0. Stable 3.0.0–3.0.3, 3.1.0 and
 3.2.0–3.2.4 are frozen and checked exactly. Every stable 2.x release is frozen from
 a replay of its own upstream migrations (see "Immich 2.x and data fixes" below).
 Later releases are read through the newest frozen shape (see `preflight` below).
@@ -203,11 +203,39 @@ structural catalogs and the import configuration are bound to every restart.
 A later release (for example 3.3.x) must have a ledger containing every migration
 of the selected frozen release, and that release must be the newest frozen one the
 ledger contains; otherwise `UNKNOWN_SOURCE_MIGRATIONS`. Every column the importer
-reads must still exist with its frozen type, or `UNKNOWN_SOURCE_SCHEMA`. Added
+reads must still exist with its frozen type or the one Immich 4.0 gave it (see
+"Immich 4.0" below), or `UNKNOWN_SOURCE_SCHEMA`. Added
 tables, columns, constraints and indexes are not read; the canonical destination
 enforces its own constraints. Data the newer release keeps only in added tables is
 not imported (3.3 `person_user` person sharing). 3.3 GeoNames country names in
 `asset_exif.country` are mapped back to the names Frameleaf's geocoder produces.
+
+### Immich 4.0
+
+Immich 4.0.x is read through the 3.2.4 shape (FL-2556). It changed the type of seven
+columns the importer checks. Each is accepted only as the exact type below
+(`V4_TYPES` in `schema.ts`), and only for a release that is not frozen; any other
+type is still `UNKNOWN_SOURCE_SCHEMA`.
+
+| Column | Frozen type | Immich 4.0 | How its values arrive |
+| --- | --- | --- | --- |
+| `asset_keyframe.pts`, `accDuration` | `integer[]` | `bigint[]` | exactly; the destination is `bigint[]` |
+| `asset_keyframe.totalDuration` | `integer` | `bigint` | exactly; the destination is `bigint` |
+| `asset_keyframe.ownDuration` | `integer[]` | `bigint[]` | exactly; a row with a packet duration over the integer limit is not kept |
+| `asset_video.bitrate` | `integer` | `bigint` | exactly; over the integer limit becomes 0 (unknown), as Frameleaf's own probe stores it |
+| `smart_search.embedding` | `vector(n)` | `halfvec(n)` | never transferred; regenerated |
+| `face_search.embedding` | `vector(512)` | `halfvec(512)` | never transferred; regenerated |
+
+- `bigint` values leave the source as text. As JSON numbers, those past 2^53 would lose digits.
+- A keyframe row that is not kept is rebuilt by the metadata work every imported video gets.
+- Immich 4.0 normalizes an embedding as it converts it, so the values differ from the
+  ones its model produced. Regenerating them, as for every other source, avoids that.
+- Not read: `album.isPinned`, `asset_video.timeBaseNum` and `isFragmented` (the metadata work
+  probes each video again), and unfinished uploads in `asset_upload`.
+
+Manager makes the same check on the running source (`manager/src/gallery-required.ts`, held
+equal by `gallery.spec.ts`) and refuses in the review, before it stops Immich, when no importer
+can read the source or when the chosen Frameleaf release is too old for Immich 4.0.
 
 ### Immich 2.x and data fixes
 

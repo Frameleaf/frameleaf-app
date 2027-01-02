@@ -38,6 +38,7 @@ const managerReads = async (): Promise<{
 }> => import(new URL('../../../manager/src/gallery-reads.ts', import.meta.url).href);
 const managerRequired = async (): Promise<{
   galleryColumnType: (table: string, column: string, type: string) => string;
+  columnShape: (table: string, column: string, found: string | undefined, required: string) => string;
   galleryRequiredColumns: (ledger: readonly string[]) => Record<string, Record<string, string>> | undefined;
 }> => import(new URL('../../../manager/src/gallery-required.ts', import.meta.url).href);
 const sql = (text: string) => text.replaceAll(/\s+/gu, ' ').trim();
@@ -85,6 +86,40 @@ describe('Manager’s copy of the Noodle Gallery reads', () => {
     );
     expect(galleryRequiredColumns(source.migrations)).toEqual(expected);
     expect(() => verifyReadableStructure(source.structure, source)).not.toThrow();
+  });
+
+  // FL-2556: and accept exactly the other column types the importer does (Immich 4.0's).
+  it('accepts the same column types as the importer', async () => {
+    const { columnShape, galleryRequiredColumns } = await managerRequired();
+    const source = frozenSource('4.0.1');
+    const types = ['bigint', 'bigint[]', 'text', 'vector(512)', 'vector(768)', 'halfvec(512)', 'public.halfvec(768)'];
+    const accepted = new Set<string>();
+    for (const [table, columns] of Object.entries(galleryRequiredColumns(source.migrations)!)) {
+      for (const [column, required] of Object.entries(columns)) {
+        for (const type of types) {
+          const actual = structuredClone(source.structure);
+          actual.tables[table][column].type = type;
+          let importer = true;
+          try {
+            verifyReadableStructure(actual, source);
+          } catch {
+            importer = false;
+          }
+          const shape = columnShape(table, column, type, required);
+          expect(shape !== 'unknown', `${table}.${column} ${type}`).toBe(importer);
+          if (shape === 'immich4') accepted.add(`${table}.${column}`);
+        }
+      }
+    }
+    expect([...accepted].toSorted()).toEqual([
+      'asset_keyframe.accDuration',
+      'asset_keyframe.ownDuration',
+      'asset_keyframe.pts',
+      'asset_keyframe.totalDuration',
+      'asset_video.bitrate',
+      'face_search.embedding',
+      'smart_search.embedding',
+    ]);
   });
 
   it('has no required columns for a ledger the importer does not recognise', async () => {
