@@ -2888,10 +2888,12 @@ export class PersonService extends BaseService {
       rowsByGroupId.set(row.personGroupId, list);
     }
 
-    const sharesCallersName = ({ personGroupId, name }: Selectable<PersonTable>) =>
-      rowsByGroupId.get(personGroupId)?.find(({ ownerId }) => ownerId === auth.user.id)?.name === name;
-
     const survivorByOwner = new Map<string, Selectable<PersonTable>>();
+
+    // the caller's own card for that person, or what the caller's merged person is called by now
+    const sharesCallersName = ({ personGroupId, name }: Selectable<PersonTable>) =>
+      rowsByGroupId.get(personGroupId)?.find(({ ownerId }) => ownerId === auth.user.id)?.name === name ||
+      survivorByOwner.get(auth.user.id)?.name === name;
 
     for (const candidateGroupId of groupIds) {
       if (!permittedGroupIds.has(candidateGroupId)) {
@@ -2943,14 +2945,20 @@ export class PersonService extends BaseService {
             actorId: auth.user.id,
             inheritedFields,
             // again now that nobody else can merge: another request may have added people since the first check
-            check:
-              unlimited || sourcePerson.ownerId !== auth.user.id
-                ? undefined
-                : () =>
-                    this.requireConfirmedMerge(auth.user.id, {
-                      ...dto,
-                      ids: [survivorPerson.personGroupId, candidateGroupId],
-                    }),
+            check: async () => {
+              if (sourcePerson.ownerId !== auth.user.id) {
+                // held until the merge is done: a name this owner gave meanwhile is not deleted with the card
+                const live = await this.personRepository.getByGroupId(sourcePerson, 'merge');
+                if (live?.name !== sourcePerson.name) {
+                  throw new ConflictException('Person renamed during merge');
+                }
+              } else if (!unlimited) {
+                await this.requireConfirmedMerge(auth.user.id, {
+                  ...dto,
+                  ids: [survivorPerson.personGroupId, candidateGroupId],
+                });
+              }
+            },
           });
         } catch (error: any) {
           if (error instanceof MergeNeedsConfirmation && outcomes.every(({ success }) => !success)) {

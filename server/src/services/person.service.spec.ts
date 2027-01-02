@@ -2604,12 +2604,16 @@ function suiteBlock_1() {
     it("answers for the caller's own person when another owner's copy cannot be merged", async () => {
       const { auth, survivor, removed } = setupMerge();
       const other = AuthFactory.create().user.id;
-      mocks.person.getForMergePerson.mockResolvedValue([
+      const people = [
         { ...survivor, ownerId: other, name: '' },
         { ...removed, ownerId: other, name: '' },
         survivor,
         removed,
-      ]);
+      ];
+      mocks.person.getForMergePerson.mockResolvedValue(people);
+      mocks.person.getByGroupId.mockImplementation(({ ownerId, personGroupId }) =>
+        Promise.resolve(people.find((row) => row.ownerId === ownerId && row.personGroupId === personGroupId)),
+      );
       mocks.person.repointPartnerPersonLinks.mockRejectedValueOnce(new Error('mapping failed'));
       await expect(sut.mergePeople(auth, { ids: [survivor.personGroupId, removed.personGroupId] })).resolves.toEqual([
         { id: removed.personGroupId, success: true },

@@ -176,6 +176,42 @@ describe('names shared with family (FL-2557)', () => {
     await expect(nameOf(cat.id, nana)).resolves.toBe('My aunt');
   });
 
+  it('merges a whole list for a member whose unnamed person took a shared name on the way', async () => {
+    const { sut, ann, bob, card, nameOf } = await setup();
+    const unnamed = await card(ann.id, '');
+    const rose = await card(ann.id, 'Rose');
+    const nana = await card(ann.id, 'Nana');
+    await card(bob.id, '', unnamed);
+    await card(bob.id, 'Rose', rose);
+    await card(bob.id, 'Nana', nana);
+
+    await sut.mergePerson(factory.auth({ user: ann }), unnamed, { ids: [rose, nana] });
+
+    await expect(nameOf(bob.id, unnamed)).resolves.toBe('Rose');
+    await expect(nameOf(bob.id, rose)).resolves.toBeUndefined();
+    await expect(nameOf(bob.id, nana)).resolves.toBeUndefined();
+  });
+
+  it('keeps a card its owner renames while someone else is merging', async () => {
+    const { sut, ctx, ann, bob, card, nameOf } = await setup();
+    const rose = await card(ann.id, 'Rose');
+    const nana = await card(ann.id, 'Nana');
+    await card(bob.id, 'Rose', rose);
+    await card(bob.id, 'Nana', nana);
+    const listAssets = sut.workflowPersonAssets.bind(sut);
+    vi.spyOn(sut, 'workflowPersonAssets').mockImplementation(async (ownerId, ids) => {
+      if (ownerId === bob.id) {
+        await ctx.get(PersonRepository).update({ ownerId, personGroupId: nana, name: 'My aunt' });
+      }
+      return listAssets(ownerId, ids);
+    });
+
+    await sut.mergePerson(factory.auth({ user: ann }), rose, { ids: [nana] });
+
+    await expect(nameOf(ann.id, nana)).resolves.toBeUndefined();
+    await expect(nameOf(bob.id, nana)).resolves.toBe('My aunt');
+  });
+
   it('names people already shared once, and not again after a member clears one', async () => {
     const { sut, ctx, ann, bob, card, nameOf, rename } = await setup();
     await ctx.get(SystemMetadataRepository).delete(SystemMetadataKey.PeopleCareState);
