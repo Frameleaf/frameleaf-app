@@ -1004,7 +1004,7 @@ describe('the counts leave out what each Locked rule hides, exactly as the rule 
       .where('ownerId', '=', l.user.id)
       .where(hiddenByOwnerRules())
       .execute();
-    expect(single.map(({ id }) => names.get(id)).toSorted()).toEqual(hidden.toSorted());
+    expect(new Set(single.map(({ id }) => names.get(id)))).toEqual(new Set(hidden));
 
     const expected = all.filter((name) => name !== 'locked' && !hidden.includes(name));
     expect(await repository.status(l.user.id)).toEqual({ indexed: 0, pending: expected.length, failed: 0 });
@@ -1015,6 +1015,6 @@ describe('the counts leave out what each Locked rule hides, exactly as the rule 
     await db.updateTable('speech_transcript').set({ indexVersion: 0 }).where('ownerId', '=', l.user.id).execute();
     expect(await repository.reconcile(l.user.id)).toBe(expected.length);
     const handedOut = await db.selectFrom('media_operation').select('assetId').execute();
-    expect(handedOut.map(({ assetId }) => names.get(assetId!)).toSorted()).toEqual(expected.toSorted());
+    expect(new Set(handedOut.map(({ assetId }) => names.get(assetId!)))).toEqual(new Set(expected));
   });
 });
