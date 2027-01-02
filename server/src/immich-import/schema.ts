@@ -57,6 +57,24 @@ const columnType = (table: string, column: string, type: string): string =>
   table === 'smart_search' && column === 'embedding' && /^(?:(?:public|vectors)\.)?vector\([1-9]\d*\)$/u.test(type)
     ? 'vector(configurable)'
     : type.replace(/^(?:public|vectors)\./u, '');
+// Immich 4.0 (1796032388298-ChangeKeyframeTimesAndVideoBitrateToBigint, and halfvec vector columns). Each column may
+// have its frozen type or exactly this one; `mapRow` handles values the destination column cannot hold.
+const V4_TYPES: Record<string, string> = {
+  'asset_keyframe.pts': 'bigint[]',
+  'asset_keyframe.accDuration': 'bigint[]',
+  'asset_keyframe.ownDuration': 'bigint[]',
+  'asset_keyframe.totalDuration': 'bigint',
+  'asset_video.bitrate': 'bigint',
+};
+const readableType = (table: string, column: string, type: string, frozen: string): boolean => {
+  const expected = columnType(table, column, frozen);
+  const halfvec = (table === 'smart_search' || table === 'face_search') && column === 'embedding';
+  return (
+    columnType(table, column, type) === expected ||
+    type === V4_TYPES[`${table}.${column}`] ||
+    (halfvec && columnType(table, column, type.replace(/^((?:public|vectors)\.)?halfvec\(/u, '$1vector(')) === expected)
+  );
+};
 const normalizeDefault = (value: string | null): string | null =>
   value === null || /^NULL(?:\s*::.*)?$/u.test(value) ? null : normalizeSchemaSql(value);
 const canonicalStructure = (structure: SourceStructure): string =>
@@ -137,7 +155,7 @@ export const verifySourceStructure = (actual: SourceStructure, expected: SourceS
 
 /**
  * Replayed 2.x shapes and releases newer than the frozen set: every frozen column of each table the importer
- * reads must still exist with its frozen type. Added tables, columns, constraints and indexes are not read;
+ * reads must still exist with its frozen type, or the one Immich 4.0 gave it. Added tables, columns, constraints and indexes are not read;
  * the canonical destination enforces its own.
  */
 export const verifyReadableStructure = (actual: SourceStructure, expected: FrozenSource): void => {
@@ -147,7 +165,7 @@ export const verifyReadableStructure = (actual: SourceStructure, expected: Froze
     }
     for (const [column, frozen] of Object.entries(expected.structure.tables[table] ?? {})) {
       const found = actual.tables[table]?.[column];
-      if (!found || columnType(table, column, found.type) !== columnType(table, column, frozen.type)) {
+      if (!found || !readableType(table, column, found.type, frozen.type)) {
         throw new ImportRefused('UNKNOWN_SOURCE_SCHEMA');
       }
     }

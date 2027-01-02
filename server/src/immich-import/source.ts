@@ -290,7 +290,8 @@ export class ImmichSource {
       .flatMap((column) => [
         `'${column.replaceAll("'", "''")}'`,
         // Text roundtrip preserves bigint values and bytea without JS number precision loss.
-        `CASE WHEN pg_typeof(${quote(column)})::text = 'bigint' THEN to_jsonb(${quote(column)}::text) ELSE to_jsonb(${quote(column)}) END`,
+        `CASE pg_typeof(${quote(column)})::text WHEN 'bigint' THEN to_jsonb(${quote(column)}::text)
+          WHEN 'bigint[]' THEN to_jsonb(${quote(column)}::text::text[]) ELSE to_jsonb(${quote(column)}) END`,
       ])
       .join(',');
     const keys = shape.key.map((column) => `${quote(column)}::text COLLATE "C"`);

@@ -1,4 +1,4 @@
-// FL-1752: what the importer requires of a Noodle Gallery source, for Manager's check before anything is stopped.
+// FL-1752: what the importer requires of an Immich or Noodle Gallery source (FL-2556), for Manager's check before anything is stopped.
 //
 // A copy of the frozen sources in server/src/immich-import (fixtures, CONTENT_TABLES, verifyReadableStructure), which
 // Manager cannot import: it reviews the source before the Frameleaf server image is on the host. Each step is one
@@ -6,6 +6,8 @@
 // The server's gallery.spec.ts fails when this differs. This file imports nothing, so that spec can load it.
 
 type RequiredColumns = Record<string, Record<string, string>>;
+/** `immich4` reads only with a Frameleaf release that knows Immich 4.0's column types; `unknown` with none. */
+export type ImportShape = 'frozen' | 'immich4' | 'unknown';
 
 // prettier-ignore
 export const GALLERY_SHAPES: { release: string; migrations: string[]; tables: RequiredColumns }[] = [
@@ -271,6 +273,25 @@ export const galleryColumnType = (table: string, column: string, type: string): 
   table === 'smart_search' && column === 'embedding' && /^(?:(?:public|vectors)\.)?vector\([1-9]\d*\)$/u.test(type)
     ? 'vector(configurable)'
     : type.replace(/^(?:public|vectors)\./u, '');
+
+/** The one other type Immich 4.0 gave a column the importer reads (V4_TYPES in the server's immich-import/schema.ts). */
+const V4_TYPES: Record<string, string> = {
+  'asset_keyframe.pts': 'bigint[]',
+  'asset_keyframe.accDuration': 'bigint[]',
+  'asset_keyframe.ownDuration': 'bigint[]',
+  'asset_keyframe.totalDuration': 'bigint',
+  'asset_video.bitrate': 'bigint',
+};
+/** Whether a column has the required type, Immich 4.0's type for it, or neither. */
+export const columnShape = (table: string, column: string, found: string | undefined, required: string): ImportShape => {
+  if (found === undefined) return 'unknown';
+  if (galleryColumnType(table, column, found) === required) return 'frozen';
+  const vector = column === 'embedding' && (table === 'smart_search' || table === 'face_search');
+  return found === V4_TYPES[`${table}.${column}`] ||
+    (vector && galleryColumnType(table, column, found.replace(/^((?:public|vectors)\.)?halfvec\(/u, '$1vector(')) === required)
+    ? 'immich4'
+    : 'unknown';
+};
 
 /** The columns required of a source with this ledger: those of the newest frozen release it fully contains. */
 export const galleryRequiredColumns = (ledger: readonly string[]): RequiredColumns | undefined => {

@@ -35,5 +35,6 @@ it('inspects actual typmods and stored configuration but never treats selected m
     producingModel: null,
   });
   expect(admission.face_search.destinationDimensions).toBe(512);
+  expect(vi.mocked(db.query).mock.calls[0][0]).toContain(`t.typname IN ('vector','halfvec')`);
   expect(vectorCompatible(JSON.stringify(Array.from({ length: 768 }, () => 0.1)), admission.smart_search)).toBe(false);
 });

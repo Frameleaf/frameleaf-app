@@ -2,7 +2,7 @@ import { isIP } from 'node:net';
 import { posix } from 'node:path';
 import { Docker, environment, mounts, type Container } from './docker.js';
 import { Refusal, digest, type Source, type SourceFence, type Mount } from './contracts.js';
-import { readGalleryPreview } from './gallery-preview.js';
+import { readGalleryPreview, readImportShape } from './gallery-preview.js';
 
 // Recognised by repository name on any registry or owner (forks, mirrors, Docker Hub). Compatibility is
 // decided by the version the running server reports, never by the image name.
@@ -285,6 +285,9 @@ export class Discovery {
       product === 'Noodle Gallery'
         ? await readGalleryPreview((statement) => this.docker.sql(database, statement, 60_000)).catch(() => undefined)
         : undefined;
+    const importShape = frameleaf
+      ? undefined
+      : await readImportShape((statement) => this.docker.sql(database, statement, 60_000)).catch(() => undefined);
     return {
       id: app.Id,
       app: app.Id,
@@ -293,6 +296,7 @@ export class Discovery {
       // the importer reads its Immich base from the migration ledger.
       product,
       ...(gallery && { gallery }),
+      ...(importShape && { importShape }),
       ...(frameleaf && {
         port: publishedPort(app, listenerPort(env, true)),
         ml: workers.some((c) => /machine-learning/i.test(c.Config.Image)),
