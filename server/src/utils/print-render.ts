@@ -26,7 +26,7 @@ const sans = resolve(fontRoot, 'google-sans.ttf');
 const serif = resolve(fontRoot, 'noto-serif.ttf');
 const POINTS_PER_CM = 72 / 2.54;
 /** The largest source a print is made from (about 32k × 32k); anything bigger is refused rather than decoded. */
-const PRINT_MAX_INPUT_PIXELS = 1_000_000_000;
+export const PRINT_MAX_INPUT_PIXELS = 1_000_000_000;
 /** A photo's picture, readable only while `use` runs (a Locked file is a plain copy for that long). */
 export type PrintPicture = <T>(use: (file: string | Buffer) => Promise<T>) => Promise<T>;
 
@@ -44,7 +44,7 @@ export async function writeAtomic(file: string, bytes: Buffer) {
 }
 
 /** The photo's pixel size as it is shown (EXIF orientation applied). */
-async function orientedSize(source: string | Buffer) {
+export async function orientedSize(source: string | Buffer) {
   const meta = await sharp(source, { failOn: 'none', limitInputPixels: PRINT_MAX_INPUT_PIXELS }).metadata();
   const width = meta.width ?? 0;
   const height = meta.height ?? 0;
