@@ -24956,10 +24956,13 @@ export type PrintCalendarDocumentDto = {
 
 export type PrintDesignStateDto = {
   /** Whether its proof was approved and nothing in it changed since */
-  approved: boolean;
+  approved?: boolean;
   /** A photo that can’t be printed now has left an empty space */
   document: PrintDesignDto;
-  issues: PrintDesignIssueDto[];
+  /** Left out of a list, like what follows */
+  issues?: PrintDesignIssueDto[];
+  /** Stands for the photos as they are now: a proof and an approval are of one version */
+  version?: string;
 };
 
 export type PrintDesignIssueDto = {
@@ -24992,8 +24995,12 @@ export type PrintDesignUpdateDto = {
 };
 
 export type PrintDesignApproveDto = {
+  /** Delivery country, code or name */
+  country: string;
   /** The revision that was shown; a newer one answers 409 `revision` */
   revision: number;
+  /** The `version` that was shown; 409 `photos_changed` when a photo was edited since */
+  version: string;
 };
 
 export type PrintOrderListResponseDto = {
@@ -33682,6 +33689,8 @@ export type PrintDesignProofQueryDto = {
   revision: number;
   /** The side’s place in the design */
   side: number;
+  /** The `version` that was shown; 409 `photos_changed` when a photo was edited since */
+  version: string;
 };
 
 export type PrintDesignStoreQueryDto = {

@@ -67023,7 +67023,7 @@
     },
     "/prints/designs/{id}/approve": {
       "post": {
-        "description": "Only an approved design can be ordered, and it is printed as it was then. 409 `unprintable` while something stops it, `edit_pending` while a photo’s edit is being made, or `revision`.",
+        "description": "Only an approved design can be ordered, and it is printed as it was then. 409 `unprintable` while something stops it, `edit_pending` while a photo’s edit is being made, `photos_changed` or `revision` when what was shown is out of date, or `product_changed` when the design has to be saved again first.",
         "operationId": "approvePrintDesign",
         "parameters": [
           {
@@ -67084,7 +67084,7 @@
     },
     "/prints/designs/{id}/proof": {
       "get": {
-        "description": "One side as the lab will print it, cut at its edge: a WebP picture 900 pixels long.",
+        "description": "One side as the lab will print it, cut at its edge: a WebP picture 900 pixels long. 409 `photos_changed` or `revision` when what was shown is out of date.",
         "operationId": "getPrintDesignProof",
         "parameters": [
           {
@@ -67116,6 +67116,16 @@
               "minimum": 0,
               "maximum": 199,
               "type": "integer"
+            }
+          },
+          {
+            "name": "version",
+            "required": true,
+            "in": "query",
+            "description": "The `version` that was shown; 409 `photos_changed` when a photo was edited since",
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
             }
           }
         ],
@@ -191985,15 +191995,28 @@
       "PrintDesignApproveDto": {
         "additionalProperties": false,
         "properties": {
+          "country": {
+            "description": "Delivery country, code or name",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
           "revision": {
             "description": "The revision that was shown; a newer one answers 409 `revision`",
             "maximum": 9007199254740991,
             "minimum": 1,
             "type": "integer"
+          },
+          "version": {
+            "description": "The `version` that was shown; 409 `photos_changed` when a photo was edited since",
+            "maxLength": 64,
+            "type": "string"
           }
         },
         "required": [
-          "revision"
+          "country",
+          "revision",
+          "version"
         ],
         "type": "object"
       },
@@ -192486,11 +192509,17 @@
             "maximum": 199,
             "minimum": 0,
             "type": "integer"
+          },
+          "version": {
+            "description": "The `version` that was shown; 409 `photos_changed` when a photo was edited since",
+            "maxLength": 64,
+            "type": "string"
           }
         },
         "required": [
           "revision",
-          "side"
+          "side",
+          "version"
         ],
         "type": "object"
       },
@@ -192563,16 +192592,19 @@
             "description": "A photo that can’t be printed now has left an empty space"
           },
           "issues": {
+            "description": "Left out of a list, like what follows",
             "items": {
               "$ref": "#/components/schemas/PrintDesignIssueDto"
             },
             "type": "array"
+          },
+          "version": {
+            "description": "Stands for the photos as they are now: a proof and an approval are of one version",
+            "type": "string"
           }
         },
         "required": [
-          "approved",
-          "document",
-          "issues"
+          "document"
         ],
         "type": "object"
       },

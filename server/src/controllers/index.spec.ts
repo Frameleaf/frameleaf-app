@@ -284,6 +284,7 @@ const EXPECTED_RATE_LIMIT_POLICY: Record<string, RateLimitRule> = {
   'POST photography/studios/:site/inquiries': RATE_LIMITS.studioInquiry,
   'POST prints/orders': RATE_LIMITS.printOrder,
   'POST prints/projects/:id/render': RATE_LIMITS.printPreview,
+  'GET prints/designs/:id/proof': RATE_LIMITS.printProof,
   'POST photography/galleries/:id/print-orders': RATE_LIMITS.galleryPrintOrder,
   'POST auth/account-requests': RATE_LIMITS.accountRequest,
   'GET photography/unsubscribe/:token': { bucket: 'photography-unsubscribe', limit: 60, windowSeconds: 60 },

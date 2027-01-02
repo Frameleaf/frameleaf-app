@@ -280,11 +280,12 @@ export function approvePrintDesign({
 
 /** The proof of one side of a design */
 export function getPrintDesignProof({
-  id, revision, side,
+  id, revision, side, version,
 }: {
   id: string;
   revision: number;
   side: number;
+  version: string;
 }, opts?: RequestOpts) {
   return unwrap(fetchBlob<{
     status: 200;
@@ -292,6 +293,7 @@ export function getPrintDesignProof({
   }>(`/prints/designs/${encodeURIComponent(id)}/proof${encodeQuery({
       revision,
       side,
+      version,
     })}`, {
     ...opts,
   }));
