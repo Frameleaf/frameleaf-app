@@ -69,6 +69,7 @@
     type RailDestination,
     type RailSectionId,
   } from '$lib/frameleaf/navigation';
+  import type { PageIconName } from '$lib/frameleaf/page-icons';
   import { helpPanel } from '$lib/frameleaf/help-panel.svelte';
   import { canAnimate, prefersReducedMotion } from '$lib/frameleaf/motion';
   import {
@@ -1426,7 +1427,7 @@
 
 {#snippet renameRow(node: FrameleafAlbumNode, nested: boolean)}
   <div class="fl-link fl-renaming" class:fl-nested={nested}>
-    <AlbumMark icon={node.icon} color={node.color} size="1.25em" class="fl-icon" />
+    <AlbumMark icon={node.icon} color={node.color} kind={shell ? node.kind : undefined} size="1.25em" class="fl-icon" />
     <input
       class="fl-rename"
       value={node.name}
@@ -1434,6 +1435,15 @@
       use:renameField={node}
     />
   </div>
+{/snippet}
+
+<!-- 2.0 draws a page with an icon of our own; the classic look keeps its Material one. -->
+{#snippet rowIcon(icon: string, page?: PageIconName)}
+  {#if shell && page}
+    <shell.PageIcon name={page} class="fl-icon" />
+  {:else}
+    <Icon {icon} size="1.25em" aria-hidden={true} class="fl-icon" />
+  {/if}
 {/snippet}
 
 {#snippet railLink(
@@ -1447,6 +1457,7 @@
   badge?: string,
   /** What the badge counts, said and shown on hover, when it is not about the link itself. */
   badgeLabel?: string,
+  page?: PageIconName,
 )}
   <!-- Only the row whose menu was opened: two rename fields for one album would blur each other shut. -->
   {#if typeof icon !== 'string' && renaming === icon.id && renameZone === zone}
@@ -1469,12 +1480,12 @@
       data-drop={typeof icon === 'string' ? undefined : dropClass(icon.id) || undefined}
     >
       {#if typeof icon === 'string'}
-        <Icon {icon} size="1.25em" aria-hidden={true} class="fl-icon" />
+        {@render rowIcon(icon, page)}
       {:else}
         <AlbumMark
           icon={icon.icon}
           color={icon.color}
-          kind={icon.kind === 'space' ? 'space' : undefined}
+          kind={shell || icon.kind === 'space' ? icon.kind : undefined}
           size="1.25em"
           class="fl-icon"
         />
@@ -1497,6 +1508,7 @@
   {@const isLocked = destination.id === 'locked'}
   {@const revealed = isLocked && sessionAccess.isElevated}
   {@const icon = revealed ? mdiLockOpenVariantOutline : destination.icon}
+  {@const ownIcon = revealed ? 'unlocked' : destination.id}
   {#if inFooter && places && isLocked}
     {@const lockLabel = revealed ? $t('frameleaf_locked_hide_content') : $t('frameleaf_locked_unlock_content')}
     <button
@@ -1513,7 +1525,7 @@
         sessionAccess.toggleSession?.();
       }}
     >
-      <Icon {icon} size="1.25em" aria-hidden={true} class="fl-icon" />
+      {@render rowIcon(icon, ownIcon)}
       {#if !iconOnly}
         <span class="fl-label">{revealed ? $t('frameleaf_locked_revealed_short') : $t('frameleaf_locked')}</span>
       {/if}
@@ -1541,6 +1553,7 @@
           ? formatUnseenBadge(careCount)
           : undefined,
       destination.id === 'settings' ? $t('frameleaf_rail_care_attention', { values: { count: careCount } }) : undefined,
+      ownIcon,
     )}
   {/if}
 {/snippet}
@@ -1582,7 +1595,13 @@
             class:fl-dragging={dragId === node.id || (!!attrs && pinDragId === node.id)}
             data-drop={dropClass(node.id) || undefined}
           >
-            <AlbumMark icon={node.icon} color={node.color} size="1.25em" class="fl-icon" />
+            <AlbumMark
+              icon={node.icon}
+              color={node.color}
+              kind={shell ? node.kind : undefined}
+              size="1.25em"
+              class="fl-icon"
+            />
             <span class="fl-label" title={node.name}>{node.name}</span>
             {#if treeCounts}<small class="fl-count">{node.itemCount}</small>{/if}
           </a>

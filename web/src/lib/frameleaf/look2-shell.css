@@ -210,7 +210,7 @@
   flex: 1;
   min-width: 0;
   padding: 3px; /* fl-tokens-allow: the thumb's inset in its track */
-  border-radius: var(--fl-shape-button);
+  border-radius: var(--fl-shape-leaf);
   background: var(--fl-control-track);
 
   button {
@@ -219,7 +219,7 @@
     min-height: 32px;
     padding: 0 var(--fl-space-1h);
     border: 0;
-    border-radius: var(--fl-shape-button);
+    border-radius: 13px 4px 13px 4px;
     background: none;
     color: var(--fl-muted);
     font: inherit;
@@ -267,13 +267,21 @@
 
   .fl-link {
     width: calc(100% - 24px);
-    min-height: 34px;
+    min-height: 36px;
     margin-inline: var(--fl-space-3);
-    padding: var(--fl-space-1) var(--fl-space-3);
-    gap: var(--fl-space-2h);
-    border-radius: var(--fl-shape-button);
+    padding: var(--fl-space-1) var(--fl-space-2h);
+    gap: var(--fl-space-3);
+    border-radius: var(--fl-shape-leaf);
     font-size: var(--fl-font-size);
-    font-weight: 500;
+    font-weight: 600;
+  }
+  .fl-link :is(svg.fl-icon, .fl-icon svg) {
+    width: 22px;
+    height: 22px;
+  }
+  /* A Material icon fills its box; ours leave a margin. */
+  .fl-link :is(svg.fl-icon, .fl-icon svg):not(.fl2-page-icon) {
+    padding: 1px; /* fl-tokens-allow: optical size */
   }
   .fl-link:hover {
     background: var(--fl-raised);
@@ -282,7 +290,6 @@
     background: var(--fl-accent);
     box-shadow: none;
     color: var(--fl-accent-text);
-    font-weight: 600;
 
     .fl-icon,
     .fl-count:not(.fl-attention) {
@@ -296,8 +303,8 @@
     font-size: var(--fl-font-micro);
   }
   .fl-heading {
-    margin-top: var(--fl-space-2h);
-    padding: var(--fl-space-1h) var(--fl-space-3) var(--fl-space-half) var(--fl-space-5);
+    margin-top: var(--fl-space-3h);
+    padding: var(--fl-space-1) var(--fl-space-3) var(--fl-space-1) 22px; /* fl-tokens-allow: in line with the icons */
     border-top: 0;
     border-radius: var(--fl-shape-button);
   }
@@ -307,7 +314,7 @@
     background: var(--fl-border);
   }
   .fl-heading h2 {
-    font-size: var(--fl-font-callout);
+    font-size: var(--fl-font-small);
     font-weight: 600;
     letter-spacing: 0;
     text-transform: none;
@@ -317,7 +324,7 @@
     opacity: 1;
   }
   .fl-subhead {
-    padding-inline: var(--fl-space-5);
+    padding-inline: 22px; /* fl-tokens-allow: in line with the icons */
     letter-spacing: 0;
   }
   .fl-show-all {
@@ -336,19 +343,19 @@
     margin-inline-start: 0;
   }
   .fl-nested.fl-nested {
-    padding-inline-start: var(--fl-space-3);
+    padding-inline-start: var(--fl-space-2h);
   }
   .fl-branch > .fl-link {
-    padding-inline-start: calc(var(--fl-space-3) + var(--depth, 0) * var(--fl-space-4h));
+    padding-inline-start: calc(var(--fl-space-2h) + var(--depth, 0) * var(--fl-space-4h));
   }
   .nested-branch > .fl-nested.fl-nested {
-    padding-inline-start: calc(var(--fl-space-3) + (var(--depth, 0) + 1) * var(--fl-space-4h));
+    padding-inline-start: calc(var(--fl-space-2h) + (var(--depth, 0) + 1) * var(--fl-space-4h));
   }
   .fl-twisty {
     position: absolute;
     z-index: 1;
     inset-block: 0;
-    inset-inline-start: calc(var(--fl-space-2) + var(--depth, 0) * var(--fl-space-4h));
+    inset-inline-start: calc(var(--fl-space-1h) + var(--depth, 0) * var(--fl-space-4h));
     width: 18px;
     min-width: 18px;
     min-height: 0;
@@ -423,6 +430,14 @@
   margin-inline: var(--fl-space-2);
   padding: var(--fl-space-1);
 }
+:root[data-look='2'] .frameleaf.fl-icon-only .fl-link :is(svg.fl-icon, .fl-icon svg) {
+  width: 24px;
+  height: 24px;
+}
+/* The phone tab bar lights the open tab without the accent behind it. */
+:root[data-look='2'] .fl-tabbar {
+  --fl2-icon-cut: var(--fl-panel);
+}
 :root[data-look='2'] .frameleaf.fl-rail .fl-rail-fade::before {
   background: linear-gradient(var(--fl-rail-ground), transparent);
 }
@@ -451,7 +466,7 @@
   > .fl-link {
     flex: none;
     justify-content: center;
-    width: 38px;
+    width: 34px;
     margin: 0;
     padding: 0;
   }
@@ -459,7 +474,7 @@
     flex: 1 0 auto;
     width: auto;
     justify-content: flex-start;
-    padding: 0 var(--fl-space-3);
+    padding: 0 var(--fl-space-2h);
   }
   > .fl-link:not([data-fixed]) .fl-label {
     position: absolute;

@@ -1,23 +1,13 @@
 <script lang="ts">
+  import PageIcon from '$lib/components/frameleaf/look2/PageIcon.svelte';
   import ViewSwitch from '$lib/components/frameleaf/look2/ViewSwitch.svelte';
   import { LOOK_BLOCKS, type LookSpot, listed } from '$lib/frameleaf/look-layout';
+  import { PAGE_ICONS, type PageIconName } from '$lib/frameleaf/page-icons';
   import { keepFocus, look2Places as places } from '$lib/frameleaf/look2-places.svelte';
   import { SIDEBAR_ALL } from '$lib/frameleaf/navigation';
   import { type LookFeature, SidebarSection } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import {
-    mdiAccountGroupOutline,
-    mdiArrowDown,
-    mdiArrowLeft,
-    mdiArrowRight,
-    mdiArrowUp,
-    mdiCogOutline,
-    mdiFolderOutline,
-    mdiHistory,
-    mdiImageAlbum,
-    mdiImageMultipleOutline,
-    mdiPinOutline,
-  } from '@mdi/js';
+  import { mdiArrowDown, mdiArrowLeft, mdiArrowRight, mdiArrowUp, mdiHistory, mdiPinOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
   /** The top bar and sidebar as they will look, beside the choices on Tools and Sidebar. Everything in it moves. */
@@ -44,7 +34,11 @@
 
 {#snippet still(icon: string | undefined, label: string)}
   <li class="still">
-    {#if icon}<Icon {icon} size="18" aria-hidden={true} />{/if}<span>{label}</span>
+    {#if icon && Object.hasOwn(PAGE_ICONS, icon)}<PageIcon name={icon as PageIconName} size="20" />{:else if icon}<Icon
+        {icon}
+        size="20"
+        aria-hidden={true}
+      />{/if}<span>{label}</span>
   </li>
 {/snippet}
 
@@ -94,7 +88,7 @@
       onclick={() => (selected = selected === id ? null : id)}
       {onkeydown}
     >
-      {#if spot !== 'bar'}<Icon icon={page.icon} size="18" aria-hidden={true} />{/if}
+      {#if spot !== 'bar'}<PageIcon name={page.id} size="20" />{/if}
       {#if spot !== 'foot'}<span>{name}</span>{/if}
     </button>
     {#if selected === id}
@@ -127,7 +121,7 @@
   <div class="rail" bind:this={rail}>
     <ViewSwitch />
     <ul aria-label={$t('frameleaf_look_spot_main')} {...places.spotAttrs('main')}>
-      {@render still(mdiImageMultipleOutline, $t('library'))}
+      {@render still('library', $t('library'))}
       {@render inSpot('main')}
     </ul>
     {#each layout.sectionOrder as id (id)}
@@ -144,10 +138,10 @@
           </div>
           <ul aria-label={name}>
             {#if id === SidebarSection.Albums}
-              {#if layout.allAlbums}{@render still(mdiImageAlbum, $t('frameleaf_look_name_all_albums'))}{/if}
+              {#if layout.allAlbums}{@render still('allAlbums', $t('frameleaf_look_name_all_albums'))}{/if}
               {#if layout.albumsCount !== 0}
                 {@render still(
-                  mdiFolderOutline,
+                  'allAlbums',
                   layout.albumsCount === SIDEBAR_ALL
                     ? $t('frameleaf_prefs_sidebar_every_album')
                     : $t('frameleaf_prefs_sidebar_first_albums', { values: { count: layout.albumsCount } }),
@@ -159,7 +153,7 @@
               {/if}
             {:else}
               {#if id === SidebarSection.Shared && layout.spacesCount !== 0}
-                {@render still(mdiAccountGroupOutline, $t('frameleaf_shared_spaces'))}
+                {@render still('allShared', $t('frameleaf_shared_spaces'))}
               {/if}
               {@render inSpot(id)}
             {/if}
@@ -169,7 +163,7 @@
     {/each}
   </div>
   <ul class="foot" aria-label={$t('frameleaf_look_spot_foot')} {...places.spotAttrs('foot')}>
-    {@render still(mdiCogOutline, $t('settings'))}
+    {@render still('settings', $t('settings'))}
     {@render inSpot('foot')}
   </ul>
   <p>{$t('frameleaf_look_preview_hint')}</p>

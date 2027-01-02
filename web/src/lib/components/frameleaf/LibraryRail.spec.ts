@@ -11,13 +11,7 @@ import {
   type UserPreferencesResponseDto,
 } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
-import {
-  mdiAccountGroupOutline,
-  mdiCameraBurst,
-  mdiFolderOutline,
-  mdiHeartOutline,
-  mdiLockOpenVariantOutline,
-} from '@mdi/js';
+import { mdiAccountGroupOutline, mdiCameraBurst, mdiFolderOutline, mdiHeartOutline } from '@mdi/js';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -30,6 +24,7 @@ import { helpPanel } from '$lib/frameleaf/help-panel.svelte';
 import { resetIconCatalogueCache } from '$lib/frameleaf/icon-catalogue';
 import { look } from '$lib/frameleaf/look.svelte';
 import { RAIL_CLOSED_SECTIONS_KEY } from '$lib/frameleaf/navigation';
+import { PAGE_ICONS } from '$lib/frameleaf/page-icons';
 import { providePhotoSelection, startPhotoDrag } from '$lib/frameleaf/photo-drag';
 import { recentAlbumIds } from '$lib/frameleaf/pinned-albums';
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
@@ -1824,7 +1819,7 @@ describe('the 2.0 sidebar (FL-2481)', () => {
         expect(lockButton).toHaveAttribute('aria-label', en.frameleaf_locked_hide_content);
         expect(lockButton).toHaveAttribute('aria-pressed', 'true');
         expect(lockButton).toHaveClass('fl-locked-revealed');
-        expect(lockButton.querySelector(':scope svg path')).toHaveAttribute('d', mdiLockOpenVariantOutline);
+        expect(lockButton.querySelector(':scope svg path')).toHaveAttribute('d', PAGE_ICONS.unlocked[0][1]);
       });
 
       await fireEvent.click(lockButton);
