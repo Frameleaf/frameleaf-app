@@ -42,7 +42,9 @@ vi.mock('@frameleaf/ui', async () => ({
   ...(await vi.importActual<typeof import('@frameleaf/ui')>('@frameleaf/ui')),
   toastManager: { primary: vi.fn(), danger: vi.fn() },
 }));
-vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: { value: { prints: true } } }));
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
+  featureFlagsManager: { value: { prints: true, printStore: false } },
+}));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: {
     authenticated: true,
