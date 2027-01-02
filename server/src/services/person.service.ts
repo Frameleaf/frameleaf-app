@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { isUndefined, omitBy } from 'lodash-es';
+import { groupBy, isUndefined, omitBy } from 'lodash-es';
 import type { Insertable, Selectable, Updateable } from 'kysely';
 import type { Person } from 'src/database.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -1497,6 +1497,9 @@ export class PersonService extends BaseService {
     if (PartnerPeopleService.touchesFollowedFields(dto)) {
       await partnerPeople.propagatePerson(ownerId, personGroupId);
     }
+    if (saved.name && (saved.name !== existing.name || (existing.isHidden && !saved.isHidden))) {
+      await this.shareFamilyName({ ownerId, personGroupId }, existing.name);
+    }
 
     const identityTextChanged =
       (dto.name !== undefined && dto.name !== existing.name) ||
@@ -1510,8 +1513,8 @@ export class PersonService extends BaseService {
     return this.mapOwnPerson(auth, saved, latestProfile ?? { deathDate: null, notes: null });
   }
 
-  /** What `update` does after a rename, for people whose first name was saved another way (names from iCloud). */
-  async onPeopleNamed(ownerId: string, personGroupIds: string[]): Promise<void> {
+  /** What `update` does after a rename, for people whose name was saved another way (from iCloud or their family). */
+  async onPeopleNamed(ownerId: string, personGroupIds: string[], { renamed = false } = {}): Promise<void> {
     if (personGroupIds.length === 0) {
       return;
     }
@@ -1519,8 +1522,11 @@ export class PersonService extends BaseService {
     for (const personGroupId of personGroupIds) {
       try {
         await this.eventRepository.emit('PersonChanged', { ownerId, personGroupId });
-        await this.eventRepository.emit('PersonNamed', { ownerId, personGroupId });
+        if (!renamed) {
+          await this.eventRepository.emit('PersonNamed', { ownerId, personGroupId });
+        }
         await partnerPeople.propagatePerson(ownerId, personGroupId);
+        await this.shareFamilyName({ ownerId, personGroupId });
       } catch (error) {
         // the name is saved: the other people still get theirs
         this.logger.warn(`Could not finish naming person ${personGroupId}: ${error}`);
@@ -1528,6 +1534,49 @@ export class PersonService extends BaseService {
     }
     await this.queueFaceSidecars(await this.workflowPersonAssets(ownerId, personGroupIds));
     await this.refreshIdentities(ownerId, { personGroupIds });
+  }
+
+  /**
+   * People who share face recognition see the same named faces: a new name reaches every member who has not named that
+   * person, and a rename every member who still uses the old name. A name a member chose themselves stays.
+   */
+  private async shareFamilyName(person: PersonId, previousName = ''): Promise<void> {
+    try {
+      if (previousName) {
+        await this.onFamilyNamed(await this.personRepository.renameFamilyNames(person, previousName), {
+          renamed: true,
+        });
+      }
+      await this.onFamilyNamed(await this.personRepository.fillFamilyNames({ personGroupId: person.personGroupId }));
+    } catch (error) {
+      // the owner's own name is saved either way
+      this.logger.warn(`Could not share the name of person ${person.personGroupId}: ${error}`);
+    }
+  }
+
+  private async onFamilyNamed(people: PersonId[], options?: { renamed: boolean }): Promise<void> {
+    const partnerPeople = BaseService.create(PartnerPeopleService, this);
+    for (const [ownerId, owned] of Object.entries(groupBy(people, 'ownerId'))) {
+      const personGroupIds = owned.map(({ personGroupId }) => personGroupId);
+      for (const personGroupId of personGroupIds) {
+        // a partner's copy keeps this name instead of going back to the partner's
+        await partnerPeople.noteEdit(ownerId, personGroupId, { name: '' });
+      }
+      await this.onPeopleNamed(ownerId, personGroupIds, options);
+    }
+  }
+
+  /** Once: names the people recognition groups already shared before names were shared too. */
+  private async shareExistingFamilyNames(): Promise<void> {
+    const state = await this.systemMetadataRepository.get(SystemMetadataKey.PeopleCareState);
+    if (state?.familyNamesAt) {
+      return;
+    }
+    await this.onFamilyNamed(await this.personRepository.fillFamilyNames());
+    await this.systemMetadataRepository.set(SystemMetadataKey.PeopleCareState, {
+      ...state,
+      familyNamesAt: new Date().toISOString(),
+    });
   }
 
   /**
@@ -1661,6 +1710,7 @@ export class PersonService extends BaseService {
     await this.personResetRepository.deleteResetsBefore(
       new Date(Date.now() - PERSON_RESET_UNDO_DAYS * 24 * 60 * 60 * 1000),
     );
+    await this.shareExistingFamilyNames();
     await this.refreshPoorMainPhotos();
     await this.refreshMergeCandidates();
     await this.refreshSplitCandidates();
@@ -2695,6 +2745,10 @@ export class PersonService extends BaseService {
         } else {
           await this.personRepository.create({ ownerId, faceAssetId: unfeatured ? null : face.id, personGroupId });
           this.logger.log(`Created person for face ${id} in group ${personGroupId}`);
+          const named = await this.personRepository.fillFamilyNames({ ownerId, personGroupId });
+          if (named.length > 0) {
+            await afterJobCommit(() => this.onFamilyNamed(named));
+          }
           if (!unfeatured) {
             await this.jobRepository.queue({
               name: JobName.PersonGenerateThumbnail,
@@ -2834,6 +2888,9 @@ export class PersonService extends BaseService {
       rowsByGroupId.set(row.personGroupId, list);
     }
 
+    const sharesCallersName = ({ personGroupId, name }: Selectable<PersonTable>) =>
+      rowsByGroupId.get(personGroupId)?.find(({ ownerId }) => ownerId === auth.user.id)?.name === name;
+
     const survivorByOwner = new Map<string, Selectable<PersonTable>>();
 
     for (const candidateGroupId of groupIds) {
@@ -2850,9 +2907,12 @@ export class PersonService extends BaseService {
           continue;
         }
 
+        // names both taken from the caller's own cards are not this owner's choice, so they do not stand in the way
         const otherOwnerConflict =
           sourcePerson.ownerId !== auth.user.id &&
-          ((Boolean(survivorPerson.name) && Boolean(sourcePerson.name)) ||
+          ((Boolean(survivorPerson.name) &&
+            Boolean(sourcePerson.name) &&
+            !(sharesCallersName(survivorPerson) && sharesCallersName(sourcePerson))) ||
             (Boolean(survivorPerson.birthDate) && Boolean(sourcePerson.birthDate)));
         if (otherOwnerConflict) {
           continue;
@@ -2938,6 +2998,9 @@ export class PersonService extends BaseService {
           const videoIds = await this.personRepository.getVideoIdsForPerson(ownerId, personGroupId);
           await this.propagateFaces(videoIds, AssetOriginField.Visibility);
         });
+        if (inheritedFields.name) {
+          await followUp('share the name', () => this.shareFamilyName({ ownerId, personGroupId }));
+        }
         await followUp('refresh generated text', () =>
           this.refreshIdentities(ownerId, { personGroupIds: [personGroupId] }),
         );

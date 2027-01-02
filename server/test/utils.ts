@@ -542,6 +542,8 @@ const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
   );
 
   mocks.person.getRelationships.mockResolvedValue([]);
+  mocks.person.fillFamilyNames.mockResolvedValue([]);
+  mocks.person.renameFamilyNames.mockResolvedValue([]);
   mocks.person.getOwnPeople.mockResolvedValue([]);
   mocks.person.getFamilyTreePeople.mockResolvedValue([]);
   mocks.person.withMergeWrite.mockImplementation(async (write) => write());

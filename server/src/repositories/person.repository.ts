@@ -61,7 +61,7 @@ import {
 } from 'src/utils/database.js';
 import { faceFolderExcluded, inFaceFolder } from 'src/utils/face-folder-exclusion.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
-import { effectiveVisibility, revealedLockScope } from 'src/utils/locked.js';
+import { effectiveVisibility, isNotLocked, revealedLockScope } from 'src/utils/locked.js';
 import { changedOwnSince } from 'src/utils/own-changes.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
 import { archivedAllowedInPeople, isPeopleVisible, peopleIncludeArchived } from 'src/utils/people-visibility.js';
@@ -255,6 +255,22 @@ const privacyOf = (options: Partial<PersonSearchOptions> = {}): HiddenContentQue
 // ============================================================================
 
 const SUMMARY_REST_FACTOR = 10;
+
+/**
+ * Whether a person's name may be shared with the recognition group: named, not hidden, and seen in a photo that is
+ * neither Locked nor in the trash. Needs the owner joined as `owner`.
+ */
+const sharesFamilyName = (person: string) => sql<boolean>`(
+  btrim(${sql.ref(`${person}.name`)}) != '' AND NOT ${sql.ref(`${person}.isHidden`)} AND owner."deletedAt" IS NULL
+  AND EXISTS (
+    SELECT 1 FROM asset_face
+    JOIN asset ON asset.id = asset_face."assetId"
+    WHERE asset_face."personGroupId" = ${sql.ref(`${person}.personGroupId`)}
+      AND asset_face."deletedAt" IS NULL AND asset_face."isVisible"
+      AND asset."ownerId" = ${sql.ref(`${person}.ownerId`)} AND asset."deletedAt" IS NULL
+      AND ${isNotLocked('asset')}
+  )
+)`;
 
 @Injectable()
 export class PersonRepository {
@@ -1337,6 +1353,46 @@ export class PersonRepository {
       .where('person.personGroupId', '=', person.personGroupId)
       .returningAll()
       .executeTakeFirstOrThrow();
+  }
+
+  /**
+   * Gives unnamed people the name the rest of their recognition group uses for the same person. Nothing is filled in
+   * while members call that person by different names.
+   */
+  async fillFamilyNames({ ownerId, personGroupId }: Partial<PersonId> = {}): Promise<PersonId[]> {
+    const { rows } = await sql<PersonId>`
+      UPDATE person SET name = agreed.name
+      FROM (
+        SELECT named."personGroupId", owner."clusterGroupId", min(named.name) AS name
+        FROM person named
+        JOIN "user" owner ON owner.id = named."ownerId"
+        WHERE ${personGroupId ? sql`named."personGroupId" = ${personGroupId}::uuid AND` : sql``} ${sharesFamilyName('named')}
+        GROUP BY named."personGroupId", owner."clusterGroupId"
+        HAVING count(DISTINCT named.name) = 1
+      ) agreed, "user" member
+      WHERE person."personGroupId" = agreed."personGroupId" AND btrim(person.name) = ''
+        AND member.id = person."ownerId" AND member."clusterGroupId" = agreed."clusterGroupId"
+        AND member."deletedAt" IS NULL
+        ${ownerId ? sql`AND person."ownerId" = ${ownerId}::uuid` : sql``}
+      RETURNING person."ownerId", person."personGroupId"
+    `.execute(this.db);
+    return rows;
+  }
+
+  /** Carries a rename to the recognition group members whose card still has the old name. */
+  async renameFamilyNames({ ownerId, personGroupId }: PersonId, previousName: string): Promise<PersonId[]> {
+    const { rows } = await sql<PersonId>`
+      UPDATE person SET name = named.name
+      FROM person named, "user" owner, "user" member
+      WHERE named."ownerId" = ${ownerId}::uuid AND named."personGroupId" = ${personGroupId}::uuid
+        AND owner.id = named."ownerId" AND ${sharesFamilyName('named')}
+        AND person."personGroupId" = named."personGroupId" AND person."ownerId" != named."ownerId"
+        AND person.name = ${previousName} AND person.name != named.name
+        AND member.id = person."ownerId" AND member."clusterGroupId" = owner."clusterGroupId"
+        AND member."deletedAt" IS NULL
+      RETURNING person."ownerId", person."personGroupId"
+    `.execute(this.db);
+    return rows;
   }
 
   async replaceAutomaticFeaturedFace({ ownerId, personGroupId }: PersonId, expectedFaceId: string, faceId: string) {

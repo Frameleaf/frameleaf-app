@@ -1782,6 +1782,8 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
     mergeCandidatesDistance?: number;
     splitCandidatesAt?: string;
     splitCandidatesDistance?: number;
+    /** When names were first shared within recognition groups made before names were shared. */
+    familyNamesAt?: string;
   };
   [SystemMetadataKey.PlaceNamesState]: { sha256?: string };
   [SystemMetadataKey.CommunityState]: CommunityState;
