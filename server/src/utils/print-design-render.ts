@@ -2,7 +2,7 @@
  * FL-2551: draws a design. The proof a customer approves and the file the lab prints come from the same `drawPage`,
  * at different sizes. Originals are only ever read.
  */
-import sharp, { type OutputInfo, type OverlayOptions } from 'sharp';
+import sharp, { type OutputInfo, type OverlayOptions, type Sharp } from 'sharp';
 import {
   type DesignImage,
   type DesignSide,
@@ -190,7 +190,7 @@ function cutAtTrim({ data, info }: Picture, { widthMm, heightMm, bleedMm }: Stor
   });
 }
 
-const encode = (image: sharp.Sharp, format: 'jpeg' | 'png' | 'webp', transparent: boolean) => {
+const encode = (image: Sharp, format: 'jpeg' | 'png' | 'webp', transparent: boolean) => {
   const flat = transparent ? image : image.removeAlpha();
   const srgb = flat.toColourspace('srgb').withIccProfile('srgb');
   if (format === 'png') return srgb.png({ compressionLevel: 6 }).toBuffer();
@@ -426,7 +426,8 @@ export async function renderDesignFile(
         continue;
       }
       // Each page shows its half of the double page, and runs on a little over the fold.
-      const both = doc.openImage(await jpeg('page', spread));
+      // Opened once, so that both pages share one copy in the file (pdfkit's types leave `openImage` out).
+      const both = (doc as unknown as { openImage(picture: Buffer): Buffer }).openImage(await jpeg('page', spread));
       const size = { width: full[0] + width, height: full[1] };
       sheet().image(both, 0, 0, size);
       sheet().image(both, -width, 0, size);

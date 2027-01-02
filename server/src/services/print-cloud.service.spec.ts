@@ -1,4 +1,5 @@
 import { ServiceUnavailableException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -37,6 +38,7 @@ describe(PrintCloudService.name, () => {
     discovery: ReturnType<typeof vi.fn>;
     accessToken: ReturnType<typeof vi.fn>;
     requestJson: ReturnType<typeof vi.fn>;
+    requestBytes: ReturnType<typeof vi.fn>;
   };
   let logger: LoggingRepository;
 
@@ -73,6 +75,7 @@ describe(PrintCloudService.name, () => {
       discovery: vi.fn().mockResolvedValue({ api: 'https://api.frameleaf.cloud/' }),
       accessToken: vi.fn().mockResolvedValue({ accessToken: 'tok', signer: { kid: 'k1' } }),
       requestJson: vi.fn(),
+      requestBytes: vi.fn(),
     };
     logger = LoggingRepository.create();
 
@@ -211,6 +214,60 @@ describe(PrintCloudService.name, () => {
       lines: [{ unitPrice: 325, available: true }],
       totals: { subtotal: 325, shipping: 899, tax: 61, total: 1285 },
     };
+
+    const picture = { id: 'mug-1', url: 'https://elsewhere.example/mug-1', sha256: '', place: null };
+    const mug = {
+      id: 'mug',
+      category: 'mugs',
+      name: 'Mug',
+      blurb: '',
+      designer: 'wrap',
+      fileKind: 'png',
+      options: [{ id: 'colour', label: 'Colour', values: [{ id: 'white', label: 'White', hex: '#ffffff' }] }],
+      variants: [
+        {
+          id: 'mug-white',
+          options: { colour: 'white' },
+          price: 1900,
+          minQuantity: 1,
+          areas: [{ id: 'wrap', widthMm: 200, heightMm: 90, bleedMm: 0, safeMm: 3, shape: 'rect', pages: 1 }],
+          pictureId: 'mug-1',
+        },
+      ],
+      pictures: [{ ...picture, sha256: 'a'.repeat(64) }],
+    };
+    const shop = {
+      countryCode: 'CA',
+      currency: 'CAD',
+      unitSystem: 'metric',
+      countries: [],
+      categories: [{ id: 'mugs', name: 'Mugs' }],
+      products: [mug, { ...mug, id: 'hologram', designer: 'hologram' }],
+    };
+
+    it('keeps a country’s store, without the kinds of product this version can’t make', async () => {
+      frameleafCloudRepository.requestJson.mockImplementation((schema) => Promise.resolve(schema.parse(shop)));
+      const store = await sut.store('CA');
+      expect(store.products).toEqual([mug]);
+      await sut.store('CA');
+      expect(frameleafCloudRepository.requestJson).toHaveBeenCalledOnce();
+      expect(frameleafCloudRepository.requestJson.mock.calls[0][1]).toMatchObject({
+        url: 'https://api.frameleaf.cloud/v1/instance/prints/store?country=CA',
+      });
+    });
+
+    it('fetches a picture once, from Cloud’s own address, and refuses another than Cloud described', async () => {
+      const bytes = Buffer.from('a picture');
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      frameleafCloudRepository.requestBytes.mockResolvedValue(bytes);
+      await expect(sut.storePicture({ ...picture, sha256 })).resolves.toEqual(bytes);
+      await sut.storePicture({ ...picture, sha256 });
+      expect(frameleafCloudRepository.requestBytes).toHaveBeenCalledOnce();
+      expect(frameleafCloudRepository.requestBytes.mock.calls[0][0]).toMatchObject({
+        url: 'https://api.frameleaf.cloud/v1/instance/prints/store/pictures/mug-1',
+      });
+      await expect(sut.storePicture({ ...picture, sha256: 'b'.repeat(64) })).rejects.toThrow('another picture');
+    });
 
     it('keeps a country’s catalogue for five minutes', async () => {
       vi.useFakeTimers();

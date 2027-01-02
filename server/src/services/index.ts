@@ -202,6 +202,7 @@ import { PreservationWorkerService } from 'src/services/preservation-worker.serv
 import { PreservationService } from 'src/services/preservation.service.js';
 import { PrintBackService } from 'src/services/print-back.service.js';
 import { PrintCloudService } from 'src/services/print-cloud.service.js';
+import { PrintDesignService } from 'src/services/print-design.service.js';
 import { PrintStoreService } from 'src/services/print-store.service.js';
 import { PrintService } from 'src/services/print.service.js';
 import { PrivateLogsService } from 'src/services/private-logs.service.js';
@@ -541,6 +542,7 @@ const photographyAndPrintServices = [
   PrintBackService,
   PrintCloudService,
   PrintService,
+  PrintDesignService,
   PrintStoreService,
 ] as const;
 

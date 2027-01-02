@@ -6,6 +6,7 @@
 import * as fontkit from 'fontkit';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import z from 'zod';
 
 const MAX_SIDES = 200;
@@ -114,6 +115,52 @@ export type StoreProductFacts = {
   areas: StoreArea[];
 };
 
+/** The product of a design, kept with it: what it was designed for, and how an order names it. */
+export type DesignProduct = StoreProductFacts & { minQuantity: number; title: string; detail: string };
+/** What a design's project holds. `approved` has the edited version of each photo in the proof that was approved. */
+export type DesignPages = {
+  design: PrintDesign;
+  product: DesignProduct;
+  approved?: { revision: number; photos: Record<string, string | null> };
+};
+
+type StoreProduct = Pick<StoreProductFacts, 'designer' | 'fileKind'> & {
+  id: string;
+  name: string;
+  options: { id: string; label: string; values: { id: string; label: string }[] }[];
+  variants: { id: string; options: Record<string, string>; minQuantity: number; areas: StoreArea[] }[];
+};
+export function designProduct(products: StoreProduct[], productId: string, variantId: string): DesignProduct | null {
+  const product = products.find(({ id }) => id === productId);
+  const variant = product?.variants.find(({ id }) => id === variantId);
+  if (!product || !variant) return null;
+  return {
+    productId,
+    designer: product.designer,
+    fileKind: product.fileKind,
+    areas: variant.areas,
+    minQuantity: variant.minQuantity,
+    title: product.name,
+    detail: product.options
+      .flatMap(({ id, label, values }) => {
+        const value = values.find((candidate) => candidate.id === variant.options[id]);
+        return value ? [`${label}: ${value.label}`] : [];
+      })
+      .join(', '),
+  };
+}
+
+/** Whether a design, and its proof, come out the same on both. */
+export const isSamePrint = (a: StoreProductFacts, b: StoreProductFacts) => {
+  const what = ({ productId, designer, fileKind, areas }: StoreProductFacts) => ({
+    productId,
+    designer,
+    fileKind,
+    areas,
+  });
+  return isDeepStrictEqual(what(a), what(b));
+};
+
 /** The sides a customer designs: what is printed, except that a book opens flat and a month keeps room for its days. */
 export function designAreas({ productId, designer, areas }: StoreProductFacts, turned: boolean): StoreArea[] {
   return areas.map((area) => {
@@ -150,6 +197,26 @@ export const designAssetIds = ({ sides }: PrintDesign): string[] => [
     sides.flatMap(({ elements }) => elements.flatMap((e) => (e.t === 'image' && e.assetId ? [e.assetId] : []))),
   ),
 ];
+
+/** The design with an empty space for every photo outside `keep`; `silent` also drops the words beside those. */
+export const withoutPhotos = (
+  design: PrintDesign,
+  keep: { has(id: string): boolean },
+  silent = false,
+): PrintDesign => ({
+  ...design,
+  sides: design.sides.map((side) => {
+    const gone = (element: DesignImage | DesignText) =>
+      element.t === 'image' && !!element.assetId && !keep.has(element.assetId);
+    if (!side.elements.some((element) => gone(element))) return side;
+    return {
+      ...side,
+      elements: side.elements
+        .filter((element) => !silent || element.t === 'image')
+        .map((element) => (gone(element) ? { ...(element as DesignImage), assetId: null } : element)),
+    };
+  }),
+});
 
 type Size = { width: number; height: number };
 /** The part of a photo (already turned) that its box shows, and the box's pixels for each of the photo's. */

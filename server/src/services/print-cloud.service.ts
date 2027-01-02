@@ -26,6 +26,9 @@ import { FrameleafCloudError, cloudAddressProblem } from 'src/utils/frameleaf-cl
 const BASE = '/v1/instance/prints';
 /** Cloud's list of products changes with its releases; the prices people pay come from a quote, which is never kept. */
 const CATALOGUE_KEEP_MS = 5 * 60_000;
+/** About 400 kB today for the variants of every product. */
+const STORE_MAX_BYTES = 8 * 1024 * 1024;
+const PICTURE_MAX_BYTES = 2 * 1024 * 1024;
 /** 10-minute transfer ceiling matching Frameleaf Cloud ML uploads for large photo-book PDFs. */
 export const PRINT_UPLOAD_TIMEOUT_MS = 10 * 60_000;
 
@@ -171,6 +174,80 @@ const eventsResponseSchema = z.object({
   ),
 });
 
+const storeAreaSchema = z.object({
+  id: z.enum(['front', 'back', 'wrap', 'inside', 'cover', 'page', 'month']),
+  widthMm: z.number().positive(),
+  heightMm: z.number().positive(),
+  bleedMm: z.number().min(0),
+  safeMm: z.number().min(0),
+  shape: z.enum(['rect', 'circle', 'heart']),
+  pages: z.number().int().positive(),
+});
+const storeProductSchema = z.object({
+  id: z.string(),
+  category: z.string(),
+  name: z.string(),
+  blurb: z.string(),
+  designer: z.enum(['flat', 'wrap', 'free', 'book', 'calendar', 'card']),
+  fileKind: z.enum(['jpeg', 'png', 'pdf']),
+  options: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      values: z.array(
+        z.object({
+          id: z.string(),
+          label: z.string(),
+          imperialLabel: z.string().optional(),
+          hex: z.string().optional(),
+        }),
+      ),
+    }),
+  ),
+  variants: z.array(
+    z.object({
+      id: z.string(),
+      options: z.record(z.string(), z.string()),
+      price: z.number().int().min(0),
+      minQuantity: z.number().int().min(1),
+      areas: z.array(storeAreaSchema),
+      pictureId: z.string().nullable(),
+    }),
+  ),
+  pictures: z.array(
+    z.object({
+      id: z.string(),
+      url: z.string(),
+      sha256: z.string(),
+      place: z.array(z.object({ x: z.number(), y: z.number() })).nullable(),
+    }),
+  ),
+});
+const storeSchema = z.object({
+  countryCode: z.string(),
+  currency: z.string(),
+  unitSystem: z.string(),
+  countries: z.array(
+    z.object({
+      code: z.string(),
+      name: z.string(),
+      currency: z.string(),
+      unitSystem: z.string(),
+      pickupAvailable: z.boolean(),
+    }),
+  ),
+  categories: z.array(z.object({ id: z.string(), name: z.string() })),
+  // A kind of product a later Cloud adds, which this version can't make the file of, is left out.
+  products: z.array(z.unknown()).transform((products) =>
+    products.flatMap((product) => {
+      const known = storeProductSchema.safeParse(product);
+      return known.success ? [known.data] : [];
+    }),
+  ),
+});
+export type CloudPrintStore = z.infer<typeof storeSchema>;
+export type CloudPrintPicture = CloudPrintStore['products'][number]['pictures'][number];
+
 /** One line as Cloud prices it; a book costs what its pages do. */
 export type CloudPrintItem = {
   productId: string;
@@ -178,6 +255,8 @@ export type CloudPrintItem = {
   optionId: string | null;
   quantity: number;
   pages?: number;
+  /** A product of the store; the size and option then say nothing. */
+  variantId?: string;
 };
 export type CloudPrintQuoteRequest = {
   countryCode: string;
@@ -229,31 +308,33 @@ export class PrintCloudService {
     return linked && cloudUrl && link?.instanceId ? { cloudUrl, instanceId: link.instanceId } : null;
   }
 
+  /** A call as this server: who it is, and its key. */
+  private async signed(ownerId: string | null = null) {
+    const link = await this.link();
+    if (!link) throw new ServiceUnavailableException('Link this server to Frameleaf Cloud first');
+    await loadInstanceIdentity(this.deps());
+    const document = await this.frameleafCloudRepository.discovery(link.cloudUrl);
+    const api = document.api.replace(/\/+$/, '');
+    const dpop = await this.frameleafCloudRepository.accessToken(
+      document,
+      link.instanceId,
+      api,
+      this.instanceIdentityRepository.currentSigner(),
+    );
+    const headers: Record<string, string> = ownerId
+      ? { 'X-Frameleaf-User-Fingerprint': PrintCloudService.fingerprint(link.instanceId, ownerId) }
+      : {};
+    return { api, dpop, headers };
+  }
+
   private async request<T extends z.ZodType>(
     schema: T,
     path: string,
     ownerId: string | null,
     options: { method?: 'GET' | 'POST'; body?: unknown } = {},
   ): Promise<z.infer<T>> {
-    const link = await this.link();
-    if (!link) throw new ServiceUnavailableException('Link this server to Frameleaf Cloud first');
-    await loadInstanceIdentity(this.deps());
-    const document = await this.frameleafCloudRepository.discovery(link.cloudUrl);
-    const api = document.api.replace(/\/+$/, '');
-    const token = await this.frameleafCloudRepository.accessToken(
-      document,
-      link.instanceId,
-      api,
-      this.instanceIdentityRepository.currentSigner(),
-    );
-    return this.frameleafCloudRepository.requestJson(schema, {
-      ...options,
-      url: `${api}${BASE}${path}`,
-      dpop: token,
-      headers: ownerId
-        ? { 'X-Frameleaf-User-Fingerprint': PrintCloudService.fingerprint(link.instanceId, ownerId) }
-        : {},
-    });
+    const { api, ...signed } = await this.signed(ownerId);
+    return this.frameleafCloudRepository.requestJson(schema, { ...options, ...signed, url: `${api}${BASE}${path}` });
   }
 
   async searchStores(query: {
@@ -308,6 +389,44 @@ export class PrintCloudService {
     const stock = await this.request(PrintStockSchema, `/catalogue?country=${encodeURIComponent(countryCode)}`, null);
     this.catalogues.set(key, { at: Date.now(), stock });
     return stock;
+  }
+
+  private stores = new Map<string, { at: number; store: CloudPrintStore }>();
+
+  /** The products of the print store in one country, kept for a few minutes. */
+  async store(countryCode: string): Promise<CloudPrintStore> {
+    const key = `${(await this.link())?.cloudUrl}:${countryCode}`;
+    const kept = this.stores.get(key);
+    if (kept && Date.now() - kept.at < CATALOGUE_KEEP_MS) return kept.store;
+    const { api, ...signed } = await this.signed();
+    const store = await this.frameleafCloudRepository.requestJson(storeSchema, {
+      ...signed,
+      url: `${api}${BASE}/store?country=${encodeURIComponent(countryCode)}`,
+      maxBodyBytes: STORE_MAX_BYTES,
+    });
+    this.stores.set(key, { at: Date.now(), store });
+    return store;
+  }
+
+  /** ponytail: in memory, about 5 MB for a picture of every product; on disk if Cloud ever has many more. */
+  private pictures = new Map<string, Buffer>();
+
+  /** A product's picture, fetched once. */
+  async storePicture({ id, sha256 }: CloudPrintPicture): Promise<Buffer> {
+    const kept = this.pictures.get(sha256);
+    if (kept) return kept;
+    const { api, ...signed } = await this.signed();
+    const picture = await this.frameleafCloudRepository.requestBytes({
+      ...signed,
+      url: `${api}${BASE}/store/pictures/${encodeURIComponent(id)}`,
+      maxBodyBytes: PICTURE_MAX_BYTES,
+    });
+    if (createHash('sha256').update(picture).digest('hex') !== sha256) {
+      throw new ServiceUnavailableException('Frameleaf Cloud sent another picture than it described');
+    }
+    if (this.pictures.size >= 200) this.pictures.clear();
+    this.pictures.set(sha256, picture);
+    return picture;
   }
 
   /** What Cloud charges for these lines now: the same sums as its checkout. */

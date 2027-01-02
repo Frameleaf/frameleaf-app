@@ -44,6 +44,30 @@ describe(PrintRepository.name, () => {
     await expect(prints.updateOrder(id, { fulfilment: 'submitted' }, status)).resolves.toMatchObject({ id });
   });
 
+  it('records an approval only for the revision that was shown, and loses it when the design is saved', async () => {
+    const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+    const { user } = await ctx.newUser();
+    const prints = new PrintRepository(db);
+    const pages = { design: { sides: [] }, product: { title: 'Mug' } };
+    const project = { ownerId: user.id, productId: 'mug', title: 'Mug', source: {}, pages };
+    const { id } = await prints.createProject({ ...project, kind: 'design' });
+    const photos = { [randomUUID()]: null, [randomUUID()]: randomUUID() };
+
+    await expect(prints.approveDesign(id, 2, photos)).resolves.toBeUndefined();
+    await expect(prints.approveDesign(id, 1, photos)).resolves.toMatchObject({
+      revision: 1,
+      pages: { ...pages, approved: { revision: 1, photos } },
+    });
+    await prints.updateProject(id, 1, { title: 'Mug', productId: 'mug', pages });
+    await expect(prints.getProject(id)).resolves.toMatchObject({ revision: 2, pages });
+    expect((await prints.getProject(id))?.pages).not.toHaveProperty('approved');
+    await prints.setProjectTrashed(id, true);
+    await expect(prints.approveDesign(id, 2, photos)).resolves.toBeUndefined();
+
+    const book = await prints.createProject({ ...project, kind: 'book' });
+    await expect(prints.approveDesign(book.id, 1, photos)).resolves.toBeUndefined();
+  });
+
   it('finds the paid Cloud orders that failed and were not reported yet', async () => {
     const sut = new PrintRepository(db);
     const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
