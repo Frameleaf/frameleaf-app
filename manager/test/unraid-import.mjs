@@ -288,7 +288,8 @@ EOF
   // ---------- 4. Manager, exactly as the Unraid template renders ----------
   await step(`load Manager image ${MANAGER_IMAGE}`, () => {
     execFileSync('sh', ['-c', `docker save ${sh(MANAGER_IMAGE)} | docker exec -i ${HOST} docker load`], { stdio: ['ignore', 'ignore', 'inherit'] });
-    nas(`docker tag ${sh(MANAGER_IMAGE)} ghcr.io/frameleaf/frameleaf-manager:latest`);
+    // The template's image name; any other name makes the host download the published Manager instead.
+    nas(`docker tag ${sh(MANAGER_IMAGE)} frameleaf/frameleaf-manager:latest`);
   });
   const xml = readFileSync(join(ROOT, 'packaging/nas/unraid/frameleaf-manager.xml.in'), 'utf8');
   // Default template, with no manual autostart path or mount.
@@ -338,12 +339,14 @@ EOF
       name: 'Tower library',
       tag,
       sourceId: source.id,
-      databaseRoot: dashboard.databaseStorage.suggestedPath,
+      // The folder Manager's setup screen starts with; the appdata share itself would hold the backups folder too.
+      databaseRoot: dashboard.folderSetup?.database ?? dashboard.databaseStorage.suggestedPath,
       port: 2283,
       ml: false,
       lifecycle: 'docker-only',
     }),
   );
+  assert.ok(review.ready, `import review not ready: ${JSON.stringify(review.checks)}`);
   const operation = await step('install', async () => {
     const { id } = await call('install', { reviewId: review.id, key: randomUUID() });
     let last = '';
@@ -365,8 +368,6 @@ EOF
 
   // ---------- 6. Frameleaf serves the same library; Immich is fenced ----------
   await step('assert Frameleaf counts, Immich stopped, autostart fenced', async () => {
-    const summary = (await call('dashboard')).summary;
-    report.managerSummary = summary;
     await until('Frameleaf API', async () => (await immich('server/ping')).res === 'pong', 600);
     const { accessToken: token } = await immich('auth/login', { body: { email: admin.email, password: admin.password } });
     const stats = await immich('server/statistics', { token });
@@ -377,7 +378,15 @@ EOF
     };
     report.actual = actual;
     assert.deepEqual(actual, expected);
-    assert.deepEqual({ users: summary.users, assets: summary.assets, albums: summary.albums }, expected);
+    // Manager keeps its counts for a minute, so ones it read while the library was still empty may show first.
+    await until(
+      'Manager to show the imported counts',
+      async () => {
+        const { users, assets, albums } = (report.managerSummary = (await call('dashboard')).summary) ?? {};
+        return users === expected.users && assets === expected.assets && albums === expected.albums;
+      },
+      120,
+    );
     // Settings arrive as edited at review: Immich's saved keys kept, the fork-only key gone.
     const config = await immich('system-config', { token });
     assert.equal(config.oauth.buttonText, 'Sign in with Tower SSO');
@@ -385,7 +394,7 @@ EOF
     assert.equal(config.theme.customCss, '.qa { color: rebeccapurple; }');
     assert.equal(config.templates.email.welcomeTemplate, 'Welcome to the tower');
     const stored = JSON.parse(
-      nas(`docker exec $(docker ps -qf label=com.docker.compose.service=database -f name=frameleaf-) sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "SELECT value FROM system_metadata WHERE key='"'"'system-config'"'"'"'`),
+      nas(`docker exec $(docker ps -qf label=com.docker.compose.service=database -f name=Frameleaf-Database) sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "SELECT value FROM system_metadata WHERE key='"'"'system-config'"'"'"'`),
     );
     assert.equal(stored.forkExperiments, undefined);
     // Manager fences Immich's application containers, and after the verified import (FL-476) also stops its
@@ -413,7 +422,7 @@ try {
   report.error = String(error?.stack ?? error);
   console.error(error);
   try {
-    report.managerLog = nas('docker logs --tail 80 frameleaf-manager 2>&1');
+    report.managerLog = nas('docker logs --tail 80 Frameleaf 2>&1');
   } catch {}
 } finally {
   report.finishedAt = new Date().toISOString();
