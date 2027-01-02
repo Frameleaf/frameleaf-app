@@ -110,3 +110,35 @@ test('automatic updates wait for the lock and the administrator, never retry a r
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('an update waits for the administrator only when Manager will not install it itself', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'manager-update-waiting-'));
+  const store = new Store(directory);
+  try {
+    let known = [{ tag: 'frameleaf-v1.2.0' }];
+    const operations = new Operations(store, {} as never, { known: () => known } as never, {} as never, [], {} as never);
+    assert.equal(operations.updateWaiting(), false, 'no installation');
+    store.set('installation', { release: 'frameleaf-v1.1.0' });
+    assert.equal(operations.updateWaiting(), false, 'Manager installs it');
+    store.set('auto-update-failure', { code: 'operation_failed', at: '' });
+    assert.equal(operations.updateWaiting(), true, 'the automatic update could not start');
+    store.delete('auto-update-failure');
+    store.set('auto-update', false);
+    assert.equal(operations.updateWaiting(), true, 'automatic updates are off');
+    const { operation } = store.start('update', 'running', {});
+    assert.equal(operations.updateWaiting(), false, 'being installed now');
+    operation.state = 'complete';
+    store.save(operation);
+    assert.equal(operations.updateWaiting(), true, 'that update is over');
+    store.set('rolled-back-releases', ['frameleaf-v1.2.0']);
+    assert.equal(operations.updateWaiting(), false, 'undone by the administrator');
+    store.set('rolled-back-releases', []);
+    store.set('installation', { release: 'frameleaf-v1.2.0' });
+    assert.equal(operations.updateWaiting(), false, 'installed');
+    known = [];
+    assert.equal(operations.updateWaiting(), false, 'nothing read yet');
+  } finally {
+    store.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

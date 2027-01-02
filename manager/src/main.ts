@@ -310,9 +310,16 @@ class Errors implements ExceptionFilter {
 
 @Controller('manager-api')
 class Api {
-  @Get('status') status() {
+  @Get('status') status(@Req() request: Request) {
     const claimed = security.claimed();
-    return { claimed, claimProofRequired: !!native && !claimed };
+    return {
+      claimed,
+      claimProofRequired: !!native && !claimed,
+      // FL-2555: DSM's own notification check asks on loopback. Browsers arrive through DSM's proxy, which adds the header.
+      ...(process.env.MANAGER_FRAME_ORIGIN && !request.headers['x-forwarded-for']
+        ? { alerts: { backup_failed: serverBackup.view()?.last?.state === 'failed', update_available: operations.updateWaiting() } }
+        : {}),
+    };
   }
 
   @Post('claim') async claim(@Body() input: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
@@ -1047,6 +1054,12 @@ async function main() {
   else {
     setInterval(() => serverBackup.tick().catch((error) => console.error(`manager: scheduled server backup skipped: ${error?.code ?? error}`)), 60_000).unref();
     setInterval(() => operations.autoUpdate().catch((error) => console.error(`manager: automatic update skipped: ${error?.code ?? error}`)), 6 * 3_600_000).unref();
+    if (process.env.MANAGER_FRAME_ORIGIN) {
+      // DSM tells about a new release, so the list is kept fresh while automatic updates are off.
+      const lookForReleases = () => void releases.available().catch((error) => console.error(`manager: releases not read: ${error?.code ?? error}`));
+      lookForReleases();
+      setInterval(lookForReleases, 6 * 3_600_000).unref();
+    }
     // A stopped or missing server is no error: it is told on a later pass.
     const reportHomeAddress = () => void operations.reportHomeAddress().catch((error) => {
       if (!(error instanceof Refusal)) console.error(`manager: home address not reported: ${error?.code ?? error}`);

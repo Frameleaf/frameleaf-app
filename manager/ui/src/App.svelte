@@ -451,9 +451,9 @@
       value = 'storage';
       history.replaceState(null, '', location.pathname + location.search);
     }
-    // Frameleaf's Add a folder links here so an external folder can be connected.
+    // Frameleaf's Add a folder links to #services; the folders a container can see are on Containers.
     if (value === 'overview' && location.hash === '#services' && installation) {
-      value = 'services';
+      value = 'containers';
       history.replaceState(null, '', location.pathname + location.search);
     }
     if (screen !== value) importAdminPassword = '';

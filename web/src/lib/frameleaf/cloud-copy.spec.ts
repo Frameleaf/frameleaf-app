@@ -46,7 +46,7 @@ const configurationPath =
   /\b(?:machineLearning|imageDescription|zeroShotTagging|localFeatures|physicalDeduplication|integrityChecks|privacy\.suppression|smartAlbums|ffmpeg|serverless|runpod|frameleafCloud)\.[a-zA-Z]/;
 const namingRule = /runpod|immich|\bfork\b|\bDTO\b/i;
 
-/** The screens this check covers. "our" is allowed only where the billing rule states our GPU cost. */
+/** The screens this check covers. */
 const COVERED = [
   /^admin\.frameleaf_cloud_ml_/,
   /^admin\.frameleaf_routing_/,
@@ -57,7 +57,6 @@ const COVERED = [
   /^frameleaf_cc_section_(?:hardware|cloud_processing)/,
   /^frameleaf_settings_area_cloud/,
 ];
-const OUR_COST = new Set(['admin.frameleaf_cloud_ml_billing_body']);
 
 const covered = [...messages].filter(([key]) => COVERED.some((pattern) => pattern.test(key)));
 
@@ -68,8 +67,7 @@ describe('Frameleaf Cloud copy (FL-159 §5)', () => {
 
   it('describes choices without development caveats, product names or configuration paths', () => {
     for (const [key, text] of covered) {
-      const checked = OUR_COST.has(key) ? text.replaceAll(/\bcosts us\b/g, '') : text;
-      expect(checked, key).not.toMatch(developmentCopy);
+      expect(text, key).not.toMatch(developmentCopy);
       expect(text, key).not.toMatch(configurationPath);
       expect(text, key).not.toMatch(namingRule);
     }

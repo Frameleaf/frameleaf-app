@@ -118,7 +118,7 @@
     <Row
       label={$t('frameleaf_local_https_title')}
       help={$t('frameleaf_local_https_switch_help')}
-      link={{ text: $t('frameleaf_local_https_unreachable_link'), href: LOCAL_HTTPS_GUIDE, external: true }}
+      link={{ text: $t('frameleaf_signin_oidc_docs'), href: LOCAL_HTTPS_GUIDE, external: true }}
     >
       {#key refused}
         <Switch

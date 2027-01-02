@@ -715,7 +715,8 @@
             </li>
           {/each}
         </ol>
-        {#if present.some((id) => timingOf(id) === OvernightStepTiming.Weekly)}{@render weeklyDay()}{/if}
+        <!-- Always here: the Date & Time Doctor looks on this day even when every step runs nightly. -->
+        {@render weeklyDay()}
         <p class="hint">{$t('frameleaf_overnight_timing_hint')}</p>
         {@render hintLines()}
       </section>

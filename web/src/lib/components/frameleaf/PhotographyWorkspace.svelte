@@ -181,6 +181,8 @@
   const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 
   // svelte-ignore state_referenced_locally
+  /** FL-2555: shown once the server offers it, so the sidebar never leads to a page that says it isn't available. */
+  const printStoreOffered = $derived(featureFlagsManager.value.prints && featureFlagsManager.value.printStore);
   let section = $state<ClientsSection>(
     initialSection && (initialShoot || !isShootSection(initialSection)) ? initialSection : 'shoots',
   );
@@ -1239,7 +1241,7 @@
 <div class="phw" class:fl2-clients={!!v2}>
   {#if v2}<v2.ClientsNav
       {section}
-      prints={featureFlagsManager.value.prints}
+      prints={printStoreOffered}
       {busy}
       {removing}
       onOpen={(page) => (page === 'shoots' ? closeShoot() : go(page))}
@@ -1277,7 +1279,7 @@
           {/each}
         {/if}
         <p class="phw-rail-heading">{$t('frameleaf_photography_studio_heading')}</p>
-        {#each studioPages.filter(({ id }) => id !== 'print-store' || featureFlagsManager.value.prints) as page (page.id)}
+        {#each studioPages.filter(({ id }) => id !== 'print-store' || printStoreOffered) as page (page.id)}
           <button
             type="button"
             aria-current={section === page.id ? 'page' : undefined}
@@ -1399,10 +1401,10 @@
         <PhotographyCampaigns shoots={workspace.shoots} />
       {:else if section === 'payments'}
         <PhotographyPayments studioName={studio?.name ?? ''} />
-      {:else if section === 'print-store' && featureFlagsManager.value.prints}
+      {:else if section === 'print-store' && printStoreOffered}
         <!-- FL-1070: loaded when opened, like Bookings (bundle budget). -->
         {#await import('$lib/components/frameleaf/prints/PrintStore.svelte') then { default: PrintStore }}
-          <PrintStore available={featureFlagsManager.value.printStore} />
+          <PrintStore />
         {/await}
       {:else if section === 'inquiries'}
         <!-- FL-2116: loaded when opened, like Bookings (bundle budget). -->

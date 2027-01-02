@@ -447,7 +447,7 @@
           <Row label={$t('frameleaf_cloud_headless_title')} help={$t('frameleaf_cloud_headless_body')}>
             <code class="ident">FRAMELEAF_LINK_TOKEN=fll_…</code>
           </Row>
-          <Row label={$t('frameleaf_cloud_tour_take')} help={$t('frameleaf_cloud_signin_role_notice')}>
+          <Row label={$t('frameleaf_cloud_tour_take')}>
             <!-- FL-196: reopen the linked-server tour (CloudTourHost opens it from the address). -->
             <Button onclick={() => void goto(commandCenterUrl('cloud', 'cloud-account', { tour: 'cloud' }))}>
               <Icon icon={mdiCompassOutline} size="18" aria-hidden />
@@ -463,6 +463,7 @@
             <dd>{$t('frameleaf_cloud_sends_never_help')}</dd>
           </dl>
           <p class="footnote">{$t('frameleaf_cloud_sends_footer')}</p>
+          <p class="footnote">{$t('frameleaf_cloud_signin_role_notice')}</p>
         </Advanced>
       </Section>
 

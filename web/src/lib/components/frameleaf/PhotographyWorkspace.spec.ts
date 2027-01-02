@@ -96,6 +96,12 @@ describe('PhotographyWorkspace', () => {
     sdkMock.getAssetDevelop.mockResolvedValue({ revisions: [] } as never);
   });
 
+  it('leaves the Print Store out while the server does not offer it', async () => {
+    render(PhotographyWorkspace);
+    expect(await screen.findByRole('button', { name: 'Invoices' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Print Store' })).not.toBeInTheDocument();
+  });
+
   it('adds no main landmark of its own: the page layout has the one main (FL-2258)', async () => {
     const { container } = render(PhotographyWorkspace);
     await card();

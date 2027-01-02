@@ -69,20 +69,24 @@ export const livePairsWaiting = (
 /**
  * FL-2235: what Things to fix counts, from one place, so Library care's row and the page it opens always agree: the
  * missing and damaged files (`attention`), and the suggestions waiting for a decision (Live Photo pairs, look-alike
- * groups and photos with the wrong date).
+ * groups, photos with the wrong date, Same Photo? matches and sideways photos).
  */
 export const thingsToFixCounts = ({
   problems,
   pairs = 0,
   lookAlikes = 0,
   wrongDates = 0,
+  samePhotos = 0,
+  sideways = 0,
 }: {
   problems: Pick<ReturnType<typeof fileProblemCounts>, 'total'>;
   pairs?: number;
   lookAlikes?: number;
   wrongDates?: number;
+  samePhotos?: number;
+  sideways?: number;
 }) => {
-  const suggestions = pairs + lookAlikes + wrongDates;
+  const suggestions = pairs + lookAlikes + wrongDates + samePhotos + sideways;
   return { attention: problems.total, suggestions, total: problems.total + suggestions };
 };
 

@@ -365,10 +365,12 @@ describe('helpers', () => {
 // FL-2235: Library care's "Things to fix" row and the page it opens count the same things.
 describe('thingsToFixCounts', () => {
   it('counts file problems and every kind of suggestion', () => {
-    expect(thingsToFixCounts({ problems: { total: 1 }, pairs: 2, lookAlikes: 2, wrongDates: 3 })).toEqual({
+    expect(
+      thingsToFixCounts({ problems: { total: 1 }, pairs: 2, lookAlikes: 2, wrongDates: 3, samePhotos: 4, sideways: 5 }),
+    ).toEqual({
       attention: 1,
-      suggestions: 7,
-      total: 8,
+      suggestions: 16,
+      total: 17,
     });
   });
 

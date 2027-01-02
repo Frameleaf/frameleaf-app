@@ -46,7 +46,7 @@ describe('LocalHttpsSection (FL-2371)', () => {
     expect(screen.getByText(`https://192-168-1-10.${SUFFIX}:2443`)).toBeInTheDocument();
     expect(screen.getByText(en.frameleaf_local_https_expires)).toBeInTheDocument();
     expect(screen.getByText(/2027/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: en.frameleaf_local_https_unreachable_link })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: en.frameleaf_signin_oidc_docs })).toHaveAttribute(
       'href',
       LOCAL_HTTPS_GUIDE,
     );
