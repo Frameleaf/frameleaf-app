@@ -8,7 +8,7 @@
   <Privileged>false</Privileged>
   <Project>https://frameleaf.app</Project>
   <Support>https://frameleaf.app/help/</Support>
-  <Overview>A home for your photos and videos on hardware you own. Browse a timeline, organise albums and folders, explore people and places, edit photos, and share selected memories with family. Add the separate Machine Learning container for local smart search and recognition.
+  <Overview>A home for your photos and videos on hardware you own. Frameleaf 2.0 brings a whole new design that starts with your photos. Browse your library, organise albums and folders, explore people and places, edit photos, and share selected memories with family. Add the separate Machine Learning container for local smart search and recognition.
 
 This is the application server for a manual Docker installation. It provides the Frameleaf web app and the APIs used by Frameleaf clients. New to self-hosting? Install Frameleaf Manager instead for guided storage setup, release management and database recovery.
 
@@ -35,7 +35,7 @@ Before starting, create the frameleaf network and install frameleaf-postgres fro
   <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-studio.jpg</Screenshot>
   <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-sharing.jpg</Screenshot>
   <Screenshot>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-backups.jpg</Screenshot>
-  <Video>https://www.youtube.com/watch?v=rNgyZZoZoEg</Video>
+  <Video>https://www.youtube.com/watch?v=UAYo7UPxsWw</Video>
   <Video>https://www.youtube.com/watch?v=A-QotzqIXlA</Video>
   <TemplateURL>https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/templates/frameleaf-server.xml</TemplateURL>
   <License>https://github.com/Frameleaf/frameleaf-app/blob/main/LICENSE</License>

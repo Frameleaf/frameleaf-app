@@ -10,20 +10,33 @@ telemetry, subscription or cloud account required.
 
 > Frameleaf is in beta. Keep independent backups of your photos and videos.
 
+## Meet Frameleaf 2.0
+
+[![Watch the video: Meet Frameleaf 2.0, and everything new in December 2026](https://i.ytimg.com/vi/UAYo7UPxsWw/maxresdefault.jpg)](https://www.youtube.com/watch?v=UAYo7UPxsWw)
+
+Frameleaf has a whole new design that starts with your photos. The library opens on
+your newest day, with its best photo across the top. **Everyday** keeps the sidebar
+short and the photos large; **Advanced** adds every tool. The photo editor and Studio
+are new too, and **Use the Classic Look** brings the earlier design back.
+[Watch the video](https://www.youtube.com/watch?v=UAYo7UPxsWw).
+
 ## What Frameleaf does
 
-- **Library** — a fast timeline for every photo and video, with albums, folders,
+- **Library** — every photo and video in one continuous wall, with albums, folders,
   stacks, tags, RAW, Live and Motion Photos, and your best shots picked out.
 - **Search** — describe what you remember. People and pets, places and landmarks,
   text in photos and words spoken in videos, all recognised on your server.
 - **Memories** — on this day, trips and years in review, played as shows with music.
 - **Family Archive** — split scans into photos, keep the backs of prints, date
   photos to a decade, repair and colourise, and build a family tree.
+- **Automations** — about a hundred templates that sort your library for you, with a
+  test run first and **Ask me first** when you want the final say.
 - **Create** — a photo editor with masks, looks and RAW development; **Studio**, a
   real video editor that can make a movie from an album in one step; **Boards** for
   references and design files; and **Clients** for photography studios.
 - **Share** — a library for each person, partner sharing, shared albums and spaces,
-  and links with passwords and expiry.
+  a family feed, and links with passwords and expiry.
+- **Photo frames** — turn an old tablet, or any browser, into a photo frame.
 - **Apps** — iPhone, iPad and Android with camera-roll backup, plus Apple TV and
   Android TV.
 - **Your computers help** — Frameleaf Desktop lends a computer's graphics card for

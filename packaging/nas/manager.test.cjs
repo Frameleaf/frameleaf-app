@@ -73,7 +73,7 @@ assert profile.findtext('Forum') == 'https://frameleaf.app/help/community/'
 assert profile.findtext('WebPage') == 'https://frameleaf.app'
 assert profile.findtext('Discord') == 'https://discord.gg/NrQuxCMhh5'
 assert profile.findtext('Twitter') == 'https://x.com/frameleafapp'
-assert profile.findtext('Video') == 'https://www.youtube.com/watch?v=rNgyZZoZoEg'
+assert profile.findtext('Video') == 'https://www.youtube.com/watch?v=UAYo7UPxsWw'
 assert profile.findtext('Photo') == 'https://raw.githubusercontent.com/Frameleaf/unraid-apps/main/images/frameleaf-library.jpg'
 assert profile.findtext('Reddit') == 'https://www.reddit.com/r/Frameleaf/'
 assert profile.findtext('DonateLink') == 'https://frameleaf.app/pricing/#supporter'
@@ -96,7 +96,7 @@ for template in templates:
     assert app.findtext('Privileged') == 'false'
     # Community Apps lists Frameleaf by this name and leads with the product tour.
     assert app.findtext('Name') == 'Frameleaf'
-    assert [v.text for v in app.findall('Video')] == ['https://www.youtube.com/watch?v=' + v for v in ['rNgyZZoZoEg', 'INeVz9NFzOM', 'bTfFBDHc6OE']]
+    assert [v.text for v in app.findall('Video')] == ['https://www.youtube.com/watch?v=' + v for v in ['UAYo7UPxsWw', 'INeVz9NFzOM', 'bTfFBDHc6OE']]
     assert len(app.findall('Screenshot')) == 17
     for config in app.findall('Config'):
         assert config.get('Description', '').strip(), config.get('Name')
