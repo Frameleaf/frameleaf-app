@@ -1252,7 +1252,9 @@ Search spoken dialogue inside your own videos using local transcription—speech
 
 Open **Your preferences → Tools & sidebar → Spoken words**, pick a local server or LAN transcription worker, and choose whether to index your entire library or specific albums you own. Indexing is off by default; once enabled, it backfills existing videos and automatically indexes newly added videos. Track progress and retry failed jobs in account controls or **Activity**.
 
-When the chosen computer is asleep, switched off or unreachable, videos wait for it and carry on once it answers again. If that computer was removed from the server, choose another one in **Spoken words** and save. Transcripts that are already finished are kept when the new computer uses the same speech model; otherwise the videos are listened to again.
+A Frameleaf Desktop that is awake and has its speech model listens first. When neither it nor the chosen computer is available, this server or another computer on your home network takes over, as long as it uses the same speech model. Frameleaf Cloud is never used. If nothing at home can listen, videos wait and carry on once a computer answers again.
+
+If the chosen computer was removed from the server, choose another one in **Spoken words** and save. Transcripts that are already finished are kept when the new computer uses the same speech model; otherwise the videos are listened to again.
 
 Listening to videos is heavy work, so it waits for the overnight window like the server's other heavy work. To let it run at any time, choose **Any time** for **When heavy work runs** under **Settings → Computers and Work → Every Task**. When an administrator pauses all background work, it stops too, for everybody on the server: a video that is being listened to is finished first, and the rest wait until the work is resumed.
 

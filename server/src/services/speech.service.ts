@@ -32,6 +32,7 @@ import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
   MachineLearningRepository,
+  MlSelection,
   TranscriptionUnavailableError,
   isTransportError,
 } from 'src/repositories/machine-learning.repository.js';
@@ -281,7 +282,7 @@ export class SpeechService {
     return SPEECH_AUTO_MODEL;
   }
 
-  private async selectDestination(destinationId: string, jobId: string | null = null) {
+  private async selectDestination(destinationId: string, jobId: string | null = null, desktopPool?: 'only') {
     const destination = await this.mlDestinations.getById(destinationId);
     if (!destination || ![MlDestinationKind.Local, MlDestinationKind.Lan].includes(destination.kind)) {
       throw new TranscriptionUnavailableError('Speech requires this server or a home-network worker');
@@ -294,6 +295,7 @@ export class SpeechService {
         jobId,
         jobName: 'speech-transcription',
         studioFeature: 'captions',
+        ...(desktopPool && { desktopPool }),
       },
     );
   }
@@ -306,20 +308,90 @@ export class SpeechService {
     return this.machineLearning.transcriptionIdentity(await this.selectDestination(destinationId), modelName);
   }
 
-  private async admit(destinationId: string, jobId: string, ownerId: string, sourceAssetId: string) {
-    const selection = await this.selectDestination(destinationId, jobId);
-    if (typeof this.machineLearning.selectV3DesktopPool === 'function') {
-      const modelName = desktopSpeechModel(await this.speechModelName());
-      return this.machineLearning.selectV3DesktopPool(selection, {
+  /** The other computers at home that could stand in for the chosen one, this server first. Never the cloud. */
+  private async otherDestinations(chosenId: string) {
+    const isHome = ({ kind }: { kind: string }) => kind === MlDestinationKind.Local || kind === MlDestinationKind.Lan;
+    return (await this.mlDestinations.getAll())
+      .filter((row) => row.id !== chosenId && row.enabled && isHome(row))
+      .toSorted((a, b) => Number(b.kind === MlDestinationKind.Local) - Number(a.kind === MlDestinationKind.Local))
+      .map(({ id }) => id);
+  }
+
+  /**
+   * A Frameleaf Desktop that is ready now, or null. Its work is handed out in the name of a computer at home, which
+   * does not have to be awake for that; when the chosen one was removed or turned off, another lends its name.
+   */
+  private async admitDesktop(
+    destinationIds: string[],
+    origin: { jobId: string | null; ownerId: string; sourceAssetId?: string },
+  ) {
+    if (typeof this.machineLearning.selectV3DesktopPool !== 'function') {
+      return null;
+    }
+    const modelName = desktopSpeechModel(await this.speechModelName());
+    for (const destinationId of destinationIds) {
+      let selection: MlSelection;
+      try {
+        selection = await this.selectDestination(destinationId, origin.jobId, 'only');
+      } catch {
+        continue;
+      }
+      const pool = await this.machineLearning.selectV3DesktopPool(selection, {
         workloadKey: 'speech-transcribe',
         modelName,
-        jobId,
-        ownerId,
-        sourceAssetId,
+        ...origin,
         requireReady: true,
       });
+      return pool.desktopTask ? pool : null;
     }
-    return selection;
+    return null;
+  }
+
+  /**
+   * Who listens to this video: a Frameleaf Desktop that is ready, else the chosen computer, else another one at home
+   * with the same model (a different one would make every finished transcript stale). Throws why the chosen one
+   * could not when nobody can.
+   */
+  private async admit(operation: MediaOperation, sourceAssetId: string, modelName: string) {
+    const chosenId = String(operation.snapshot.destinationId);
+    const others = await this.otherDestinations(chosenId);
+    const desktop = await this.admitDesktop([chosenId, ...others], {
+      jobId: operation.id,
+      ownerId: operation.ownerId,
+      sourceAssetId,
+    });
+    if (desktop) {
+      return { selection: desktop, identity: await this.machineLearning.transcriptionIdentity(desktop, modelName) };
+    }
+    try {
+      const selection = await this.selectDestination(chosenId, operation.id);
+      return { selection, identity: await this.machineLearning.transcriptionIdentity(selection, modelName) };
+    } catch (error) {
+      if (!isWorkerAway(error)) throw error;
+      for (const destinationId of others) {
+        try {
+          const selection = await this.selectDestination(destinationId, operation.id);
+          const identity = await this.machineLearning.transcriptionIdentity(selection, modelName);
+          if (identity.fingerprint === operation.snapshot.modelFingerprint) return { selection, identity };
+        } catch {
+          // this one is away too
+        }
+      }
+      throw error;
+    }
+  }
+
+  /** Whether videos are listened to although the chosen computer is away (see `admit`). */
+  private async isCovered(ownerId: string, chosenId: string, modelFingerprint: string | null) {
+    if (!modelFingerprint) return false;
+    const others = await this.otherDestinations(chosenId);
+    if (await this.admitDesktop([chosenId, ...others], { jobId: null, ownerId })) return true;
+    const modelName = await this.speechModelName();
+    for (const destinationId of others) {
+      const identity = await this.cachedIndexIdentity(destinationId, modelName);
+      if (identity?.fingerprint === modelFingerprint) return true;
+    }
+    return false;
   }
 
   private async cachedIndexIdentity(destinationId: string, modelName: string) {
@@ -415,12 +487,16 @@ export class SpeechService {
       };
     }
     const refreshed = current.enabled ? await this.refreshModel(ownerId, current, { cached: true }) : null;
-    const workerAvailable = refreshed !== null;
     const settings = refreshed ?? current;
     const counts = await this.repository.status(ownerId);
     // A computer that was removed is not chosen any more, so the settings ask for another one.
     const isRemoved =
-      !workerAvailable && !!settings.destinationId && !(await this.mlDestinations.getById(settings.destinationId));
+      !refreshed && !!settings.destinationId && !(await this.mlDestinations.getById(settings.destinationId));
+    const workerAvailable =
+      refreshed !== null ||
+      (settings.enabled &&
+        !!settings.destinationId &&
+        (await this.isCovered(ownerId, settings.destinationId, settings.modelFingerprint)));
     const config = settings ?? speechDefaults;
     const held = config.enabled && counts.pending > 0 ? await this.heldBack() : null;
     return {
@@ -539,11 +615,17 @@ export class SpeechService {
       const speechModel = due.length > 0 ? await this.speechModelName() : SPEECH_AUTO_MODEL;
       for (const settings of due) {
         try {
-          const identity = await this.indexIdentity(settings.destinationId!, speechModel);
-          this.identityCache.set(`${settings.destinationId!}/${speechModel}`, { at: Date.now(), identity });
-          if (settings.modelFingerprint !== identity.fingerprint) {
-            await this.repository.setModel(settings.ownerId, settings.generation, identity.fingerprint);
-            this.changed(settings.ownerId);
+          const identity = await this.indexIdentity(settings.destinationId!, speechModel).catch((error) => {
+            // While the computer is away its videos are still queued for the model it had: another may take them.
+            if (!settings.modelFingerprint) throw error;
+            return null;
+          });
+          if (identity) {
+            this.identityCache.set(`${settings.destinationId!}/${speechModel}`, { at: Date.now(), identity });
+            if (settings.modelFingerprint !== identity.fingerprint) {
+              await this.repository.setModel(settings.ownerId, settings.generation, identity.fingerprint);
+              this.changed(settings.ownerId);
+            }
           }
           const inserted = await this.repository.reconcile(settings.ownerId);
           if (inserted > 0) {
@@ -635,8 +717,7 @@ export class SpeechService {
       await check();
       const source = (await this.repository.source(operation, claimToken))!;
       const speechModel = await this.speechModelName();
-      const selection = await this.admit(destinationId, operation.id, operation.ownerId, source.id);
-      const identity = await this.machineLearning.transcriptionIdentity(selection, speechModel);
+      const { selection, identity } = await this.admit(operation, source.id, speechModel);
       isAdmitted = true;
       if (!selection.desktopTask && identity.fingerprint !== operation.snapshot.modelFingerprint)
         throw new Error('Speech model changed');

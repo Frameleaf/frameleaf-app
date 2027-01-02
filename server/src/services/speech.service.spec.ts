@@ -9,6 +9,7 @@ import { MediaOperationStatus, MlDestinationKind } from 'src/enum.js';
 import { TranscriptionUnavailableError } from 'src/repositories/machine-learning.repository.js';
 import { MediaOperation } from 'src/repositories/media-operation.repository.js';
 import { SPEECH_WAKE_INTERVAL_MS, SpeechService, speechFolder } from 'src/services/speech.service.js';
+import { selectMlDestination } from 'src/utils/ml-destination.js';
 import { factory } from 'test/small.factory.js';
 
 vi.mock('src/utils/ml-destination.js', () => ({
@@ -70,7 +71,10 @@ const setup = async (audio = true, duration = 10) => {
     transcribe: vi.fn().mockResolvedValue({ info: { ...identity, language: 'en' }, segments: [] }),
     selectV3DesktopPool: vi.fn((selection) => Promise.resolve(selection)),
   };
-  const destinations = { getById: vi.fn().mockResolvedValue({ kind: MlDestinationKind.Local }) };
+  const destinations = {
+    getById: vi.fn().mockResolvedValue({ kind: MlDestinationKind.Local }),
+    getAll: vi.fn().mockResolvedValue([]),
+  };
   const websocket = { clientSend: vi.fn() };
   const logger = { setContext: vi.fn(), warn: vi.fn() };
   const service = new SpeechService(
@@ -397,6 +401,33 @@ it('defers unavailable accounts so they cannot monopolize the bounded scheduler 
   expect(reconcile).toHaveBeenCalledWith(second.ownerId);
 });
 
+it('keeps queueing videos for the model it knows while the computer is away', async () => {
+  const f = await setup();
+  const ownerId = randomUUID();
+  const reconcile = vi.fn().mockResolvedValue(1);
+  const defer = vi.fn();
+  const setModel = vi.fn();
+  Object.assign(f.repository, {
+    owners: vi.fn().mockResolvedValue([]),
+    due: vi
+      .fn()
+      .mockResolvedValue([{ ownerId, generation: 'g', destinationId: 'removed', modelFingerprint: 'a'.repeat(64) }]),
+    defer,
+    reconcile,
+    setModel,
+    cleanup: vi.fn(),
+  });
+  Object.assign(f.operations, {
+    canSkipIdlePoll: vi.fn().mockResolvedValue(false),
+    claimNext: vi.fn().mockResolvedValue(undefined),
+  });
+  f.ml.transcriptionIdentity.mockRejectedValue(new Error('offline'));
+  await f.service.drain();
+  expect(reconcile).toHaveBeenCalledWith(ownerId);
+  expect(setModel).not.toHaveBeenCalled();
+  expect(defer).not.toHaveBeenCalled();
+});
+
 it('requeues upstream worker capacity refusals without spending attempts or losing checkpoints', async () => {
   const f = await setup();
   const requeue = vi.fn().mockResolvedValue(true);
@@ -689,5 +720,97 @@ describe('a computer that is away', () => {
       destinationId: expected && destinationId,
       error: 'unavailable',
     });
+  });
+});
+
+describe('standing in for a computer that is away', () => {
+  const home = { id: 'this-server', kind: MlDestinationKind.Local, enabled: true };
+  const lan = { id: 'other-lan', kind: MlDestinationKind.Lan, enabled: true };
+  const cloud = { id: 'cloud', kind: MlDestinationKind.FrameleafCloud, enabled: true };
+  const off = { id: 'off', kind: MlDestinationKind.Lan, enabled: false };
+  const same = { model: 'whisper-small', fingerprint: 'a'.repeat(64) };
+  const away = () => new TypeError('fetch failed');
+
+  /** `answers` names the model each computer has; one that is not named is away. */
+  const withComputers = async (answers: Record<string, typeof same>) => {
+    const f = await setup();
+    const requeue = vi.fn().mockResolvedValue(true);
+    Object.assign(f.operations, { requeue });
+    f.destinations.getAll.mockResolvedValue([cloud, off, lan, home]);
+    f.destinations.getById.mockImplementation((id: string) =>
+      Promise.resolve([cloud, off, lan, home].find((row) => row.id === id)),
+    );
+    vi.mocked(selectMlDestination).mockImplementation((_, { destinationId, desktopPool }) =>
+      Promise.resolve({ kind: 'local', destinationId, desktopPool } as never),
+    );
+    f.ml.transcriptionIdentity.mockImplementation((selection: { destinationId: string; desktopTask?: unknown }) => {
+      if (selection.desktopTask) return Promise.resolve({ model: 'whisper-small', fingerprint: 'd'.repeat(64) });
+      const answer = answers[selection.destinationId];
+      return answer ? Promise.resolve(answer) : Promise.reject(away());
+    });
+    f.ml.transcribe.mockImplementation(async (selection) => ({
+      info: { ...(await f.ml.transcriptionIdentity(selection)), language: 'en' },
+      segments: [],
+    }));
+    return { ...f, requeue };
+  };
+  afterEach(() => {
+    vi.mocked(selectMlDestination).mockResolvedValue({ kind: 'local', id: 'worker' } as never);
+  });
+  const listener = (f: Awaited<ReturnType<typeof withComputers>>) => f.ml.transcribe.mock.calls[0]?.[0];
+
+  it('gives the video to a Frameleaf Desktop, even when the chosen computer was removed', async () => {
+    const f = await withComputers({});
+    f.ml.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve({ ...selection, desktopTask: vi.fn() }));
+    await f.service.run(f.operation, f.claimToken);
+    expect(listener(f)).toMatchObject({ destinationId: 'this-server', desktopTask: expect.anything() });
+    expect(f.repository.publish).toHaveBeenCalled();
+  });
+
+  it('gives it to another computer at home with the same model, this server first', async () => {
+    const f = await withComputers({ 'this-server': same, 'other-lan': same });
+    await f.service.run(f.operation, f.claimToken);
+    expect(listener(f)).toMatchObject({ destinationId: 'this-server' });
+    expect(f.repository.publish).toHaveBeenCalled();
+  });
+
+  it('never gives it to another model, a computer that is turned off or the cloud', async () => {
+    const f = await withComputers({
+      'this-server': { ...same, fingerprint: 'b'.repeat(64) },
+      off: same,
+      cloud: same,
+    });
+    await f.service.run(f.operation, f.claimToken);
+    expect(listener(f)).toBeUndefined();
+    expect(f.operations.fail).not.toHaveBeenCalled();
+    expect(f.requeue).toHaveBeenCalled();
+    const asked = vi.mocked(selectMlDestination).mock.calls.map(([, { destinationId }]) => destinationId);
+    expect(asked).not.toContain('cloud');
+    expect(asked).not.toContain('off');
+  });
+
+  it('keeps to the chosen computer while it answers', async () => {
+    const f = await withComputers({ 'this-server': same, 'other-lan': same });
+    f.operation.snapshot.destinationId = 'other-lan';
+    await f.service.run(f.operation, f.claimToken);
+    expect(listener(f)).toMatchObject({ destinationId: 'other-lan' });
+  });
+
+  it.each([
+    ['somebody stands in', { 'this-server': same }, { workerAvailable: true, error: null }],
+    ['nobody does', {}, { workerAvailable: false, error: 'unavailable' }],
+  ])('says whether listening goes on when %s', async (_, answers, expected) => {
+    const f = await withComputers(answers as Record<string, typeof same>);
+    Object.assign(f.repository, {
+      settings: vi.fn().mockResolvedValue({
+        enabled: true,
+        destinationId: 'removed',
+        generation: randomUUID(),
+        albumIds: [],
+        modelFingerprint: same.fingerprint,
+      }),
+      status: vi.fn().mockResolvedValue({ indexed: 1, pending: 0, failed: 0 }),
+    });
+    await expect(f.service.status(factory.auth())).resolves.toMatchObject({ ...expected, destinationId: null });
   });
 });
