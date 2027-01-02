@@ -993,8 +993,7 @@ export class LockedSealService {
     const wantedIds = wanted?.map((id) => id.toString('hex')).toSorted();
 
     const last = row?.status === 'on' && wantedIds ? await this.lastSweep(userId) : undefined;
-    const isCovered =
-      last !== undefined && isEqual(last.recipients, wantedIds) && !(last.rewrapWaits && keyLoaded);
+    const isCovered = last !== undefined && isEqual(last.recipients, wantedIds) && !(last.rewrapWaits && keyLoaded);
     const changed = isCovered
       ? { since: new Date(new Date(last.at).getTime() - SWEEP_MARGIN_MS), ids: last.open }
       : undefined;
