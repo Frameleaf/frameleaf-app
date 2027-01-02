@@ -594,6 +594,19 @@ describe('selectMlDestination', () => {
     expect(d.machineLearningRepository.probe).toHaveBeenCalledOnce();
   });
 
+  it('lets a caller offer speech to a desktop in the name of a computer that is asleep', async () => {
+    const d = deps({ probe: { ...mlProbeStub.healthy, reachable: false } });
+    await expect(
+      selectMlDestination(d, {
+        workload: MlWorkload.StudioAi,
+        destinationId: mlDestinationStub.local.id,
+        studioFeature: 'captions',
+        desktopPool: 'only',
+      }),
+    ).resolves.toMatchObject({ destinationId: mlDestinationStub.local.id });
+    expect(d.machineLearningRepository.probe).not.toHaveBeenCalled();
+  });
+
   it('refuses a description meant for the desktops when none can take it, so the next place is asked', async () => {
     const d = deps({});
     const selectBackgroundPool = vi.fn((selection: MlSelection) => Promise.resolve(selection));

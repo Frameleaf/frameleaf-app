@@ -9,9 +9,11 @@ import { MediaOperationStatus, MlDestinationKind } from 'src/enum.js';
 import { TranscriptionUnavailableError } from 'src/repositories/machine-learning.repository.js';
 import { MediaOperation } from 'src/repositories/media-operation.repository.js';
 import { SPEECH_WAKE_INTERVAL_MS, SpeechService, speechFolder } from 'src/services/speech.service.js';
+import { selectMlDestination } from 'src/utils/ml-destination.js';
 import { factory } from 'test/small.factory.js';
 
 vi.mock('src/utils/ml-destination.js', () => ({
+  admissionRefusalOf: (error: { refusal?: string }) => error.refusal ?? null,
   selectMlDestination: vi.fn().mockResolvedValue({ kind: 'local', id: 'worker' }),
 }));
 let root: string;
@@ -69,8 +71,12 @@ const setup = async (audio = true, duration = 10) => {
     transcribe: vi.fn().mockResolvedValue({ info: { ...identity, language: 'en' }, segments: [] }),
     selectV3DesktopPool: vi.fn((selection) => Promise.resolve(selection)),
   };
-  const destinations = { getById: vi.fn().mockResolvedValue({ kind: MlDestinationKind.Local }) };
+  const destinations = {
+    getById: vi.fn().mockResolvedValue({ kind: MlDestinationKind.Local }),
+    getAll: vi.fn().mockResolvedValue([]),
+  };
   const websocket = { clientSend: vi.fn() };
+  const logger = { setContext: vi.fn(), warn: vi.fn() };
   const service = new SpeechService(
     repository as never,
     operations as never,
@@ -79,10 +85,22 @@ const setup = async (audio = true, duration = 10) => {
     extractor as never,
     ml as never,
     destinations as never,
-    { setContext: vi.fn() } as never,
+    logger as never,
     websocket as never,
   );
-  return { service, operation, claimToken, repository, operations, media, extractor, ml, websocket, destinations };
+  return {
+    service,
+    operation,
+    claimToken,
+    repository,
+    operations,
+    media,
+    extractor,
+    ml,
+    websocket,
+    destinations,
+    logger,
+  };
 };
 it.each(['persist', 'refresh'] as const)(
   'refuses stale-model search when a known new identity cannot %s',
@@ -274,16 +292,39 @@ it('rechecks source authority after extraction and never sends revoked audio to 
     expect.objectContaining({ errorCode: 'speech_failed' }),
   );
 });
-it('reports unavailable workers without paths, quotes, or automatic cloud fallback', async () => {
+it('waits for an unavailable worker without reading the video or falling back to the cloud', async () => {
   const f = await setup();
+  const requeue = vi.fn().mockResolvedValue(true);
+  Object.assign(f.operations, { requeue });
   f.ml.transcriptionIdentity.mockRejectedValue(new TranscriptionUnavailableError('private-worker-url'));
   await f.service.run(f.operation, f.claimToken);
   expect(f.extractor.extractAudio).not.toHaveBeenCalled();
   expect(f.repository.publish).not.toHaveBeenCalled();
+  expect(requeue).toHaveBeenCalled();
+  expect(f.operations.fail).not.toHaveBeenCalled();
+});
+
+it('logs why a run failed, with what is behind it, and keeps it out of what the owner sees', async () => {
+  const f = await setup();
+  f.ml.transcribe.mockRejectedValue(new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED') }));
+  await f.service.run(f.operation, f.claimToken);
+  expect(f.logger.warn).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(/Spoken words failed for asset .*TypeError: fetch failed \(Error: connect ECONNREFUSED\)/),
+  );
   expect(f.operations.fail).toHaveBeenCalledWith(f.operation.id, f.claimToken, {
-    errorCode: 'speech_unavailable',
+    errorCode: 'speech_failed',
     error: 'Speech indexing could not finish. Check the worker and retry from Spoken words settings.',
   });
+});
+it('logs what stopped a run halfway, not only that it was aborted', async () => {
+  const f = await setup();
+  f.operations.reportProgress.mockRejectedValue(new Error('progress write failed'));
+  f.ml.transcribe.mockImplementation((_selection, _wav, _options, signal: AbortSignal, onSegment) => {
+    onSegment({ end: 1 });
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
+  });
+  await f.service.run(f.operation, f.claimToken);
+  expect(f.logger.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('progress write failed'));
 });
 
 it('requeues a gracefully stopped claim without discarding its durable checkpoints', async () => {
@@ -358,6 +399,33 @@ it('defers unavailable accounts so they cannot monopolize the bounded scheduler 
   await f.service.drain();
   expect(defer).toHaveBeenCalledWith(first.ownerId, first.generation);
   expect(reconcile).toHaveBeenCalledWith(second.ownerId);
+});
+
+it('keeps queueing videos for the model it knows while the computer is away', async () => {
+  const f = await setup();
+  const ownerId = randomUUID();
+  const reconcile = vi.fn().mockResolvedValue(1);
+  const defer = vi.fn();
+  const setModel = vi.fn();
+  Object.assign(f.repository, {
+    owners: vi.fn().mockResolvedValue([]),
+    due: vi
+      .fn()
+      .mockResolvedValue([{ ownerId, generation: 'g', destinationId: 'removed', modelFingerprint: 'a'.repeat(64) }]),
+    defer,
+    reconcile,
+    setModel,
+    cleanup: vi.fn(),
+  });
+  Object.assign(f.operations, {
+    canSkipIdlePoll: vi.fn().mockResolvedValue(false),
+    claimNext: vi.fn().mockResolvedValue(undefined),
+  });
+  f.ml.transcriptionIdentity.mockRejectedValue(new Error('offline'));
+  await f.service.drain();
+  expect(reconcile).toHaveBeenCalledWith(ownerId);
+  expect(setModel).not.toHaveBeenCalled();
+  expect(defer).not.toHaveBeenCalled();
 });
 
 it('requeues upstream worker capacity refusals without spending attempts or losing checkpoints', async () => {
@@ -589,4 +657,160 @@ it.each([
   await service.drain();
   expect(claimNext).toHaveBeenCalledTimes(1);
   expect(await service.status(factory.auth())).not.toHaveProperty('isPaused');
+});
+
+describe('a computer that is away', () => {
+  it.each([
+    ['refuses the work', Object.assign(new Error('refused'), { refusal: 'destination-unhealthy' })],
+    ['cannot transcribe', new TranscriptionUnavailableError('no')],
+    ['cannot be reached', new TypeError('fetch failed')],
+    ['does not answer in time', new DOMException('timed out', 'TimeoutError')],
+  ])('keeps the videos waiting, unspent, when it %s', async (_, error) => {
+    const f = await setup();
+    const requeue = vi.fn().mockResolvedValue(true);
+    const claimNext = vi.fn().mockResolvedValue(undefined);
+    Object.assign(f.repository, {
+      owners: vi.fn().mockResolvedValue([]),
+      due: vi.fn().mockResolvedValue([]),
+      cleanup: vi.fn(),
+    });
+    Object.assign(f.operations, { requeue, claimNext, canSkipIdlePoll: vi.fn().mockResolvedValue(false) });
+    f.ml.transcriptionIdentity.mockRejectedValue(error);
+
+    await f.service.run(f.operation, f.claimToken);
+    expect(f.operations.fail).not.toHaveBeenCalled();
+    expect(requeue).toHaveBeenCalledWith(
+      f.operation.id,
+      f.claimToken,
+      expect.objectContaining({ returnAttempt: true, requireActiveClaim: true }),
+    );
+
+    // the rest of its queue is not tried one by one meanwhile, and is again afterwards
+    await f.service.drain();
+    expect(claimNext).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        holdBack: expect.objectContaining({ destinationIds: [f.operation.snapshot.destinationId] }),
+      }),
+    );
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000);
+    await f.service.drain();
+    expect(claimNext).toHaveBeenLastCalledWith(expect.not.objectContaining({ holdBack: expect.anything() }));
+  });
+
+  it('still fails a video whose transcription breaks after the computer took it', async () => {
+    const f = await setup();
+    f.ml.transcribe.mockRejectedValue(new TypeError('terminated'));
+    await f.service.run(f.operation, f.claimToken);
+    expect(f.operations.fail).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['removed', undefined, null],
+    ['only asleep', { kind: MlDestinationKind.Lan }, 'kept'],
+  ])('asks for another computer only when it was removed (%s)', async (_, destination, expected) => {
+    const f = await setup();
+    const destinationId = randomUUID();
+    Object.assign(f.repository, {
+      settings: vi.fn().mockResolvedValue({ enabled: true, destinationId, generation: randomUUID(), albumIds: [] }),
+      status: vi.fn().mockResolvedValue({ indexed: 1, pending: 0, failed: 0 }),
+    });
+    f.destinations.getById.mockResolvedValue(destination as never);
+    f.ml.transcriptionIdentity.mockRejectedValue(new Error('offline'));
+    await expect(f.service.status(factory.auth())).resolves.toMatchObject({
+      destinationId: expected && destinationId,
+      error: 'unavailable',
+    });
+  });
+});
+
+describe('standing in for a computer that is away', () => {
+  const home = { id: 'this-server', kind: MlDestinationKind.Local, enabled: true };
+  const lan = { id: 'other-lan', kind: MlDestinationKind.Lan, enabled: true };
+  const cloud = { id: 'cloud', kind: MlDestinationKind.FrameleafCloud, enabled: true };
+  const off = { id: 'off', kind: MlDestinationKind.Lan, enabled: false };
+  const same = { model: 'whisper-small', fingerprint: 'a'.repeat(64) };
+  const away = () => new TypeError('fetch failed');
+
+  /** `answers` names the model each computer has; one that is not named is away. */
+  const withComputers = async (answers: Record<string, typeof same>) => {
+    const f = await setup();
+    const requeue = vi.fn().mockResolvedValue(true);
+    Object.assign(f.operations, { requeue });
+    f.destinations.getAll.mockResolvedValue([cloud, off, lan, home]);
+    f.destinations.getById.mockImplementation((id: string) =>
+      Promise.resolve([cloud, off, lan, home].find((row) => row.id === id)),
+    );
+    vi.mocked(selectMlDestination).mockImplementation((_, { destinationId, desktopPool }) =>
+      Promise.resolve({ kind: 'local', destinationId, desktopPool } as never),
+    );
+    f.ml.transcriptionIdentity.mockImplementation((selection: { destinationId: string; desktopTask?: unknown }) => {
+      if (selection.desktopTask) return Promise.resolve({ model: 'whisper-small', fingerprint: 'd'.repeat(64) });
+      const answer = answers[selection.destinationId];
+      return answer ? Promise.resolve(answer) : Promise.reject(away());
+    });
+    f.ml.transcribe.mockImplementation(async (selection) => ({
+      info: { ...(await f.ml.transcriptionIdentity(selection)), language: 'en' },
+      segments: [],
+    }));
+    return { ...f, requeue };
+  };
+  afterEach(() => {
+    vi.mocked(selectMlDestination).mockResolvedValue({ kind: 'local', id: 'worker' } as never);
+  });
+  const listener = (f: Awaited<ReturnType<typeof withComputers>>) => f.ml.transcribe.mock.calls[0]?.[0];
+
+  it('gives the video to a Frameleaf Desktop, even when the chosen computer was removed', async () => {
+    const f = await withComputers({});
+    f.ml.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve({ ...selection, desktopTask: vi.fn() }));
+    await f.service.run(f.operation, f.claimToken);
+    expect(listener(f)).toMatchObject({ destinationId: 'this-server', desktopTask: expect.anything() });
+    expect(f.repository.publish).toHaveBeenCalled();
+  });
+
+  it('gives it to another computer at home with the same model, this server first', async () => {
+    const f = await withComputers({ 'this-server': same, 'other-lan': same });
+    await f.service.run(f.operation, f.claimToken);
+    expect(listener(f)).toMatchObject({ destinationId: 'this-server' });
+    expect(f.repository.publish).toHaveBeenCalled();
+  });
+
+  it('never gives it to another model, a computer that is turned off or the cloud', async () => {
+    const f = await withComputers({
+      'this-server': { ...same, fingerprint: 'b'.repeat(64) },
+      off: same,
+      cloud: same,
+    });
+    await f.service.run(f.operation, f.claimToken);
+    expect(listener(f)).toBeUndefined();
+    expect(f.operations.fail).not.toHaveBeenCalled();
+    expect(f.requeue).toHaveBeenCalled();
+    const asked = vi.mocked(selectMlDestination).mock.calls.map(([, { destinationId }]) => destinationId);
+    expect(asked).not.toContain('cloud');
+    expect(asked).not.toContain('off');
+  });
+
+  it('keeps to the chosen computer while it answers', async () => {
+    const f = await withComputers({ 'this-server': same, 'other-lan': same });
+    f.operation.snapshot.destinationId = 'other-lan';
+    await f.service.run(f.operation, f.claimToken);
+    expect(listener(f)).toMatchObject({ destinationId: 'other-lan' });
+  });
+
+  it.each([
+    ['somebody stands in', { 'this-server': same }, { workerAvailable: true, error: null }],
+    ['nobody does', {}, { workerAvailable: false, error: 'unavailable' }],
+  ])('says whether listening goes on when %s', async (_, answers, expected) => {
+    const f = await withComputers(answers as Record<string, typeof same>);
+    Object.assign(f.repository, {
+      settings: vi.fn().mockResolvedValue({
+        enabled: true,
+        destinationId: 'removed',
+        generation: randomUUID(),
+        albumIds: [],
+        modelFingerprint: same.fingerprint,
+      }),
+      status: vi.fn().mockResolvedValue({ indexed: 1, pending: 0, failed: 0 }),
+    });
+    await expect(f.service.status(factory.auth())).resolves.toMatchObject({ ...expected, destinationId: null });
+  });
 });
