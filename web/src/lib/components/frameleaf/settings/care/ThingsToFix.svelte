@@ -207,7 +207,14 @@
 
   // FL-2235: the same counts Library care's "Things to fix" row shows.
   const { attention, suggestions } = $derived(
-    thingsToFixCounts({ problems: problemCounts, pairs, lookAlikes, wrongDates }),
+    thingsToFixCounts({
+      problems: problemCounts,
+      pairs,
+      lookAlikes,
+      wrongDates,
+      samePhotos: sameWaiting,
+      sideways: sidewaysCount,
+    }),
   );
   const unprocessed = $derived(processing?.count ?? 0);
 

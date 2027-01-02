@@ -235,7 +235,7 @@
     }
   };
 
-  const HA_GUIDE = 'https://frameleaf.app/docs/home-assistant';
+  const HA_GUIDE = 'https://frameleaf.app/docs/using/home-assistant/';
   const toSetup = () =>
     document.querySelector('#connected-apps-setup')?.scrollIntoView({ behavior: motionScrollBehavior() });
 </script>

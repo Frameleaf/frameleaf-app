@@ -52,7 +52,9 @@ vi.mock('$lib/frameleaf/photography/workflow-api', async (original) => ({
   siteRequest: vi.fn(),
   workflowRequest: vi.fn(),
 }));
-vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: { value: { prints: true } } }));
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
+  featureFlagsManager: { value: { prints: true, printStore: true } },
+}));
 vi.mock('$lib/managers/server-config-manager.svelte', () => ({
   serverConfigManager: { value: { externalDomain: '' } },
 }));

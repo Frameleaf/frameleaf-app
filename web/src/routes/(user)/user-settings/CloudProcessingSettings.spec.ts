@@ -51,6 +51,10 @@ describe('CloudProcessingSettings (FL-1484)', () => {
 
     expect(screen.getByRole('button', { name: /Only at home/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('heading', { name: 'What changes for your photos' })).toBeInTheDocument();
-    expect(screen.getByText('Search text is never sent to Frameleaf Cloud, whatever you choose.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Search is read at home. Questions you ask the Assistant go to Frameleaf Cloud only if you allow it.',
+      ),
+    ).toBeInTheDocument();
   });
 });

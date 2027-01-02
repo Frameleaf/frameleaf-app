@@ -42,7 +42,9 @@ vi.mock('@frameleaf/ui', async () => ({
   ...(await vi.importActual<typeof import('@frameleaf/ui')>('@frameleaf/ui')),
   toastManager: { primary: vi.fn(), danger: vi.fn() },
 }));
-vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: { value: { prints: true } } }));
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
+  featureFlagsManager: { value: { prints: true, printStore: false } },
+}));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: {
     authenticated: true,
@@ -95,6 +97,17 @@ describe('PhotographyWorkspace', () => {
     sdkMock.getDevelopStyle.mockResolvedValue({ availableEdits: 50, learnedEdits: null, trainedAt: null });
     sdkMock.getAssetDevelop.mockResolvedValue({ revisions: [] } as never);
   });
+
+  it('leaves the Print Store out while the server does not offer it', async () => {
+    render(PhotographyWorkspace);
+    expect(await screen.findByRole('button', { name: 'Invoices' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Print Store' })).not.toBeInTheDocument();
+  });
+
+  it('says so when a saved Print Store address is opened before the server offers it', async () => {
+    render(PhotographyWorkspace, { initialSection: 'print-store' });
+    expect(await screen.findByText('The print store isn’t available yet', {}, { timeout: 10_000 })).toBeInTheDocument();
+  }, 15_000);
 
   it('adds no main landmark of its own: the page layout has the one main (FL-2258)', async () => {
     const { container } = render(PhotographyWorkspace);

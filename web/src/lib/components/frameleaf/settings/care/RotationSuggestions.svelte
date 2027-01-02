@@ -264,7 +264,7 @@
                 class="fl-rot-check"
                 class:is-checked={isSelected}
                 aria-pressed={isSelected}
-                aria-label={$t('frameleaf_rotation_select_all')}
+                aria-label={`${$t('select')} ${item.originalFileName}`}
                 onclick={() => toggleSelect(item.assetId)}
               >
                 {#if isSelected}

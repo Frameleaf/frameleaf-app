@@ -270,10 +270,7 @@
         onChange={(value) => (settingsDraft.draft.machineLearning.enabled = value)}
       />
     </Row>
-    <Row
-      label={$t('frameleaf_intel_where')}
-      help={silent ? $t('frameleaf_intel_where_silent') : $t('frameleaf_intel_where_help')}
-    >
+    <Row label={$t('frameleaf_intel_where')} help={silent ? $t('frameleaf_intel_where_silent') : undefined}>
       <Button onclick={() => goto(commandCenterUrl('processing', 'computers'))}
         >{$t('frameleaf_intel_where_open')}<Icon icon={mdiChevronRight} size="1em" aria-hidden /></Button
       >

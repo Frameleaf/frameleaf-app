@@ -78,6 +78,10 @@ export class Releases {
     }
     return this.listed.releases;
   }
+  /** The last list GitHub gave, without asking again. */
+  known(): { tag: string }[] {
+    return this.listed?.releases ?? [];
+  }
   /** GitHub pages by creation, not version, so a late patch can sit on any page. */
   private async list(): Promise<{ tag: string; publishedAt: string; notes: string }[]> {
     const releases: any[] = [];

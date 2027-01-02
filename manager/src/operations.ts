@@ -2718,6 +2718,24 @@ export class Operations {
     if (created) this.launch(operation, () => this.applyUpdate(operation, review));
     return operation;
   }
+  /** FL-2555: a newer release the administrator has to install: automatic updates are off, or can't go on alone. */
+  updateWaiting(): boolean {
+    const current = this.installation();
+    const holder = this.store.locked();
+    // Work that is running is not waiting for anyone; anything else that holds the lock stops automatic updates too.
+    if (!current || holder?.state === 'running') return false;
+    if (this.store.get<boolean>('auto-update') !== false && !this.store.get('auto-update-failure') && !holder && !this.lastUpdateStopped())
+      return false;
+    const rolledBack = new Set(this.store.get<string[]>('rolled-back-releases') ?? []);
+    return this.releases.known().some(({ tag }) => isNewerRelease(tag, current.release) && !rolledBack.has(tag));
+  }
+  /** The last update waits for the administrator, so none follows it by itself. */
+  private lastUpdateStopped(): boolean {
+    // A rolled-back or cancelled update completes with its code as the error.
+    const lastUpdate = this.store.history().find((o) => o.kind === 'update');
+    // A withdrawn release is not offered any more, so the next one can follow it.
+    return !!lastUpdate && (lastUpdate.state !== 'complete' || (!!lastUpdate.error && lastUpdate.error !== UPDATE_WITHDRAWN));
+  }
   /**
    * Automatic updates (on unless the administrator turned them off): the same review and database checkpoint as
    * a manual update, one release step per check. Waits while any operation holds the lock (a failed or interrupted
@@ -2730,10 +2748,7 @@ export class Operations {
     if (this.store.get<boolean>('auto-update') === false) return null;
     const current = this.installation();
     if (!current || this.store.locked()) return null;
-    // A rolled-back or cancelled update completes with its code as the error.
-    const lastUpdate = this.store.history().find((o) => o.kind === 'update');
-    // A withdrawn release is not offered any more, so the next one can follow it.
-    if (lastUpdate && (lastUpdate.state !== 'complete' || (lastUpdate.error && lastUpdate.error !== UPDATE_WITHDRAWN))) return null;
+    if (this.lastUpdateStopped()) return null;
     try {
       const rolledBack = new Set(this.store.get<string[]>('rolled-back-releases') ?? []);
       const [next] = (await this.releases.available())

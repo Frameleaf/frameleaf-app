@@ -180,6 +180,8 @@
   /** Names of sections take capitals in 2.0. */
   const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 
+  /** FL-2555: shown once the server offers it, so the sidebar never leads to a page that says it isn't available. */
+  const printStoreOffered = $derived(featureFlagsManager.value.prints && featureFlagsManager.value.printStore);
   // svelte-ignore state_referenced_locally
   let section = $state<ClientsSection>(
     initialSection && (initialShoot || !isShootSection(initialSection)) ? initialSection : 'shoots',
@@ -1239,7 +1241,7 @@
 <div class="phw" class:fl2-clients={!!v2}>
   {#if v2}<v2.ClientsNav
       {section}
-      prints={featureFlagsManager.value.prints}
+      prints={printStoreOffered}
       {busy}
       {removing}
       onOpen={(page) => (page === 'shoots' ? closeShoot() : go(page))}
@@ -1277,7 +1279,7 @@
           {/each}
         {/if}
         <p class="phw-rail-heading">{$t('frameleaf_photography_studio_heading')}</p>
-        {#each studioPages.filter(({ id }) => id !== 'print-store' || featureFlagsManager.value.prints) as page (page.id)}
+        {#each studioPages.filter(({ id }) => id !== 'print-store' || printStoreOffered) as page (page.id)}
           <button
             type="button"
             aria-current={section === page.id ? 'page' : undefined}

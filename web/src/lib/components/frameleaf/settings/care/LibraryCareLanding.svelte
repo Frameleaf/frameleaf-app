@@ -66,6 +66,7 @@
     getLocationScanStatus,
     getLedgerSummary,
     getRotationSuggestions,
+    getSamePhotoSummary,
     getTidyUp,
     getUtilitiesSummary,
     getQueue,
@@ -304,8 +305,31 @@
     };
   });
 
+  /** FL-2467: missing photos with a likely match among the found files, which Things to fix also lists. */
+  let samePhotos = $state(0);
+  let samePhotosRead = $state(false);
+  $effect(() => {
+    let current = true;
+    void (async () => {
+      let total = 0;
+      try {
+        total = (await getSamePhotoSummary())?.total ?? 0;
+      } catch {
+        // Unread counts as none, as on Things to fix.
+      }
+      if (current) {
+        samePhotos = total;
+        samePhotosRead = true;
+      }
+    })();
+    return () => {
+      current = false;
+    };
+  });
+
   /** FL-958: sideways or upside-down photos waiting for a one-tap rotation fix. */
   let sidewaysCount = $state<number>();
+  let sidewaysRead = $state(false);
   $effect(() => {
     if (!authManager.authenticated || authManager.isSharedLink) {
       return;
@@ -320,6 +344,11 @@
       .catch(() => {
         if (current) {
           sidewaysCount = undefined;
+        }
+      })
+      .finally(() => {
+        if (current) {
+          sidewaysRead = true;
         }
       });
     return () => {
@@ -384,18 +413,23 @@
   // FL-520: one count per kind, from one source, for an administrator; a member's own queues otherwise.
   const problemCounts = $derived(fileProblemCounts(integrity, queues));
   const { missing, damaged, unreadable } = $derived(problemCounts);
-  // FL-2235: one count with the Things to fix page: file problems, Live Photo pairs, look-alike groups and wrong dates.
+  // FL-2235: one count with the Things to fix page: file problems, Live Photo pairs, look-alike groups, wrong dates,
+  // Same Photo? matches and sideways photos.
   /**
    * FL-2235: the row's answer waits for every count it adds up (each settles, read or not), so it never says "Nothing to
    * fix" first and then changes its mind.
    */
-  const toFixRead = $derived(loaded && reviewGroupsRead && liveRead && wrongDatesRead);
+  const toFixRead = $derived(
+    loaded && reviewGroupsRead && liveRead && wrongDatesRead && samePhotosRead && sidewaysRead,
+  );
   const toFix = $derived(
     thingsToFixCounts({
       problems: problemCounts,
       pairs: livePairsWaiting(live, lookingForLivePairs(careDraft, live)),
       lookAlikes: reviewGroups,
       wrongDates,
+      samePhotos,
+      sideways: sidewaysCount,
     }).total,
   );
   const stray = $derived(integrity?.stray ?? 0);

@@ -2470,7 +2470,7 @@
                   countElsewhere={tabsInToolbar && showStatusBar}
                   look2={look2 && {
                     view: everyday ? 'everyday' : 'advanced',
-                    quickFilters: look2QuickFilters,
+                    quickFilters: view.quickFilters ? look2QuickFilters : undefined,
                     selecting: picking,
                     onSelectingChange: noSelectionBar ? undefined : (on) => (on ? (picking = true) : stopPicking()),
                     grouping: gridLayout === 'timeline' && !groupingInRow ? grouping : undefined,
