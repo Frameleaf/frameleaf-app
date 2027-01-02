@@ -423,7 +423,7 @@ describe(PrintDesignService.name, () => {
     it('opens as a design and stays a book until it is changed', async () => {
       openOld();
       const opened = await sut.draft(auth, DESIGN, { country: 'CA' });
-      expect(opened).toMatchObject({ id: DESIGN, kind: 'design', title: 'Summer', productId: 'hardbook', revision: 3 });
+      expect(opened).toMatchObject({ id: DESIGN, kind: 'book', title: 'Summer', productId: 'hardbook', revision: 3 });
       expect(opened.design?.document).toMatchObject({ variantId: 'hardbook-20x20', sides: { length: 13 } });
       expect(row?.kind).toBe('book');
       expect(prints.updateProject).not.toHaveBeenCalled();

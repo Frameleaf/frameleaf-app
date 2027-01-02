@@ -6,6 +6,7 @@ import PrintsProduct from '$lib/components/frameleaf/prints/PrintsProduct.svelte
 import PrintsStore from '$lib/components/frameleaf/prints/PrintsStore.svelte';
 import { storeFixture } from '$lib/frameleaf/prints/design-store.fixture';
 import { locateCountry } from '$lib/frameleaf/prints/location';
+import type { PrintPhoto } from '$lib/frameleaf/prints/photos';
 import en from '../../../../../../i18n/en.json';
 
 vi.mock('$lib/frameleaf/prints/location', () => ({ locateCountry: vi.fn() }));
@@ -128,6 +129,21 @@ describe('the print store pages', () => {
     expect(screen.getAllByRole('radio')[1]).toHaveTextContent(/^24 × 36 in\s*60 × 90 cm$/);
     await rerender({ store: storeFixture({ unitSystem: 'metric' }) });
     expect(screen.getAllByRole('radio')[1]).toHaveTextContent(/^60 × 90 cm\s*24 × 36 in$/);
+  });
+
+  it('never offers a Locked photo for a design', async () => {
+    const photo = (id: string, extra = {}) =>
+      ({ id, name: id, thumb: `/${id}`, image: `/${id}`, width: 4000, height: 3000, ...extra }) as PrintPhoto;
+    const go = vi.fn();
+    render(PrintsProduct, {
+      store: storeFixture(),
+      photos: [photo('hidden', { secret: true }), photo('partner', { partnerLocked: true }), photo('open')],
+      route: { view: 'product', product: 'canvas' },
+      go,
+      onMakeBook: vi.fn(),
+    });
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_store_design }));
+    expect(go).toHaveBeenCalledWith(expect.objectContaining({ photos: 'open' }));
   });
 
   it('says when a product can’t be sent to this country', () => {

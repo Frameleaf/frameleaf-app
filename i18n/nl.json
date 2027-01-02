@@ -20669,6 +20669,7 @@
   "frameleaf_prints_store_not_here": "Dit product kan niet naar {country} worden verzonden",
   "frameleaf_prints_store_not_here_text": "Kies een ander land, of bekijk wat daar nog meer wordt bezorgd.",
   "frameleaf_prints_store_not_included": "Niet inbegrepen",
+  "frameleaf_prints_store_not_ready": "Nog niet klaar om te bestellen. Controleer de foto’s en het aantal exemplaren.",
   "frameleaf_prints_store_not_shipped": "Wordt niet naar {country} verzonden",
   "frameleaf_prints_store_now_delivering": "We bezorgen nu in {country}.",
   "frameleaf_prints_store_open_library": "Je bibliotheek openen",

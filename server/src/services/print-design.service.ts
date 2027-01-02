@@ -113,7 +113,7 @@ export class PrintDesignService extends BaseService {
 
   /**
    * FL-2552: a book or calendar made before the designer, as a design. Nothing is stored until it is saved, so one that
-   * is only looked at stays what it was. 409 `unavailable` when its size is not in the store.
+   * is only looked at stays what it was, and `kind` says what is stored. 409 `unavailable` when its size is not in the store.
    */
   async draft(auth: AuthDto, id: string, { country }: PrintDesignStoreQueryDto): Promise<PrintProjectResponse> {
     this.print.requireUser(auth);
@@ -122,7 +122,8 @@ export class PrintDesignService extends BaseService {
     await this.requirePin(auth, stored);
     if (stored.kind === 'design') return this.print.mapProject(auth, stored);
     const pages = await this.asDesign(stored, country);
-    return this.print.mapProject(auth, { ...stored, kind: 'design', productId: pages.product.productId, pages });
+    const design = { ...stored, kind: 'design' as const, productId: pages.product.productId, pages };
+    return { ...(await this.print.mapProject(auth, design)), kind: stored.kind };
   }
 
   private async asDesign({ kind, pages, title }: PrintProjectRow, country: string): Promise<DesignPages> {

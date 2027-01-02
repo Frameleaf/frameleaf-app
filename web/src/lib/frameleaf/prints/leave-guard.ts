@@ -18,7 +18,8 @@ export function guardUnsavedDraft(autosave: () => Pick<ProjectAutosave, 'unsaved
   beforeNavigate(({ cancel, from, to, type }) => {
     const sameDraft =
       from?.url.pathname === to?.url.pathname &&
-      from?.url.searchParams.get('project') === to?.url.searchParams.get('project');
+      // a design that is not stored yet has no project in its address
+      ['view', 'project'].every((key) => from?.url.searchParams.get(key) === to?.url.searchParams.get(key));
     if (leaving || !to || type === 'leave' || sameDraft || !stuck()) {
       return;
     }

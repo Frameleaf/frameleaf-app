@@ -15,6 +15,9 @@ vi.mock('$lib/frameleaf/prints/pool', () => ({
   loadSourcePhotos: vi.fn(() => Promise.resolve([])),
   loadPhotosById: vi.fn((ids: string[]) => Promise.resolve(photos.filter(({ id }) => ids.includes(id)))),
 }));
+vi.mock('$lib/components/frameleaf/prints/PrintsPhotoPicker.svelte', async () => ({
+  default: (await import('./PickerStub.svelte')).default,
+}));
 vi.mock('$lib/frameleaf/prints/api', async (original) => ({
   ...(await original<typeof import('$lib/frameleaf/prints/api')>()),
   printsApi: { design: vi.fn(), createDesign: vi.fn(), saveDesign: vi.fn(), approveDesign: vi.fn(), project: vi.fn() },
@@ -186,6 +189,80 @@ describe('PrintsDesigner', () => {
     );
     await fireEvent.focus(button(/你好/));
     expect(screen.getByText('These characters can’t be printed: 你好')).toBeInTheDocument();
+  });
+
+  /** A book the server laid out as a design, which is stored as one only once it is saved. */
+  const openDraft = async (route = {}) => {
+    const onEdited = vi.fn();
+    const draft = { ...saved(startDesign(canvas, canvas.variants[0], photos), 3), kind: 'book' } as PrintProject;
+    vi.mocked(printsApi.design).mockResolvedValue(draft);
+    const view = render(PrintsDesigner, { ...base, onEdited, route: { view: 'design', project: 'p1', ...route } });
+    await screen.findByRole('heading', { level: 1 });
+    return { onEdited, ...view };
+  };
+
+  it('stores an untouched book before it is checked', async () => {
+    await openDraft();
+    await fireEvent.click(button(en.frameleaf_prints_design_check));
+    await waitFor(() => expect(go).toHaveBeenCalledWith(expect.objectContaining({ step: 'check' })));
+    expect(printsApi.saveDesign).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an untouched book that is saved for later', async () => {
+    const { onEdited } = await openDraft();
+    await fireEvent.click(button(en.frameleaf_prints_design_save_later));
+    await waitFor(() => expect(go).toHaveBeenCalledWith({ view: 'projects' }));
+    expect(printsApi.saveDesign).toHaveBeenCalledTimes(1);
+    expect(onEdited).toHaveBeenCalledWith('p1');
+  });
+
+  it('opens the editor, not the check page, for a book that is not stored as a design', async () => {
+    await openDraft({ step: 'check' });
+    expect(button(en.frameleaf_prints_design_check)).toBeInTheDocument();
+  });
+
+  it('takes the chosen size for a new book, and never again once it is stored', async () => {
+    const route = { product: 'canvas', variant: 'canvas-60x90' };
+    const { unmount } = await openDraft(route);
+    expect(screen.getByText('24 × 36 in')).toBeInTheDocument();
+    unmount();
+    await openSaved(startDesign(canvas, canvas.variants[0], photos), route);
+    expect(screen.getByText('16 × 24 in')).toBeInTheDocument();
+  });
+
+  it('does not come back to a design that was left while it was being stored', async () => {
+    const { unmount } = await startNew();
+    await fireEvent.click(button(en.frameleaf_prints_design_turn));
+    unmount();
+    await flush();
+    expect(printsApi.createDesign).toHaveBeenCalledTimes(1);
+    expect(goto).not.toHaveBeenCalled();
+  });
+
+  it('puts chosen photos in the selected space and then the empty ones, without Locked ones', async () => {
+    const design = startDesign(mug, mug.variants[0], []);
+    await openSaved(design);
+    await fireEvent.click(button(en.frameleaf_prints_store_open_library));
+    await fireEvent.click(button('pick three'));
+    await flush();
+    const body = vi.mocked(printsApi.saveDesign).mock.lastCall?.[1].design as PrintDesign;
+    expect(body.sides[0].elements.map((element) => (element as DesignImage).assetId)).toEqual(['x', 'y']);
+  });
+
+  it('says so when the saved size is no longer sold, and asks for it to be checked again', async () => {
+    const design = { ...startDesign(canvas, canvas.variants[0], photos), variantId: 'canvas-gone' };
+    await openSaved(design, { step: 'check' });
+    expect(screen.getByText(en.frameleaf_prints_size_not_sold)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: en.frameleaf_prints_design_approve })).toBeNull();
+  });
+
+  it('says outside the preview that saving failed, for phones', async () => {
+    vi.mocked(printsApi.createDesign).mockRejectedValue(new Error('offline'));
+    await startNew();
+    await fireEvent.click(button(en.frameleaf_prints_design_turn));
+    await flush();
+    const message = await screen.findByText(en.frameleaf_prints_save_failed);
+    expect(message.closest('.pb-design-preview')).toBeNull();
   });
 
   it('opens an old book’s editor when its size is not in the store', async () => {

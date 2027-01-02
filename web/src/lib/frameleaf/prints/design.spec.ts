@@ -104,6 +104,15 @@ describe('the editor', () => {
     expect(top + height).toBeLessThanOrEqual(1);
   });
 
+  it('never makes a photo too small to hold, however far its corner is pulled', () => {
+    const editor = open(tee);
+    for (const size of [0.01, 0, -0.4]) {
+      editor.resize(size);
+      expect(image(editor).box[2]).toBeCloseTo(0.05);
+      expect(image(editor).box[3]).toBeGreaterThan(0);
+    }
+  });
+
   it('zooms, turns, shapes, resizes, centres and removes', () => {
     const editor = open(tee);
     editor.edit((element) => ((element as DesignImage).zoom = 2));

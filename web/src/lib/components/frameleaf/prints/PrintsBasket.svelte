@@ -90,8 +90,8 @@
       }
       last = { code, total };
       for (const [index, line] of basket.lines.entries()) {
-        const { available, unitPrice } = value.lines[index] ?? { available: false, unitPrice: 0 };
-        if (!available) {
+        const { available, unitPrice, unprintableReason } = value.lines[index] ?? { available: false, unitPrice: 0 };
+        if (!available || unprintableReason) {
           continue;
         }
         if (line.seen?.currency === value.currency && line.seen.price !== unitPrice) {
@@ -110,6 +110,16 @@
   const indexOf = (line: BasketLine) => basket.lines.indexOf(line);
   const blocked = $derived(basket.lines.filter((_, index) => quoteFor(index)?.available === false));
   const unchecked = $derived(basket.lines.filter((_, index) => quoteFor(index)?.needsApproval));
+  const notReady = $derived(
+    basket.lines.some((line, index) => {
+      const made = line.projectId ? quoteFor(index) : undefined;
+      return !!made?.available && !!made.unprintableReason;
+    }),
+  );
+  /** The smallest number a design is sold in. */
+  const leastOf = (project: PrintProject | undefined) =>
+    store?.products.flatMap(({ variants }) => variants).find(({ id }) => id === project?.design?.document.variantId)
+      ?.minQuantity;
   const edited = $derived(basket.lines.find((line) => line.id === editing));
   const editedProduct = $derived(catalogue.products.find((product) => product.id === edited?.productId));
   const paperFor = (line: BasketLine) =>
@@ -231,6 +241,12 @@
               <strong>{lineQuote?.title ?? project?.title ?? ''}</strong>
               <small>{lineQuote?.detail ?? ''}</small>
               {@render notes(line)}
+              {#if lineQuote?.available && lineQuote.unprintableReason}
+                <small class="pb-warn"
+                  ><Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+                  {$t('frameleaf_prints_store_not_ready')}</small
+                >
+              {/if}
               {#if lineQuote?.available && lineQuote.needsApproval}
                 <small class="pb-warn"
                   ><Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
@@ -269,6 +285,7 @@
             </div>
             <PrintsQty
               value={line.quantity}
+              min={leastOf(project)}
               onChange={(quantity) => basket.update(line.id, { quantity })}
               label={$t('frameleaf_prints_copies_of', { values: { name: project?.title ?? lineQuote?.title ?? '' } })}
             />
@@ -371,7 +388,7 @@
         {/if}
         <Button
           variant="primary"
-          disabled={unlinked || blocked.length > 0 || unchecked.length > 0}
+          disabled={unlinked || notReady || blocked.length > 0 || unchecked.length > 0}
           onclick={() => go({ view: 'checkout', step: 'address' })}>{$t('frameleaf_prints_check_out')}</Button
         >
         <p class="pb-muted">

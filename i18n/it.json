@@ -20669,6 +20669,7 @@
   "frameleaf_prints_store_not_here": "Questo prodotto non può essere spedito in questo Paese: {country}",
   "frameleaf_prints_store_not_here_text": "Scegli un altro Paese o scopri cos’altro può essere spedito lì.",
   "frameleaf_prints_store_not_included": "Non incluso",
+  "frameleaf_prints_store_not_ready": "Non ancora pronto da ordinare. Controlla le foto e il numero di copie.",
   "frameleaf_prints_store_not_shipped": "Non spedito in: {country}",
   "frameleaf_prints_store_now_delivering": "Paese di consegna ora: {country}.",
   "frameleaf_prints_store_open_library": "Apri la tua libreria",

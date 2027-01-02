@@ -10,7 +10,7 @@
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { sampleSide } from '$lib/frameleaf/prints/design';
   import { chosenVariant, type DesignStore } from '$lib/frameleaf/prints/design-store';
-  import type { PrintPhoto } from '$lib/frameleaf/prints/photos';
+  import { mayDesign, type PrintPhoto } from '$lib/frameleaf/prints/photos';
   import type { PrintsRoute } from '$lib/frameleaf/prints/route';
   import { locale } from '$lib/stores/preferences.store';
   import { Icon } from '@frameleaf/ui';
@@ -43,7 +43,11 @@
   const country = $derived(store.countries.find(({ code }) => code === store.countryCode)?.name ?? store.countryCode);
   const category = $derived(store.categories.find(({ id }) => id === product?.category));
   const variant = $derived(product && chosenVariant(product, variantId));
-  const strip = $derived([...opened, ...photos.filter(({ id }) => opened.every((photo) => photo.id !== id))]);
+  const strip = $derived(
+    [...opened, ...photos.filter(({ id }) => opened.every((photo) => photo.id !== id))].filter((photo) =>
+      mayDesign(photo),
+    ),
+  );
   const shown = $derived(chosen.length > 0 ? strip.filter(({ id }) => chosen.includes(id)) : strip.slice(0, 1));
   const photo = $derived(shown.at(-1));
   /** Prints are ordered by the photo; everything else is one design. */

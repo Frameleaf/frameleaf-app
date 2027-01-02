@@ -2,7 +2,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import DesignThumb from '$lib/components/frameleaf/prints/DesignThumb.svelte';
   import type { PrintCatalogue, PrintProject } from '$lib/frameleaf/prints/api';
-  import { chosenVariant, variantLabel, type DesignStore } from '$lib/frameleaf/prints/design-store';
+  import { variantLabel, type DesignStore } from '$lib/frameleaf/prints/design-store';
   import { bookPrice, bookSold } from '$lib/frameleaf/prints/editors';
   import { formatDay } from '$lib/frameleaf/prints/prints';
   import { formatMoney } from '$lib/frameleaf/number-format';
@@ -31,7 +31,7 @@
   const product = $derived(
     project.kind === 'design' ? store?.products.find(({ id }) => id === project.productId) : undefined,
   );
-  const variant = $derived(product && chosenVariant(product, project.design?.document.variantId));
+  const variant = $derived(product?.variants.find(({ id }) => id === project.design?.document.variantId));
 
   const coverId = $derived(
     project.book?.coverId ?? project.calendar?.months.find((month) => month.photoId)?.photoId ?? null,
@@ -48,7 +48,11 @@
   );
   const detail = $derived.by(() => {
     if (project.kind === 'design') {
-      return product && variant ? `${product.name} · ${variantLabel(product, variant, store!.unitSystem)}` : '';
+      if (!product) {
+        return '';
+      }
+      const size = variant ? variantLabel(product, variant, store!.unitSystem) : $t('frameleaf_prints_size_not_sold');
+      return [product.name, size].filter(Boolean).join(' · ');
     }
     if (project.book) {
       const size = catalogue.bookSizes.find((entry) => entry.id === project.book!.sizeId);

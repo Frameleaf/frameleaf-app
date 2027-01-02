@@ -104,6 +104,28 @@ describe('PrintsBasket', () => {
     expect(checkOut()).toBeDisabled();
   });
 
+  it('never goes below the smallest set, and holds checkout for what can’t be ordered', async () => {
+    const store = storeFixture();
+    store.products.find(({ id }) => id === 'mug')!.variants[0].minQuantity = 5;
+    printBasket().update(printBasket().lines[0].id, { quantity: 5, seen: { price: 1500, currency: 'CAD' } });
+    vi.mocked(printsApi.project).mockImplementation((id) =>
+      Promise.resolve({
+        id,
+        kind: 'design',
+        title: id,
+        design: { document: { productId: 'mug', variantId: 'mug-11-white', sides: [] } },
+      } as never),
+    );
+    quote([{ unprintableReason: 'This is sold in sets of 5 or more.', unitPrice: 0, lineTotal: 0 }, {}]);
+    render(PrintsBasket, { ...props, store, catalogue: catalogue('CA') });
+    expect(await screen.findByText(en.frameleaf_prints_store_not_ready)).toBeInTheDocument();
+    expect(screen.queryByText(/Price changed/i)).toBeNull();
+    expect(checkOut()).toBeDisabled();
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: en.frameleaf_prints_one_fewer })[0]).toBeDisabled(),
+    );
+  });
+
   it('shows a price that changed since the basket was last open', async () => {
     quote([{}, {}]);
     const first = render(PrintsBasket, { ...props, catalogue: catalogue('CA') });

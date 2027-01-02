@@ -23,7 +23,7 @@
   import { DesignEditor } from '$lib/frameleaf/prints/design.svelte';
   import { pinAsker, refusedWithoutPin } from '$lib/frameleaf/prints/draft';
   import { guardUnsavedDraft } from '$lib/frameleaf/prints/leave-guard';
-  import type { PrintPhoto } from '$lib/frameleaf/prints/photos';
+  import { mayDesign, type PrintPhoto } from '$lib/frameleaf/prints/photos';
   import { loadPhotosById, loadSourcePhotos } from '$lib/frameleaf/prints/pool';
   import { ProjectAutosave, type AutosaveStatus } from '$lib/frameleaf/prints/project-autosave';
   import { projectRoute, type PrintsRoute } from '$lib/frameleaf/prints/route';
@@ -68,13 +68,18 @@
   let checking = $state(false);
   let picking = $state(false);
   let previewing = $state(false);
+  /** The size it was saved in is no longer sold, so it opened in another. */
+  let resized = $state(false);
+  let left = false;
   let known = $state.raw(new Map<string, PrintPhoto>());
   let pool = $state.raw<PrintPhoto[]>([]);
 
   const country = $derived(store.countryCode);
   const countryName = $derived(store.countries.find(({ code }) => code === country)?.name ?? country);
   const inBasket = $derived(!!project && basket.lines.some(({ projectId }) => projectId === project!.id));
-  const choices = $derived([...pool, ...recent.filter(({ id }) => pool.every((photo) => photo.id !== id))]);
+  const choices = $derived(
+    [...pool, ...recent.filter(({ id }) => pool.every((photo) => photo.id !== id))].filter((photo) => mayDesign(photo)),
+  );
   const photos = $derived(Object.fromEntries([...choices.map((photo) => [photo.id, photo] as const), ...known]));
   const detail = $derived(editor ? variantLabel(editor.product, editor.variant, store.unitSystem) : '');
   const asked = pinAsker(async () => (phase === 'ready' ? autosave?.retry() : load()));
@@ -110,7 +115,7 @@
       onSaved: (saved) => {
         const isNew = !project;
         project = saved;
-        if (isNew) {
+        if (isNew && !left) {
           const { copies } = route;
           void goto(Route.prints({ view: 'design', project: saved.id, ...(copies && { copies }) }), {
             replace: true,
@@ -126,14 +131,18 @@
   function open(next: PrintProject) {
     const document = next.design!.document as PrintDesign;
     // A new book is laid out by the server as the product it always made; the one that was chosen has the same pages.
-    const chosen = route.product ? { productId: route.product, variantId: route.variant ?? '' } : {};
+    // Once it is stored it has its own product and size, whatever the address still says.
+    const chosen =
+      next.kind !== 'design' && route.product ? { productId: route.product, variantId: route.variant ?? '' } : {};
     const design = { ...document, ...chosen };
     const product = store.products.find(({ id }) => id === design.productId);
     if (!product || product.variants.every(({ areas }) => areas.length === 0)) {
       phase = 'gone';
       return;
     }
-    design.variantId = chosenVariant(product, design.variantId).id;
+    const { id: variantId } = chosenVariant(product, design.variantId);
+    resized = variantId !== design.variantId;
+    design.variantId = variantId;
     project = next;
     editor = new DesignEditor(product, design);
     void loadPhotos(designPhotoIds(design));
@@ -156,7 +165,7 @@
       }
       const ids = (route.photos ?? '').split(',').filter(Boolean);
       await loadPhotos(ids);
-      const chosen = ids.flatMap((id) => photos[id] ?? []);
+      const chosen = ids.flatMap((id) => photos[id] ?? []).filter((photo) => mayDesign(photo));
       editor = new DesignEditor(
         product!,
         startDesign(product!, variant, chosen, $t('frameleaf_prints_design_message')),
@@ -193,7 +202,10 @@
   }
 
   onMount(() => void load());
-  onDestroy(() => autosave?.dispose());
+  onDestroy(() => {
+    left = true;
+    autosave?.dispose();
+  });
   guardUnsavedDraft(() => autosave);
 
   const body = (): SaveBody => ({
@@ -323,7 +335,7 @@
       <Button onclick={() => go({ view: 'projects' })}>{$t('frameleaf_prints_your_projects')}</Button>
     </div>
   </section>
-{:else if route.step === 'check' && project?.design?.version}
+{:else if route.step === 'check' && project?.kind === 'design' && project.design?.version && editor.product.variants.some(({ id }) => id === project?.design?.document.variantId)}
   <DesignCheck
     project={project as PrintProject & { design: DesignState }}
     product={editor.product}
@@ -368,6 +380,12 @@
       >
     </div>
   </header>
+  {#if resized}
+    <p class="pb-warn" role="status">{$t('frameleaf_prints_size_not_sold')}</p>
+  {/if}
+  {#if status === 'failed'}
+    <div class="pb-row"><PrintsSaveStatus {status} onRetry={() => void autosave?.retry()} /></div>
+  {/if}
   {#if status === 'conflict'}
     <PrintsSaveConflict
       kind="design"
@@ -449,9 +467,7 @@
         <span class="pb-price">{formatMoney(editor.variant.price, store.currency, $locale)}</span>
         <span class="pb-muted">{$t('frameleaf_prints_design_plus_delivery')}</span>
       </p>
-      {#if project}
-        <PrintsSaveStatus {status} onRetry={() => void autosave?.retry()} />
-      {:else if status === 'failed'}
+      {#if project && status !== 'failed'}
         <PrintsSaveStatus {status} onRetry={() => void autosave?.retry()} />
       {/if}
     </aside>
@@ -464,8 +480,12 @@
     multiple
     onPick={(picked) => {
       pool = [...picked, ...pool.filter(({ id }) => picked.every((photo) => photo.id !== id))];
-      for (const photo of picked) {
-        editor?.addPhoto(photo.id);
+      const [first, ...rest] = picked.filter((photo) => mayDesign(photo)).map(({ id }) => id);
+      if (first) {
+        editor?.addPhoto(first);
+      }
+      if (rest.length > 0) {
+        editor?.fill(rest);
       }
     }}
     onClose={() => (picking = false)}

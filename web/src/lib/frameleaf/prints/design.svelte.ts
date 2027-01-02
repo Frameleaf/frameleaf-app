@@ -239,7 +239,7 @@ export class DesignEditor {
         return;
       }
       const [left, top, width, height] = element.box;
-      const by = Math.min(size / width, 1 / width, 1 / height);
+      const by = Math.min(Math.max(size, 0.05) / width, 1 / width, 1 / height);
       const [w, h] = [width * by, height * by];
       element.box = [clamp(left + (width - w) / 2, 0, 1 - w), clamp(top + (height - h) / 2, 0, 1 - h), w, h];
     }, group);

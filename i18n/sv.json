@@ -20669,6 +20669,7 @@
   "frameleaf_prints_store_not_here": "Den här produkten kan inte skickas till {country}",
   "frameleaf_prints_store_not_here_text": "Välj ett annat land eller se vad mer som kan skickas dit.",
   "frameleaf_prints_store_not_included": "Ingår inte",
+  "frameleaf_prints_store_not_ready": "Inte redo att beställas. Kontrollera bilderna och antalet exemplar.",
   "frameleaf_prints_store_not_shipped": "Skickas inte till {country}",
   "frameleaf_prints_store_now_delivering": "Nu levererar vi till {country}.",
   "frameleaf_prints_store_open_library": "Öppna ditt bibliotek",
