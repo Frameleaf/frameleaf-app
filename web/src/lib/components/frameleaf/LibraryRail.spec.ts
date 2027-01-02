@@ -914,7 +914,9 @@ describe('LibraryRail in Boards', () => {
       sidebarCollapsed.set(true);
       app.page.url = new URL('http://localhost/pro');
       const { container } = render(LibraryRail);
-      await vi.waitFor(() => expect(container.querySelectorAll(':scope .fl-rail [aria-current="page"]')).toHaveLength(1));
+      await vi.waitFor(() =>
+        expect(container.querySelectorAll(':scope .fl-rail [aria-current="page"]')).toHaveLength(1),
+      );
     });
 
     it('keeps Connected sites in the sidebar folded to icons', async () => {
