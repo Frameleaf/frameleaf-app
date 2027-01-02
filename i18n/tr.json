@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "Orada çalıştırılmak üzere ayarlanan işler geri dönene kadar bekler.",
   "frameleaf_computers_state_off": "Kapalı",
   "frameleaf_computers_state_ready": "Hazır",
+  "frameleaf_computers_state_search_refused": "Akıllı arama yapamıyor",
+  "frameleaf_computers_state_search_refused_note": "Bu sunucu bu bilgisayardaki arama modelini kullanamadı, bu yüzden ona verilen akıllı arama işi bekliyor. Nedeni sunucu günlüğünde yazıyor. Bu sırada akıllı aramayı başka bir bilgisayara taşıyabilirsiniz.",
   "frameleaf_computers_state_unchecked": "Henüz denetlenmedi",
   "frameleaf_computers_state_unchecked_note": "Sunucu iş geldiğinde sorar ya da ayrıntılarında Neleri çalıştırabileceğini kontrol et seçeneğine basın.",
   "frameleaf_computers_status_ai_silent": "Bu sunucudaki arama ve tanıma yanıt vermiyor, bu nedenle arama, yüzler ve açıklamalar bekliyor.",

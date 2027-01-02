@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "Tugas yang diatur untuk berjalan di sana menunggu sampai kembali terhubung.",
   "frameleaf_computers_state_off": "Dimatikan",
   "frameleaf_computers_state_ready": "Siap",
+  "frameleaf_computers_state_search_refused": "Tidak bisa menjalankan pencarian cerdas",
+  "frameleaf_computers_state_search_refused_note": "Server ini tidak dapat menggunakan model pencarian di komputer ini, jadi pekerjaan pencarian cerdas yang diberikan kepadanya menunggu. Log server menjelaskan alasannya. Sementara itu, Anda dapat memindahkan pencarian cerdas ke komputer lain.",
   "frameleaf_computers_state_unchecked": "Belum diperiksa",
   "frameleaf_computers_state_unchecked_note": "Server akan menanyakannya saat tugas tiba, atau tekan Periksa yang dapat dijalankan di detailnya.",
   "frameleaf_computers_status_ai_silent": "Pencarian dan pengenalan di server ini tidak merespons, sehingga pencarian, pengenalan wajah, dan deskripsi sedang menunggu.",

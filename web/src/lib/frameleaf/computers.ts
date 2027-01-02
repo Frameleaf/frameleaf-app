@@ -24,9 +24,10 @@ export type ComputerPlace = 'server' | 'home' | 'cloud';
 /**
  * Whether a computer can be given work. `unchecked` has not been asked yet (the server asks on a
  * timer and when work arrives), which is not the same as not answering. `needs-models` is a Frameleaf Desktop that
- * is connected and has no AI models yet: it is only given them for work that is meant for it.
+ * is connected and has no AI models yet: it is only given them for work that is meant for it. `search-refused` is one
+ * whose search model this server could not accept, which nobody can fix on that computer.
  */
-export type ComputerState = 'ready' | 'not-answering' | 'needs-models' | 'unchecked' | 'off';
+export type ComputerState = 'ready' | 'not-answering' | 'needs-models' | 'search-refused' | 'unchecked' | 'off';
 
 export type Computer = {
   /** Stable for the list and for `?computer=`: `server`, `cloud`, or the helper's name in lower case. */
@@ -77,9 +78,22 @@ export const entryState = (entry: WorkerInventoryEntryDto): ComputerState => {
 
 /** A Frameleaf Desktop helper is ready while its app checks in, and not answering once it stops. */
 export const desktopState = (desktop: WorkerDesktopHelperDto): ComputerState =>
-  desktop.ready ? 'ready' : desktopTelemetry(desktop).sleeping === false ? 'needs-models' : 'not-answering';
+  desktopTelemetry(desktop).sleeping === false && desktop.searchRefused
+    ? 'search-refused'
+    : desktop.ready
+      ? 'ready'
+      : desktopTelemetry(desktop).sleeping === false
+        ? 'needs-models'
+        : 'not-answering';
 
-const WORST: readonly ComputerState[] = ['not-answering', 'needs-models', 'ready', 'unchecked', 'off'];
+const WORST: readonly ComputerState[] = [
+  'not-answering',
+  'search-refused',
+  'needs-models',
+  'ready',
+  'unchecked',
+  'off',
+];
 /**
  * A computer with several records is as healthy as its least healthy one that is switched on. One that answered
  * for any of them has been asked, whatever its other records still wait for.

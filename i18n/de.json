@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "Dort eingestellte Arbeit wartet, bis er wieder da ist.",
   "frameleaf_computers_state_off": "Ausgeschaltet",
   "frameleaf_computers_state_ready": "Bereit",
+  "frameleaf_computers_state_search_refused": "Kann keine intelligente Suche",
+  "frameleaf_computers_state_search_refused_note": "Dieser Server konnte das Suchmodell auf diesem Computer nicht verwenden. Die ihm zugewiesene Arbeit für die intelligente Suche wartet deshalb. Den Grund nennt das Serverprotokoll. Du kannst die intelligente Suche solange auf einen anderen Computer verschieben.",
   "frameleaf_computers_state_unchecked": "Noch nicht geprüft",
   "frameleaf_computers_state_unchecked_note": "Der Server fragt, wenn Arbeit eintrifft, oder drücke in den Details auf Prüfen, was er ausführen kann.",
   "frameleaf_computers_status_ai_silent": "Suche und Erkennung auf diesem Server antworten nicht, daher warten Suche, Gesichter und Beschreibungen.",

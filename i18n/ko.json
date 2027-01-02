@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "해당 컴퓨터에서 실행하도록 설정된 작업은 다시 연결될 때까지 대기합니다.",
   "frameleaf_computers_state_off": "꺼짐",
   "frameleaf_computers_state_ready": "준비됨",
+  "frameleaf_computers_state_search_refused": "스마트 검색을 할 수 없음",
+  "frameleaf_computers_state_search_refused_note": "이 서버가 이 컴퓨터의 검색 모델을 사용할 수 없어, 맡긴 스마트 검색 작업이 대기 중입니다. 이유는 서버 로그에 있습니다. 그동안 스마트 검색을 다른 컴퓨터로 옮길 수 있습니다.",
   "frameleaf_computers_state_unchecked": "아직 확인하지 않음",
   "frameleaf_computers_state_unchecked_note": "작업이 도착하면 서버가 확인하거나, 세부 정보에서 '실행 가능한 작업 확인'을 누르세요.",
   "frameleaf_computers_status_ai_silent": "이 서버의 검색 및 인식 기능이 응답하지 않아 검색, 얼굴 인식 및 설명 생성이 대기 중입니다.",

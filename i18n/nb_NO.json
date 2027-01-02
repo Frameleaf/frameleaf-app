@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "Arbeid som er satt til å kjøre der, venter til den er tilbake.",
   "frameleaf_computers_state_off": "Slått av",
   "frameleaf_computers_state_ready": "Klar",
+  "frameleaf_computers_state_search_refused": "Kan ikke utføre smartsøk",
+  "frameleaf_computers_state_search_refused_note": "Denne serveren kunne ikke bruke søkemodellen på denne datamaskinen, så smartsøk den har fått, venter. Serverloggen viser hvorfor. Du kan flytte smartsøk til en annen datamaskin i mellomtiden.",
   "frameleaf_computers_state_unchecked": "Ikke kontrollert ennå",
   "frameleaf_computers_state_unchecked_note": "Serveren spør når arbeid kommer, eller trykk Kontroller hva den kan kjøre i detaljene.",
   "frameleaf_computers_status_ai_silent": "Søk og gjenkjenning på denne serveren svarer ikke, så søk, ansikter og beskrivelser venter.",

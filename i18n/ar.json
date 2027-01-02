@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "المهام المحددة للتشغيل هناك تنتظر حتى يعود.",
   "frameleaf_computers_state_off": "مطفأ",
   "frameleaf_computers_state_ready": "جاهز",
+  "frameleaf_computers_state_search_refused": "لا يمكنه تنفيذ البحث الذكي",
+  "frameleaf_computers_state_search_refused_note": "تعذّر على هذا الخادم استخدام نموذج البحث الموجود على هذا الكمبيوتر، لذلك ينتظر عمل البحث الذكي المسند إليه. يوضح سجل الخادم السبب. يمكنك نقل البحث الذكي إلى كمبيوتر آخر في هذه الأثناء.",
   "frameleaf_computers_state_unchecked": "لم يُفحص بعد",
   "frameleaf_computers_state_unchecked_note": "يسأل الخادم عند وصول المهام، أو اضغط على «التحقق مما يمكنه تشغيله» في تفاصيله.",
   "frameleaf_computers_status_ai_silent": "البحث والتعرّف على هذا الخادم لا يستجيبان، لذا فإن البحث والوجوه والأوصاف قيد الانتظار.",

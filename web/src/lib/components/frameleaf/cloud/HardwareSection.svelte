@@ -823,13 +823,15 @@
               ]
                 .filter(Boolean)
                 .join(' · ')}
-              tone={entry.sleeping ? 'warn' : raw?.ready === false ? 'off' : 'good'}
+              tone={entry.sleeping || raw?.searchRefused ? 'warn' : raw?.ready === false ? 'off' : 'good'}
               status={$t(
                 entry.sleeping
                   ? 'frameleaf_computers_state_asleep'
-                  : raw?.ready === false
-                    ? 'frameleaf_computers_state_needs_models'
-                    : 'frameleaf_gpucheck_other_ready',
+                  : raw?.searchRefused
+                    ? 'frameleaf_computers_state_search_refused'
+                    : raw?.ready === false
+                      ? 'frameleaf_computers_state_needs_models'
+                      : 'frameleaf_gpucheck_other_ready',
               )}
               note={[
                 packLabel,

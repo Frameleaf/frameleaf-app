@@ -109,6 +109,10 @@ export type DesktopHelperRow = {
   sleeping?: boolean;
   sleepingSince?: Date | null;
   sleepState?: DesktopSleepState;
+  /** FL-2543: a changed permission signed it out moments ago, and it has not signed in again yet */
+  signingIn?: boolean;
+  /** FL-2543: it offered its search model and this server's search index could not take it */
+  searchRefused?: boolean;
   categorySwitches?: DesktopCategorySwitches;
   proGpuPack?: DesktopProGpuPackStatus | null;
   linkedRenderWorkerId?: string | null;
@@ -683,6 +687,8 @@ export class MlDestinationRepository {
               protocolVersion?: number;
               sleepState?: DesktopSleepState;
               sleepingSince?: string | null;
+              signedOutAt?: string;
+              searchRefused?: boolean;
               workloadRates?: unknown;
             }
           >;
@@ -748,6 +754,8 @@ export class MlDestinationRepository {
           sleeping,
           sleepingSince,
           sleepState,
+          signingIn: !lastSeenAt && desktopChecksIn(telemetry?.signedOutAt ?? null, false),
+          searchRefused: telemetry?.searchRefused === true && !qualifiedWorkloads?.includes('clip'),
           categorySwitches,
           proGpuPack: hardwareProfile?.proGpuPack ?? null,
           linkedRenderWorkerId: renderLinksByDevice[id]?.renderWorkerId ?? null,

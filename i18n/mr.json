@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "तिथे चालवण्यासाठी सेट केलेले काम ते परत येईपर्यंत प्रतीक्षा करते.",
   "frameleaf_computers_state_off": "बंद केलेले",
   "frameleaf_computers_state_ready": "तयार",
+  "frameleaf_computers_state_search_refused": "स्मार्ट शोध करू शकत नाही",
+  "frameleaf_computers_state_search_refused_note": "हा सर्व्हर या संगणकावरील शोध मॉडेल वापरू शकला नाही, त्यामुळे त्याला दिलेले स्मार्ट शोधाचे काम थांबले आहे. कारण सर्व्हर लॉगमध्ये आहे. तोपर्यंत तुम्ही स्मार्ट शोध दुसऱ्या संगणकावर हलवू शकता.",
   "frameleaf_computers_state_unchecked": "अद्याप तपासले नाही",
   "frameleaf_computers_state_unchecked_note": "काम आल्यावर सर्व्हर विचारतो, किंवा त्याच्या तपशीलांमध्ये 'हे काय चालवू शकते ते तपासा' वर दाबा.",
   "frameleaf_computers_status_ai_silent": "या सर्व्हरवरील शोध आणि ओळख प्रतिसाद देत नाहीत, त्यामुळे शोध, चेहरे आणि वर्णने प्रतीक्षेत आहेत.",

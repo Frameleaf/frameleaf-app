@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "Maghihintay ang gawaing nakatakdang tumakbo roon hanggang sa bumalik ito.",
   "frameleaf_computers_state_off": "Naka-off",
   "frameleaf_computers_state_ready": "Handa na",
+  "frameleaf_computers_state_search_refused": "Hindi magawa ang Smart Search",
+  "frameleaf_computers_state_search_refused_note": "Hindi nagamit ng server na ito ang search model sa computer na ito, kaya naghihintay ang gawaing Smart Search na ibinigay rito. Nasa log ng server ang dahilan. Puwede mo munang ilipat ang Smart Search sa ibang computer.",
   "frameleaf_computers_state_unchecked": "Hindi pa nasusuri",
   "frameleaf_computers_state_unchecked_note": "Magtatanong ang server kapag may dumating na gawain, o pindutin ang Suriin kung ano ang kayang patakbuhin sa mga detalye nito.",
   "frameleaf_computers_status_ai_silent": "Hindi sumasagot ang paghahanap at pagkilala sa server na ito, kaya naghihintay ang paghahanap, mga mukha, at mga paglalarawan.",

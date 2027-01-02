@@ -197,14 +197,28 @@ async function handleDesktopDestinationUnavailable(
   }
   // FL-2538: work given to one Frameleaf Desktop waits for that one, not for the server handing it out
   const chosenId = (await deps.mlDestinationRepository.getDesktopChoices())?.[workload]?.deviceId;
-  const chosen = chosenId && (await deps.mlDestinationRepository.getDesktopHelpers()).find(({ id }) => id === chosenId);
+  const helpers =
+    chosenId || destination?.kind === MlDestinationKind.Local
+      ? await deps.mlDestinationRepository.getDesktopHelpers()
+      : [];
+  const chosen = chosenId ? helpers.find(({ id }) => id === chosenId) : undefined;
+  // FL-2543: a changed permission signed it out, and it signs in again by itself within minutes
+  if (chosen ? chosen.signingIn : helpers.some(({ signingIn }) => signingIn)) {
+    return error;
+  }
   const displayName = (chosen ? chosen.name : destination?.name) ?? 'A computer at home';
 
   // FL-2543: it is connected, and somebody has to download its models there
-  const needsModels = !!chosen && !chosen.ready && chosen.sleeping === false;
-  const problem = needsModels ? `${displayName} needs its AI models` : `${displayName} isn’t answering`;
+  const searchRefused = workload === MlWorkload.Clip && !!chosen?.searchRefused && chosen.sleeping === false;
+  const needsModels = !searchRefused && !!chosen && !chosen.ready && chosen.sleeping === false;
+  const problem = searchRefused
+    ? `${displayName} can’t do Smart Search`
+    : needsModels
+      ? `${displayName} needs its AI models`
+      : `${displayName} isn’t answering`;
 
-  const awayId = chosen ? chosen.id : destinationId;
+  // each problem has its own reminder, so one never holds back another
+  const awayId = `${chosen ? chosen.id : destinationId}${searchRefused ? ':search' : needsModels ? ':models' : ''}`;
 
   const recentlyNotified = (state: typeof stored): boolean => {
     const timestamp = state?.notified?.[awayId];
@@ -231,9 +245,11 @@ async function handleDesktopDestinationUnavailable(
       const description =
         whenUnavailable === 'stop'
           ? 'Work sent to it has stopped. Choose another place for it in Computers, then retry it.'
-          : needsModels
-            ? 'Work sent to it waits. Open Frameleaf Desktop on that computer to download them.'
-            : 'Work sent to it waits, and starts when it is back.';
+          : searchRefused
+            ? 'Work sent to it waits. This server couldn’t use its search model; the server log says why.'
+            : needsModels
+              ? 'Work sent to it waits. Open Frameleaf Desktop on that computer to download them.'
+              : 'Work sent to it waits, and starts when it is back.';
 
       for (const admin of admins) {
         await deps.notificationRepository.create({
@@ -247,7 +263,7 @@ async function handleDesktopDestinationUnavailable(
       }
     }
   } catch (notifyError) {
-    deps.logger.warn(`Could not tell administrators that ${displayName} isn't answering: ${notifyError}`);
+    deps.logger.warn(`Could not tell administrators that ${displayName} has a problem: ${notifyError}`);
   }
 
   if (whenUnavailable === 'stop') {

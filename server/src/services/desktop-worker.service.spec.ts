@@ -444,6 +444,7 @@ it('registers ready models directly without qualification challenges', async () 
 
 it('skips held or unconfigured models and admits clip vector indexes inside the readiness transaction', async () => {
   const fakeTx = {};
+  const metadata = { get: vi.fn(), mergeEntry: vi.fn().mockResolvedValue(true), setEntry: vi.fn() };
   const clipIndex = {
     spaceForModelKey: vi.fn((key: string) =>
       key === 'clip:admitted'
@@ -465,6 +466,7 @@ it('skips held or unconfigured models and admits clip vector indexes inside the 
     sessions as never,
     broker as never,
     clipIndex as never,
+    metadata as never,
   );
   broker.readyHolds.mockResolvedValue({
     held: new Set(['face:held']),
@@ -487,6 +489,11 @@ it('skips held or unconfigured models and admits clip vector indexes inside the 
   // one batched clear, only for expired withdrawals of models that were granted again
   expect(broker.clearExpiredWithdrawals).toHaveBeenCalledExactlyOnceWith('device', ['face:ready', 'clip:admitted']);
   expect(result).toEqual({ accepted: true, modelKeys: ['face:ready', 'clip:admitted'] });
+  // FL-2543: the log and the Computers page both say so
+  expect(warnings()).toEqual(['Desktop worker ready refused (device device, model clip:failing): index_init_failed']);
+  expect(metadata.mergeEntry.mock.lastCall?.[3]).toMatchObject({ searchRefused: true });
+  await guarded.registerReady('token', 'proof', '{"modelKeys":["clip:admitted"]}');
+  expect(metadata.mergeEntry.mock.lastCall?.[3]).toMatchObject({ searchRefused: false });
 
   // When the session is revoked before commit, beforeCommit never runs so CLIP admission does not happen.
   clipIndex.admit.mockClear();

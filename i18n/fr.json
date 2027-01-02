@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "Les tâches prévues sur cet ordinateur attendent son retour.",
   "frameleaf_computers_state_off": "Désactivé",
   "frameleaf_computers_state_ready": "Prêt",
+  "frameleaf_computers_state_search_refused": "Recherche intelligente impossible",
+  "frameleaf_computers_state_search_refused_note": "Ce serveur n’a pas pu utiliser le modèle de recherche de cet ordinateur. Le travail de recherche intelligente qui lui est confié attend donc. Le journal du serveur en donne la raison. En attendant, vous pouvez déplacer la recherche intelligente vers un autre ordinateur.",
   "frameleaf_computers_state_unchecked": "Pas encore vérifié",
   "frameleaf_computers_state_unchecked_note": "Le serveur l’interroge à l’arrivée d’une tâche. Vous pouvez aussi appuyer sur Vérifier les tâches possibles dans ses détails.",
   "frameleaf_computers_status_ai_silent": "La recherche et la reconnaissance sur ce serveur ne répondent pas. La recherche, les visages et les descriptions sont donc en attente.",

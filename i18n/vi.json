@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "Các tác vụ được đặt chạy tại đó sẽ chờ cho đến khi máy hoạt động lại.",
   "frameleaf_computers_state_off": "Đã tắt nguồn",
   "frameleaf_computers_state_ready": "Sẵn sàng",
+  "frameleaf_computers_state_search_refused": "Không thể thực hiện tìm kiếm thông minh",
+  "frameleaf_computers_state_search_refused_note": "Máy chủ này không dùng được mô hình tìm kiếm trên máy tính này, nên công việc tìm kiếm thông minh giao cho nó đang chờ. Nhật ký máy chủ ghi rõ lý do. Trong lúc đó, bạn có thể chuyển tìm kiếm thông minh sang máy tính khác.",
   "frameleaf_computers_state_unchecked": "Chưa kiểm tra",
   "frameleaf_computers_state_unchecked_note": "Máy chủ sẽ hỏi khi có tác vụ đến, hoặc nhấn Kiểm tra tác vụ có thể chạy trong phần chi tiết.",
   "frameleaf_computers_status_ai_silent": "Tính năng tìm kiếm và nhận dạng trên máy chủ này không phản hồi, nên việc tìm kiếm, nhận diện khuôn mặt và tạo mô tả đang phải chờ.",

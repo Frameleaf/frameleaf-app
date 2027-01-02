@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "Werk dat daar moet draaien wacht totdat hij terug is.",
   "frameleaf_computers_state_off": "Uitgeschakeld",
   "frameleaf_computers_state_ready": "Gereed",
+  "frameleaf_computers_state_search_refused": "Kan slim zoeken niet uitvoeren",
+  "frameleaf_computers_state_search_refused_note": "Deze server kon het zoekmodel op deze computer niet gebruiken, dus het werk voor slim zoeken dat eraan is gegeven wacht. In het serverlogboek staat waarom. Je kunt slim zoeken intussen naar een andere computer verplaatsen.",
   "frameleaf_computers_state_unchecked": "Nog niet gecontroleerd",
   "frameleaf_computers_state_unchecked_note": "De server vraagt het wanneer er werk binnenkomt, of druk in de details op Controleren wat hij kan uitvoeren.",
   "frameleaf_computers_status_ai_silent": "Zoeken en herkenning op deze server reageren niet, dus zoeken, gezichten en beschrijvingen wachten.",

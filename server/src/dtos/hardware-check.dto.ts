@@ -167,6 +167,10 @@ const DesktopFleetDeviceSchema = z
     sleeping: z.boolean(),
     sleepingSince: z.string().nullable().optional(),
     sleepState: DesktopSleepStateSchema.optional(),
+    searchRefused: z
+      .boolean()
+      .optional()
+      .describe('It offered its search model and this server could not accept it; the server log says why'),
     lastSeenAt: z.string().nullable(),
     cpuModel: z.string().nullable().optional(),
     cpuCores: z.number().int().nullable().optional(),

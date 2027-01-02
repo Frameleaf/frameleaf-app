@@ -194,6 +194,10 @@ const WorkerDesktopHelperSchema = z
     sleeping: z.boolean().optional(),
     sleepingSince: z.string().meta({ format: 'date-time' }).nullable().optional(),
     sleepState: DesktopSleepStateSchema.optional(),
+    searchRefused: z
+      .boolean()
+      .optional()
+      .describe('It offered its search model and this server could not accept it; the server log says why'),
     categorySwitches: DesktopCategorySwitchesSchema.optional(),
     proGpuPack: DesktopProGpuPackStatusSchema.nullable().optional(),
     linkedRenderWorkerId: z.string().nullable().optional(),

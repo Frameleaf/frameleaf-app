@@ -115,6 +115,17 @@ describe('computersFrom', () => {
     expect(state(true)).toBe('not-answering');
   });
 
+  it('says when this server refused the search model of a connected Desktop, ready for other work or not', () => {
+    const state = (ready: boolean, sleeping: boolean) =>
+      computersFrom({
+        ...inventory([]),
+        desktopHelpers: [{ id: 'pc', name: 'Den', ready, sleeping, searchRefused: true } as never],
+      })[1].state;
+    expect(state(false, false)).toBe('search-refused');
+    expect(state(true, false)).toBe('search-refused');
+    expect(state(false, true)).toBe('not-answering');
+  });
+
   it('is not "not checked yet" once one of its records answered (FL-2543)', () => {
     const studio = entry({
       name: 'Den',

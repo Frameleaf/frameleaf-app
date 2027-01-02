@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "Назначенные этому компьютеру задачи будут ждать его возвращения в сеть.",
   "frameleaf_computers_state_off": "Выключен",
   "frameleaf_computers_state_ready": "Готово",
+  "frameleaf_computers_state_search_refused": "Не может выполнять умный поиск",
+  "frameleaf_computers_state_search_refused_note": "Этот сервер не смог использовать модель поиска на этом компьютере, поэтому порученная ему работа умного поиска ожидает. Причина указана в журнале сервера. Пока можно перенести умный поиск на другой компьютер.",
   "frameleaf_computers_state_unchecked": "Ещё не проверено",
   "frameleaf_computers_state_unchecked_note": "Сервер проверит это при поступлении задачи, или нажмите «Проверить возможности» в сведениях о компьютере.",
   "frameleaf_computers_status_ai_silent": "Поиск и распознавание на этом сервере не отвечают, поэтому поиск, распознавание лиц и описания ожидают.",

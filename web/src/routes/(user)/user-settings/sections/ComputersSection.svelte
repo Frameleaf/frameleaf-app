@@ -145,6 +145,7 @@
     ready: 'good',
     'not-answering': 'warn',
     'needs-models': 'off',
+    'search-refused': 'warn',
     unchecked: 'off',
     off: 'off',
   };
@@ -171,9 +172,11 @@
           ? $t('frameleaf_computers_state_not_answering_note')
           : computer.state === 'needs-models'
             ? $t('frameleaf_computers_state_needs_models_note')
-            : computer.state === 'unchecked'
-              ? $t('frameleaf_computers_state_unchecked_note')
-              : undefined,
+            : computer.state === 'search-refused'
+              ? $t('frameleaf_computers_state_search_refused_note')
+              : computer.state === 'unchecked'
+                ? $t('frameleaf_computers_state_unchecked_note')
+                : undefined,
     };
   };
   /** A computer known only through its Frameleaf Desktop app: the app is managed on the computer itself unless v3 telemetry is present. */

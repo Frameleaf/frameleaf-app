@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "Work set to run there waits until it’s back.",
   "frameleaf_computers_state_off": "Switched off",
   "frameleaf_computers_state_ready": "Ready",
+  "frameleaf_computers_state_search_refused": "Can’t do Smart Search",
+  "frameleaf_computers_state_search_refused_note": "This server couldn’t use the search model on this computer, so Smart Search work given to it waits. The server log says why. You can move Smart Search to another computer in the meantime.",
   "frameleaf_computers_state_unchecked": "Not checked yet",
   "frameleaf_computers_state_unchecked_note": "The server asks when work arrives, or press Check what it can run in its details.",
   "frameleaf_computers_status_ai_silent": "Search and recognition on this server aren’t answering, so search, faces and descriptions are waiting.",

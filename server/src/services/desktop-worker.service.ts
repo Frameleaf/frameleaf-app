@@ -211,7 +211,12 @@ export class DesktopWorkerService {
 
   private async recordDeviceState(
     deviceId: string,
-    patch: { protocolVersion?: number; sleepState?: DesktopSleepState; hardwareProfile?: DesktopHardwareProfile },
+    patch: {
+      protocolVersion?: number;
+      sleepState?: DesktopSleepState;
+      hardwareProfile?: DesktopHardwareProfile;
+      searchRefused?: boolean;
+    },
   ) {
     if (!this.systemMetadataRepository) return;
     const sleepState = patch.sleepState ?? patch.hardwareProfile?.sleepState ?? 'awake';
@@ -219,6 +224,7 @@ export class DesktopWorkerService {
     const entryPatch = {
       ...(patch.protocolVersion !== undefined ? { protocolVersion: patch.protocolVersion } : {}),
       ...(patch.hardwareProfile !== undefined ? { hardwareProfile: patch.hardwareProfile } : {}),
+      ...(patch.searchRefused !== undefined ? { searchRefused: patch.searchRefused } : {}),
       sleepState,
       sleepingSince,
       updatedAt: new Date().toISOString(),
@@ -340,6 +346,7 @@ export class DesktopWorkerService {
         clipIndex !== undefined &&
         typeof clipIndex.admit === 'function' &&
         allowedKeys.some((key) => key.startsWith('clip:'));
+      let searchRefused = false;
       const admitClipModels = needsClipAdmission
         ? async (tx: Transaction<DB>, keys: string[]): Promise<string[]> => {
             const committedKeys: string[] = [];
@@ -373,6 +380,10 @@ export class DesktopWorkerService {
                     throw error;
                   }
                   if (hasSql) await sql`ROLLBACK TO SAVEPOINT desktop_clip_admit`.execute(tx);
+                  searchRefused = true;
+                  this.logger.warn(
+                    `Desktop worker ready refused (device ${grant.deviceId}, model ${modelKey}): ${error instanceof Error ? error.message : String(error)}`,
+                  );
                   continue;
                 }
               }
@@ -399,6 +410,7 @@ export class DesktopWorkerService {
         protocolVersion: request.protocolVersion,
         sleepState: request.sleepState ?? request.hardwareProfile?.sleepState ?? 'awake',
         hardwareProfile: request.hardwareProfile,
+        searchRefused,
       });
       if ((request.sleepState ?? 'awake') === 'awake' && granted.length > 0) {
         await this.notifyDesktopAwake(grant.deviceId);

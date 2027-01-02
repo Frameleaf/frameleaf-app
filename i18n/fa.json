@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "کارهایی که برای اجرا در آنجا تنظیم شده‌اند تا زمان بازگشت آن منتظر می‌مانند.",
   "frameleaf_computers_state_off": "خاموش",
   "frameleaf_computers_state_ready": "آماده",
+  "frameleaf_computers_state_search_refused": "نمی‌تواند جستجوی هوشمند انجام دهد",
+  "frameleaf_computers_state_search_refused_note": "این سرور نتوانست از مدل جستجوی این رایانه استفاده کند، بنابراین کار جستجوی هوشمندی که به آن داده شده منتظر می‌ماند. گزارش سرور دلیل را نشان می‌دهد. در این فاصله می‌توانید جستجوی هوشمند را به رایانهٔ دیگری منتقل کنید.",
   "frameleaf_computers_state_unchecked": "هنوز بررسی نشده",
   "frameleaf_computers_state_unchecked_note": "سرور هنگام رسیدن کار می‌پرسد، یا می‌توانید در جزئیات آن گزینه «بررسی قابلیت اجرا» را بزنید.",
   "frameleaf_computers_status_ai_silent": "بخش جستجو و تشخیص در این سرور پاسخ نمی‌دهد، بنابراین جستجو، چهره‌ها و توصیف‌ها در انتظار هستند.",

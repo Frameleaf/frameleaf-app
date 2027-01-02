@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "El trabajo configurado para ejecutarse allí espera hasta que vuelva.",
   "frameleaf_computers_state_off": "Apagado",
   "frameleaf_computers_state_ready": "Listo",
+  "frameleaf_computers_state_search_refused": "No puede hacer la búsqueda inteligente",
+  "frameleaf_computers_state_search_refused_note": "Este servidor no pudo usar el modelo de búsqueda de este ordenador, así que el trabajo de búsqueda inteligente que le has dado espera. El registro del servidor indica el motivo. Mientras tanto, puedes mover la búsqueda inteligente a otro ordenador.",
   "frameleaf_computers_state_unchecked": "Aún sin comprobar",
   "frameleaf_computers_state_unchecked_note": "El servidor pregunta cuando llega trabajo, o pulsa Comprobar lo que puede ejecutar en sus detalles.",
   "frameleaf_computers_status_ai_silent": "La búsqueda y el reconocimiento de este servidor no responden, así que la búsqueda, las caras y las descripciones están en espera.",

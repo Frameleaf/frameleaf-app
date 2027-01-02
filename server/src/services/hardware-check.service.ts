@@ -257,6 +257,7 @@ export class HardwareCheckService extends BaseService {
         sleeping: helper.sleeping ?? !helper.ready,
         sleepingSince: helper.sleepingSince ? new Date(helper.sleepingSince).toISOString() : null,
         sleepState: helper.sleepState,
+        searchRefused: helper.searchRefused,
         lastSeenAt: helper.lastSeenAt ? new Date(helper.lastSeenAt).toISOString() : null,
         cpuModel: profile?.cpuModel ?? null,
         cpuCores: profile?.cpuCores ?? null,
