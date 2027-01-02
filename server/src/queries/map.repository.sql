@@ -481,14 +481,16 @@ with
                               inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
                             where
                               tag_asset."assetId" = "asset"."id"
-                              and tag_closure.id_ancestor in (
-                                select
-                                  (
-                                    jsonb_path_query(
-                                      owner_rules.value,
-                                      '$.privacy.suppression.tagIds[*]'
-                                    ) #>> '{}'
-                                  )::uuid
+                              and tag_closure.id_ancestor = any (
+                                array(
+                                  select
+                                    (
+                                      jsonb_path_query(
+                                        owner_rules.value,
+                                        '$.privacy.suppression.tagIds[*]'
+                                      ) #>> '{}'
+                                    )::uuid
+                                )
                               )
                           )
                           or exists (
@@ -498,14 +500,16 @@ with
                               asset_face
                             where
                               asset_face."assetId" = "asset"."id"
-                              and asset_face."personGroupId" in (
-                                select
-                                  (
-                                    jsonb_path_query(
-                                      owner_rules.value,
-                                      '$.privacy.suppression.personIds[*]'
-                                    ) #>> '{}'
-                                  )::uuid
+                              and asset_face."personGroupId" = any (
+                                array(
+                                  select
+                                    (
+                                      jsonb_path_query(
+                                        owner_rules.value,
+                                        '$.privacy.suppression.personIds[*]'
+                                      ) #>> '{}'
+                                    )::uuid
+                                )
                               )
                               and asset_face."deletedAt" is null
                               and asset_face."isVisible" is true
@@ -516,14 +520,16 @@ with
                             from
                               video_face
                             where
-                              video_face."personGroupId" in (
-                                select
-                                  (
-                                    jsonb_path_query(
-                                      owner_rules.value,
-                                      '$.privacy.suppression.personIds[*]'
-                                    ) #>> '{}'
-                                  )::uuid
+                              video_face."personGroupId" = any (
+                                array(
+                                  select
+                                    (
+                                      jsonb_path_query(
+                                        owner_rules.value,
+                                        '$.privacy.suppression.personIds[*]'
+                                      ) #>> '{}'
+                                    )::uuid
+                                )
                               )
                               and video_face."assetId" = "asset"."id"
                           )
@@ -535,14 +541,16 @@ with
                               inner join pet on pet.id = pet_observation."petId"
                             where
                               pet_observation."assetId" = "asset"."id"
-                              and pet_observation."petId" in (
-                                select
-                                  (
-                                    jsonb_path_query(
-                                      owner_rules.value,
-                                      '$.privacy.suppression.petIds[*]'
-                                    ) #>> '{}'
-                                  )::uuid
+                              and pet_observation."petId" = any (
+                                array(
+                                  select
+                                    (
+                                      jsonb_path_query(
+                                        owner_rules.value,
+                                        '$.privacy.suppression.petIds[*]'
+                                      ) #>> '{}'
+                                    )::uuid
+                                )
                               )
                               and pet_observation.state = 'confirmed'
                               and pet."ownerId" = "asset"."ownerId"
@@ -595,14 +603,16 @@ with
                                   inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
                                 where
                                   tag_asset."assetId" = "owner_rules_lineage_asset"."id"
-                                  and tag_closure.id_ancestor in (
-                                    select
-                                      (
-                                        jsonb_path_query(
-                                          owner_rules.value,
-                                          '$.privacy.suppression.tagIds[*]'
-                                        ) #>> '{}'
-                                      )::uuid
+                                  and tag_closure.id_ancestor = any (
+                                    array(
+                                      select
+                                        (
+                                          jsonb_path_query(
+                                            owner_rules.value,
+                                            '$.privacy.suppression.tagIds[*]'
+                                          ) #>> '{}'
+                                        )::uuid
+                                    )
                                   )
                               )
                               or exists (
@@ -612,14 +622,16 @@ with
                                   asset_face
                                 where
                                   asset_face."assetId" = "owner_rules_lineage_asset"."id"
-                                  and asset_face."personGroupId" in (
-                                    select
-                                      (
-                                        jsonb_path_query(
-                                          owner_rules.value,
-                                          '$.privacy.suppression.personIds[*]'
-                                        ) #>> '{}'
-                                      )::uuid
+                                  and asset_face."personGroupId" = any (
+                                    array(
+                                      select
+                                        (
+                                          jsonb_path_query(
+                                            owner_rules.value,
+                                            '$.privacy.suppression.personIds[*]'
+                                          ) #>> '{}'
+                                        )::uuid
+                                    )
                                   )
                                   and asset_face."deletedAt" is null
                                   and asset_face."isVisible" is true
@@ -630,14 +642,16 @@ with
                                 from
                                   video_face
                                 where
-                                  video_face."personGroupId" in (
-                                    select
-                                      (
-                                        jsonb_path_query(
-                                          owner_rules.value,
-                                          '$.privacy.suppression.personIds[*]'
-                                        ) #>> '{}'
-                                      )::uuid
+                                  video_face."personGroupId" = any (
+                                    array(
+                                      select
+                                        (
+                                          jsonb_path_query(
+                                            owner_rules.value,
+                                            '$.privacy.suppression.personIds[*]'
+                                          ) #>> '{}'
+                                        )::uuid
+                                    )
                                   )
                                   and video_face."assetId" = "owner_rules_lineage_asset"."id"
                               )
@@ -649,14 +663,16 @@ with
                                   inner join pet on pet.id = pet_observation."petId"
                                 where
                                   pet_observation."assetId" = "owner_rules_lineage_asset"."id"
-                                  and pet_observation."petId" in (
-                                    select
-                                      (
-                                        jsonb_path_query(
-                                          owner_rules.value,
-                                          '$.privacy.suppression.petIds[*]'
-                                        ) #>> '{}'
-                                      )::uuid
+                                  and pet_observation."petId" = any (
+                                    array(
+                                      select
+                                        (
+                                          jsonb_path_query(
+                                            owner_rules.value,
+                                            '$.privacy.suppression.petIds[*]'
+                                          ) #>> '{}'
+                                        )::uuid
+                                    )
                                   )
                                   and pet_observation.state = 'confirmed'
                                   and pet."ownerId" = "owner_rules_lineage_asset"."ownerId"
@@ -732,14 +748,16 @@ with
                                   inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
                                 where
                                   tag_asset."assetId" = "donor"."id"
-                                  and tag_closure.id_ancestor in (
-                                    select
-                                      (
-                                        jsonb_path_query(
-                                          owner_rules.value,
-                                          '$.privacy.suppression.tagIds[*]'
-                                        ) #>> '{}'
-                                      )::uuid
+                                  and tag_closure.id_ancestor = any (
+                                    array(
+                                      select
+                                        (
+                                          jsonb_path_query(
+                                            owner_rules.value,
+                                            '$.privacy.suppression.tagIds[*]'
+                                          ) #>> '{}'
+                                        )::uuid
+                                    )
                                   )
                               )
                               or exists (
@@ -749,14 +767,16 @@ with
                                   asset_face
                                 where
                                   asset_face."assetId" = "donor"."id"
-                                  and asset_face."personGroupId" in (
-                                    select
-                                      (
-                                        jsonb_path_query(
-                                          owner_rules.value,
-                                          '$.privacy.suppression.personIds[*]'
-                                        ) #>> '{}'
-                                      )::uuid
+                                  and asset_face."personGroupId" = any (
+                                    array(
+                                      select
+                                        (
+                                          jsonb_path_query(
+                                            owner_rules.value,
+                                            '$.privacy.suppression.personIds[*]'
+                                          ) #>> '{}'
+                                        )::uuid
+                                    )
                                   )
                                   and asset_face."deletedAt" is null
                                   and asset_face."isVisible" is true
@@ -767,14 +787,16 @@ with
                                 from
                                   video_face
                                 where
-                                  video_face."personGroupId" in (
-                                    select
-                                      (
-                                        jsonb_path_query(
-                                          owner_rules.value,
-                                          '$.privacy.suppression.personIds[*]'
-                                        ) #>> '{}'
-                                      )::uuid
+                                  video_face."personGroupId" = any (
+                                    array(
+                                      select
+                                        (
+                                          jsonb_path_query(
+                                            owner_rules.value,
+                                            '$.privacy.suppression.personIds[*]'
+                                          ) #>> '{}'
+                                        )::uuid
+                                    )
                                   )
                                   and video_face."assetId" = "donor"."id"
                               )
@@ -786,14 +808,16 @@ with
                                   inner join pet on pet.id = pet_observation."petId"
                                 where
                                   pet_observation."assetId" = "donor"."id"
-                                  and pet_observation."petId" in (
-                                    select
-                                      (
-                                        jsonb_path_query(
-                                          owner_rules.value,
-                                          '$.privacy.suppression.petIds[*]'
-                                        ) #>> '{}'
-                                      )::uuid
+                                  and pet_observation."petId" = any (
+                                    array(
+                                      select
+                                        (
+                                          jsonb_path_query(
+                                            owner_rules.value,
+                                            '$.privacy.suppression.petIds[*]'
+                                          ) #>> '{}'
+                                        )::uuid
+                                    )
                                   )
                                   and pet_observation.state = 'confirmed'
                                   and pet."ownerId" = "donor"."ownerId"
@@ -846,14 +870,16 @@ with
                                       inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
                                     where
                                       tag_asset."assetId" = "owner_rules_lineage_asset"."id"
-                                      and tag_closure.id_ancestor in (
-                                        select
-                                          (
-                                            jsonb_path_query(
-                                              owner_rules.value,
-                                              '$.privacy.suppression.tagIds[*]'
-                                            ) #>> '{}'
-                                          )::uuid
+                                      and tag_closure.id_ancestor = any (
+                                        array(
+                                          select
+                                            (
+                                              jsonb_path_query(
+                                                owner_rules.value,
+                                                '$.privacy.suppression.tagIds[*]'
+                                              ) #>> '{}'
+                                            )::uuid
+                                        )
                                       )
                                   )
                                   or exists (
@@ -863,14 +889,16 @@ with
                                       asset_face
                                     where
                                       asset_face."assetId" = "owner_rules_lineage_asset"."id"
-                                      and asset_face."personGroupId" in (
-                                        select
-                                          (
-                                            jsonb_path_query(
-                                              owner_rules.value,
-                                              '$.privacy.suppression.personIds[*]'
-                                            ) #>> '{}'
-                                          )::uuid
+                                      and asset_face."personGroupId" = any (
+                                        array(
+                                          select
+                                            (
+                                              jsonb_path_query(
+                                                owner_rules.value,
+                                                '$.privacy.suppression.personIds[*]'
+                                              ) #>> '{}'
+                                            )::uuid
+                                        )
                                       )
                                       and asset_face."deletedAt" is null
                                       and asset_face."isVisible" is true
@@ -881,14 +909,16 @@ with
                                     from
                                       video_face
                                     where
-                                      video_face."personGroupId" in (
-                                        select
-                                          (
-                                            jsonb_path_query(
-                                              owner_rules.value,
-                                              '$.privacy.suppression.personIds[*]'
-                                            ) #>> '{}'
-                                          )::uuid
+                                      video_face."personGroupId" = any (
+                                        array(
+                                          select
+                                            (
+                                              jsonb_path_query(
+                                                owner_rules.value,
+                                                '$.privacy.suppression.personIds[*]'
+                                              ) #>> '{}'
+                                            )::uuid
+                                        )
                                       )
                                       and video_face."assetId" = "owner_rules_lineage_asset"."id"
                                   )
@@ -900,14 +930,16 @@ with
                                       inner join pet on pet.id = pet_observation."petId"
                                     where
                                       pet_observation."assetId" = "owner_rules_lineage_asset"."id"
-                                      and pet_observation."petId" in (
-                                        select
-                                          (
-                                            jsonb_path_query(
-                                              owner_rules.value,
-                                              '$.privacy.suppression.petIds[*]'
-                                            ) #>> '{}'
-                                          )::uuid
+                                      and pet_observation."petId" = any (
+                                        array(
+                                          select
+                                            (
+                                              jsonb_path_query(
+                                                owner_rules.value,
+                                                '$.privacy.suppression.petIds[*]'
+                                              ) #>> '{}'
+                                            )::uuid
+                                        )
                                       )
                                       and pet_observation.state = 'confirmed'
                                       and pet."ownerId" = "owner_rules_lineage_asset"."ownerId"
@@ -975,14 +1007,16 @@ with
                                         inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
                                       where
                                         tag_asset."assetId" = "nearby"."id"
-                                        and tag_closure.id_ancestor in (
-                                          select
-                                            (
-                                              jsonb_path_query(
-                                                owner_rules.value,
-                                                '$.privacy.suppression.tagIds[*]'
-                                              ) #>> '{}'
-                                            )::uuid
+                                        and tag_closure.id_ancestor = any (
+                                          array(
+                                            select
+                                              (
+                                                jsonb_path_query(
+                                                  owner_rules.value,
+                                                  '$.privacy.suppression.tagIds[*]'
+                                                ) #>> '{}'
+                                              )::uuid
+                                          )
                                         )
                                     )
                                     or exists (
@@ -992,14 +1026,16 @@ with
                                         asset_face
                                       where
                                         asset_face."assetId" = "nearby"."id"
-                                        and asset_face."personGroupId" in (
-                                          select
-                                            (
-                                              jsonb_path_query(
-                                                owner_rules.value,
-                                                '$.privacy.suppression.personIds[*]'
-                                              ) #>> '{}'
-                                            )::uuid
+                                        and asset_face."personGroupId" = any (
+                                          array(
+                                            select
+                                              (
+                                                jsonb_path_query(
+                                                  owner_rules.value,
+                                                  '$.privacy.suppression.personIds[*]'
+                                                ) #>> '{}'
+                                              )::uuid
+                                          )
                                         )
                                         and asset_face."deletedAt" is null
                                         and asset_face."isVisible" is true
@@ -1010,14 +1046,16 @@ with
                                       from
                                         video_face
                                       where
-                                        video_face."personGroupId" in (
-                                          select
-                                            (
-                                              jsonb_path_query(
-                                                owner_rules.value,
-                                                '$.privacy.suppression.personIds[*]'
-                                              ) #>> '{}'
-                                            )::uuid
+                                        video_face."personGroupId" = any (
+                                          array(
+                                            select
+                                              (
+                                                jsonb_path_query(
+                                                  owner_rules.value,
+                                                  '$.privacy.suppression.personIds[*]'
+                                                ) #>> '{}'
+                                              )::uuid
+                                          )
                                         )
                                         and video_face."assetId" = "nearby"."id"
                                     )
@@ -1029,14 +1067,16 @@ with
                                         inner join pet on pet.id = pet_observation."petId"
                                       where
                                         pet_observation."assetId" = "nearby"."id"
-                                        and pet_observation."petId" in (
-                                          select
-                                            (
-                                              jsonb_path_query(
-                                                owner_rules.value,
-                                                '$.privacy.suppression.petIds[*]'
-                                              ) #>> '{}'
-                                            )::uuid
+                                        and pet_observation."petId" = any (
+                                          array(
+                                            select
+                                              (
+                                                jsonb_path_query(
+                                                  owner_rules.value,
+                                                  '$.privacy.suppression.petIds[*]'
+                                                ) #>> '{}'
+                                              )::uuid
+                                          )
                                         )
                                         and pet_observation.state = 'confirmed'
                                         and pet."ownerId" = "nearby"."ownerId"
@@ -1089,14 +1129,16 @@ with
                                             inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
                                           where
                                             tag_asset."assetId" = "owner_rules_lineage_asset"."id"
-                                            and tag_closure.id_ancestor in (
-                                              select
-                                                (
-                                                  jsonb_path_query(
-                                                    owner_rules.value,
-                                                    '$.privacy.suppression.tagIds[*]'
-                                                  ) #>> '{}'
-                                                )::uuid
+                                            and tag_closure.id_ancestor = any (
+                                              array(
+                                                select
+                                                  (
+                                                    jsonb_path_query(
+                                                      owner_rules.value,
+                                                      '$.privacy.suppression.tagIds[*]'
+                                                    ) #>> '{}'
+                                                  )::uuid
+                                              )
                                             )
                                         )
                                         or exists (
@@ -1106,14 +1148,16 @@ with
                                             asset_face
                                           where
                                             asset_face."assetId" = "owner_rules_lineage_asset"."id"
-                                            and asset_face."personGroupId" in (
-                                              select
-                                                (
-                                                  jsonb_path_query(
-                                                    owner_rules.value,
-                                                    '$.privacy.suppression.personIds[*]'
-                                                  ) #>> '{}'
-                                                )::uuid
+                                            and asset_face."personGroupId" = any (
+                                              array(
+                                                select
+                                                  (
+                                                    jsonb_path_query(
+                                                      owner_rules.value,
+                                                      '$.privacy.suppression.personIds[*]'
+                                                    ) #>> '{}'
+                                                  )::uuid
+                                              )
                                             )
                                             and asset_face."deletedAt" is null
                                             and asset_face."isVisible" is true
@@ -1124,14 +1168,16 @@ with
                                           from
                                             video_face
                                           where
-                                            video_face."personGroupId" in (
-                                              select
-                                                (
-                                                  jsonb_path_query(
-                                                    owner_rules.value,
-                                                    '$.privacy.suppression.personIds[*]'
-                                                  ) #>> '{}'
-                                                )::uuid
+                                            video_face."personGroupId" = any (
+                                              array(
+                                                select
+                                                  (
+                                                    jsonb_path_query(
+                                                      owner_rules.value,
+                                                      '$.privacy.suppression.personIds[*]'
+                                                    ) #>> '{}'
+                                                  )::uuid
+                                              )
                                             )
                                             and video_face."assetId" = "owner_rules_lineage_asset"."id"
                                         )
@@ -1143,14 +1189,16 @@ with
                                             inner join pet on pet.id = pet_observation."petId"
                                           where
                                             pet_observation."assetId" = "owner_rules_lineage_asset"."id"
-                                            and pet_observation."petId" in (
-                                              select
-                                                (
-                                                  jsonb_path_query(
-                                                    owner_rules.value,
-                                                    '$.privacy.suppression.petIds[*]'
-                                                  ) #>> '{}'
-                                                )::uuid
+                                            and pet_observation."petId" = any (
+                                              array(
+                                                select
+                                                  (
+                                                    jsonb_path_query(
+                                                      owner_rules.value,
+                                                      '$.privacy.suppression.petIds[*]'
+                                                    ) #>> '{}'
+                                                  )::uuid
+                                              )
                                             )
                                             and pet_observation.state = 'confirmed'
                                             and pet."ownerId" = "owner_rules_lineage_asset"."ownerId"

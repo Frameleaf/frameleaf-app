@@ -69,7 +69,7 @@ describe('owner Locked rules (FL-446)', () => {
         .select('asset.id')
         .$call((qb) => withHiddenContentFilter(qb, { othersRulesViewerId: viewerId }))
         .compile();
-      expect(others.sql).toContain(`video_face."personGroupId" in (select (jsonb_path_query(owner_rules.value`);
+      expect(others.sql).toContain(`video_face."personGroupId" = any(array(select (jsonb_path_query(owner_rules.value`);
       expect(others.sql).toContain(`video_face."assetId" = "asset"."id"`);
 
       const own = db
