@@ -123,7 +123,7 @@ Bring the shoebox home. Split a flatbed scan into separate photos, keep the writ
 - **[iCloud Photos sync](https://frameleaf.app/docs/migrate/icloud-photos-sync/)** — now brings titles, captions, places, keywords and ratings, and keeps albums in their folders, in order.
 - **Redact** — cover faces, license plates or writing in the photo editor, and save it as a new version.
 - **Studio** — multicam with up to sixteen angles, text on a path, HDR transitions, and **Through the years**, a film of one person growing up.
-- **[Frameleaf on Synology](https://frameleaf.app/synology/)** — install from Package Center on DSM, with guides for storage and backups, HTTPS and remote access, upgrades and DSM integrations, and a way to [move from Synology Photos](https://frameleaf.app/docs/migrate/from-synology-photos/).
+- **[Frameleaf on Synology](https://frameleaf.app/synology/)** — install the package on DSM 7.2.2 or later, with guides for storage and backups, HTTPS and remote access, upgrades and DSM integrations, and a way to [move from Synology Photos](https://frameleaf.app/docs/migrate/from-synology-photos/).
 - **[Lightroom Classic](https://frameleaf.app/integrations/lightroom/)** — publish into albums named after your folders and collection sets, with ratings and comments going both ways, and only what changed sent again. [Docs](https://frameleaf.app/docs/using/lightroom/)
 - **HDR for everyone** — iPhone HDR photos, Ultra HDR JPEGs and HDR AVIFs show, edit and export in HDR on every server, with nothing to turn on.
 - **Apple Photos edits** — photos and videos you edited in Apple Photos show the edited version, with the original kept beneath it, from iPhone backup, iCloud sync, uploads and folder imports.
