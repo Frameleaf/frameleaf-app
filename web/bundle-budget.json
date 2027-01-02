@@ -112,7 +112,7 @@
     "messages/boards": 8117,
     "messages/clients": 30324,
     "messages/core": 267674,
-    "messages/prints": 9985,
+    "messages/prints": 13695,
     "messages/rest": 29035,
     "messages/settings": 343128,
     "messages/setup": 7827,
@@ -1423,6 +1423,17 @@
         "messages/core": 6695,
         "messages/settings": 8394,
         "messages/studio": 821
+      }
+    },
+    {
+      "date": "2027-01-02",
+      "reason": "FL-2552: 191 strings for the print store and its designer, in every language",
+      "raised": 1,
+      "bytes": 3710,
+      "added": 0,
+      "removed": 0,
+      "routes": {
+        "messages/prints": 3710
       }
     }
   ]

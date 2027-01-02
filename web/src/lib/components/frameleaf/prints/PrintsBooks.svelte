@@ -6,11 +6,8 @@
   import GridSkeleton from '$lib/components/frameleaf/GridSkeleton.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import PrintsBasket from '$lib/components/frameleaf/prints/PrintsBasket.svelte';
-  import PrintsBookEditor from '$lib/components/frameleaf/prints/PrintsBookEditor.svelte';
-  import PrintsCalendarEditor from '$lib/components/frameleaf/prints/PrintsCalendarEditor.svelte';
   import PrintsCheckout from '$lib/components/frameleaf/prints/PrintsCheckout.svelte';
   import PrintsCountry from '$lib/components/frameleaf/prints/PrintsCountry.svelte';
-  import PrintsDesigner from '$lib/components/frameleaf/prints/designer/PrintsDesigner.svelte';
   import PrintsFlowHead from '$lib/components/frameleaf/prints/PrintsFlowHead.svelte';
   import PrintsHome from '$lib/components/frameleaf/prints/PrintsHome.svelte';
   import PrintsOrderDetail from '$lib/components/frameleaf/prints/PrintsOrderDetail.svelte';
@@ -320,6 +317,14 @@
   });
 </script>
 
+<!-- The editors are large and most visits never open one, so each is loaded when it is opened. -->
+{#snippet opening()}
+  <GridSkeleton tiles={3} columns={3} aspect="4 / 3" />
+{/snippet}
+{#snippet notOpened()}
+  <InlineError message={$t('frameleaf_prints_design_load_failed')} onRetry={() => location.reload()} />
+{/snippet}
+
 <div class="pb-page fl2-page" data-view={route.view} bind:this={scroller}>
   <div class="pb-wrap" class:is-wide={!!shop || route.view === 'book' || route.view === 'calendar'}>
     {#if !flow}
@@ -384,7 +389,13 @@
         <GridSkeleton tiles={6} columns={3} aspect="2 / 1" />
       {/if}
     {:else if shop && route.view === 'design'}
-      <PrintsDesigner store={shop} {catalogue} {photos} {route} {go} {say} onEdited={markEdited} />
+      {#await import('$lib/components/frameleaf/prints/designer/PrintsDesigner.svelte')}
+        {@render opening()}
+      {:then { default: PrintsDesigner }}
+        <PrintsDesigner store={shop} {catalogue} {photos} {route} {go} {say} onEdited={markEdited} />
+      {:catch}
+        {@render notOpened()}
+      {/await}
     {:else if shop && route.view === 'product'}
       {#key route.product}
         <PrintsProduct
@@ -439,28 +450,40 @@
       <PrintsCheckout {catalogue} {route} {go} />
     {:else if route.view === 'book' && route.project}
       {#key route.project}
-        <PrintsBookEditor
-          {catalogue}
-          projectId={route.project}
-          {route}
-          {go}
-          {say}
-          onAddToBasket={addProject}
-          onChangeSource={() => (picking = 'source')}
-          onEdited={() => markEdited(route.project)}
-        />
+        {#await import('$lib/components/frameleaf/prints/PrintsBookEditor.svelte')}
+          {@render opening()}
+        {:then { default: PrintsBookEditor }}
+          <PrintsBookEditor
+            {catalogue}
+            projectId={route.project}
+            {route}
+            {go}
+            {say}
+            onAddToBasket={addProject}
+            onChangeSource={() => (picking = 'source')}
+            onEdited={() => markEdited(route.project)}
+          />
+        {:catch}
+          {@render notOpened()}
+        {/await}
       {/key}
     {:else if route.view === 'calendar' && route.project}
       {#key route.project}
-        <PrintsCalendarEditor
-          {catalogue}
-          projectId={route.project}
-          {route}
-          {go}
-          {say}
-          onAddToBasket={addProject}
-          onEdited={() => markEdited(route.project)}
-        />
+        {#await import('$lib/components/frameleaf/prints/PrintsCalendarEditor.svelte')}
+          {@render opening()}
+        {:then { default: PrintsCalendarEditor }}
+          <PrintsCalendarEditor
+            {catalogue}
+            projectId={route.project}
+            {route}
+            {go}
+            {say}
+            onAddToBasket={addProject}
+            onEdited={() => markEdited(route.project)}
+          />
+        {:catch}
+          {@render notOpened()}
+        {/await}
       {/key}
     {:else}
       <PrintsHome
