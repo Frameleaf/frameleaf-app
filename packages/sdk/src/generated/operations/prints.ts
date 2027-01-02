@@ -463,6 +463,23 @@ export function trashPrintProject({
   }));
 }
 
+/** A photo book or calendar as a design */
+export function getPrintProjectDesign({
+  country, id,
+}: {
+  country: string;
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: PrintProjectResponseDto;
+  }>(`/prints/projects/${encodeURIComponent(id)}/design${encodeQuery({
+      country,
+    })}`, {
+    ...opts,
+  }));
+}
+
 /** Delete a photo book or calendar permanently */
 export function deletePrintProject({
   id,

@@ -326,6 +326,22 @@ export class PrintController {
     return this.service.getProject(auth, id);
   }
 
+  @Get('projects/:id/design')
+  @Authenticated()
+  @Endpoint({
+    summary: 'A photo book or calendar as a design',
+    description:
+      'Opens one made before the designer with its photos and words where they were. Nothing changes until it is saved with `PUT /prints/designs/{id}`. 409 `unavailable` when the store does not have its size.',
+    history: history(),
+  })
+  getPrintProjectDesign(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Query() query: PrintDesignStoreQueryDto,
+  ): Promise<PrintProjectResponseDto> {
+    return this.designs.draft(auth, id, query);
+  }
+
   @Put('projects/:id')
   @Authenticated()
   @Endpoint({

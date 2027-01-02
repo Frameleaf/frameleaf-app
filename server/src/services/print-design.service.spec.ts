@@ -382,6 +382,80 @@ describe(PrintDesignService.name, () => {
     });
   });
 
+  describe('an old book', () => {
+    const book = { sizeId: '20x20', cover: 'hard', pages: 24, coverId: PHOTO, title: 'Summer', spreads: [] };
+    const openOld = (sizeId = '20x20') => {
+      const at = new Date('2027-01-02T00:00:00Z');
+      row = {
+        id: DESIGN,
+        ownerId: ME,
+        kind: 'book',
+        productId: sizeId,
+        title: 'Summer',
+        source: { kind: 'photos', id: null, name: '', left: 0 },
+        pages: { ...book, sizeId },
+        revision: 3,
+        trashedAt: null,
+        createdAt: at,
+        updatedAt: at,
+      } as PrintProjectRow;
+      const side = (id: 'cover' | 'page', pages: number) => ({ ...area, id, widthMm: 200, heightMm: 200, pages });
+      cloudStore.products.push({
+        ...cloudStore.products[0],
+        id: 'hardbook',
+        name: 'Hard cover photo book',
+        designer: 'book',
+        fileKind: 'pdf',
+        options: [{ id: 'size', label: 'Size', values: [{ id: '20x20', label: '20 × 20 cm' }] }],
+        variants: [
+          {
+            id: 'hardbook-20x20',
+            options: { size: '20x20' },
+            price: 3999,
+            minQuantity: 1,
+            areas: [side('cover', 1), side('page', 28)],
+            pictureId: null,
+          },
+        ],
+      });
+    };
+
+    it('opens as a design and stays a book until it is changed', async () => {
+      openOld();
+      const opened = await sut.draft(auth, DESIGN, { country: 'CA' });
+      expect(opened).toMatchObject({ id: DESIGN, kind: 'design', title: 'Summer', productId: 'hardbook', revision: 3 });
+      expect(opened.design?.document).toMatchObject({ variantId: 'hardbook-20x20', sides: { length: 13 } });
+      expect(row?.kind).toBe('book');
+      expect(prints.updateProject).not.toHaveBeenCalled();
+    });
+
+    it('becomes a design with its first save', async () => {
+      openOld();
+      const { design: state } = await sut.draft(auth, DESIGN, { country: 'CA' });
+      const saved = await sut.update(auth, DESIGN, {
+        country: 'CA',
+        title: 'Summer',
+        design: state!.document,
+        revision: 3,
+      });
+      expect(saved).toMatchObject({ kind: 'design', revision: 4, productId: 'hardbook' });
+      expect(row?.kind).toBe('design');
+    });
+
+    it('says so when its size is not in the store', async () => {
+      openOld('30x30');
+      await expect(sut.draft(auth, DESIGN, { country: 'CA' })).rejects.toEqual(code('unavailable'));
+      await expect(sut.draft(authOf(STRANGER), DESIGN, { country: 'CA' })).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('needs the PIN when it has a Locked photo', async () => {
+      openOld();
+      prints.getAssetFacts.mockResolvedValue([facts({ locked: true })]);
+      prints.getHiddenFromSession.mockResolvedValue(new Set([PHOTO]));
+      await expect(sut.draft(auth, DESIGN, { country: 'CA' })).rejects.toThrow();
+    });
+  });
+
   describe('proof and approval', () => {
     it('draws the side from the photo', async () => {
       await save();
