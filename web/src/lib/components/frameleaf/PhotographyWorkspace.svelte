@@ -180,9 +180,9 @@
   /** Names of sections take capitals in 2.0. */
   const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 
-  // svelte-ignore state_referenced_locally
   /** FL-2555: shown once the server offers it, so the sidebar never leads to a page that says it isn't available. */
   const printStoreOffered = $derived(featureFlagsManager.value.prints && featureFlagsManager.value.printStore);
+  // svelte-ignore state_referenced_locally
   let section = $state<ClientsSection>(
     initialSection && (initialShoot || !isShootSection(initialSection)) ? initialSection : 'shoots',
   );
