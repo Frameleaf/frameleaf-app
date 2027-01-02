@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "งานที่ตั้งให้ทำงานบนเครื่องนั้นจะรอจนกว่าเครื่องจะกลับมาออนไลน์",
   "frameleaf_computers_state_off": "ปิดอยู่",
   "frameleaf_computers_state_ready": "พร้อม",
+  "frameleaf_computers_state_search_refused": "ทำการค้นหาอัจฉริยะไม่ได้",
+  "frameleaf_computers_state_search_refused_note": "เซิร์ฟเวอร์นี้ใช้โมเดลค้นหาบนคอมพิวเตอร์เครื่องนี้ไม่ได้ งานค้นหาอัจฉริยะที่มอบให้จึงรออยู่ บันทึกของเซิร์ฟเวอร์ระบุสาเหตุไว้ ระหว่างนี้คุณย้ายการค้นหาอัจฉริยะไปยังคอมพิวเตอร์เครื่องอื่นได้",
   "frameleaf_computers_state_unchecked": "ยังไม่ได้ตรวจสอบ",
   "frameleaf_computers_state_unchecked_note": "เซิร์ฟเวอร์จะถามเมื่อมีงานเข้ามา หรือกด ตรวจสอบสิ่งที่รองรับ ในรายละเอียดของเครื่อง",
   "frameleaf_computers_status_ai_silent": "การค้นหาและการจดจำบนเซิร์ฟเวอร์นี้ไม่ตอบสนอง การค้นหา ใบหน้า และคำอธิบายจึงกำลังรออยู่",

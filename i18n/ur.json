@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "وہاں چلنے کے لیے طے کیا گیا کام اس کے واپس آنے تک انتظار کرتا ہے۔",
   "frameleaf_computers_state_off": "بند ہے",
   "frameleaf_computers_state_ready": "تیار",
+  "frameleaf_computers_state_search_refused": "اسمارٹ تلاش نہیں کر سکتا",
+  "frameleaf_computers_state_search_refused_note": "یہ سرور اس کمپیوٹر کا تلاش ماڈل استعمال نہیں کر سکا، اس لیے اسے دیا گیا اسمارٹ تلاش کا کام انتظار میں ہے۔ وجہ سرور لاگ میں درج ہے۔ اس دوران آپ اسمارٹ تلاش کو کسی دوسرے کمپیوٹر پر منتقل کر سکتے ہیں۔",
   "frameleaf_computers_state_unchecked": "ابھی جانچا نہیں گیا",
   "frameleaf_computers_state_unchecked_note": "جب کام آتا ہے تو سرور پوچھتا ہے، یا اس کی تفصیلات میں \"جانچیں کہ یہ کیا چلا سکتا ہے\" دبائیں۔",
   "frameleaf_computers_status_ai_silent": "اس سرور پر تلاش اور شناخت جواب نہیں دے رہے، اس لیے تلاش، چہرے اور تفصیلات انتظار میں ہیں۔",

@@ -199,6 +199,7 @@ export class WorkerInventoryService {
         ...(desktop.sleeping !== undefined ? { sleeping: desktop.sleeping } : {}),
         ...(desktop.sleepingSince !== undefined ? { sleepingSince: iso(desktop.sleepingSince) } : {}),
         ...(desktop.sleepState !== undefined ? { sleepState: desktop.sleepState } : {}),
+        ...(desktop.searchRefused !== undefined ? { searchRefused: desktop.searchRefused } : {}),
         ...(desktop.categorySwitches !== undefined ? { categorySwitches: desktop.categorySwitches } : {}),
         ...(desktop.proGpuPack !== undefined ? { proGpuPack: desktop.proGpuPack } : {}),
         ...(desktop.linkedRenderWorkerId !== undefined ? { linkedRenderWorkerId: desktop.linkedRenderWorkerId } : {}),

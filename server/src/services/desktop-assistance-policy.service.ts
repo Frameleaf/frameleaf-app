@@ -19,6 +19,7 @@ import {
   desktopAssistancePolicySchema,
   desktopRevisionCurrent,
 } from 'src/utils/desktop-assistance-policy.js';
+import { DESKTOP_TELEMETRY_METADATA_KEY } from 'src/utils/desktop-gpu-policy.js';
 import { CLAIMED_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
 
 export type { DesktopAssistancePolicyRegistry } from 'src/utils/desktop-assistance-policy.js';
@@ -88,6 +89,12 @@ export class DesktopAssistancePolicyService {
           .deleteFrom('desktop_worker_session')
           .where('deviceId', '=', deviceId)
           .execute();
+        // FL-2543: it was signed out here and is about to sign in again, so nobody is told it is away
+        const key = DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey;
+        const signedOut = { signedOutAt: new Date().toISOString() };
+        if (!(await metadata.mergeEntry(key, 'devices', deviceId, signedOut))) {
+          await metadata.setEntry(key, 'devices', deviceId, signedOut);
+        }
       }
       return { enabled };
     });

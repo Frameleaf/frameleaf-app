@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "वहाँ चलने के लिए सेट किया गया काम उसके वापस आने तक इंतज़ार करता है।",
   "frameleaf_computers_state_off": "बंद है",
   "frameleaf_computers_state_ready": "तैयार",
+  "frameleaf_computers_state_search_refused": "स्मार्ट खोज नहीं कर सकता",
+  "frameleaf_computers_state_search_refused_note": "यह सर्वर इस कंप्यूटर के खोज मॉडल का उपयोग नहीं कर सका, इसलिए इसे दिया गया स्मार्ट खोज का काम रुका है। कारण सर्वर लॉग में है। तब तक आप स्मार्ट खोज को दूसरे कंप्यूटर पर ले जा सकते हैं।",
   "frameleaf_computers_state_unchecked": "अभी तक जाँचा नहीं गया",
   "frameleaf_computers_state_unchecked_note": "काम आने पर सर्वर पूछता है, या इसके विवरण में ‘यह क्या चला सकता है, जाँचें’ दबाएँ।",
   "frameleaf_computers_status_ai_silent": "इस सर्वर पर खोज और पहचान जवाब नहीं दे रहे हैं, इसलिए खोज, चेहरे और विवरण प्रतीक्षा कर रहे हैं।",

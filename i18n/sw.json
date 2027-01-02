@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "Kazi iliyopangwa kuendeshwa huko inasubiri hadi irudi.",
   "frameleaf_computers_state_off": "Imezimwa",
   "frameleaf_computers_state_ready": "Tayari",
+  "frameleaf_computers_state_search_refused": "Haiwezi kufanya utafutaji mahiri",
+  "frameleaf_computers_state_search_refused_note": "Seva hii haikuweza kutumia modeli ya utafutaji kwenye kompyuta hii, kwa hivyo kazi ya utafutaji mahiri iliyopewa inasubiri. Kumbukumbu ya seva inaeleza sababu. Kwa sasa unaweza kuhamishia utafutaji mahiri kwenye kompyuta nyingine.",
   "frameleaf_computers_state_unchecked": "Bado haijakaguliwa",
   "frameleaf_computers_state_unchecked_note": "Seva huuliza kazi inapofika, au bonyeza Kagua kile inachoweza kuendesha katika maelezo yake.",
   "frameleaf_computers_status_ai_silent": "Utafutaji na utambuzi kwenye seva hii haujibu, kwa hivyo utafutaji, nyuso na maelezo vinasubiri.",

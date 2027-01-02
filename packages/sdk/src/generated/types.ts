@@ -4198,6 +4198,8 @@ export type DesktopFleetDeviceDto = {
   qualifiedWorkloads?: DesktopFleetWorkloadEstimateDto[];
   ready: boolean;
   runtimeEpoch?: number | null;
+  /** It offered its search model and this server could not accept it; the server log says why */
+  searchRefused?: boolean;
   sleepState?: DesktopSleepState;
   sleeping: boolean;
   sleepingSince?: string | null;
@@ -7093,6 +7095,8 @@ export type WorkerDesktopHelperDto = {
   qualifiedWorkloads?: WorkerDesktopWorkloadRateDto[];
   /** Online now (seen within the last few minutes) with a current qualification, so it can take AI work now */
   ready: boolean;
+  /** It offered its search model and this server could not accept it; the server log says why */
+  searchRefused?: boolean;
   sleepState?: DesktopSleepState;
   sleeping?: boolean;
   sleepingSince?: string | null;

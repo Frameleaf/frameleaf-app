@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "Arbete som är inställt att köras där väntar tills den är tillbaka.",
   "frameleaf_computers_state_off": "Avstängd",
   "frameleaf_computers_state_ready": "Redo",
+  "frameleaf_computers_state_search_refused": "Kan inte utföra smart sökning",
+  "frameleaf_computers_state_search_refused_note": "Den här servern kunde inte använda sökmodellen på den här datorn, så smart sökning som den har fått väntar. Serverloggen visar varför. Du kan flytta smart sökning till en annan dator under tiden.",
   "frameleaf_computers_state_unchecked": "Inte kontrollerad än",
   "frameleaf_computers_state_unchecked_note": "Servern frågar när arbete kommer in, eller tryck på Kontrollera vad den kan köra i dess detaljer.",
   "frameleaf_computers_status_ai_silent": "Sökning och igenkänning på den här servern svarar inte, så sökning, ansikten och beskrivningar väntar.",

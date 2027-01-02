@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "అక్కడ అమలు చేయడానికి సెట్ చేసిన పని అది తిరిగి వచ్చే వరకు వేచి ఉంటుంది.",
   "frameleaf_computers_state_off": "ఆఫ్ చేయబడింది",
   "frameleaf_computers_state_ready": "సిద్ధంగా ఉంది",
+  "frameleaf_computers_state_search_refused": "స్మార్ట్ శోధన చేయలేదు",
+  "frameleaf_computers_state_search_refused_note": "ఈ కంప్యూటర్‌లోని శోధన మోడల్‌ను ఈ సర్వర్ ఉపయోగించలేకపోయింది, కాబట్టి దీనికి ఇచ్చిన స్మార్ట్ శోధన పని వేచి ఉంది. కారణం సర్వర్ లాగ్‌లో ఉంది. ఈలోగా స్మార్ట్ శోధనను మరో కంప్యూటర్‌కు తరలించవచ్చు.",
   "frameleaf_computers_state_unchecked": "ఇంకా తనిఖీ చేయలేదు",
   "frameleaf_computers_state_unchecked_note": "పని వచ్చినప్పుడు సర్వర్ అడుగుతుంది, లేదా దాని వివరాలలో 'ఇది ఏమి అమలు చేయగలదో తనిఖీ చేయండి' నొక్కండి.",
   "frameleaf_computers_status_ai_silent": "ఈ సర్వర్‌లోని శోధన మరియు గుర్తింపు స్పందించడం లేదు, కాబట్టి శోధన, ముఖాలు మరియు వివరణలు వేచి ఉన్నాయి.",

@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "Il lavoro impostato per essere eseguito lì attende il suo ritorno.",
   "frameleaf_computers_state_off": "Spento",
   "frameleaf_computers_state_ready": "Pronto",
+  "frameleaf_computers_state_search_refused": "Non può eseguire la ricerca intelligente",
+  "frameleaf_computers_state_search_refused_note": "Questo server non è riuscito a usare il modello di ricerca di questo computer, quindi il lavoro di ricerca intelligente assegnato resta in attesa. Il registro del server indica il motivo. Nel frattempo puoi spostare la ricerca intelligente su un altro computer.",
   "frameleaf_computers_state_unchecked": "Non ancora controllato",
   "frameleaf_computers_state_unchecked_note": "Il server lo interpella quando arriva del lavoro, oppure premi Controlla cosa può eseguire nei suoi dettagli.",
   "frameleaf_computers_status_ai_silent": "Ricerca e riconoscimento su questo server non rispondono, quindi ricerca, volti e descrizioni sono in attesa.",

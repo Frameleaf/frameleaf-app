@@ -4,6 +4,7 @@ import { SystemMetadataKey } from 'src/enum.js';
 import { DesktopDeviceRepository } from 'src/repositories/desktop-device.repository.js';
 import { DesktopWorkerRepository } from 'src/repositories/desktop-worker.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -93,7 +94,11 @@ it('lets the owner link a computer an administrator removed, without what it had
   const first = (await devices.enroll({ ...computer, state: 'preparing' }, before))!;
   const old = (await work(first.authorizationEpoch, before))!;
   expect(await workers.session(old.id, old.tokenHash)).toBeDefined();
+  const helper = async () => (await new MlDestinationRepository(db).getDesktopHelpers())[0];
+  expect(await helper()).toMatchObject({ signingIn: false });
   await service.setHousehold(auth, first.id, true);
+  // FL-2543: that signed it out, which is not the same as being away
+  expect(await helper()).toMatchObject({ ready: false, signingIn: true });
 
   await service.removeHelper(auth, first.id);
   expect(await devices.enroll({ ...computer, state: 'preparing' }, before)).toBeUndefined();

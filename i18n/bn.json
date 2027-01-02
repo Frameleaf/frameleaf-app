@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "সেখানে চালানোর জন্য নির্ধারিত কাজ সেটি ফিরে আসা পর্যন্ত অপেক্ষা করবে।",
   "frameleaf_computers_state_off": "বন্ধ করা আছে",
   "frameleaf_computers_state_ready": "প্রস্তুত",
+  "frameleaf_computers_state_search_refused": "স্মার্ট সার্চ করতে পারছে না",
+  "frameleaf_computers_state_search_refused_note": "এই সার্ভার এই কম্পিউটারের সার্চ মডেল ব্যবহার করতে পারেনি, তাই একে দেওয়া স্মার্ট সার্চের কাজ অপেক্ষা করছে। কারণটি সার্ভার লগে আছে। আপাতত স্মার্ট সার্চ অন্য কম্পিউটারে সরাতে পারেন।",
   "frameleaf_computers_state_unchecked": "এখনো পরীক্ষা করা হয়নি",
   "frameleaf_computers_state_unchecked_note": "কাজ এলে সার্ভার জিজ্ঞাসা করে, অথবা এর বিস্তারিতে গিয়ে 'এটি কী চালাতে পারে তা পরীক্ষা করুন' চাপুন।",
   "frameleaf_computers_status_ai_silent": "এই সার্ভারে অনুসন্ধান ও শনাক্তকরণ সাড়া দিচ্ছে না, তাই অনুসন্ধান, মুখ ও বিবরণের কাজ অপেক্ষায় রয়েছে।",

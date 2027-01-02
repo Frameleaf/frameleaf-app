@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "設定在該處執行的工作會等待至其恢復連線。",
   "frameleaf_computers_state_off": "已關機",
   "frameleaf_computers_state_ready": "就緒",
+  "frameleaf_computers_state_search_refused": "無法執行智慧搜尋",
+  "frameleaf_computers_state_search_refused_note": "此伺服器無法使用這部電腦上的搜尋模型，因此分配給它的智慧搜尋工作正在等待。伺服器記錄中有具體原因。在此期間，你可以將智慧搜尋移到其他電腦。",
   "frameleaf_computers_state_unchecked": "尚未檢查",
   "frameleaf_computers_state_unchecked_note": "伺服器會在有工作時詢問，或於詳細資訊中按下「檢查可執行項目」。",
   "frameleaf_computers_status_ai_silent": "此伺服器上的搜尋與辨識沒有回應，因此搜尋、人臉辨識與描述產生功能正在等待中。",

@@ -130644,6 +130644,10 @@
             "nullable": true,
             "type": "integer"
           },
+          "searchRefused": {
+            "description": "It offered its search model and this server could not accept it; the server log says why",
+            "type": "boolean"
+          },
           "sleepState": {
             "$ref": "#/components/schemas/DesktopSleepState"
           },
@@ -230490,6 +230494,10 @@
           },
           "ready": {
             "description": "Online now (seen within the last few minutes) with a current qualification, so it can take AI work now",
+            "type": "boolean"
+          },
+          "searchRefused": {
+            "description": "It offered its search model and this server could not accept it; the server log says why",
             "type": "boolean"
           },
           "sleepState": {

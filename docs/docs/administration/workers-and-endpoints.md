@@ -6,6 +6,7 @@ Frameleaf sends machine-learning work to **destinations**: the machine-learning 
 - **Choose a computer** to open its settings beside the picture: its address, access token and limits, and what it is allowed to do. **Add a computer** connects a new one.
 - **First One Free** holds the work that follows your list of places. Frameleaf Desktop joins in there only when your computers come before this server on the list; to use one for a kind of work whatever the list says, move the work to it.
 - **No AI models yet** on a computer means Frameleaf Desktop is connected there but has no AI models, because no work is meant for it. Move work to it, then open Frameleaf Desktop on that computer to download them.
+- **Can’t do Smart Search** on a computer means Frameleaf Desktop is connected there, but this server couldn’t use its search model. Smart Search work given to it waits; the server log says why. You can move Smart Search to another computer in the meantime.
 - **Every Task** lists the queues themselves, with what is running, waiting and failed.
 - **For Every Computer** holds what is not tied to one of them: what happens when a computer stops answering, limits for each person, and **Checks and Model Downloads**, which has the inventory below.
 

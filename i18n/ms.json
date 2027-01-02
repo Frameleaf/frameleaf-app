@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "Kerja yang ditetapkan untuk dijalankan di sana menunggu sehingga ia kembali.",
   "frameleaf_computers_state_off": "Dimatikan",
   "frameleaf_computers_state_ready": "Sedia",
+  "frameleaf_computers_state_search_refused": "Tidak dapat melakukan carian pintar",
+  "frameleaf_computers_state_search_refused_note": "Pelayan ini tidak dapat menggunakan model carian pada komputer ini, jadi kerja carian pintar yang diberikan kepadanya menunggu. Log pelayan menyatakan sebabnya. Sementara itu, anda boleh memindahkan carian pintar ke komputer lain.",
   "frameleaf_computers_state_unchecked": "Belum diperiksa",
   "frameleaf_computers_state_unchecked_note": "Pelayan akan bertanya apabila kerja tiba, atau tekan Semak perkara yang boleh dijalankan dalam butirannya.",
   "frameleaf_computers_status_ai_silent": "Carian dan pengecaman pada pelayan ini tidak menjawab, jadi carian, wajah dan perihalan sedang menunggu.",

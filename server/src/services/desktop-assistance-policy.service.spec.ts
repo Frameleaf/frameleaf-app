@@ -7,7 +7,13 @@ import { CLAIMED_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
 const owner = '8da8d162-c2c3-4d1d-b6e1-9148b0bfd327';
 const other = '2bd5aa96-614a-4df1-bd20-1c285bd8be63';
 let saved: unknown;
-const metadata = { get: vi.fn(), set: vi.fn(), withConfigTransaction: vi.fn() };
+const metadata = {
+  get: vi.fn(),
+  set: vi.fn(),
+  mergeEntry: vi.fn(),
+  setEntry: vi.fn(),
+  withConfigTransaction: vi.fn(),
+};
 let service: DesktopAssistancePolicyService;
 beforeEach(() => {
   vi.resetAllMocks();

@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "设为在该计算机上运行的任务将等待其恢复响应。",
   "frameleaf_computers_state_off": "已关机",
   "frameleaf_computers_state_ready": "就绪",
+  "frameleaf_computers_state_search_refused": "无法执行智能搜索",
+  "frameleaf_computers_state_search_refused_note": "此服务器无法使用这台电脑上的搜索模型，因此分配给它的智能搜索工作正在等待。服务器日志中有具体原因。在此期间，你可以将智能搜索移到其他电脑。",
   "frameleaf_computers_state_unchecked": "尚未检查",
   "frameleaf_computers_state_unchecked_note": "服务器会在有任务到达时查询，您也可以在其详情中点击“检查可运行的任务”。",
   "frameleaf_computers_status_ai_silent": "此服务器上的搜索和识别功能无响应，因此搜索、人脸识别和描述生成任务正在等待。",

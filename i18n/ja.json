@@ -8289,6 +8289,8 @@
   "frameleaf_computers_state_not_answering_note": "そこで実行するよう設定された処理は、復帰するまで待機します。",
   "frameleaf_computers_state_off": "電源オフ",
   "frameleaf_computers_state_ready": "準備完了",
+  "frameleaf_computers_state_search_refused": "スマート検索を実行できません",
+  "frameleaf_computers_state_search_refused_note": "このサーバーはこのコンピューターの検索モデルを使用できなかったため、割り当てたスマート検索の作業は待機しています。理由はサーバーのログに記録されています。その間、スマート検索を別のコンピューターに移すことができます。",
   "frameleaf_computers_state_unchecked": "未確認",
   "frameleaf_computers_state_unchecked_note": "処理が発生したときにサーバーが確認するか、詳細画面の「実行可能な処理を確認」を押して確認できます。",
   "frameleaf_computers_status_ai_silent": "このサーバーの検索と認識が応答していないため、検索、顔認識、説明生成が待機中です。",

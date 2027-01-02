@@ -290,6 +290,12 @@ describe('admission follows the processing order (FL-456)', () => {
               : null,
           ),
         );
+      const unavailable = (stored: object) => {
+        const affinity = mocks.systemMetadata.get.getMockImplementation()!;
+        mocks.systemMetadata.get.mockImplementation((key) =>
+          key === SystemMetadataKey.MlUnavailableBehaviour ? Promise.resolve(stored as never) : affinity(key),
+        );
+      };
       beforeEach(() => {
         mocks.user.getList.mockResolvedValue([{ id: 'admin', isAdmin: true, deletedAt: null }] as never);
         mocks.mlDestination.getDesktopCounts.mockResolvedValue({ approved: 0, ready: 0 });
@@ -335,6 +341,39 @@ describe('admission follows the processing order (FL-456)', () => {
         order(candidate(local.id, MlProcessingSource.Local), { ...helpers, available: false });
         await run(() => sut.select({ workload: MlWorkload.Ocr })).catch(() => {});
         expect(mocks.notification.create).toHaveBeenCalled();
+      });
+
+      it('tells nobody while a changed permission has the Desktop signing in again (FL-2543)', async () => {
+        none();
+        desktopOnly();
+        mocks.mlDestination.getDesktopCounts.mockResolvedValue({ approved: 1, ready: 0 });
+        unavailable({ whenUnavailable: 'stop' });
+        mocks.mlDestination.getDesktopHelpers.mockResolvedValue([
+          { id: 'den', name: 'Den', ready: false, sleeping: true, signingIn: true },
+        ] as never);
+        order(candidate(local.id, MlProcessingSource.Local), { ...helpers, available: false });
+        for (const choice of [{}, { ocr: { deviceId: 'den' } }]) {
+          mocks.mlDestination.getDesktopChoices.mockResolvedValue(choice as never);
+          const error = await run(() => sut.select({ workload: MlWorkload.Ocr })).catch((error: unknown) => error);
+          expect(error).toBeInstanceOf(MlDestinationRefusedError);
+        }
+        expect(mocks.notification.create).not.toHaveBeenCalled();
+      });
+
+      it('tells about missing models although it told the computer was away before (FL-2543)', async () => {
+        none();
+        desktopOnly();
+        mocks.mlDestination.getDesktopCounts.mockResolvedValue({ approved: 1, ready: 0 });
+        mocks.mlDestination.getDesktopChoices.mockResolvedValue({ ocr: { deviceId: 'den' } } as never);
+        unavailable({ whenUnavailable: 'wait', notified: { den: new Date().toISOString() } });
+        mocks.mlDestination.getDesktopHelpers.mockResolvedValue([
+          { id: 'den', name: 'Den', ready: false, sleeping: false },
+        ] as never);
+        order(candidate(local.id, MlProcessingSource.Local), { ...helpers, available: false });
+        await run(() => sut.select({ workload: MlWorkload.Ocr })).catch(() => {});
+        expect(mocks.notification.create).toHaveBeenCalledWith(
+          expect.objectContaining({ title: 'Den needs its AI models' }),
+        );
       });
 
       it('says to download the AI models when the chosen Desktop is connected without them (FL-2543)', async () => {

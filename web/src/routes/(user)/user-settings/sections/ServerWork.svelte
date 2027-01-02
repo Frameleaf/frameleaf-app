@@ -389,12 +389,14 @@
       tone:
         computer.state === 'ready'
           ? 'good'
-          : computer.state === 'needs-models' &&
-              workOn(laneOfComputer(computer)).every((id) => !isKind(id) || id === 'render')
-            ? 'off'
-            : silent(computer)
-              ? 'warn'
-              : 'off',
+          : computer.state === 'search-refused'
+            ? 'warn'
+            : computer.state === 'needs-models' &&
+                workOn(laneOfComputer(computer)).every((id) => !isKind(id) || id === 'render')
+              ? 'off'
+              : silent(computer)
+                ? 'warn'
+                : 'off',
       words: $t(`frameleaf_computers_state_${computer.state.replaceAll('-', '_')}` as Translations),
     };
   };
@@ -785,6 +787,7 @@
     {aboutOf(computer)}
   </p>
   {#if computer.state === 'needs-models'}<p>{$t('frameleaf_computers_state_needs_models_note')}</p>{/if}
+  {#if computer.state === 'search-refused'}<p>{$t('frameleaf_computers_state_search_refused_note')}</p>{/if}
   {#if computer.place === 'server'}
     <p>{$t('frameleaf_server2_server_help')}</p>
     <a class="fl2-sv-link" href={commandCenterUrl('processing', 'hardware')}
