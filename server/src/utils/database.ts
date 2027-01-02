@@ -1835,8 +1835,48 @@ export const hiddenContentBookmarkIdExists = (bookmarkId: Expression<unknown>, f
           )
       )`;
 
-const ownerSuppressionUuidSubquery = (key: 'tagIds' | 'personIds' | 'petIds') =>
+type SuppressionKey = 'tagIds' | 'personIds' | 'petIds';
+
+const ownerSuppressionUuidSubquery = (key: SuppressionKey) =>
   sql`(select (jsonb_path_query(owner_rules.value, ${sql.lit(`$.privacy.suppression.${key}[*]`)}) #>> '{}')::uuid)`;
+
+/** Each Locked rule on its own; `isHidden` tests the id before it against the tags, people or pets the owner hides. */
+const ownerRuleMatches = (
+  assetId: Expression<unknown>,
+  ownerId: Expression<unknown>,
+  isHidden: (key: SuppressionKey) => RawBuilder<unknown>,
+) => [
+  sql<boolean>`exists (
+          select 1
+          from tag_asset
+          inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+          where tag_asset."assetId" = ${assetId}
+            and tag_closure.id_ancestor ${isHidden('tagIds')}
+        )`,
+  sql<boolean>`exists (
+          select 1
+          from asset_face
+          where asset_face."assetId" = ${assetId}
+            and asset_face."personGroupId" ${isHidden('personIds')}
+            and asset_face."deletedAt" is null
+            and asset_face."isVisible" is true
+        )`,
+  sql<boolean>`exists (
+          select 1
+          from video_face
+          where video_face."personGroupId" ${isHidden('personIds')}
+            and video_face."assetId" = ${assetId}
+        )`,
+  sql<boolean>`exists (
+          select 1
+          from pet_observation
+          inner join pet on pet.id = pet_observation."petId"
+          where pet_observation."assetId" = ${assetId}
+            and pet_observation."petId" ${isHidden('petIds')}
+            and pet_observation.state = ${sql.lit(PetObservationState.Confirmed)}
+            and pet."ownerId" = ${ownerId}
+        )`,
+];
 
 export const matchesOwnerRules = (assetId: Expression<unknown>, ownerId: Expression<unknown>) => sql<boolean>`exists (
     select 1
@@ -1844,45 +1884,20 @@ export const matchesOwnerRules = (assetId: Expression<unknown>, ownerId: Express
     where owner_rules."userId" = ${ownerId}
       and owner_rules.key = ${sql.lit(UserMetadataKey.Preferences)}
       and (
-        exists (
-          select 1
-          from tag_asset
-          inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
-          where tag_asset."assetId" = ${assetId}
-            and tag_closure.id_ancestor in ${ownerSuppressionUuidSubquery('tagIds')}
-        )
-        or exists (
-          select 1
-          from asset_face
-          where asset_face."assetId" = ${assetId}
-            and asset_face."personGroupId" in ${ownerSuppressionUuidSubquery('personIds')}
-            and asset_face."deletedAt" is null
-            and asset_face."isVisible" is true
-        )
-        or exists (
-          select 1
-          from video_face
-          where video_face."personGroupId" in ${ownerSuppressionUuidSubquery('personIds')}
-            and video_face."assetId" = ${assetId}
-        )
-        or exists (
-          select 1
-          from pet_observation
-          inner join pet on pet.id = pet_observation."petId"
-          where pet_observation."assetId" = ${assetId}
-            and pet_observation."petId" in ${ownerSuppressionUuidSubquery('petIds')}
-            and pet_observation.state = ${sql.lit(PetObservationState.Confirmed)}
-            and pet."ownerId" = ${ownerId}
-        )
+        ${sql.join(
+          ownerRuleMatches(assetId, ownerId, (key) => sql`in ${ownerSuppressionUuidSubquery(key)}`),
+          sql`
+        or `,
+        )}
       )
   )`;
 
-const studioExportMatchesOwnerRules = (assetAlias: string) => sql<boolean>`exists (
+const studioExportMatchesOwnerRules = (assetId: Expression<unknown>) => sql<boolean>`exists (
     with recursive owner_rules_lineage ("assetId") as (
       select owner_rules_source."assetId"
       from studio_export_version as owner_rules_export
       inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
-      where owner_rules_export."resultAssetId" = ${sql.ref(`${assetAlias}.id`)}
+      where owner_rules_export."resultAssetId" = ${assetId}
         and owner_rules_export.state = ${sql.lit(StudioExportVersionState.Published)}
         and owner_rules_source."assetId" is not null
       union
@@ -1900,7 +1915,33 @@ const studioExportMatchesOwnerRules = (assetAlias: string) => sql<boolean>`exist
   )`;
 
 export const hiddenByOwnerRules = (assetAlias = 'asset') =>
-  sql<boolean>`(${matchesOwnerRules(sql.ref(`${assetAlias}.id`), sql.ref(`${assetAlias}.ownerId`))} or ${studioExportMatchesOwnerRules(assetAlias)})`;
+  sql<boolean>`(${matchesOwnerRules(sql.ref(`${assetAlias}.id`), sql.ref(`${assetAlias}.ownerId`))} or ${studioExportMatchesOwnerRules(sql.ref(`${assetAlias}.id`))})`;
+
+/**
+ * `not hiddenByOwnerRules(assetAlias)` for a query that reads only assets of `ownerId`; the caller must keep it to
+ * that one owner. The owner's hidden tags, people and pets are read once for the whole query (an array, so whatever
+ * the join order) instead of again for each asset, and every rule is its own top-level NOT EXISTS, which PostgreSQL
+ * can turn into an anti-join.
+ */
+export const notHiddenByRulesOf = (ownerId: string, assetAlias = 'asset') => {
+  const assetId = sql.ref(`${assetAlias}.id`);
+  const isHidden = (key: SuppressionKey) => sql`= any(array(
+      select (jsonb_path_query(owner_rules.value, ${sql.lit(`$.privacy.suppression.${key}[*]`)}) #>> '{}')::uuid
+      from user_metadata as owner_rules
+      where owner_rules."userId" = ${asUuid(ownerId)} and owner_rules.key = ${sql.lit(UserMetadataKey.Preferences)}))`;
+  // the sources of an export keep the rules of whoever owns them, so these are checked one export at a time
+  const fromHiddenSource = sql<boolean>`exists (
+    select 1 from studio_export_version as hidden_export
+    where hidden_export."resultAssetId" = ${assetId}
+      and hidden_export.state = ${sql.lit(StudioExportVersionState.Published)}
+      and ${studioExportMatchesOwnerRules(sql.ref('hidden_export.resultAssetId'))}
+  )`;
+  const rules = [...ownerRuleMatches(assetId, asUuid(ownerId), isHidden), fromHiddenSource];
+  return sql<boolean>`(${sql.join(
+    rules.map((rule) => sql`not ${rule}`),
+    sql` and `,
+  )})`;
+};
 
 /** FL-2490: Locked itself, or hidden by its owner's Locked rules; the same for a session and for a background job. */
 export const needsPin = (assetAlias = 'asset') =>

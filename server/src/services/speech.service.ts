@@ -33,6 +33,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
   MachineLearningRepository,
   TranscriptionUnavailableError,
+  isTransportError,
 } from 'src/repositories/machine-learning.repository.js';
 import { MediaOperation, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { MediaRepository } from 'src/repositories/media.repository.js';
@@ -43,7 +44,7 @@ import { StudioTranscriptionRepository } from 'src/repositories/studio-transcrip
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { readConfig } from 'src/utils/config.js';
-import { selectMlDestination } from 'src/utils/ml-destination.js';
+import { admissionRefusalOf, selectMlDestination } from 'src/utils/ml-destination.js';
 import { SPOKEN_WORDS_WORK } from 'src/utils/overnight.js';
 import {
   SPEECH_AUTO_MODEL,
@@ -58,11 +59,20 @@ const LEASE_MS = 120_000;
 const SPEECH_DUE_INTERVAL_MS = 30_000;
 const SPEECH_CLEANUP_INTERVAL_MS = 5 * 60_000;
 const SPEECH_IDENTITY_CACHE_MS = 60_000;
+/** How long an unreachable computer is left alone before its next video is tried. */
+const WORKER_AWAY_MS = 60_000;
 /** At most one index wake and change notice per owner in this long (see `ownerChanged`). */
 export const SPEECH_WAKE_INTERVAL_MS = 1000;
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 export const speechFolder = (ownerId: string) =>
   join(StorageCore.getFolderLocation(StorageFolder.Exports, ownerId), 'speech-index');
+
+/** Before any audio is sent: the computer refused or did not answer, which says nothing about the video. */
+const isWorkerAway = (error: unknown) =>
+  admissionRefusalOf(error) !== null ||
+  error instanceof TranscriptionUnavailableError ||
+  isTransportError(error) ||
+  (error instanceof DOMException && error.name === 'TimeoutError');
 
 @Injectable()
 export class SpeechService {
@@ -76,6 +86,8 @@ export class SpeechService {
   private lastCleanupAt = 0;
   private dueWakeGeneration = 0;
   private wakes = new Map<string, { last: number; timer?: ReturnType<typeof setTimeout> }>();
+  /** Until when each destination that could not take a video is left alone. */
+  private awayUntil = new Map<string, number>();
   private identityCache = new Map<
     string,
     { at: number; identity: Awaited<ReturnType<MachineLearningRepository['transcriptionIdentity']>> | null }
@@ -406,13 +418,16 @@ export class SpeechService {
     const workerAvailable = refreshed !== null;
     const settings = refreshed ?? current;
     const counts = await this.repository.status(ownerId);
+    // A computer that was removed is not chosen any more, so the settings ask for another one.
+    const isRemoved =
+      !workerAvailable && !!settings.destinationId && !(await this.mlDestinations.getById(settings.destinationId));
     const config = settings ?? speechDefaults;
     const held = config.enabled && counts.pending > 0 ? await this.heldBack() : null;
     return {
       enabled: config.enabled,
       scope: config.scope,
       albumIds: config.albumIds,
-      destinationId: config.destinationId,
+      destinationId: isRemoved ? null : config.destinationId,
       generation: settings?.generation ?? null,
       ...counts,
       workerAvailable,
@@ -541,11 +556,17 @@ export class SpeechService {
       }
     }
     const kinds = [MediaOperationKind.SpeechTranscription];
+    const away = this.destinationsAway();
     // with nothing waiting (the usual case) this reads nothing more: the operations' own idle snapshot answers
     const job =
       (await this.operations.canSkipIdlePoll(kinds)) || (await this.heldBack())
         ? null
-        : await this.operations.claimNext({ kinds, workerId: this.workerId, leaseMs: LEASE_MS });
+        : await this.operations.claimNext({
+            kinds,
+            workerId: this.workerId,
+            leaseMs: LEASE_MS,
+            ...(away.length > 0 && { holdBack: { kinds, destinationIds: away } }),
+          });
     if (job) {
       this.lastDueCheckAt = 0;
       await this.run(job.operation, job.claimToken);
@@ -553,6 +574,13 @@ export class SpeechService {
     if (runCleanup || job) {
       await this.repository.cleanup();
     }
+  }
+
+  private destinationsAway() {
+    for (const [destinationId, until] of this.awayUntil) {
+      if (until <= Date.now()) this.awayUntil.delete(destinationId);
+    }
+    return this.awayUntil.keys().toArray();
   }
 
   private async cleanupFolders() {
@@ -582,6 +610,8 @@ export class SpeechService {
     const controller = new AbortController();
     this.abort = controller;
     if (this.stopping) controller.abort();
+    const destinationId = String(operation.snapshot.destinationId);
+    let isAdmitted = false;
     let heartbeatPending: Promise<void> | undefined;
     let progressPending = Promise.resolve();
     const check = async () => {
@@ -596,7 +626,7 @@ export class SpeechService {
     const heartbeat = setInterval(() => {
       if (heartbeatPending) return;
       heartbeatPending = check()
-        .catch(() => controller.abort())
+        .catch((error) => controller.abort(error))
         .finally(() => {
           heartbeatPending = undefined;
         });
@@ -605,13 +635,9 @@ export class SpeechService {
       await check();
       const source = (await this.repository.source(operation, claimToken))!;
       const speechModel = await this.speechModelName();
-      const selection = await this.admit(
-        String(operation.snapshot.destinationId),
-        operation.id,
-        operation.ownerId,
-        source.id,
-      );
+      const selection = await this.admit(destinationId, operation.id, operation.ownerId, source.id);
       const identity = await this.machineLearning.transcriptionIdentity(selection, speechModel);
+      isAdmitted = true;
       if (!selection.desktopTask && identity.fingerprint !== operation.snapshot.modelFingerprint)
         throw new Error('Speech model changed');
       const info = await this.media.probe(source.originalPath, { signal: controller.signal, countFrames: false });
@@ -667,7 +693,7 @@ export class SpeechService {
                   progress: durationMs ? (processed / durationMs) * 95 : 0,
                 });
               })
-              .catch(() => controller.abort());
+              .catch((error) => controller.abort(error));
           },
         );
         await progressPending;
@@ -716,7 +742,25 @@ export class SpeechService {
           returnAttempt: true,
           requireActiveClaim: true,
         });
+      } else if (!isAdmitted && isWorkerAway(error)) {
+        // Nothing is wrong with the video: a computer that is asleep, off or removed would fail the whole queue, one
+        // video after the other. They all wait, and the computer is asked again in a while.
+        this.awayUntil.set(destinationId, Date.now() + WORKER_AWAY_MS);
+        this.logger.warn(`Spoken words are waiting for their computer: ${error}`);
+        await this.operations.requeue(operation.id, claimToken, {
+          delayMs: WORKER_AWAY_MS,
+          returnAttempt: true,
+          requireActiveClaim: true,
+        });
       } else {
+        // The owner sees a general message, so the log is the only place that says why. A run stopped halfway
+        // reports the abort, whose reason is what stopped it.
+        const reason = controller.signal.aborted ? controller.signal.reason : error;
+        // "fetch failed" says nothing by itself; what went wrong is in its cause
+        const cause = reason instanceof Error && reason.cause ? ` (${reason.cause})` : '';
+        this.logger.warn(
+          `Spoken words failed for asset ${operation.assetId} (operation ${operation.id}): ${reason}${cause}`,
+        );
         await this.operations.fail(operation.id, claimToken, {
           errorCode: error instanceof TranscriptionUnavailableError ? 'speech_unavailable' : 'speech_failed',
           error: 'Speech indexing could not finish. Check the worker and retry from Spoken words settings.',

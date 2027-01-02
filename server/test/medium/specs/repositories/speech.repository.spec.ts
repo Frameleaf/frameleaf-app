@@ -4,8 +4,11 @@ import {
   AssetLockReason,
   AssetStatus,
   AssetType,
+  MediaOperationDestination,
   MediaOperationKind,
   MediaOperationStatus,
+  PetObservationState,
+  StudioExportVersionState,
   UserMetadataKey,
 } from 'src/enum.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -17,6 +20,7 @@ import { SpeechRepository } from 'src/repositories/speech.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
 import { SpeechService } from 'src/services/speech.service.js';
+import { hiddenByOwnerRules } from 'src/utils/database.js';
 import { speechQuery } from 'src/utils/speech.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
@@ -188,6 +192,39 @@ it('enforces live owner, Locked, trash, checksum and scope checks on results and
   await repository.configure(f.user.id, { ...f.settings, enabled: false });
   expect(await repository.publish(held.operation, held.claimToken, 'whisper-small', 'en')).toBe(false);
   expect((await f.search()).total).toBe(0);
+});
+
+it('keeps finished transcripts when another computer uses the same model, and listens to the rest again', async () => {
+  const f = await setup();
+  await f.asset();
+  await repository.reconcile(f.user.id);
+  await complete();
+  await f.asset();
+  await repository.reconcile(f.user.id);
+  const unfinished = (await claim())!;
+  await operations.fail(unfinished.operation.id, unfinished.claimToken, {
+    errorCode: 'speech_failed',
+    error: 'failed',
+  });
+
+  const choose = async (expectedGeneration: string, model: string) => {
+    const saved = await repository.configure(f.user.id, {
+      ...f.settings,
+      expectedGeneration,
+      destinationId: randomUUID(),
+    });
+    await repository.setModel(f.user.id, saved.generation, model);
+    return saved.generation;
+  };
+  const generation = await choose(f.settings.expectedGeneration, fingerprint);
+  expect((await f.search()).total).toBe(1);
+  expect(await repository.reconcile(f.user.id)).toBe(1);
+  expect(await repository.status(f.user.id)).toMatchObject({ indexed: 1, pending: 1, failed: 0 });
+
+  // another model hears differently: nothing it did not write is searched
+  await choose(generation, 'b'.repeat(64));
+  expect((await f.search()).total).toBe(0);
+  expect(await repository.reconcile(f.user.id)).toBe(2);
 });
 
 it('fences purge against stale chunks and publication and never resurrects purged data', async () => {
@@ -799,4 +836,185 @@ it('counts every video still to listen to, not only the 50 handed out so far (FL
   expect(await repository.serverCounts()).toMatchObject({ done: 0, waiting: 52, failed: 0 });
   await repository.reconcile(f.user.id);
   expect(await repository.serverCounts()).toMatchObject({ done: 0, waiting: 52, failed: 0 });
+});
+
+describe('the counts leave out what each Locked rule hides, exactly as the rule for one photo does', () => {
+  const setRules = (userId: string, suppression: { tagIds?: string[]; personIds?: string[]; petIds?: string[] }) => {
+    const value = { privacy: { suppression } };
+    return db
+      .insertInto('user_metadata')
+      .values({ userId, key: UserMetadataKey.Preferences, value } as never)
+      .onConflict((oc) => oc.columns(['userId', 'key']).doUpdateSet({ value } as never))
+      .execute();
+  };
+  const exportOf = async (
+    ownerId: string,
+    resultAssetId: string,
+    source: string,
+    state = StudioExportVersionState.Published,
+  ) => {
+    const { id: versionId } = await db
+      .insertInto('studio_export_version')
+      .values({
+        ownerId,
+        resultAssetId,
+        revision: 1,
+        revisionDigest: 'digest',
+        state,
+        destination: MediaOperationDestination.Local,
+        settings: {},
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('studio_export_version_source')
+      .values({ versionId, key: 'source', kind: 'asset', resourceId: source, assetId: source, sourceAccess: 'owner' })
+      .execute();
+  };
+
+  const library = async () => {
+    const f = await setup();
+    const { ctx, user } = f;
+    const { user: other } = await ctx.newUser();
+    const id = async (extra = {}) => (await f.asset(extra)).id;
+    const v = {
+      plain: await id(),
+      locked: await id(),
+      tagged: await id(),
+      childTagged: await id(),
+      otherTag: await id(),
+      face: await id(),
+      invisibleFace: await id(),
+      deletedFace: await id(),
+      videoFace: await id(),
+      otherFace: await id(),
+      pet: await id(),
+      rejectedPet: await id(),
+      othersPet: await id(),
+      exported: await id(),
+      exportedTwice: await id(),
+      exportedFromPlain: await id(),
+      draftExport: await id(),
+      exportedFromOther: await id(),
+    };
+    const { tag: parent } = await ctx.newTag({ userId: user.id, value: 'Private' });
+    const { tag: child } = await ctx.newTag({ userId: user.id, value: 'Private/Child', parentId: parent.id });
+    const { tag: open } = await ctx.newTag({ userId: user.id, value: 'Open' });
+    await ctx.newTagAsset({ tagIds: [parent.id], assetIds: [v.tagged] });
+    await ctx.newTagAsset({ tagIds: [child.id], assetIds: [v.childTagged] });
+    await ctx.newTagAsset({ tagIds: [open.id], assetIds: [v.otherTag] });
+
+    const { person } = await ctx.newPerson({ ownerId: user.id });
+    const { person: shown } = await ctx.newPerson({ ownerId: user.id });
+    const personGroupId = person.personGroupId;
+    await ctx.newAssetFace({ assetId: v.face, personGroupId });
+    await ctx.newAssetFace({ assetId: v.invisibleFace, personGroupId, isVisible: false });
+    await ctx.newAssetFace({ assetId: v.deletedFace, personGroupId, deletedAt: new Date() });
+    await ctx.newAssetFace({ assetId: v.otherFace, personGroupId: shown.personGroupId });
+    await sql`insert into video_face ("assetId", "personGroupId", "timestampMs", "boundingBoxX1", "boundingBoxY1",
+        "boundingBoxX2", "boundingBoxY2", "imageWidth", "imageHeight", embedding)
+      values (${v.videoFace}, ${personGroupId}, 0, 0, 0, 1, 1, 1, 1, ${`[${Array.from({ length: 512 }, () => 0.1).join(',')}]`}::vector)`.execute(
+      db,
+    );
+
+    const pet = async (ownerId: string) =>
+      (
+        await db
+          .insertInto('pet')
+          .values({ ownerId, name: 'Pet', birthDate: null, featuredAssetId: null })
+          .returning('id')
+          .executeTakeFirstOrThrow()
+      ).id;
+    const [petId, othersPetId] = [await pet(user.id), await pet(other.id)];
+    for (const [assetId, id, state] of [
+      [v.pet, petId, PetObservationState.Confirmed],
+      [v.rejectedPet, petId, PetObservationState.Rejected],
+      [v.othersPet, othersPetId, PetObservationState.Confirmed],
+    ] as const) {
+      await sql`insert into pet_observation ("assetId", "petId", state) values (${assetId}, ${id}, ${state})`.execute(
+        db,
+      );
+    }
+
+    // an export shows what it was made from, whoever owns that and however many exports ago
+    const { tag: othersTag } = await ctx.newTag({ userId: other.id, value: 'Theirs' });
+    const { asset: theirs } = await ctx.newAsset({ ownerId: other.id });
+    await ctx.newTagAsset({ tagIds: [othersTag.id], assetIds: [theirs.id] });
+    await exportOf(user.id, v.exported, v.tagged);
+    await exportOf(user.id, v.exportedTwice, v.exported);
+    await exportOf(user.id, v.exportedFromPlain, v.plain);
+    await exportOf(user.id, v.draftExport, v.tagged, StudioExportVersionState.Rendering);
+    await exportOf(user.id, v.exportedFromOther, theirs.id);
+
+    return {
+      ...f,
+      v,
+      other,
+      tagIds: [parent.id],
+      personIds: [personGroupId],
+      petIds: [petId, othersPetId],
+      othersTagIds: [othersTag.id],
+    };
+  };
+  type Library = Awaited<ReturnType<typeof library>>;
+  type Video = keyof Library['v'];
+
+  const tagged: Video[] = ['tagged', 'childTagged', 'exported', 'exportedTwice'];
+  const cases: [string, (l: Library) => Promise<unknown>, Video[]][] = [
+    ['no preferences', async () => {}, []],
+    ['no rules', (l) => setRules(l.user.id, {}), []],
+    ['empty rules', (l) => setRules(l.user.id, { tagIds: [], personIds: [], petIds: [] }), []],
+    [
+      'hidden tags, their child tags and exports made from them',
+      (l) => setRules(l.user.id, { tagIds: l.tagIds }),
+      tagged,
+    ],
+    ['hidden people', (l) => setRules(l.user.id, { personIds: l.personIds }), ['face', 'videoFace']],
+    ['hidden pets', (l) => setRules(l.user.id, { petIds: l.petIds }), ['pet']],
+    [
+      'exports from somebody with their own rules',
+      (l) => setRules(l.other.id, { tagIds: l.othersTagIds }),
+      ['exportedFromOther'],
+    ],
+    [
+      'every rule at once',
+      async (l) => {
+        await setRules(l.user.id, { tagIds: l.tagIds, personIds: l.personIds, petIds: l.petIds });
+        await setRules(l.other.id, { tagIds: l.othersTagIds });
+      },
+      [...tagged, 'face', 'videoFace', 'pet', 'exportedFromOther'],
+    ],
+  ];
+
+  it.each(cases)('%s', async (_, applyRules, hidden) => {
+    await db.updateTable('speech_settings').set({ enabled: false }).execute();
+    const l = await library();
+    const all = Object.keys(l.v) as Video[];
+    expect(await repository.reconcile(l.user.id)).toBe(all.length);
+    expect(await repository.status(l.user.id)).toEqual({ indexed: 0, pending: all.length, failed: 0 });
+
+    await new AssetRepository(db).lock([l.v.locked], AssetLockReason.Marked, l.user.id);
+    await applyRules(l);
+
+    const names = new Map(all.map((name) => [l.v[name], name]));
+    // the rule asked of one photo at a time, as everywhere else
+    const single = await db
+      .selectFrom('asset')
+      .select('id')
+      .where('ownerId', '=', l.user.id)
+      .where(hiddenByOwnerRules())
+      .execute();
+    expect(single.map(({ id }) => names.get(id)).toSorted()).toEqual(hidden.toSorted());
+
+    const expected = all.filter((name) => name !== 'locked' && !hidden.includes(name));
+    expect(await repository.status(l.user.id)).toEqual({ indexed: 0, pending: expected.length, failed: 0 });
+    expect(await repository.serverCounts()).toMatchObject({ done: 0, waiting: expected.length, failed: 0 });
+
+    // listened to again from the start, only these are handed out
+    await db.deleteFrom('media_operation').execute();
+    await db.updateTable('speech_transcript').set({ indexVersion: 0 }).where('ownerId', '=', l.user.id).execute();
+    expect(await repository.reconcile(l.user.id)).toBe(expected.length);
+    const handedOut = await db.selectFrom('media_operation').select('assetId').execute();
+    expect(handedOut.map(({ assetId }) => names.get(assetId!)).toSorted()).toEqual(expected.toSorted());
+  });
 });

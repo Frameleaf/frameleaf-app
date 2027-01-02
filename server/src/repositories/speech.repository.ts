@@ -23,7 +23,7 @@ import {
 } from 'src/repositories/media-operation.repository.js';
 import { DB } from 'src/schema/index.js';
 import { SpeechSettingsTable } from 'src/schema/tables/speech.table.js';
-import { anyUuid, hiddenFromOthers, searchAssetBuilder } from 'src/utils/database.js';
+import { anyUuid, notHiddenByRulesOf, searchAssetBuilder } from 'src/utils/database.js';
 import { getPrivacyQueryOptions } from 'src/utils/hidden-content.js';
 import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { isNotLocked } from 'src/utils/locked.js';
@@ -132,7 +132,7 @@ export class SpeechRepository {
       .where('asset.isOffline', '=', false)
       .where('asset.visibility', 'in', [AssetVisibility.Timeline, AssetVisibility.Archive])
       .where(isNotLocked())
-      .where(sql<boolean>`not ${hiddenFromOthers(null)}`)
+      .where(notHiddenByRulesOf(ownerId))
       .where(sql<boolean>`exists(select 1 from "user" u where u.id=asset."ownerId" and u."deletedAt" is null)`);
   }
 
@@ -345,6 +345,17 @@ export class SpeechRepository {
         .where('ownerId', '=', ownerId)
         .returningAll()
         .executeTakeFirstOrThrow();
+      if (!purge) {
+        // Choosing another computer does not unsay what was heard: a finished transcript stays, and counts again once
+        // that computer turns out to use the same model. The others, failed ones included, are listened to again.
+        await tx
+          .updateTable('speech_transcript')
+          .set({ generation: saved.generation })
+          .where('ownerId', '=', ownerId)
+          .where('generation', '=', current.generation)
+          .where('completedAt', 'is not', null)
+          .execute();
+      }
       if (purge) {
         await sql`delete from speech_window w using speech_transcript t where t."ownerId"=${ownerId}::uuid and w."assetId"=t."assetId"`.execute(
           tx,
@@ -658,7 +669,26 @@ export class SpeechRepository {
   }
 
   async status(ownerId: string) {
-    const rows = await this.current(ownerId)
+    // The videos first, by themselves: joined straight to their transcripts (`current`) PostgreSQL expects one row and
+    // looks every video up in every Locked rule, instead of reading the few hidden ones once.
+    const rows = await this.db
+      .with(
+        (cte) => cte('eligible').materialized(),
+        () =>
+          this.eligible(ownerId).select([
+            'asset.id',
+            'asset.checksum',
+            'speech_settings.generation',
+            'speech_settings.modelFingerprint',
+          ]),
+      )
+      .selectFrom('eligible')
+      .innerJoin('speech_transcript', 'speech_transcript.assetId', 'eligible.id')
+      .where('speech_transcript.ownerId', '=', ownerId)
+      .whereRef('speech_transcript.generation', '=', 'eligible.generation')
+      .whereRef('speech_transcript.checksum', '=', 'eligible.checksum')
+      .whereRef('speech_transcript.modelFingerprint', '=', 'eligible.modelFingerprint')
+      .where('speech_transcript.indexVersion', '=', SPEECH_INDEX_VERSION)
       .leftJoin('media_operation', 'media_operation.id', 'speech_transcript.operationId')
       .select([
         'media_operation.status',

@@ -12,6 +12,7 @@ import { SPEECH_WAKE_INTERVAL_MS, SpeechService, speechFolder } from 'src/servic
 import { factory } from 'test/small.factory.js';
 
 vi.mock('src/utils/ml-destination.js', () => ({
+  admissionRefusalOf: (error: { refusal?: string }) => error.refusal ?? null,
   selectMlDestination: vi.fn().mockResolvedValue({ kind: 'local', id: 'worker' }),
 }));
 let root: string;
@@ -71,6 +72,7 @@ const setup = async (audio = true, duration = 10) => {
   };
   const destinations = { getById: vi.fn().mockResolvedValue({ kind: MlDestinationKind.Local }) };
   const websocket = { clientSend: vi.fn() };
+  const logger = { setContext: vi.fn(), warn: vi.fn() };
   const service = new SpeechService(
     repository as never,
     operations as never,
@@ -79,10 +81,22 @@ const setup = async (audio = true, duration = 10) => {
     extractor as never,
     ml as never,
     destinations as never,
-    { setContext: vi.fn() } as never,
+    logger as never,
     websocket as never,
   );
-  return { service, operation, claimToken, repository, operations, media, extractor, ml, websocket, destinations };
+  return {
+    service,
+    operation,
+    claimToken,
+    repository,
+    operations,
+    media,
+    extractor,
+    ml,
+    websocket,
+    destinations,
+    logger,
+  };
 };
 it.each(['persist', 'refresh'] as const)(
   'refuses stale-model search when a known new identity cannot %s',
@@ -274,16 +288,39 @@ it('rechecks source authority after extraction and never sends revoked audio to 
     expect.objectContaining({ errorCode: 'speech_failed' }),
   );
 });
-it('reports unavailable workers without paths, quotes, or automatic cloud fallback', async () => {
+it('waits for an unavailable worker without reading the video or falling back to the cloud', async () => {
   const f = await setup();
+  const requeue = vi.fn().mockResolvedValue(true);
+  Object.assign(f.operations, { requeue });
   f.ml.transcriptionIdentity.mockRejectedValue(new TranscriptionUnavailableError('private-worker-url'));
   await f.service.run(f.operation, f.claimToken);
   expect(f.extractor.extractAudio).not.toHaveBeenCalled();
   expect(f.repository.publish).not.toHaveBeenCalled();
+  expect(requeue).toHaveBeenCalled();
+  expect(f.operations.fail).not.toHaveBeenCalled();
+});
+
+it('logs why a run failed, with what is behind it, and keeps it out of what the owner sees', async () => {
+  const f = await setup();
+  f.ml.transcribe.mockRejectedValue(new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED') }));
+  await f.service.run(f.operation, f.claimToken);
+  expect(f.logger.warn).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(/Spoken words failed for asset .*TypeError: fetch failed \(Error: connect ECONNREFUSED\)/),
+  );
   expect(f.operations.fail).toHaveBeenCalledWith(f.operation.id, f.claimToken, {
-    errorCode: 'speech_unavailable',
+    errorCode: 'speech_failed',
     error: 'Speech indexing could not finish. Check the worker and retry from Spoken words settings.',
   });
+});
+it('logs what stopped a run halfway, not only that it was aborted', async () => {
+  const f = await setup();
+  f.operations.reportProgress.mockRejectedValue(new Error('progress write failed'));
+  f.ml.transcribe.mockImplementation((_selection, _wav, _options, signal: AbortSignal, onSegment) => {
+    onSegment({ end: 1 });
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
+  });
+  await f.service.run(f.operation, f.claimToken);
+  expect(f.logger.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('progress write failed'));
 });
 
 it('requeues a gracefully stopped claim without discarding its durable checkpoints', async () => {
@@ -589,4 +626,68 @@ it.each([
   await service.drain();
   expect(claimNext).toHaveBeenCalledTimes(1);
   expect(await service.status(factory.auth())).not.toHaveProperty('isPaused');
+});
+
+describe('a computer that is away', () => {
+  it.each([
+    ['refuses the work', Object.assign(new Error('refused'), { refusal: 'destination-unhealthy' })],
+    ['cannot transcribe', new TranscriptionUnavailableError('no')],
+    ['cannot be reached', new TypeError('fetch failed')],
+    ['does not answer in time', new DOMException('timed out', 'TimeoutError')],
+  ])('keeps the videos waiting, unspent, when it %s', async (_, error) => {
+    const f = await setup();
+    const requeue = vi.fn().mockResolvedValue(true);
+    const claimNext = vi.fn().mockResolvedValue(undefined);
+    Object.assign(f.repository, {
+      owners: vi.fn().mockResolvedValue([]),
+      due: vi.fn().mockResolvedValue([]),
+      cleanup: vi.fn(),
+    });
+    Object.assign(f.operations, { requeue, claimNext, canSkipIdlePoll: vi.fn().mockResolvedValue(false) });
+    f.ml.transcriptionIdentity.mockRejectedValue(error);
+
+    await f.service.run(f.operation, f.claimToken);
+    expect(f.operations.fail).not.toHaveBeenCalled();
+    expect(requeue).toHaveBeenCalledWith(
+      f.operation.id,
+      f.claimToken,
+      expect.objectContaining({ returnAttempt: true, requireActiveClaim: true }),
+    );
+
+    // the rest of its queue is not tried one by one meanwhile, and is again afterwards
+    await f.service.drain();
+    expect(claimNext).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        holdBack: expect.objectContaining({ destinationIds: [f.operation.snapshot.destinationId] }),
+      }),
+    );
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000);
+    await f.service.drain();
+    expect(claimNext).toHaveBeenLastCalledWith(expect.not.objectContaining({ holdBack: expect.anything() }));
+  });
+
+  it('still fails a video whose transcription breaks after the computer took it', async () => {
+    const f = await setup();
+    f.ml.transcribe.mockRejectedValue(new TypeError('terminated'));
+    await f.service.run(f.operation, f.claimToken);
+    expect(f.operations.fail).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['removed', undefined, null],
+    ['only asleep', { kind: MlDestinationKind.Lan }, 'kept'],
+  ])('asks for another computer only when it was removed (%s)', async (_, destination, expected) => {
+    const f = await setup();
+    const destinationId = randomUUID();
+    Object.assign(f.repository, {
+      settings: vi.fn().mockResolvedValue({ enabled: true, destinationId, generation: randomUUID(), albumIds: [] }),
+      status: vi.fn().mockResolvedValue({ indexed: 1, pending: 0, failed: 0 }),
+    });
+    f.destinations.getById.mockResolvedValue(destination as never);
+    f.ml.transcriptionIdentity.mockRejectedValue(new Error('offline'));
+    await expect(f.service.status(factory.auth())).resolves.toMatchObject({
+      destinationId: expected && destinationId,
+      error: 'unavailable',
+    });
+  });
 });

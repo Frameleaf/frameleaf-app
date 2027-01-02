@@ -790,7 +790,7 @@ const mergeAbortSignals = (first?: AbortSignal, second?: AbortSignal): AbortSign
   return AbortSignal.any([first, second]);
 };
 
-const isTransportError = (error: unknown): boolean =>
+export const isTransportError = (error: unknown): boolean =>
   error instanceof TypeError && (error.message === 'fetch failed' || error.message === 'terminated');
 
 const parseErrorDetail = (body: string): unknown => {
