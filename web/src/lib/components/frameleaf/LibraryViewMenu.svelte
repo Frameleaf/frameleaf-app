@@ -24,9 +24,10 @@
   } from '$lib/frameleaf/library-view';
   import { libraryView, type LibraryViewStore } from '$lib/frameleaf/library-view.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
+  import { everydayGrouping } from '$lib/frameleaf/look2-grouping.svelte';
   import { menuName } from '$lib/frameleaf/menu-name';
   import { pop } from '$lib/frameleaf/motion';
-  import { getPartners, PartnerDirection } from '@frameleaf/sdk';
+  import { getPartners, LibraryCover, PartnerDirection } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiCheck, mdiChevronLeft, mdiChevronRight } from '@mdi/js';
   import { tick } from 'svelte';
@@ -73,6 +74,12 @@
     large: 'frameleaf_library_view_size_large',
   };
 
+  const COVER_LABELS: [LibraryCover, Translations][] = [
+    [LibraryCover.Full, 'frameleaf_library_view_cover_full'],
+    [LibraryCover.Compact, 'frameleaf_library_view_cover_compact'],
+    [LibraryCover.Off, 'frameleaf_library_view_cover_off'],
+  ];
+
   /** 2.0 writes the choices of a menu with capitals. */
   const name: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 
@@ -116,6 +123,9 @@
     view.reset();
     preferences.thumbnailSize = THUMBNAIL_SIZE_DEFAULT;
     preferences.resetComfortable();
+    if (options?.look2 === 'everyday') {
+      everydayGrouping.current = null;
+    }
   };
 
   /** Phones: the sheet is drawn at the library root, outside the toolbar that would trap it. */
@@ -218,6 +228,21 @@
     </div>
   {:else}
     {#if lead}<section class="fl-view-section">{@render lead()}</section>{/if}
+    {#if options?.cover}
+      <section class="fl-view-section" aria-label={name('frameleaf_library_view_top')}>
+        <h3>{name('frameleaf_library_view_top')}</h3>
+        <div class="fl-view-row">
+          <span id="fl-view-cover">{name('frameleaf_library_view_cover')}</span>
+          <div class="fl-view-segmented" role="group" aria-labelledby="fl-view-cover">
+            {#each COVER_LABELS as [cover, label] (cover)}
+              <button type="button" aria-pressed={choices.cover === cover} onclick={() => view.set({ cover })}>
+                {$t(label)}
+              </button>
+            {/each}
+          </div>
+        </div>
+      </section>
+    {/if}
     {#if (inspectorOpen !== undefined && onToggleInspector) || options?.scrubber}
       <section class="fl-view-section" aria-label={name('frameleaf_library_view_panels')}>
         {#if options}<h3>{name('frameleaf_library_view_panels')}</h3>{/if}

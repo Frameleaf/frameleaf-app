@@ -436,6 +436,7 @@ describe('the page each Change history entry opens (FL-2124)', () => {
         "preference: libraryView.badges",
         "preference: libraryView.browseNames",
         "preference: libraryView.browseTime",
+        "preference: libraryView.cover",
         "preference: libraryView.crop",
         "preference: libraryView.favorites",
         "preference: libraryView.groupBy",

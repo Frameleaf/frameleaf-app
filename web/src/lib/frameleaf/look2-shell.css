@@ -456,7 +456,7 @@
 :root[data-look='2'] .frameleaf:is(.fl-rail, .fl-rail-footer) .fl-link:is(.fl-locked-revealed, [data-locked-revealed]) {
   color: var(--fl-accent);
 }
-/* Settings by name, then the pages the account put at the foot as icons beside it. */
+/* Settings, then the pages the account put at the foot as icons beside it, each named on hover. */
 :root[data-look='2']:not([data-fl-boards-rail]) .frameleaf.fl-rail-footer:not(.fl-icon-only) {
   flex-flow: row wrap;
   gap: 0;
@@ -466,17 +466,16 @@
   > .fl-link {
     flex: none;
     justify-content: center;
-    width: 34px;
+    width: auto; /* a count beside the icon makes it wider */
+    min-width: 34px;
     margin: 0;
     padding: 0;
   }
   > .fl-link[data-fixed] {
-    flex: 1 0 auto;
-    width: auto;
-    justify-content: flex-start;
-    padding: 0 var(--fl-space-2h);
+    gap: var(--fl-space-1);
+    margin-inline-end: auto;
   }
-  > .fl-link:not([data-fixed]) .fl-label {
+  > .fl-link .fl-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -528,8 +527,8 @@
   }
   :root[data-look='2']:not([data-fl-boards-rail])
     .frameleaf.fl-rail-footer:not(.fl-icon-only)
-    > .fl-link:not([data-fixed]) {
-    width: 44px;
+    > .fl-link {
+    min-width: 44px;
   }
 }
 

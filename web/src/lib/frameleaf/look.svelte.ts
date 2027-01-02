@@ -22,6 +22,9 @@ import { handleError } from '$lib/utils/handle-error';
  */
 export const LOOK_KEY = 'frameleaf-look';
 
+/** Set once this device has opened Advanced, which the first time goes to Work (FL-2482). */
+export const ADVANCED_OPENED_KEY = 'frameleaf-advanced-opened';
+
 /**
  * How the copy names the classic look. Before 2.0 became the default every browser held `classic`, chosen or not,
  * so that word says nothing; app.html reads this one too.

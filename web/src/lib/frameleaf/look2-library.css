@@ -81,6 +81,48 @@
   }
 }
 
+.fl2-cover-title .fl2-cover-label {
+  margin: 0 0 var(--fl-space-2h);
+  font-size: 15px;
+  font-weight: 600;
+}
+/* View > Top of the Page (FL-2558): a shorter photo, or none and the page's name alone. */
+.fl2-cover[data-size='compact'] {
+  height: 300px;
+
+  img {
+    object-position: 50% 44%; /* lower, so heads clear the top bar */
+  }
+}
+.fl2-cover-title[data-size='compact'].has-picture {
+  padding-top: var(--fl-space-6);
+
+  h1 {
+    font-size: clamp(34px, 4vw, 48px);
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+  }
+  p {
+    margin-top: var(--fl-space-2);
+  }
+  .fl2-cover-label {
+    margin: 0 0 var(--fl-space-1);
+  }
+}
+.fl2-cover-title[data-size='off'] {
+  padding-top: var(--fl-space-5);
+
+  h1 {
+    font-size: 32px;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
+  p {
+    margin-top: var(--fl-space-1);
+    font-size: 15px;
+  }
+}
+
 /* ---- The row above the photos ---- */
 .fl-library[data-look2] {
   --fl2-inset: 0px;
@@ -118,7 +160,7 @@
   justify-content: flex-end;
 }
 /* On the cover the row shares the line with the date. */
-.fl2-cover-title.has-picture + .fl-library-toolbar {
+.fl2-cover-title:is(.has-picture, [data-size='off']) + .fl-library-toolbar {
   margin-block-start: -42px; /* fl-tokens-allow: lifts the row onto the date's line */
   pointer-events: none;
 
@@ -700,7 +742,10 @@
   .fl2-cover-title.has-picture {
     padding-top: 150px; /* fl-tokens-allow: the cover's open space above its title */
   }
-  .fl2-cover-title.has-picture + .fl-library-toolbar {
+  .fl2-cover[data-size='compact'] {
+    height: 250px;
+  }
+  .fl2-cover-title:is(.has-picture, [data-size='off']) + .fl-library-toolbar {
     margin-block-start: 0;
   }
 }

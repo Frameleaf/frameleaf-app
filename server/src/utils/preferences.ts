@@ -172,6 +172,7 @@ const buildDefaultPreferences = (): FrameleafUserPreferences => ({
     quickFilters: true,
     quickFilterButtons: ['favorites', 'topRated', 'videos', 'ask'],
     highlights: true,
+    cover: 'full',
   },
   pets: {
     sidebarWeb: true,

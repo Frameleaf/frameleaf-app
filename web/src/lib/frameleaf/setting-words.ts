@@ -592,6 +592,14 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   'albums.pinnedCustomOrder': { label: 'frameleaf_albums_pinned_order_setting' },
   // FL-1398: the Library View menu. Time taken and File name are one pair of switches kept per layout.
   'libraryView.scrubber': { label: 'frameleaf_library_view_scrubber' },
+  'libraryView.cover': {
+    label: 'frameleaf_library_view_cover',
+    values: {
+      full: 'frameleaf_library_view_cover_full',
+      compact: 'frameleaf_library_view_cover_compact',
+      off: 'frameleaf_library_view_cover_off',
+    },
+  },
   'libraryView.crop': { label: 'frameleaf_library_view_crop' },
   'libraryView.groupBy': {
     label: 'frameleaf_library_view_group_by',

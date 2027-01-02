@@ -1535,7 +1535,7 @@
       ? places.isPage(destination.id)
         ? { ...places.pageAttrs(destination.id, iconOnly), title: $t(destination.labelKey) }
         : destination.id === 'library' || destination.id === 'settings'
-          ? { 'data-fixed': destination.id }
+          ? { 'data-fixed': destination.id, ...(inFooter && { title: $t(destination.labelKey) }) }
           : extra
       : undefined}
     {@render railLink(

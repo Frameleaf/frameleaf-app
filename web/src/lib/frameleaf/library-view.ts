@@ -6,14 +6,16 @@
  * device, since it depends on the screen. Time and file name are kept per layout, because Browse is
  * a bare grid and Timeline and Work are not.
  */
-import { AssetVisibility, type LibraryViewResponse } from '@frameleaf/sdk';
+import { AssetVisibility, LibraryCover, type LibraryViewResponse } from '@frameleaf/sdk';
 import type { TimelineGrouping, TimelineManagerOptions } from '$lib/managers/timeline-manager/types';
 
 export const LIBRARY_GROUPS = ['none', 'day', 'month', 'year'] as const;
 export type LibraryGroupBy = (typeof LIBRARY_GROUPS)[number];
-export type LibraryViewOptions = Omit<LibraryViewResponse, 'groupBy' | 'highlights'> & {
+export type LibraryViewOptions = Omit<LibraryViewResponse, 'groupBy' | 'highlights' | 'cover'> & {
   groupBy: LibraryGroupBy;
   highlights: boolean;
+  /** 2.0 (FL-2558): how large the photo at the top of Everyday's pages is. */
+  cover: LibraryCover;
   /** 2.0 (FL-2482): Work's photos stand on cards, their stars under them. */
   starCards: boolean;
   /** 2.0: the year scrubber beside the Everyday timeline; `scrubber` is Advanced's (and the classic look's). */
@@ -41,6 +43,8 @@ export type LibraryViewMenuOptions = {
   marks: boolean;
   /** Frameleaf 2.0's menu: Quick Filters are in Filter, and the memories row is only in Everyday. */
   look2?: 'everyday' | 'advanced';
+  /** The page is led by one of its photos, so its size is offered. */
+  cover?: boolean;
 };
 
 export const DEFAULT_LIBRARY_VIEW: LibraryViewOptions = Object.freeze({
@@ -62,6 +66,7 @@ export const DEFAULT_LIBRARY_VIEW: LibraryViewOptions = Object.freeze({
   quickFilters: true,
   quickFilterButtons: ['favorites', 'topRated', 'videos', 'ask'],
   highlights: true,
+  cover: LibraryCover.Full,
   starCards: false,
   everydayScrubber: false,
 });
@@ -85,6 +90,7 @@ export const libraryViewFrom = (stored?: Partial<LibraryViewResponse | LibraryVi
   ...DEFAULT_LIBRARY_VIEW,
   ...stored,
   highlights: stored?.highlights ?? DEFAULT_LIBRARY_VIEW.highlights,
+  cover: stored?.cover ?? DEFAULT_LIBRARY_VIEW.cover,
   groupBy: (LIBRARY_GROUPS as readonly string[]).includes(stored?.groupBy ?? '')
     ? (stored!.groupBy as LibraryGroupBy)
     : DEFAULT_LIBRARY_VIEW.groupBy,

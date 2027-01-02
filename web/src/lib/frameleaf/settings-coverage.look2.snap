@@ -311,6 +311,7 @@ preferences.libraryView.archived | in LibraryViewMenu.svelte | - | -
 preferences.libraryView.badges | in LibraryViewMenu.svelte | - | -
 preferences.libraryView.browseNames | in library-view.ts | - | -
 preferences.libraryView.browseTime | in library-view.ts | - | -
+preferences.libraryView.cover | in LibraryViewMenu.svelte | - | -
 preferences.libraryView.crop | in LibraryViewMenu.svelte | - | -
 preferences.libraryView.favorites | in LibraryViewMenu.svelte | - | -
 preferences.libraryView.groupBy | in LibraryViewMenu.svelte | - | -
