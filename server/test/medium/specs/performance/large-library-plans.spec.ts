@@ -98,6 +98,7 @@ const planOfLast = async (run: () => Promise<unknown>) => {
 
 describe('large-library query plans (FL-139)', () => {
   let ownerId: string;
+  let otherId: string;
   let repository: AssetRepository;
   let search: SearchRepository;
 
@@ -112,6 +113,7 @@ describe('large-library query plans (FL-139)', () => {
       ownerId = user.id;
       // someone else's library too, so a plan cannot win by reading everything
       const { user: other } = await ctx.newUser();
+      otherId = other.id;
       // This is a read-query fixture; queue/ingest suites exercise upload triggers separately.
       await logged.transaction().execute(async (fixture) => {
         await sql`SET LOCAL session_replication_role = replica`.execute(fixture);
@@ -190,6 +192,65 @@ describe('large-library query plans (FL-139)', () => {
     );
     const scans = plan.filter((node) => node['Relation Name'] === 'asset').map((node) => node['Node Type']);
     expect(scans).not.toContain('Seq Scan');
+  });
+
+  // FL-2529: "is a Locked person in this photo?" read every face of every photo from disk, so the first visit to an
+  // album took as long as the faces of everyone's photos that month took to load.
+  scaleIt("checks another owner's Locked people without reading every face (%i photos)", 1, async () => {
+    const auth = factory.auth({ user: { id: ownerId } });
+    const albumId = factory.uuid();
+    const lockedPerson = factory.uuid();
+    await logged.transaction().execute(async (fixture) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(fixture);
+      await sql`INSERT INTO album (id, "albumName") VALUES (${albumId}::uuid, 'Shared')`.execute(fixture);
+      await sql`
+        INSERT INTO album_asset ("albumId", "assetId")
+        SELECT ${albumId}::uuid, id FROM asset WHERE "ownerId" = ${otherId}::uuid
+      `.execute(fixture);
+      await sql`
+        INSERT INTO asset_face ("assetId", "personGroupId")
+        SELECT id, md5(f::text)::uuid FROM asset, generate_series(1, 4) f WHERE "ownerId" = ${otherId}::uuid
+      `.execute(fixture);
+      await sql`
+        INSERT INTO asset_face ("assetId", "personGroupId")
+        SELECT id, ${lockedPerson}::uuid FROM asset
+        WHERE "ownerId" = ${otherId}::uuid AND "localDateTime" >= '2024-01-10' AND "localDateTime" < '2024-01-11'
+      `.execute(fixture);
+      await sql`
+        INSERT INTO user_metadata ("userId", key, value)
+        VALUES (${otherId}::uuid, 'preferences',
+          jsonb_build_object('privacy', jsonb_build_object('suppression',
+            jsonb_build_object('personIds', jsonb_build_array(${lockedPerson}::text)))))
+        ON CONFLICT ("userId", key) DO UPDATE SET value = excluded.value
+      `.execute(fixture);
+    });
+    await sql`ANALYZE asset_face, album_asset, user_metadata`.execute(logged);
+
+    let shown: string[] = [];
+    const plan = await planOfLast(async () => {
+      const options = { albumId, othersRulesViewerId: ownerId };
+      shown = JSON.parse((await repository.getTimeBucket('2024-01-01', options, auth)).assets).id;
+    });
+
+    const { rows } = await sql<{ id: string; locked: boolean }>`
+      SELECT id, "localDateTime" >= '2024-01-10' AND "localDateTime" < '2024-01-11' AS locked FROM asset
+      WHERE "ownerId" = ${otherId}::uuid AND "localDateTime" >= '2024-01-01' AND "localDateTime" < '2024-02-01'
+    `.execute(logged);
+    const locked = rows.filter((row) => row.locked);
+    expect(locked.length).toBeGreaterThan(0);
+    expect(shown.toSorted()).toEqual(
+      rows
+        .filter((row) => !row.locked)
+        .map(({ id }) => id)
+        .toSorted(),
+    );
+    const facesRead = plan
+      .filter((node) => node['Relation Name'] === 'asset_face')
+      .reduce(
+        (total, node) => total + (node['Actual Rows'] + (node['Rows Removed by Filter'] ?? 0)) * node['Actual Loops'],
+        0,
+      );
+    expect(facesRead).toBeLessThanOrEqual(locked.length);
   });
 
   scaleIt('bounds a dense date-added month and seeks without skipping earlier pages (%i photos)', 1, async () => {

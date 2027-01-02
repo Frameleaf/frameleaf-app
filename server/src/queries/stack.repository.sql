@@ -266,6 +266,78 @@ from
 where
   "id" = $1
 
+-- StackRepository.getAutoStackScope
+WITH
+  changed AS MATERIALIZED (
+    SELECT
+      id
+    FROM
+      asset
+    WHERE
+      "updateId" >= $1::uuid
+    UNION
+    SELECT
+      "assetId"
+    FROM
+      asset_exif
+    WHERE
+      "updateId" >= $2::uuid
+    UNION
+    SELECT
+      "assetId"
+    FROM
+      smart_search_change
+    WHERE
+      "updateId" >= $3::uuid
+    UNION
+    SELECT
+      unnest($4::uuid[])
+  ),
+  photo AS (
+    SELECT
+      a."fileCreatedAt",
+      a."libraryId",
+      a."originalPath"
+    FROM
+      changed
+      JOIN asset a ON a.id = changed.id
+    WHERE
+      a."ownerId" = $5::uuid
+      AND a."deletedAt" IS NULL
+      AND a."fileCreatedAt" IS NOT NULL
+  )
+SELECT
+  coalesce(
+    (
+      SELECT
+        array_agg(
+          DISTINCT date_trunc('hour', "fileCreatedAt", 'UTC') + around.hours * interval '1 hour'
+        )
+      FROM
+        photo
+        CROSS JOIN (
+          VALUES
+            (-1),
+            (0),
+            (1)
+        ) AS around (hours)
+    ),
+    '{}'
+  ) AS hours,
+  coalesce(
+    (
+      SELECT
+        array_agg(
+          DISTINCT regexp_replace("originalPath", '[^/]+$', '')
+        )
+      FROM
+        photo
+      WHERE
+        "libraryId" IS NOT NULL
+    ),
+    '{}'
+  ) AS folders
+
 -- StackRepository.getAutoStackCandidates
 WITH
   frame AS (

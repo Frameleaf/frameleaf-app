@@ -13,6 +13,7 @@ import {
   verifyFile,
 } from '@frameleaf/locked-crypto';
 import { Injectable } from '@nestjs/common';
+import { isEqual } from 'lodash-es';
 import { createHash } from 'node:crypto';
 import { type Stats, createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -22,7 +23,7 @@ import type { Kysely } from 'kysely';
 import type { DB } from 'src/schema/index.js';
 import type { JobOf } from 'src/types.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
-import { FrameleafWorker, JobName, JobStatus, QueueName } from 'src/enum.js';
+import { FrameleafWorker, JobName, JobStatus, QueueName, type SystemMetadataKey } from 'src/enum.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
@@ -38,6 +39,7 @@ import {
 } from 'src/repositories/locked-file.repository.js';
 import { LockedKeyRepository } from 'src/repositories/locked-key.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { holidayPhotoPath } from 'src/utils/holiday-photos.js';
 import { LOCKED_TEMP_NAME, lockedTempBase, lockedTempPath, matchLockedEncryptionRow } from 'src/utils/locked-backup.js';
@@ -52,6 +54,25 @@ import {
 import { queueLockedPartnerChecks } from 'src/utils/locked-seal-queue.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { handlePromiseError } from 'src/utils/misc.js';
+
+/** FL-2529: under `users`, by person, what the last sweep that left encryption on covered. */
+export const LOCKED_SWEEP_STATE_KEY = 'locked-sweep-state' as SystemMetadataKey;
+type LockedSweepState = {
+  at: string;
+  /** The ids of the keys every file must open with. */
+  recipients: string[];
+  /** Files still need those keys, which waits for the owner's own. */
+  rewrapWaits: boolean;
+  /** Items that weren't in order yet. */
+  open: string[];
+};
+/**
+ * How far before the last sweep the next one looks: past `LIBRARY_CARE_SETTLE_MS`, for a file that sweep left to
+ * settle, and for changes still being written when it looked.
+ */
+const SWEEP_MARGIN_MS = 3 * 60 * 60_000;
+/** With more items than this still open, what the sweep covered isn't kept: the next one covers it again. */
+const SWEEP_MAX_OPEN = 1000;
 
 /** `<name>.<uuid>.fllk.tmp` (and the older `<name>.fllk.tmp`): group 1 is the file it was replacing. */
 const STALE_TEMP = LOCKED_TEMP_NAME;
@@ -164,6 +185,7 @@ export class LockedSealService {
     private databaseRepository: DatabaseRepository,
     private websocketRepository: WebsocketRepository,
     private cronRepository: CronRepository,
+    private systemMetadataRepository: SystemMetadataRepository,
   ) {
     this.logger.setContext(LockedSealService.name);
   }
@@ -394,9 +416,11 @@ export class LockedSealService {
           // a later sweep looks again
           await this.queueFinishCheck(state.ownerId);
         }
+        await this.sweepAgain(state.ownerId, id);
         return JobStatus.Skipped;
       }
     } catch (error) {
+      await this.sweepAgain(state.ownerId, id);
       this.logger.error(`Could not encrypt Locked item ${id}: ${(error as Error).name}: ${(error as Error).message}`);
       return JobStatus.Failed;
     }
@@ -919,6 +943,10 @@ export class LockedSealService {
    * once nothing is left to seal, and finishes turning off once nothing is left to decrypt. Unseals
    * and rewraps are queued only while the key is loaded, so a person who hasn't typed their
    * passphrase isn't queued work every hour that can only skip.
+   *
+   * FL-2529: turning on and off, and a change to who can open the items, read every item's files. Once those are in
+   * order, a sweep reads only items locked or changed since the last one and those it left open. Every write of a file
+   * queues its own seal; one that fails has the next sweep read everything again (`sweepAgain`).
    */
   @OnJob({ name: JobName.LockedSweep, queue: QueueName.BackgroundTask })
   async handleSweep({ userId }: JobOf<JobName.LockedSweep> = {}): Promise<JobStatus> {
@@ -937,24 +965,49 @@ export class LockedSealService {
     return JobStatus.Success;
   }
 
+  private async lastSweep(userId: string): Promise<LockedSweepState | undefined> {
+    const stored = (await this.systemMetadataRepository.get(LOCKED_SWEEP_STATE_KEY)) as {
+      users?: Record<string, LockedSweepState>;
+    } | null;
+    return stored?.users?.[userId];
+  }
+
+  /** A file was not sealed, and maybe nothing records that it changed: the next sweep reads every item. */
+  private async sweepAgain(ownerId: string, assetId: string) {
+    const last = await this.lastSweep(ownerId);
+    // one the sweep knows about is looked at every time anyway
+    if (last && !last.open.includes(assetId)) {
+      await this.systemMetadataRepository.deleteEntry(LOCKED_SWEEP_STATE_KEY, 'users', ownerId);
+    }
+  }
+
   private async sweepUser(userId: string) {
+    const startedAt = new Date();
     const row = await this.lockedEncryptionRepository.get(userId);
     // With encryption off (no row; every PIN unlock still queues this sweep) nothing of a Locked item is
     // encrypted: turning off read every file before the row went. Only an unlock left half done has work.
-    const assets = (await this.lockedEncryptionRepository.getLockedAssets(userId)).filter(
-      ({ encryptable, pendingUnlockAt }) => encryptable && (row || pendingUnlockAt),
-    );
     const keyLoaded = lockedKeys.has(userId);
     const turningOff = !row || row.status === 'decrypting';
     const recipients = turningOff ? null : await this.recipientsOf(userId);
     const wanted = recipients?.map(({ publicKey }) => keyId(publicKey));
+    const wantedIds = wanted?.map((id) => id.toString('hex')).toSorted();
+
+    const last = row?.status === 'on' && wantedIds ? await this.lastSweep(userId) : undefined;
+    const isCovered = last !== undefined && isEqual(last.recipients, wantedIds) && !(last.rewrapWaits && keyLoaded);
+    const changed = isCovered
+      ? { since: new Date(new Date(last.at).getTime() - SWEEP_MARGIN_MS), ids: last.open }
+      : undefined;
+    const assets = (
+      await this.lockedEncryptionRepository.getLockedAssets(userId, row ? changed : { since: null, ids: [] })
+    ).filter(({ encryptable, pendingUnlockAt }) => encryptable && (row || pendingUnlockAt));
 
     const seal: string[] = [];
     const unseal: string[] = [];
     const rewrap: string[] = [];
     let plainLeft = 0;
     let sealedLeft = 0;
-    let rewrapWaits = false;
+    let rewrapWaits = isCovered && last.rewrapWaits;
+    const open: string[] = [];
     for (const asset of assets) {
       const files = await this.readForSweep(userId, `item ${asset.id}`, async () =>
         this.fileStates(await this.lockedFileRepository.filesOf(asset.id)),
@@ -963,7 +1016,12 @@ export class LockedSealService {
         // it may be plain or sealed, so nothing finishes on it; the other items go on
         plainLeft++;
         sealedLeft++;
+        open.push(asset.id);
         continue;
+      }
+      if (files.some((file) => file.state === 'missing' && !file.ref.optional)) {
+        // its drive may be away: what the file is shows once it is back
+        open.push(asset.id);
       }
       const sealedFiles = files.filter((file) => file.state === 'sealed' || file.state === 'damaged');
       const anyPlain = files.some((file) => file.state === 'plain');
@@ -1032,6 +1090,16 @@ export class LockedSealService {
     ];
     if (jobs.length > 0) {
       await this.jobRepository.queueAll(jobs);
+    }
+
+    const stillOpen = [...new Set([...open, ...seal, ...rewrap])];
+    if (row?.status === 'on' && wantedIds && stillOpen.length <= SWEEP_MAX_OPEN) {
+      await this.systemMetadataRepository.setEntry(LOCKED_SWEEP_STATE_KEY, 'users', userId, {
+        at: startedAt.toISOString(),
+        recipients: wantedIds,
+        rewrapWaits,
+        open: stillOpen,
+      } satisfies LockedSweepState);
     }
 
     if (row?.status === 'encrypting' && plainLeft === 0) {

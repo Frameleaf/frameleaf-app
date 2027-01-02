@@ -763,6 +763,84 @@ describe(LockedSealService.name, () => {
       expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.LockedRewrap, data: { id: ASSET } }]);
     });
 
+    describe('once encryption is on (FL-2529)', () => {
+      let users: Record<string, any>;
+      const lastOnly = () => mocks.lockedEncryption.getLockedAssets.mock.lastCall![1];
+
+      beforeEach(async () => {
+        users = {};
+        mocks.systemMetadata.get.mockImplementation((() => Promise.resolve({ users })) as never);
+        mocks.systemMetadata.setEntry.mockImplementation((_key, _field, id, value) => {
+          users[id] = value;
+          return Promise.resolve();
+        });
+        mocks.systemMetadata.deleteEntry.mockImplementation((_key, _field, id) => {
+          delete users[id];
+          return Promise.resolve();
+        });
+        await write('original.jpg', 'original', 'asset');
+        await sut.handleSeal({ id: ASSET });
+        row = { ...row!, status: 'on' };
+        state.status = 'on';
+      });
+
+      it('reads every item once, then only those changed since', async () => {
+        await sut.handleSweep({ userId: OWNER });
+        expect(lastOnly()).toBeUndefined();
+
+        await sut.handleSweep({ userId: OWNER });
+        expect(lastOnly()).toEqual({ since: expect.any(Date), ids: [] });
+        expect(lastOnly()!.since!.getTime()).toBeLessThan(new Date(users[OWNER].at).getTime());
+      });
+
+      it('reads every item again when who can open them changes', async () => {
+        await sut.handleSweep({ userId: OWNER });
+        mocks.lockedFile.partnerRecipients.mockResolvedValue([{ userId: PARTNER, publicKey: partner.publicKey }]);
+
+        // the key is away: the re-wrap waits, and one look at every item is enough until it loads
+        await sut.handleSweep({ userId: OWNER });
+        expect(lastOnly()).toBeUndefined();
+        await sut.handleSweep({ userId: OWNER });
+        expect(lastOnly()).toBeDefined();
+
+        loadOwnerKey();
+        mocks.job.queueAll.mockClear();
+        await sut.handleSweep({ userId: OWNER });
+        expect(lastOnly()).toBeUndefined();
+        expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.LockedRewrap, data: { id: ASSET } }]);
+      });
+
+      it('looks again at an item that was not in order', async () => {
+        await write('new.jpg');
+        await sut.handleSweep({ userId: OWNER });
+        await sut.handleSweep({ userId: OWNER });
+        expect(lastOnly()!.ids).toEqual([ASSET]);
+      });
+
+      it('reads every item again after a seal failed that no sweep knows about', async () => {
+        await sut.handleSweep({ userId: OWNER });
+        mocks.lockedFile.filesOf.mockRejectedValueOnce(new Error('EIO'));
+        await expect(sut.handleSeal({ id: ASSET })).resolves.toBe(JobStatus.Failed);
+
+        await sut.handleSweep({ userId: OWNER });
+        expect(lastOnly()).toBeUndefined();
+      });
+
+      it('keeps nothing when too many items are still open', async () => {
+        mocks.lockedEncryption.getLockedAssets.mockResolvedValue(
+          Array.from({ length: 1001 }, (_, index) => ({
+            id: `item-${index}`,
+            originalPath: '',
+            encryptable: true,
+            pendingUnlockAt: null,
+          })),
+        );
+        mocks.lockedFile.filesOf.mockRejectedValue(new Error('EIO'));
+        await sut.handleSweep({ userId: OWNER });
+        expect(users).toEqual({});
+      });
+    });
+
     describe('with encryption off (no row)', () => {
       beforeEach(async () => {
         await write('original.jpg', 'original', 'asset');

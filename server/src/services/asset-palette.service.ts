@@ -43,14 +43,10 @@ export class AssetPaletteService {
     private access: AccessRepository,
   ) {}
 
-  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
-  async onBootstrap() {
-    await this.jobs.queue({ name: JobName.AssetPaletteQueueAll, data: {} });
-  }
-
+  /** Not at the start as well: it reads every photo there is, just when the pages people open need the disk (FL-2529). */
   @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
   async onNightlyCleanup() {
-    await this.onBootstrap();
+    await this.jobs.queue({ name: JobName.AssetPaletteQueueAll, data: {} });
   }
 
   @OnEvent({ name: 'JobSuccess', workers: [FrameleafWorker.Microservices] })

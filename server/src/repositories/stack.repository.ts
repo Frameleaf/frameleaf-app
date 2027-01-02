@@ -38,6 +38,7 @@ import {
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { onStacksJoined } from 'src/utils/locked-stacks.js';
 import { isLocked, isNotLocked } from 'src/utils/locked.js';
+import { uuidV7Floor } from 'src/utils/video-understanding.js';
 
 /** Eligible burst frame candidate for automatic stacking. */
 export type AutoStackCandidate = {
@@ -72,6 +73,9 @@ export type AutoStackPairCandidate = {
   /** Partition key isolating type, library, visibility, and lock state. */
   partitionKey: string;
 };
+
+/** The hours and library folders an automatic-stacks run looks in; left out, it looks at every photo. */
+export type AutoStackScope = { hours: Date[]; folders: string[] };
 
 /** Existing automatic pair stack whose primary photo remains eligible for automatic selection. */
 export type AutoStackPairStack = {
@@ -108,6 +112,15 @@ const PAIR_CANDIDATE_PREDICATE = sql`(a.type = ${AssetType.Image}
   AND NOT EXISTS (SELECT 1 FROM auto_stack_exclusion x WHERE x."assetId" = a.id)
   AND NOT EXISTS (SELECT 1 FROM asset_origin o WHERE o."assetId" = a.id)
   AND NOT EXISTS (SELECT 1 FROM icloud_resource r WHERE r."assetId" = a.id)`;
+
+/**
+ * The owner's photos taken in one of the scope's hours. Found first, by the index on owner and capture time, and given
+ * to the rest of the query as one list: joined in, Postgres misjudges how many there are and takes far longer.
+ */
+const scopePhotoIds = (ownerId: string, { hours }: AutoStackScope) => sql`ARRAY(
+  SELECT taken.id FROM unnest(${hours.map((hour) => hour.toISOString())}::text[]::timestamptz[]) AS scope(hour)
+  JOIN asset taken ON taken."ownerId" = ${ownerId}::uuid
+    AND taken."fileCreatedAt" >= scope.hour AND taken."fileCreatedAt" < scope.hour + interval '1 hour')`;
 
 const recordAutoStackExclusions = (tx: Transaction<DB>, stackIds: string[], assetIds?: string[]) =>
   sql`
@@ -550,9 +563,40 @@ export class StackRepository {
     });
   }
 
+  /**
+   * Where the owner's photos changed since `since`, or are among `retryIds`: their hours of capture with the hour
+   * before and after, and the folders of those in a library (a folder's files pair whenever they were taken).
+   * ponytail: a burst without the camera's burst id that runs on for over an hour is only seen in part
+   */
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.DATE, [DummyValue.UUID]] })
+  async getAutoStackScope(ownerId: string, since: Date, retryIds: string[]): Promise<AutoStackScope> {
+    const floor = uuidV7Floor(since);
+    const { rows } = await sql<AutoStackScope>`
+      WITH changed AS MATERIALIZED (
+        SELECT id FROM asset WHERE "updateId" >= ${floor}::uuid
+        UNION SELECT "assetId" FROM asset_exif WHERE "updateId" >= ${floor}::uuid
+        UNION SELECT "assetId" FROM smart_search_change WHERE "updateId" >= ${floor}::uuid
+        UNION SELECT unnest(${retryIds}::uuid[])
+      ), photo AS (
+        SELECT a."fileCreatedAt", a."libraryId", a."originalPath"
+        FROM changed JOIN asset a ON a.id = changed.id
+        WHERE a."ownerId" = ${ownerId}::uuid AND a."deletedAt" IS NULL AND a."fileCreatedAt" IS NOT NULL
+      )
+      SELECT
+        coalesce((
+          SELECT array_agg(DISTINCT date_trunc('hour', "fileCreatedAt", 'UTC') + around.hours * interval '1 hour')
+          FROM photo CROSS JOIN (VALUES (-1), (0), (1)) AS around(hours)
+        ), '{}') AS hours,
+        coalesce((
+          SELECT array_agg(DISTINCT regexp_replace("originalPath", '[^/]+$', '')) FROM photo WHERE "libraryId" IS NOT NULL
+        ), '{}') AS folders
+    `.execute(this.db);
+    return rows[0];
+  }
+
   /** Lists unstacked and pair-primary photos eligible for automatic burst stacking within `gapMs`. */
   @GenerateSql({ params: [DummyValue.UUID, 2000] })
-  async getAutoStackCandidates(ownerId: string, gapMs: number): Promise<AutoStackCandidate[]> {
+  async getAutoStackCandidates(ownerId: string, gapMs: number, scope?: AutoStackScope): Promise<AutoStackCandidate[]> {
     const { rows } = await sql<AutoStackCandidate>`
       WITH frame AS (
         SELECT a.id, a."fileCreatedAt", e."autoStackId", s.embedding,
@@ -561,6 +605,7 @@ export class StackRepository {
         JOIN asset_exif e ON e."assetId" = a.id
         LEFT JOIN smart_search s ON s."assetId" = a.id
         WHERE a."ownerId" = ${ownerId}::uuid
+          ${scope ? sql`AND a.id = ANY(${scopePhotoIds(ownerId, scope)})` : sql``}
           AND a.type = ${AssetType.Image}
           AND a.status = ${AssetStatus.Active}
           AND a."deletedAt" IS NULL
@@ -610,11 +655,19 @@ export class StackRepository {
 
   /** Lists all photos and Apple-named videos eligible for RAW+JPEG or filename-suffix auto-pairing. */
   @GenerateSql({ params: [DummyValue.UUID] })
-  async getAutoStackPairCandidates(ownerId: string): Promise<AutoStackPairCandidate[]> {
+  async getAutoStackPairCandidates(ownerId: string, scope?: AutoStackScope): Promise<AutoStackPairCandidate[]> {
+    const inScope = scope
+      ? sql`AND (a.id = ANY(${scopePhotoIds(ownerId, scope)}) ${
+          scope.folders.length > 0
+            ? sql`OR (a."libraryId" IS NOT NULL
+                AND regexp_replace(a."originalPath", '[^/]+$', '') = ANY(${scope.folders}::text[]))`
+            : sql``
+        })`
+      : sql``;
     const { rows } = await sql<AutoStackPairCandidate>`
       SELECT ${PAIR_CANDIDATE_SELECT}
       FROM asset a
-      WHERE a."ownerId" = ${ownerId}::uuid AND ${PAIR_CANDIDATE_PREDICATE}
+      WHERE a."ownerId" = ${ownerId}::uuid AND ${PAIR_CANDIDATE_PREDICATE} ${inScope}
       ORDER BY a."fileCreatedAt", a.id
     `.execute(this.db);
     return rows;
@@ -662,7 +715,11 @@ export class StackRepository {
 
   /** Lists automatic RAW+JPEG / suffix pair stacks whose primary asset is still automatically selected. */
   @GenerateSql({ params: [DummyValue.UUID] })
-  async getAutoPairStacks(ownerId: string): Promise<AutoStackPairStack[]> {
+  async getAutoPairStacks(ownerId: string, scope?: AutoStackScope): Promise<AutoStackPairStack[]> {
+    const inScope = scope
+      ? sql`AND st.id IN (SELECT member."stackId" FROM asset member
+          WHERE member.id = ANY(${scopePhotoIds(ownerId, scope)}) AND member."stackId" IS NOT NULL)`
+      : sql``;
     const { rows } = await sql<AutoStackPairStack>`
       SELECT st.id, st."primaryAssetId",
         json_agg(
@@ -674,7 +731,7 @@ export class StackRepository {
         ) AS assets
       FROM stack st
       JOIN asset a ON a."stackId" = st.id AND a."deletedAt" IS NULL
-      WHERE st."ownerId" = ${ownerId}::uuid AND st."isAutomatic" AND st."autoVersion" = ${AUTO_STACK_PAIR_VERSION}
+      WHERE st."ownerId" = ${ownerId}::uuid AND st."isAutomatic" AND st."autoVersion" = ${AUTO_STACK_PAIR_VERSION} ${inScope}
       GROUP BY st.id
     `.execute(this.db);
     return rows;

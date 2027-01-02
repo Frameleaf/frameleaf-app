@@ -848,6 +848,7 @@ export const newLockedSealService = (mocks: ServiceMocks) =>
     asRepo<DatabaseRepository>(mocks.database),
     asRepo<WebsocketRepository>(mocks.websocket),
     asRepo<CronRepository>(mocks.cron),
+    asRepo<SystemMetadataRepository>(mocks.systemMetadata),
   );
 
 const encodeSinglePixelPng = (red: number, green: number, blue: number): Buffer => {

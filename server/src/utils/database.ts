@@ -1835,8 +1835,12 @@ export const hiddenContentBookmarkIdExists = (bookmarkId: Expression<unknown>, f
           )
       )`;
 
-const ownerSuppressionUuidSubquery = (key: 'tagIds' | 'personIds' | 'petIds') =>
-  sql`(select (jsonb_path_query(owner_rules.value, ${sql.lit(`$.privacy.suppression.${key}[*]`)}) #>> '{}')::uuid)`;
+/**
+ * An array, not `in (select …)`: PostgreSQL then finds a photo's Locked faces in the index. Joined to a subquery it
+ * read every face of every photo from disk first, 9,500 pages to open one month of an album (FL-2529).
+ */
+const ownerSuppressionUuids = (key: 'tagIds' | 'personIds' | 'petIds') =>
+  sql`any(array(select (jsonb_path_query(owner_rules.value, ${sql.lit(`$.privacy.suppression.${key}[*]`)}) #>> '{}')::uuid))`;
 
 export const matchesOwnerRules = (assetId: Expression<unknown>, ownerId: Expression<unknown>) => sql<boolean>`exists (
     select 1
@@ -1849,20 +1853,20 @@ export const matchesOwnerRules = (assetId: Expression<unknown>, ownerId: Express
           from tag_asset
           inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
           where tag_asset."assetId" = ${assetId}
-            and tag_closure.id_ancestor in ${ownerSuppressionUuidSubquery('tagIds')}
+            and tag_closure.id_ancestor = ${ownerSuppressionUuids('tagIds')}
         )
         or exists (
           select 1
           from asset_face
           where asset_face."assetId" = ${assetId}
-            and asset_face."personGroupId" in ${ownerSuppressionUuidSubquery('personIds')}
+            and asset_face."personGroupId" = ${ownerSuppressionUuids('personIds')}
             and asset_face."deletedAt" is null
             and asset_face."isVisible" is true
         )
         or exists (
           select 1
           from video_face
-          where video_face."personGroupId" in ${ownerSuppressionUuidSubquery('personIds')}
+          where video_face."personGroupId" = ${ownerSuppressionUuids('personIds')}
             and video_face."assetId" = ${assetId}
         )
         or exists (
@@ -1870,7 +1874,7 @@ export const matchesOwnerRules = (assetId: Expression<unknown>, ownerId: Express
           from pet_observation
           inner join pet on pet.id = pet_observation."petId"
           where pet_observation."assetId" = ${assetId}
-            and pet_observation."petId" in ${ownerSuppressionUuidSubquery('petIds')}
+            and pet_observation."petId" = ${ownerSuppressionUuids('petIds')}
             and pet_observation.state = ${sql.lit(PetObservationState.Confirmed)}
             and pet."ownerId" = ${ownerId}
         )

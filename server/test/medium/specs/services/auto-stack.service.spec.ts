@@ -4,9 +4,10 @@ import { UserMetadataKey } from 'src/enum.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { StackRepository } from 'src/repositories/stack.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
-import { AutoStackService } from 'src/services/auto-stack.service.js';
+import { AUTO_STACK_STATE_KEY, AutoStackService } from 'src/services/auto-stack.service.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
@@ -19,7 +20,7 @@ beforeAll(async () => {
 const setup = async () => {
   const { sut, ctx } = newMediumService(AutoStackService, {
     database,
-    real: [StackRepository, UserRepository],
+    real: [StackRepository, SystemMetadataRepository, UserRepository],
     mock: [EventRepository, LoggingRepository],
   });
   ctx.getMock(EventRepository).emit.mockResolvedValue();
@@ -99,6 +100,66 @@ describe('automatic stacks as photos arrive (FL-2194)', () => {
     await add('IMG_2-Edit.jpg', 20);
     await run();
     expect(await stacks()).toMatchObject([{ names: expect.arrayContaining([...names, 'IMG_2-Edit.jpg']) }]);
+  });
+
+  it('looks only around photos changed since the last run, and for a library photo in its folder too (FL-2529)', async () => {
+    const { ctx, repository, user, add, stacks, run } = await setup();
+    const old = await add('OLD_1.CR3');
+    await add('OLD_1.JPG');
+    await add('IMG_1.CR3', 7200);
+    await run();
+    expect(await stacks()).toHaveLength(1);
+
+    // as if the run was long ago: nothing of it counts as changed
+    await sql`ALTER TABLE asset DISABLE TRIGGER USER`.execute(database);
+    await sql`ALTER TABLE asset_exif DISABLE TRIGGER USER`.execute(database);
+    try {
+      await sql`UPDATE asset SET "updateId" = '00000000-0000-7000-8000-000000000000' WHERE "ownerId" = ${user.id}::uuid`.execute(
+        database,
+      );
+      await sql`UPDATE asset_exif SET "updateId" = '00000000-0000-7000-8000-000000000000'
+        WHERE "assetId" IN (SELECT id FROM asset WHERE "ownerId" = ${user.id}::uuid)`.execute(database);
+    } finally {
+      await sql`ALTER TABLE asset ENABLE TRIGGER USER`.execute(database);
+      await sql`ALTER TABLE asset_exif ENABLE TRIGGER USER`.execute(database);
+    }
+    const since = new Date(Date.now() - 60_000);
+    await expect(repository.getAutoStackScope(user.id, since, [])).resolves.toEqual({ hours: [], folders: [] });
+    await expect(repository.getAutoStackScope(user.id, since, [old])).resolves.toMatchObject({
+      hours: expect.arrayContaining([new Date(Date.UTC(2026, 5, 1, 10))]),
+    });
+
+    await add('IMG_1.JPG', 7200);
+    const scope = await repository.getAutoStackScope(user.id, since, []);
+    expect(scope.hours.map((hour) => hour.getUTCHours()).toSorted((a, b) => a - b)).toEqual([11, 12, 13]);
+    const candidates = await repository.getAutoStackPairCandidates(user.id, scope);
+    expect(candidates.map(({ originalFileName }) => originalFileName).toSorted()).toEqual(['IMG_1.CR3', 'IMG_1.JPG']);
+    await run();
+    expect(await stacks()).toHaveLength(2);
+    expect(await ctx.get(SystemMetadataRepository).get(AUTO_STACK_STATE_KEY)).toMatchObject({
+      users: { [user.id]: { retryIds: [] } },
+    });
+
+    const library = await database
+      .insertInto('library')
+      .values({ name: 'Trip', ownerId: user.id, importPaths: ['/mnt/trip'], exclusionPatterns: [] })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const inFolder = async (originalFileName: string, hour: number) => {
+      const { asset } = await ctx.newAsset({
+        ownerId: user.id,
+        libraryId: library.id,
+        originalFileName,
+        originalPath: `/mnt/trip/${originalFileName}`,
+        fileCreatedAt: new Date(Date.UTC(2026, 6, 1, hour)),
+      });
+      return asset.id;
+    };
+    const first = await inFolder('DSC_1.NEF', 1);
+    await inFolder('DSC_1.JPG', 20);
+    const folder = await repository.getAutoStackScope(user.id, new Date(Date.now() + 60_000), [first]);
+    expect(folder.folders).toEqual(['/mnt/trip/']);
+    expect(await repository.getAutoStackPairCandidates(user.id, folder)).toHaveLength(2);
   });
 
   it('never adds to a stack its owner made, or changed by choosing its top or taking a photo out', async () => {

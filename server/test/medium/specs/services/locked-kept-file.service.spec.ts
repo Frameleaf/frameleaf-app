@@ -88,6 +88,7 @@ const setup = async (options: { status?: 'encrypting' | 'on' } = {}) => {
     ctx.get(DatabaseRepository),
     { serverSend: vi.fn() } as never,
     { create: vi.fn() } as never,
+    { get: vi.fn().mockResolvedValue(null), setEntry: vi.fn(), deleteEntry: vi.fn() } as never,
   );
 
   const id = randomUUID();
