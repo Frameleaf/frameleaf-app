@@ -5,6 +5,7 @@
   import { getSpeechStatus, retrySpeechIndexing, type SpeechStatusDto } from '@frameleaf/sdk';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
+  import { oneAtATime } from '$lib/frameleaf/turns';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   let status = $state<SpeechStatusDto>();
@@ -34,9 +35,10 @@
       }
     }
   };
+  const update = oneAtATime(refresh);
   const invalidate = () => {
     clear();
-    void refresh();
+    void update();
   };
   const retry = async () => {
     if (!status || busy) {
@@ -69,8 +71,8 @@
     authManager.authenticated ? authManager.user.id : undefined,
   );
   onMount(() => {
-    void refresh();
-    const timer = setInterval(() => void refresh(), 5000);
+    void update();
+    const timer = setInterval(() => void update(), 5000);
     return () => clearInterval(timer);
   });
   onDestroy(() => {

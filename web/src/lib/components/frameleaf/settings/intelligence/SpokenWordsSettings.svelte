@@ -30,6 +30,7 @@
   import { readHardwareCheck } from '$lib/frameleaf/hardware-check';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
+  import { oneAtATime } from '$lib/frameleaf/turns';
 
   let supported = $state(false),
     busy = $state(false),
@@ -163,12 +164,12 @@
       busy = false;
       if (own === epoch && valid() && refreshQueued) {
         refreshQueued = false;
-        void refreshProgress(true);
+        void refreshProgress();
       }
     }
   };
-  const refreshProgress = async (force = false) => {
-    if (!status || (!force && !status.enabled)) {
+  const refreshProgress = async () => {
+    if (!status) {
       return;
     }
     if (busy) {
@@ -193,9 +194,10 @@
       /* Keep last explicit state; reconnect and retry refresh authority. */
     }
   };
+  const updateProgress = oneAtATime(refreshProgress);
   // Once loaded, a reconnect refreshes progress and keeps the user's unsaved draft; a newer
   // revision shows as a conflict instead of overwriting it.
-  const resync = () => void (status ? refreshProgress(true) : load());
+  const resync = () => void (status ? updateProgress() : load());
   const stop = onLibraryAccessChange(
     (change) => {
       clear();
@@ -207,7 +209,7 @@
   );
   onMount(() => {
     void load();
-    const timer = setInterval(() => void refreshProgress(), 5000);
+    const timer = setInterval(() => void (status?.enabled && updateProgress()), 5000);
     return () => clearInterval(timer);
   });
   onDestroy(() => {
@@ -217,7 +219,7 @@
 </script>
 
 <OnEvents
-  onSpeechIndexChange={() => void refreshProgress(true)}
+  onSpeechIndexChange={() => void updateProgress()}
   onWebsocketConnect={resync}
   onUserPreferencesRemoteUpdate={resync}
 />

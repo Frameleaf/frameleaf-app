@@ -49,3 +49,17 @@ it('clears an earlier retry error when a later retry succeeds', async () => {
   await fireEvent.click(retry);
   await waitFor(() => expect(screen.queryByText(/could not be loaded or saved/)).not.toBeInTheDocument());
 });
+it('keeps one request open while the index keeps changing', async () => {
+  const answers: ((value: never) => void)[] = [];
+  sdkMock.getSpeechStatus.mockImplementation(
+    () => new Promise((resolve) => void answers.push(resolve as never)) as never,
+  );
+  render(SpokenWordsActivity);
+  await waitFor(() => expect(answers).toHaveLength(1));
+  for (let i = 0; i < 8; i++) {
+    eventManager.emit('SpeechIndexChange');
+  }
+  expect(answers).toHaveLength(1);
+  answers[0]({ enabled: true, indexed: 1, pending: 0, failed: 0 } as never);
+  await waitFor(() => expect(answers).toHaveLength(2));
+});

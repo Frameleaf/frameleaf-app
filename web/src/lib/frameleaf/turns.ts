@@ -22,3 +22,28 @@ export class Turns {
     this.#used = this.#asked;
   }
 }
+
+/**
+ * Ask something a server announces often, such as on every uploaded photo, without requests piling up. A browser opens
+ * about six connections to a server over plain HTTP: six slow answers and nothing else, uploads included, gets through.
+ * Calls made while one is being answered become a single one after it, so the last change is never missed.
+ */
+export const oneAtATime = (ask: () => Promise<void>) => {
+  let asking = false;
+  let again = false;
+  return async () => {
+    again = true;
+    if (asking) {
+      return;
+    }
+    asking = true;
+    try {
+      while (again) {
+        again = false;
+        await ask();
+      }
+    } finally {
+      asking = false;
+    }
+  };
+};
