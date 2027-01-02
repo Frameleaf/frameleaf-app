@@ -2,7 +2,7 @@
  * FL-2551: draws a design. The proof a customer approves and the file the lab prints come from the same `drawPage`,
  * at different sizes. Originals are only ever read.
  */
-import sharp, { type OutputInfo, type OverlayOptions, type Sharp } from 'sharp';
+import sharp, { type OutputInfo, type Sharp } from 'sharp';
 import {
   type DesignImage,
   type DesignSide,
@@ -27,8 +27,8 @@ import {
 
 const MM_PER_INCH = 25.4;
 const FILE_PPI = 300;
-/** ponytail: about 240 MB while it is drawn. A 70 × 100 cm poster gets 230 pixels per inch, more than most photos have. */
-const MAX_FILE_PIXELS = 60_000_000;
+/** ponytail: about 1 GB while it is drawn, one file at a time. A 70 × 100 cm poster gets some 190 pixels per inch. */
+const MAX_FILE_PIXELS = 40_000_000;
 const PROOF_PIXELS = 900;
 /** Cloud lays a book out again and takes 150 MB at most. */
 const MAX_PDF_BYTES = 140 * 1024 * 1024;
@@ -128,6 +128,24 @@ function drawWords(element: DesignText, x: number, y: number, size: number, shee
   return { input: svg(body, { left, top, width, height }), left, top };
 }
 
+/** Lays a picture over the sheet; both are four bytes a pixel. */
+function lay(sheet: Buffer, sheetWidth: number, { data, info }: Picture, left: number, top: number) {
+  for (let y = 0; y < info.height; y++) {
+    let from = y * info.width * 4;
+    let to = ((top + y) * sheetWidth + left) * 4;
+    for (const end = from + info.width * 4; from < end; from += 4, to += 4) {
+      const alpha = data[from + 3];
+      if (alpha === 0) continue;
+      const below = (sheet[to + 3] * (255 - alpha)) / 255;
+      const total = alpha + below;
+      for (let channel = 0; channel < 3; channel++) {
+        sheet[to + channel] = Math.round((data[from + channel] * alpha + sheet[to + channel] * below) / total);
+      }
+      sheet[to + 3] = Math.round(total);
+    }
+  }
+}
+
 /** One side with its bleed, as pixels; clear where nothing is drawn when `transparent`, else white. `under` goes below. */
 async function drawSide(
   side: DesignSide,
@@ -141,18 +159,26 @@ async function drawSide(
   const bleed = area.bleedMm * scale;
   const trim = { width: area.widthMm * scale, height: area.heightMm * scale };
   const sheet = { width: Math.round(trim.width + 2 * bleed), height: Math.round(trim.height + 2 * bleed) };
-  const layers: OverlayOptions[] = [];
-  if (under) layers.push({ input: svg(under(sheet), { left: 0, top: 0, ...sheet }), left: 0, top: 0 });
+  // One layer at a time, straight onto the sheet: photos that cover each other never all wait in memory.
+  const data = Buffer.alloc(sheet.width * sheet.height * 4);
+  const background = side.background ?? (transparent ? null : '#ffffff');
+  if (background) data.fill(Buffer.from(`${background.slice(1)}ff`, 'hex'));
+  const info = { ...sheet, channels: 4 as const };
+  const words = async (layer: { input: Buffer; left: number; top: number }) => {
+    const drawn = await sharp(layer.input).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    lay(data, sheet.width, drawn, layer.left, layer.top);
+  };
+  if (under) await words({ input: svg(under(sheet), { left: 0, top: 0, ...sheet }), left: 0, top: 0 });
   for (const element of side.elements) {
     if (element.t === 'text') {
-      const words = drawWords(
+      const drawn = drawWords(
         element,
         bleed + element.x * trim.width,
         bleed + element.y * trim.height,
         element.size * trim.height,
         sheet,
       );
-      if (words) layers.push(words);
+      if (drawn) await words(drawn);
       continue;
     }
     const photo = element.assetId ? photos.get(element.assetId) : undefined;
@@ -163,19 +189,9 @@ async function drawSide(
     const width = Math.min(sheet.width, Math.round(exact.left + bleed + exact.width)) - left;
     const height = Math.min(sheet.height, Math.round(exact.top + bleed + exact.height)) - top;
     if (width <= 0 || height <= 0) continue;
-    const { data, info } = await photo((file) => drawPhoto(element, exact, width, height, file));
-    layers.push({
-      input: data,
-      raw: { width: info.width, height: info.height, channels: info.channels },
-      left,
-      top,
-    });
+    lay(data, sheet.width, await photo((file) => drawPhoto(element, exact, width, height, file)), left, top);
   }
-  const background = side.background ?? (transparent ? '#00000000' : '#ffffff');
-  return sharp({ create: { ...sheet, channels: 4, background }, limitInputPixels: PRINT_MAX_INPUT_PIXELS })
-    .composite(layers)
-    .raw()
-    .toBuffer({ resolveWithObject: true });
+  return { data, info };
 }
 
 /** The picture without its bleed. */
@@ -359,7 +375,21 @@ export async function renderProof(
 }
 
 /** The file the lab prints, with its bleed: a picture, or a PDF of every page the product has. */
-export async function renderDesignFile(
+export function renderDesignFile(
+  design: PrintDesign,
+  product: StoreProductFacts,
+  photos: Photos,
+  out: string,
+): Promise<void> {
+  const made = lastFile.then(() => makeDesignFile(design, product, photos, out));
+  lastFile = made.catch(() => {});
+  return made;
+}
+
+/** One file at a time in this process, however many orders are waiting: a large one takes a lot of memory. */
+let lastFile: Promise<void> = Promise.resolve();
+
+async function makeDesignFile(
   design: PrintDesign,
   product: StoreProductFacts,
   photos: Photos,

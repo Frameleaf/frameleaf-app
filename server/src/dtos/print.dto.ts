@@ -546,19 +546,26 @@ const PrintWarning = z
 const PrintDesignStateResponse = z
   .object({
     document: PrintDesignSchema.describe('A photo that can’t be printed now has left an empty space'),
-    issues: z.array(
-      z
-        .object({
-          sideIndex: z.int().describe('Its place in the design; -1 for a side that isn’t there'),
-          areaId: z.string(),
-          page: z.int(),
-          level: z.string().describe('`stop` (can’t be approved) or `warn`'),
-          code: z.string().describe('`empty`, `sample-text`, `small-photo`, `near-edge` or `unprintable-text`'),
-          characters: z.string().optional().describe('With `unprintable-text`: what can’t be printed'),
-        })
-        .meta({ id: 'PrintDesignIssueDto' }),
-    ),
-    approved: z.boolean().describe('Whether its proof was approved and nothing in it changed since'),
+    issues: z
+      .array(
+        z
+          .object({
+            sideIndex: z.int().describe('Its place in the design; -1 for a side that isn’t there'),
+            areaId: z.string(),
+            page: z.int(),
+            level: z.string().describe('`stop` (can’t be approved) or `warn`'),
+            code: z.string().describe('`empty`, `sample-text`, `small-photo`, `near-edge` or `unprintable-text`'),
+            characters: z.string().optional().describe('With `unprintable-text`: what can’t be printed'),
+          })
+          .meta({ id: 'PrintDesignIssueDto' }),
+      )
+      .optional()
+      .describe('Left out of a list, like what follows'),
+    approved: z.boolean().optional().describe('Whether its proof was approved and nothing in it changed since'),
+    version: z
+      .string()
+      .optional()
+      .describe('Stands for the photos as they are now: a proof and an approval are of one version'),
   })
   .meta({ id: 'PrintDesignStateDto' });
 export const PrintProjectResponseSchema = z
@@ -607,11 +614,18 @@ const PrintDesignUpdateSchema = z
     revision: Revision,
   })
   .meta({ id: 'PrintDesignUpdateDto' });
-const PrintDesignApproveSchema = z.strictObject({ revision: Revision }).meta({ id: 'PrintDesignApproveDto' });
+const Version = z
+  .string()
+  .max(64)
+  .describe('The `version` that was shown; 409 `photos_changed` when a photo was edited since');
+const PrintDesignApproveSchema = z
+  .strictObject({ country: Country, revision: Revision, version: Version })
+  .meta({ id: 'PrintDesignApproveDto' });
 const PrintDesignProofQuerySchema = z
   .strictObject({
     side: z.coerce.number().int().min(0).max(199).describe('The side’s place in the design'),
     revision: z.coerce.number().int().min(1),
+    version: Version,
   })
   .meta({ id: 'PrintDesignProofQueryDto' });
 

@@ -31,6 +31,7 @@ import {
   designAssetIds,
   designProblem,
   designProduct,
+  isSamePrint,
 } from 'src/utils/print-design.js';
 import { type PrintPicture } from 'src/utils/print-render.js';
 
@@ -122,24 +123,35 @@ export class PrintDesignService extends BaseService {
     return this.print.mapProject(auth, updated);
   }
 
-  /** One side as the lab will print it. */
-  async proof(auth: AuthDto, id: string, { side, revision }: PrintDesignProofQueryDto): Promise<Buffer> {
+  /** One side as the lab will print it, from the photos as they were shown. */
+  async proof(auth: AuthDto, id: string, { side, revision, version }: PrintDesignProofQueryDto): Promise<Buffer> {
     const stored = await this.open(auth, id, revision);
     const { design, product } = stored.pages as DesignPages;
     if (!design.sides[side]) throw new NotFoundException('This design has no such side');
-    const ids = designAssetIds({ ...design, sides: [design.sides[side]] });
+    const allowed = await this.print.designPhotos(auth, designAssetIds(design));
     const photos = new Map<string, PrintPicture>();
-    for (const photo of (await this.print.designPhotos(auth, ids)).values()) {
-      const source = await this.printRepository.getPrintSource(photo.id, photo.revisionId);
-      if (source) photos.set(photo.id, this.print.picture(source.path, auth.user.id));
+    for (const [photoId, { path }] of await this.print.designSources(allowed)) {
+      photos.set(photoId, this.print.picture(path, auth.user.id));
     }
-    return renderProof(design, product, side, photos);
+    const proof = await renderProof(design, product, side, photos);
+    // Looked at afterwards, so an edit that came in while it was drawn is seen too.
+    const now = await this.print.designPhotos(auth, designAssetIds(design));
+    if (this.print.designVersion(await this.print.designSources(now)) !== version) throw this.photosChanged();
+    return proof;
   }
 
-  /** "This is what I want printed." */
-  async approve(auth: AuthDto, id: string, { revision }: PrintDesignApproveDto): Promise<PrintProjectResponse> {
-    const stored = await this.open(auth, id, revision);
-    const { issues, photos } = await this.print.designState(auth, stored);
+  /** "This is what I want printed": the design and its photos as they were shown, on the product as it is sold now. */
+  async approve(auth: AuthDto, id: string, dto: PrintDesignApproveDto): Promise<PrintProjectResponse> {
+    const stored = await this.open(auth, id, dto.revision);
+    const { design, product } = stored.pages as DesignPages;
+    const sold = await this.productOf(design, dto.country);
+    if (!isSamePrint(sold, product)) {
+      throw new ConflictException({
+        message: 'This product changed since the design was saved. Save it again to see the new proof.',
+        code: 'product_changed',
+      });
+    }
+    const { issues, photos, sources, version } = await this.print.designState(auth, stored);
     if (issues.some(({ level }) => level === 'stop')) {
       throw new ConflictException({
         message: 'Something in this design has to be changed before it can be printed.',
@@ -152,13 +164,21 @@ export class PrintDesignService extends BaseService {
         code: 'edit_pending',
       });
     }
+    if (version !== dto.version) throw this.photosChanged();
     const approved = await this.printRepository.approveDesign(
       id,
-      revision,
-      Object.fromEntries(photos.values().map((photo) => [photo.id, photo.revisionId])),
+      dto.revision,
+      Object.fromEntries([...sources].map(([photoId, source]) => [photoId, source.version])),
     );
     if (!approved) throw this.changed();
     return this.print.mapProject(auth, approved);
+  }
+
+  private photosChanged() {
+    return new ConflictException({
+      message: 'A photo in this design was edited since you opened it. Look at the new proof first.',
+      code: 'photos_changed',
+    });
   }
 
   private changed() {

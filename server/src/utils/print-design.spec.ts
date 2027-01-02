@@ -83,6 +83,19 @@ describe('PrintDesignSchema', () => {
   });
 });
 
+describe('a design full of words', () => {
+  const full = (count: number) => {
+    const input = design([]);
+    input.sides[0].elements = Array.from({ length: count }, () => ({ ...words(), text: 'word '.repeat(100) }));
+    return input;
+  };
+  it('is refused above twenty thousand characters', () => {
+    expect(PrintDesignSchema.safeParse(full(40)).success).toBe(true);
+    const sides = [full(40).sides[0], { ...full(1).sides[0], areaId: 'back' as const }];
+    expect(PrintDesignSchema.safeParse({ ...full(0), sides }).success).toBe(false);
+  });
+});
+
 describe('designAreas', () => {
   it('turns a sheet sideways', () => {
     expect(designAreas(print, true)[0]).toMatchObject({ widthMm: 180, heightMm: 130 });

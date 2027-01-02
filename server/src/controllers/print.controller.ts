@@ -148,7 +148,8 @@ export class PrintController {
   @Header('Cache-Control', 'private, no-store')
   @Endpoint({
     summary: 'The proof of one side of a design',
-    description: 'One side as the lab will print it, cut at its edge: a WebP picture 900 pixels long.',
+    description:
+      'One side as the lab will print it, cut at its edge: a WebP picture 900 pixels long. 409 `photos_changed` or `revision` when what was shown is out of date.',
     history: history(),
   })
   async getPrintDesignProof(
@@ -165,7 +166,7 @@ export class PrintController {
   @Endpoint({
     summary: 'Approve the proof of a design',
     description:
-      'Only an approved design can be ordered, and it is printed as it was then. 409 `unprintable` while something stops it, `edit_pending` while a photo’s edit is being made, or `revision`.',
+      'Only an approved design can be ordered, and it is printed as it was then. 409 `unprintable` while something stops it, `edit_pending` while a photo’s edit is being made, `photos_changed` or `revision` when what was shown is out of date, or `product_changed` when the design has to be saved again first.',
     history: history(),
   })
   approvePrintDesign(

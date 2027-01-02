@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -193,7 +193,7 @@ describe(PrintDesignService.name, () => {
     prints.getHiddenFromSession.mockResolvedValue(new Set());
     prints.getHiddenFromOthers.mockResolvedValue(new Set());
     prints.getAssetFacts.mockResolvedValue([facts()]);
-    prints.getPrintSource.mockResolvedValue({ path: photoFile, revisionId: null });
+    prints.getPrintSource.mockImplementation((_, revisionId) => Promise.resolve({ path: photoFile, revisionId }));
     prints.getOrderByKey.mockResolvedValue(undefined);
 
     row = undefined;
@@ -252,9 +252,15 @@ describe(PrintDesignService.name, () => {
   });
 
   const save = (input = design(), who = auth) => sut.create(who, { country: 'CA', design: input });
+  /** What the editor was shown last: the version of every photo in the design. */
+  const shown = async () => (row ? ((await print.getProject(auth, DESIGN)).design?.version ?? '') : '');
+  const approve = async (revision: number, who = auth, version?: string) =>
+    sut.approve(who, DESIGN, { country: 'CA', revision, version: version ?? (await shown()) });
+  const proofOf = async (side: number, revision: number, who = auth, version?: string) =>
+    sut.proof(who, DESIGN, { side, revision, version: version ?? (await shown()) });
   const approved = async () => {
     await save();
-    return sut.approve(auth, DESIGN, { revision: 1 });
+    return approve(1, auth);
   };
   const code = (expected: string) => expect.objectContaining({ response: expect.objectContaining({ code: expected }) });
 
@@ -290,8 +296,8 @@ describe(PrintDesignService.name, () => {
       const other = authOf(STRANGER);
       const dto = { country: 'CA', title: 'x', design: design(), revision: 1 };
       await expect(sut.update(other, DESIGN, dto)).rejects.toBeInstanceOf(NotFoundException);
-      await expect(sut.proof(other, DESIGN, { side: 0, revision: 1 })).rejects.toBeInstanceOf(NotFoundException);
-      await expect(sut.approve(other, DESIGN, { revision: 1 })).rejects.toBeInstanceOf(NotFoundException);
+      await expect(proofOf(0, 1, other)).rejects.toBeInstanceOf(NotFoundException);
+      await expect(approve(1, other)).rejects.toBeInstanceOf(NotFoundException);
       await expect(print.quote(other, { items: [line], country: 'CA' })).rejects.toBeInstanceOf(NotFoundException);
     });
 
@@ -300,8 +306,8 @@ describe(PrintDesignService.name, () => {
       await sut.update(auth, DESIGN, { country: 'CA', title: 'Two', design: design(), revision: 1 });
       const dto = { country: 'CA', title: 'x', design: design(), revision: 1 };
       await expect(sut.update(auth, DESIGN, dto)).rejects.toEqual(code('revision'));
-      await expect(sut.proof(auth, DESIGN, { side: 0, revision: 1 })).rejects.toEqual(code('revision'));
-      await expect(sut.approve(auth, DESIGN, { revision: 1 })).rejects.toEqual(code('revision'));
+      await expect(proofOf(0, 1, auth)).rejects.toEqual(code('revision'));
+      await expect(approve(1, auth)).rejects.toEqual(code('revision'));
     });
 
     it.each([
@@ -344,6 +350,23 @@ describe(PrintDesignService.name, () => {
       expect(JSON.stringify(opened)).not.toContain(PHOTO);
     });
 
+    it('drops the words of every side without the PIN, and checks nothing for a list', async () => {
+      const input = design();
+      const words = { t: 'text', text: 'Secret', x: 0.5, y: 0.5, size: 0.05, color: '#000000', font: 'sans' } as const;
+      cloudStore.products[0].variants[0].areas.push({ ...area, id: 'inside' as never });
+      input.sides.push({ ...input.sides[0], areaId: 'inside', elements: [words] });
+      await save(input);
+      prints.getProjects.mockImplementation(() => Promise.resolve([row!]));
+      const listed = await print.getProjects(auth, {});
+      expect(JSON.stringify(listed)).toContain('Secret');
+      expect(listed.projects[0].design).not.toHaveProperty('issues');
+      expect(prints.getPrintSource).toHaveBeenCalledTimes(1);
+      prints.getAssetFacts.mockResolvedValue([facts({ locked: true })]);
+      prints.getHiddenFromSession.mockResolvedValue(new Set([PHOTO]));
+      expect(JSON.stringify(await print.getProjects(auth, {}))).not.toContain('Secret');
+      expect(JSON.stringify(await print.getProject(auth, DESIGN))).not.toContain('Secret');
+    });
+
     it('still saves and opens a design whose product Cloud withdrew', async () => {
       await save();
       cloudStore = { ...cloudStore, products: [] };
@@ -362,24 +385,59 @@ describe(PrintDesignService.name, () => {
   describe('proof and approval', () => {
     it('draws the side from the photo', async () => {
       await save();
-      const proof = await sut.proof(auth, DESIGN, { side: 0, revision: 1 });
+      const proof = await proofOf(0, 1, auth);
       const meta = await sharp(proof).metadata();
       expect(meta).toMatchObject({ format: 'webp', width: 675, height: 900 });
       expect((await sharp(proof).stats()).channels[0].mean).toBeGreaterThan(240);
-      await expect(sut.proof(auth, DESIGN, { side: 1, revision: 1 })).rejects.toBeInstanceOf(NotFoundException);
+      await expect(proofOf(1, 1, auth)).rejects.toBeInstanceOf(NotFoundException);
     });
 
     it('approves only a design with nothing that stops it', async () => {
       await save(design(null));
-      await expect(sut.approve(auth, DESIGN, { revision: 1 })).rejects.toEqual(code('unprintable'));
+      await expect(approve(1, auth)).rejects.toEqual(code('unprintable'));
       await sut.update(auth, DESIGN, { country: 'CA', title: 'x', design: design(), revision: 1 });
-      await expect(sut.approve(auth, DESIGN, { revision: 2 })).resolves.toMatchObject({ design: { approved: true } });
+      await expect(approve(2, auth)).resolves.toMatchObject({ design: { approved: true } });
+    });
+
+    it('covers only the photos as they were shown, even when an edit keeps the same file name', async () => {
+      const edited = join(folder, 'edited.jpg');
+      await copyFile(photoFile, edited);
+      prints.getPrintSource.mockImplementation((_, revisionId) => Promise.resolve({ path: edited, revisionId }));
+      await save();
+      const before = await shown();
+      await sharp({ create: { width: 700, height: 600, channels: 3, background: '#0000ff' } })
+        .jpeg()
+        .toFile(edited);
+      await expect(proofOf(0, 1, auth, before)).rejects.toEqual(code('photos_changed'));
+      await expect(approve(1, auth, before)).rejects.toEqual(code('photos_changed'));
+      await expect(approve(1)).resolves.toMatchObject({ design: { approved: true } });
+
+      await print.createOrder(auth, orderDto);
+      await sharp({ create: { width: 500, height: 600, channels: 3, background: '#00ff00' } })
+        .jpeg()
+        .toFile(edited);
+      const again = await print.quote(auth, { items: [line], country: 'CA' });
+      expect(again.lines[0].needsApproval).toBe(true);
+      order = { ...order, payment: 'paid', cloudOrderId: CLOUD_ORDER };
+      await expect(print.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+      expect(order.failure).toContain('edited');
+      expect(cloud.uploadFile).not.toHaveBeenCalled();
+    });
+
+    it('asks to save again first when Cloud changed the product', async () => {
+      await save();
+      cloudStore.products[0].variants[0].areas[0].safeMm = 9;
+      await expect(approve(1)).rejects.toEqual(code('product_changed'));
+      await sut.update(auth, DESIGN, { country: 'CA', title: 'x', design: design(), revision: 1 });
+      await approve(2);
+      const quote = await print.quote(auth, { items: [line], country: 'CA' });
+      expect(quote.lines[0].needsApproval).toBe(false);
     });
 
     it('waits for an edit that is still being made', async () => {
       await save();
       prints.getAssetFacts.mockResolvedValue([facts({ editPending: true })]);
-      await expect(sut.approve(auth, DESIGN, { revision: 1 })).rejects.toEqual(code('edit_pending'));
+      await expect(approve(1, auth)).rejects.toEqual(code('edit_pending'));
     });
 
     it('is taken back by any change: the design, a photo’s edit, or the product’s size', async () => {
@@ -418,7 +476,7 @@ describe(PrintDesignService.name, () => {
     it('refuses a design that was not approved, or changed since', async () => {
       await save();
       await expect(print.createOrder(auth, orderDto)).rejects.toEqual(code('unprintable'));
-      await sut.approve(auth, DESIGN, { revision: 1 });
+      await approve(1, auth);
       await sut.update(auth, DESIGN, { country: 'CA', title: 'x', design: design(), revision: 1 });
       await expect(print.createOrder(auth, orderDto)).rejects.toEqual(code('unprintable'));
       expect(cloud.createOrder).not.toHaveBeenCalled();
@@ -426,7 +484,7 @@ describe(PrintDesignService.name, () => {
 
     it('asks for the smallest pack, and says when a product is not sold there', async () => {
       await save(design(PHOTO, { variantId: 'metal-pack' }));
-      await sut.approve(auth, DESIGN, { revision: 1 });
+      await approve(1, auth);
       const few = await print.quote(auth, { items: [{ ...line, quantity: 3 }], country: 'CA' });
       expect(few.lines[0].unprintableReason).toContain('10');
       cloudStore = { ...cloudStore, products: [] };
@@ -482,7 +540,7 @@ describe(PrintDesignService.name, () => {
 
     it('hides the name of an ordered design once a photo in it is Locked, without the PIN', async () => {
       await sut.create(auth, { country: 'CA', title: 'Surprise', design: design() });
-      await sut.approve(auth, DESIGN, { revision: 1 });
+      await approve(1, auth);
       await print.createOrder(auth, orderDto);
       await expect(print.getOrder(auth, ORDER)).resolves.toMatchObject({ items: [{ title: 'Metal print: Surprise' }] });
       prints.getAssetFacts.mockResolvedValue([facts({ locked: true })]);

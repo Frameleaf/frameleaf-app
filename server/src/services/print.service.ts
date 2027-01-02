@@ -62,6 +62,7 @@ import {
   type PrintOrderRow,
   type PrintProjectRow,
   PrintRepository,
+  type PrintSource,
 } from 'src/repositories/print.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { PhotographyWorkflowService } from 'src/services/photography-workflow.service.js';
@@ -210,6 +211,11 @@ const DESIGN_FILES = {
   jpeg: { contentType: 'image/jpeg', extension: 'jpg' },
   png: { contentType: 'image/png', extension: 'png' },
   pdf: { contentType: 'application/pdf', extension: 'pdf' },
+};
+const photoVersion = async ({ path: file, revisionId }: PrintSource) => {
+  if (revisionId) return `edit:${revisionId}`;
+  const made = await stat(file).catch(() => null);
+  return `file:${made?.size}:${made?.mtimeMs}`;
 };
 /** An order's line as the project it was made from. */
 const orderedProject = (item: PrintOrderItem): Pick<PrintProjectRow, 'kind' | 'productId' | 'pages'> => ({
@@ -1026,23 +1032,42 @@ export class PrintService extends BaseService {
     );
   }
 
+  /**
+   * The file of each photo a design prints now, and what stands for its content. An edit is a file of its own; a crop
+   * or turn is written over the last one, so that goes by the file's size and time.
+   */
+  async designSources(photos: Map<string, PrintAssetFacts>) {
+    const sources = new Map<string, { path: string; version: string }>();
+    for (const { id, revisionId } of photos.values()) {
+      const source = await this.printRepository.getPrintSource(id, revisionId);
+      if (source) sources.set(id, { path: source.path, version: await photoVersion(source) });
+    }
+    return sources;
+  }
+
+  /** One short name for the photos as they are now. */
+  designVersion(sources: Map<string, { version: string }>) {
+    const all = [...sources].map(([id, { version }]) => `${id} ${version}`).toSorted();
+    return createHash('sha256').update(all.join('\n')).digest('base64url');
+  }
+
   /** A design with what is wrong with it now, and whether the proof that was approved is still what it would print. */
   async designState(auth: AuthDto, project: Pick<PrintProjectRow, 'pages' | 'revision'>) {
     const { design, product, approved } = project.pages as DesignPages;
     const ids = designAssetIds(design);
     const photos = await this.designPhotos(auth, ids);
+    const sources = await this.designSources(photos);
     const issues = checkDesign(design, product, photos);
     return {
       document: withoutPhotos(design, photos),
       issues,
       photos,
+      sources,
+      version: this.designVersion(sources),
       approved:
         approved?.revision === project.revision &&
         !issues.some(({ level }) => level === 'stop') &&
-        ids.every((id) => {
-          const photo = photos.get(id);
-          return !!photo && !photo.editPending && photo.revisionId === approved.photos[id];
-        }),
+        ids.every((id) => !photos.get(id)?.editPending && sources.get(id)?.version === approved.photos[id]),
     };
   }
 
@@ -2119,8 +2144,15 @@ export class PrintService extends BaseService {
     const { design, product, approved } = item.document as DesignPages;
     const photos = new Map<string, PrintPicture>();
     for (const id of designAssetIds(design)) {
-      const source = await this.printRepository.getPrintSource(id, approved?.photos[id] ?? null);
+      const version = approved?.photos[id] ?? '';
+      const edit = version.startsWith('edit:') ? version.slice('edit:'.length) : null;
+      const source = await this.printRepository.getPrintSource(id, edit);
       if (!source) throw new PrintRefusedError('A photo in this order has no file to print from.');
+      if ((await photoVersion(source)) !== version) {
+        throw new PrintRefusedError(
+          'A photo in this order was edited after its proof was approved. Nothing was sent to the print lab.',
+        );
+      }
       photos.set(id, this.picture(source.path, null));
     }
     const out = `${base}.${DESIGN_FILES[product.fileKind].extension}`;
@@ -2401,7 +2433,7 @@ export class PrintService extends BaseService {
   async getProjects(auth: AuthDto, dto: PrintProjectListQueryDto) {
     this.requireUser(auth);
     const projects = await this.printRepository.getProjects(auth.user.id, dto.trashed ?? false);
-    return { projects: await Promise.all(projects.map((project) => this.mapProject(auth, project))) };
+    return { projects: await Promise.all(projects.map((project) => this.mapProject(auth, project, true))) };
   }
 
   async getProject(auth: AuthDto, id: string) {
@@ -2564,7 +2596,7 @@ export class PrintService extends BaseService {
     };
   }
 
-  async mapProject(auth: AuthDto, stored: PrintProjectRow): Promise<PrintProjectResponse> {
+  async mapProject(auth: AuthDto, stored: PrintProjectRow, listed = false): Promise<PrintProjectResponse> {
     const { project, facts, hidden, locked } = await this.forSession(auth, stored);
     const { unitPrice: price } = this.projectFacts(project);
     const source = project.source as { kind?: string; id?: string | null; name?: string; left?: number };
@@ -2583,8 +2615,13 @@ export class PrintService extends BaseService {
         ).map((warning) => ({ ...warning, spreadId: warning.spreadId ?? null }));
       }
     } else if (project.kind === 'design') {
-      const { document, issues, approved } = await this.designState(auth, project);
-      design = { document, issues, approved };
+      if (listed) {
+        const { design: document } = project.pages as DesignPages;
+        design = { document: withoutPhotos(document, await this.designPhotos(auth, designAssetIds(document))) };
+      } else {
+        const { document, issues, approved, version } = await this.designState(auth, project);
+        design = { document, issues, approved, version };
+      }
     } else {
       const parsed = CalendarDocumentSchema.safeParse(project.pages);
       calendar = parsed.success ? parsed.data : null;

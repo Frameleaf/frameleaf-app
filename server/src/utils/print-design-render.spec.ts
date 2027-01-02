@@ -217,8 +217,8 @@ describe('renderDesignFile', () => {
   it('draws the largest sizes at fewer pixels, so a small server can', () => {
     expect(designFilePpi(area('front', 300, 400))).toBe(300);
     const ppi = designFilePpi(area('front', 700, 1000));
-    expect(ppi).toBeGreaterThan(200);
-    expect(px(708, ppi) * px(1008, ppi)).toBeLessThanOrEqual(61_000_000);
+    expect(ppi).toBeGreaterThan(180);
+    expect(px(708, ppi) * px(1008, ppi)).toBeLessThanOrEqual(41_000_000);
   });
 
   const pages = async (input: PrintDesign, facts: StoreProductFacts) => {

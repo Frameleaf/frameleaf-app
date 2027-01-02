@@ -51,7 +51,7 @@ describe(PrintRepository.name, () => {
     const pages = { design: { sides: [] }, product: { title: 'Mug' } };
     const project = { ownerId: user.id, productId: 'mug', title: 'Mug', source: {}, pages };
     const { id } = await prints.createProject({ ...project, kind: 'design' });
-    const photos = { [randomUUID()]: null, [randomUUID()]: randomUUID() };
+    const photos = { [randomUUID()]: 'file:1:2', [randomUUID()]: 'edit:3' };
 
     await expect(prints.approveDesign(id, 2, photos)).resolves.toBeUndefined();
     await expect(prints.approveDesign(id, 1, photos)).resolves.toMatchObject({

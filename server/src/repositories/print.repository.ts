@@ -401,7 +401,7 @@ export class PrintRepository {
   async approveDesign(
     id: string,
     revision: number,
-    photos: Record<string, string | null>,
+    photos: Record<string, string>,
   ): Promise<PrintProjectRow | undefined> {
     const { rows } = await sql<PrintProjectRow>`
       UPDATE print_project SET pages = jsonb_set(pages, '{approved}', ${json({ revision, photos })})

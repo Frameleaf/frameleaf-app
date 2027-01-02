@@ -12,6 +12,8 @@ import z from 'zod';
 const MAX_SIDES = 200;
 const MAX_ELEMENTS = 40;
 const MAX_TEXT = 500;
+/** All the words of a design: measuring them holds up the server. */
+const MAX_WORDS = 20_000;
 /** Below this many pixels per inch a photo is warned about. */
 export const DESIGN_LOW_PPI = 110;
 /** What the lab prints of a book, blank first and last page included. */
@@ -82,6 +84,14 @@ export const PrintDesignSchema = z
       .refine(
         (sides) => new Set(sides.map(({ areaId, page }) => `${areaId}:${page}`)).size === sides.length,
         'A side is there twice',
+      )
+      .refine(
+        (sides) =>
+          sides.reduce(
+            (sum, { elements }) => sum + elements.reduce((all, e) => all + (e.t === 'text' ? e.text.length : 0), 0),
+            0,
+          ) <= MAX_WORDS,
+        'There are too many words',
       ),
     calendar: z
       .strictObject({
@@ -117,11 +127,11 @@ export type StoreProductFacts = {
 
 /** The product of a design, kept with it: what it was designed for, and how an order names it. */
 export type DesignProduct = StoreProductFacts & { minQuantity: number; title: string; detail: string };
-/** What a design's project holds. `approved` has the edited version of each photo in the proof that was approved. */
+/** What a design's project holds. `approved` has the version of each photo in the proof that was approved. */
 export type DesignPages = {
   design: PrintDesign;
   product: DesignProduct;
-  approved?: { revision: number; photos: Record<string, string | null> };
+  approved?: { revision: number; photos: Record<string, string> };
 };
 
 type StoreProduct = Pick<StoreProductFacts, 'designer' | 'fileKind'> & {
@@ -198,7 +208,7 @@ export const designAssetIds = ({ sides }: PrintDesign): string[] => [
   ),
 ];
 
-/** The design with an empty space for every photo outside `keep`; `silent` also drops the words beside those. */
+/** The design with an empty space for every photo outside `keep`; `silent` also drops every word, which may tell of them. */
 export const withoutPhotos = (
   design: PrintDesign,
   keep: { has(id: string): boolean },
@@ -208,7 +218,7 @@ export const withoutPhotos = (
   sides: design.sides.map((side) => {
     const gone = (element: DesignImage | DesignText) =>
       element.t === 'image' && !!element.assetId && !keep.has(element.assetId);
-    if (!side.elements.some((element) => gone(element))) return side;
+    if (!silent && !side.elements.some((element) => gone(element))) return side;
     return {
       ...side,
       elements: side.elements
@@ -270,14 +280,20 @@ const unprintable = (text: string, font: DesignText['font']) =>
     )
     .join('');
 
-/** Words as outlines around their own middle, for a font size of `size`. */
-export function textOutline({ text, font: name }: Pick<DesignText, 'text' | 'font'>, size: number) {
+function textLines({ text, font: name }: Pick<DesignText, 'text' | 'font'>, size: number) {
   const font = fontOf(name);
   const scale = size / font.unitsPerEm;
   const lines = text
     .replaceAll(/[\u200B-\u200D\uFE00-\uFE0F\r]/g, '')
     .split('\n')
     .map((line) => font.layout(line));
+  const width = Math.max(...lines.map((line) => line.advanceWidth)) * scale;
+  return { font, scale, lines, width, height: lines.length * LINE_HEIGHT * size };
+}
+
+/** Words as outlines around their own middle, for a font size of `size`. */
+export function textOutline(words: Pick<DesignText, 'text' | 'font'>, size: number) {
+  const { font, scale, lines, width, height } = textLines(words, size);
   const paths: string[] = [];
   for (const [index, line] of lines.entries()) {
     const middle = (index - (lines.length - 1) / 2) * LINE_HEIGHT * size;
@@ -295,11 +311,7 @@ export function textOutline({ text, font: name }: Pick<DesignText, 'text' | 'fon
       x += xAdvance * scale;
     }
   }
-  return {
-    width: Math.max(...lines.map((line) => line.advanceWidth)) * scale,
-    height: lines.length * LINE_HEIGHT * size,
-    path: paths.join(''),
-  };
+  return { width, height, path: paths.join('') };
 }
 
 /* ---------- Checks ---------- */
@@ -350,7 +362,7 @@ export function checkDesign(design: PrintDesign, product: StoreProductFacts, pho
       }
       if (element.sample) found.set('sample-text', { level: 'stop' });
       characters += unprintable(element.text, element.font);
-      const words = textOutline(element, element.size * area.heightMm);
+      const words = textLines(element, element.size * area.heightMm);
       const [x, y] = [element.x * area.widthMm, element.y * area.heightMm];
       if (
         x - words.width / 2 < area.safeMm ||
